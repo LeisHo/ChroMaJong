@@ -76,6 +76,32 @@ const lineWidth = (base: number, m: Mode, k = 1): number => {
 };
 /** Symbols that are drawn as a stroked line (everything else is a filled silhouette). */
 const LINE_TYPE = ['swirl', 'squiggle', 'check', 'line_h', 'line_v', 'line_v_long', 'line_d1', 'line_d2'];
+/** A straight, flat-ended line. Offsets go around the short ends too: grown lines extend by s, inner bands shrink by s from each end. */
+function Seg({ x0, y0, x1, y1, base, mode, ink }: { x0: number; y0: number; x1: number; y1: number; base: number; mode: Mode; ink: string }): ReactNode {
+  const len = Math.hypot(x1 - x0, y1 - y0);
+  const ux = (x1 - x0) / len;
+  const uy = (y1 - y0) / len;
+  let trim = 0;
+  let cap: 'butt' | 'square' = 'butt';
+  if (mode.kind === 'grow') {
+    trim = base / 2; // square caps add base/2 + s, so the flat end moves out by exactly s
+    cap = 'square';
+  } else if (mode.kind === 'inner') {
+    trim = mode.s;
+  }
+  const width = lineWidth(base, mode);
+  if (width <= 0 || len - 2 * trim <= 0) return null;
+  return (
+    <path
+      d={`M${x0 + ux * trim} ${y0 + uy * trim} L${x1 - ux * trim} ${y1 - uy * trim}`}
+      stroke={ink}
+      strokeWidth={width}
+      strokeLinecap={cap}
+      fill="none"
+    />
+  );
+}
+
 function SymbolUnit(props: { symbol: string; bg: string; ink?: string; mode?: Mode }): ReactNode {
   const orig = ORIGINAL_SYMBOLS.includes(props.symbol);
   const inner = <SymbolShape {...props} mode={orig ? props.mode : scaleMode(props.mode ?? PLAIN, 1 / 1.25)} />;
@@ -104,7 +130,7 @@ function SymbolShape({ symbol, bg, ink = CREAM, mode = PLAIN }: { symbol: string
     case 'swirl':
       return <polyline points={swirlPoints} transform="scale(1.15)" fill="none" stroke={ink} strokeWidth={lineWidth(0.1495, mode, 1.15)} strokeLinecap="round" strokeLinejoin="round" />;
     case 'squiggle':
-      return <polyline points={mode.kind === 'grow' ? squigglePointsTrimmed : squigglePoints} fill="none" stroke={ink} strokeWidth={lineWidth(SQUIGGLE_BASE, mode)} strokeLinecap={mode.kind === 'grow' ? 'square' : 'butt'} strokeLinejoin="round" />;
+      return <polyline points={mode.kind === 'grow' ? squigglePointsTrimmed : mode.kind === 'inner' ? squiggleAt(mode.s) : squigglePoints} fill="none" stroke={ink} strokeWidth={lineWidth(SQUIGGLE_BASE, mode)} strokeLinecap={mode.kind === 'grow' ? 'square' : 'butt'} strokeLinejoin="round" />;
     case 'plus':
       return <path d={PLUS_PATH} {...f} />;
     case 'cross':
@@ -152,16 +178,16 @@ function SymbolShape({ symbol, bg, ink = CREAM, mode = PLAIN }: { symbol: string
     case 'octagon':
       return <polygon points={polygon(8, -22.5)} {...f} />;
     case 'line_h':
-      return <path d="M-1 0 H1" stroke={ink} strokeWidth={lineWidth(0.408, mode)} fill="none" />;
+      return <Seg x0={-1} y0={0} x1={1} y1={0} base={0.408} mode={mode} ink={ink} />;
     case 'line_v':
-      return <path d="M0 -1 V1" stroke={ink} strokeWidth={lineWidth(0.408, mode)} fill="none" />;
+      return <Seg x0={0} y0={-1} x1={0} y1={1} base={0.408} mode={mode} ink={ink} />;
     case 'line_v_long':
       // 50% longer than the vertical line, stroke 10% thicker.
-      return <path d="M0 -1.5 V1.5" stroke={ink} strokeWidth={lineWidth(0.408 * 1.1, mode)} fill="none" />;
+      return <Seg x0={0} y0={-1.5} x1={0} y1={1.5} base={0.408 * 1.1} mode={mode} ink={ink} />;
     case 'line_d1':
-      return <path d="M-0.9 0.9 L0.9 -0.9" stroke={ink} strokeWidth={lineWidth(0.408, mode)} fill="none" />;
+      return <Seg x0={-0.9} y0={0.9} x1={0.9} y1={-0.9} base={0.408} mode={mode} ink={ink} />;
     case 'line_d2':
-      return <path d="M-0.9 -0.9 L0.9 0.9" stroke={ink} strokeWidth={lineWidth(0.408, mode)} fill="none" />;
+      return <Seg x0={-0.9} y0={-0.9} x1={0.9} y1={0.9} base={0.408} mode={mode} ink={ink} />;
     default:
       return <circle r={0.8} {...f} />;
   }
