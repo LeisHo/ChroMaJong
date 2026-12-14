@@ -44,23 +44,46 @@ const swirlPoints = Array.from({ length: 90 }, (_x, i) => {
   const r = 0.08 + 0.92 * t;
   return `${(Math.cos(a) * r).toFixed(3)},${(Math.sin(a) * r).toFixed(3)}`;
 }).join(' ');
-const squigglePoints = Array.from({ length: 61 }, (_x, i) => {
-  const t = i / 60;
-  // One full wavelength, running top to bottom.
-  return `${(0.4 * Math.sin(t * Math.PI * 2)).toFixed(3)},${(-1.045 + 2.09 * t).toFixed(3)}`;
-}).join(' ');
+/** One full wavelength, running top to bottom. `trim` shortens both ends (used with square caps so grown offsets keep flat ends). */
+const squiggleAt = (trim: number) =>
+  Array.from({ length: 61 }, (_x, i) => {
+    const t = i / 60;
+    const half = 1.045 - trim;
+    return `${(0.4 * Math.sin(t * Math.PI * 2)).toFixed(3)},${(-half + 2 * half * t).toFixed(3)}`;
+  }).join(' ');
+const squigglePoints = squiggleAt(0);
+const SQUIGGLE_BASE = 0.4125;
+const squigglePointsTrimmed = squiggleAt(SQUIGGLE_BASE / 2);
 const PLUS_PATH = 'M-0.216 -0.95 H0.216 V-0.216 H0.95 V0.216 H0.216 V0.95 H-0.216 V0.216 H-0.95 V-0.216 H-0.216 Z';
 
 /** A special symbol drawn in unit space (radius about 1) as a cream silhouette. `bg` is the tile color, used for inner detail lines. */
 /** Every symbol except the game's own Clover / Moon / Sun is drawn 25% bigger (for line-based icons that also makes the strokes 25% thicker). */
 const ORIGINAL_SYMBOLS = ['clover', 'moon', 'sun'];
-function SymbolUnit(props: { symbol: string; bg: string; ink?: string }): ReactNode {
-  const inner = <SymbolShape {...props} />;
-  return ORIGINAL_SYMBOLS.includes(props.symbol) ? inner : <g transform="scale(1.25)">{inner}</g>;
+/** How a symbol is painted: plain silhouette, silhouette grown by s (outward offset), or only the band of depth s along its edge (for inward offsets). */
+type Mode = { kind: 'plain' } | { kind: 'grow'; s: number } | { kind: 'inner'; s: number };
+const PLAIN: Mode = { kind: 'plain' };
+const scaleMode = (m: Mode, k: number): Mode => (m.kind === 'plain' ? m : { ...m, s: m.s * k });
+const fillProps = (m: Mode, ink: string) =>
+  m.kind === 'plain'
+    ? ({ fill: ink, stroke: 'none' } as const)
+    : m.kind === 'grow'
+      ? ({ fill: ink, stroke: ink, strokeWidth: 2 * m.s, strokeLinejoin: 'round' } as const)
+      : ({ fill: 'none', stroke: ink, strokeWidth: 2 * m.s, strokeLinejoin: 'round' } as const);
+/** Stroke width of a line-type symbol: grows by 2s outward, shrinks by 2s inward (0 = nothing left). `k` is a scale applied around the stroke. */
+const lineWidth = (base: number, m: Mode, k = 1): number => {
+  const w = m.kind === 'plain' ? base * k : m.kind === 'grow' ? base * k + 2 * m.s : base * k - 2 * m.s;
+  return Math.max(0, w) / k;
+};
+/** Symbols that are drawn as a stroked line (everything else is a filled silhouette). */
+const LINE_TYPE = ['swirl', 'squiggle', 'check', 'line_h', 'line_v', 'line_d1', 'line_d2'];
+function SymbolUnit(props: { symbol: string; bg: string; ink?: string; mode?: Mode }): ReactNode {
+  const orig = ORIGINAL_SYMBOLS.includes(props.symbol);
+  const inner = <SymbolShape {...props} mode={orig ? props.mode : scaleMode(props.mode ?? PLAIN, 1 / 1.25)} />;
+  return orig ? inner : <g transform="scale(1.25)">{inner}</g>;
 }
 
-function SymbolShape({ symbol, bg, ink = CREAM }: { symbol: string; bg: string; ink?: string }): ReactNode {
-  const f = { fill: ink, stroke: 'none' } as const;
+function SymbolShape({ symbol, bg, ink = CREAM, mode = PLAIN }: { symbol: string; bg: string; ink?: string; mode?: Mode }): ReactNode {
+  const f = fillProps(mode, ink);
   switch (symbol) {
     case 'clover':
       return (
@@ -79,9 +102,9 @@ function SymbolShape({ symbol, bg, ink = CREAM }: { symbol: string; bg: string; 
     case 'heart':
       return <path d="M0 0.9 C-0.6 0.55 -1.3 0.1 -1.3 -0.4 C-1.3 -0.85 -0.95 -0.95 -0.65 -0.95 C-0.3 -0.95 -0.08 -0.75 0 -0.55 C0.08 -0.75 0.3 -0.95 0.65 -0.95 C0.95 -0.95 1.3 -0.85 1.3 -0.4 C1.3 0.1 0.6 0.55 0 0.9 Z" {...f} />;
     case 'swirl':
-      return <polyline points={swirlPoints} transform="scale(1.15)" fill="none" stroke={ink} strokeWidth={0.13} strokeLinecap="round" strokeLinejoin="round" />;
+      return <polyline points={swirlPoints} transform="scale(1.15)" fill="none" stroke={ink} strokeWidth={lineWidth(0.13, mode, 1.15)} strokeLinecap="round" strokeLinejoin="round" />;
     case 'squiggle':
-      return <polyline points={squigglePoints} fill="none" stroke={ink} strokeWidth={0.4125} strokeLinecap="round" strokeLinejoin="round" />;
+      return <polyline points={mode.kind === 'grow' ? squigglePointsTrimmed : squigglePoints} fill="none" stroke={ink} strokeWidth={lineWidth(SQUIGGLE_BASE, mode)} strokeLinecap={mode.kind === 'grow' ? 'square' : 'butt'} strokeLinejoin="round" />;
     case 'plus':
       return <path d={PLUS_PATH} {...f} />;
     case 'cross':
@@ -100,18 +123,18 @@ function SymbolShape({ symbol, bg, ink = CREAM }: { symbol: string; bg: string; 
     case 'jewel':
       return <polygon points="-0.55,-0.85 0.55,-0.85 1,-0.25 0,0.95 -1,-0.25" {...f} />;
     case 'check':
-      return <polyline points="-0.9,0.05 -0.3,0.65 0.95,-0.7" fill="none" stroke={ink} strokeWidth={0.36} strokeLinecap="round" strokeLinejoin="round" />;
+      return <polyline points="-0.9,0.05 -0.3,0.65 0.95,-0.7" fill="none" stroke={ink} strokeWidth={lineWidth(0.36, mode)} strokeLinecap="round" strokeLinejoin="round" />;
     case 'dog':
       // Simple side-profile dog: body, head with snout and ear, two legs, tail.
       return (
-        <g {...f} transform="scale(1.2) translate(-0.08 0.05)">
+        <g {...fillProps(scaleMode(mode, 1 / 1.2), ink)} transform="scale(1.2) translate(-0.08 0.05)">
           <rect x={-0.7} y={-0.25} width={1.35} height={0.6} rx={0.28} />
           <circle cx={0.62} cy={-0.42} r={0.34} />
           <polygon points="0.8,-0.42 1.12,-0.3 0.82,-0.1" />
           <polygon points="0.4,-0.7 0.58,-0.96 0.72,-0.64" />
           <rect x={-0.55} y={0.2} width={0.24} height={0.65} rx={0.08} />
           <rect x={0.3} y={0.2} width={0.24} height={0.65} rx={0.08} />
-          <path d="M-0.62 -0.02 L-0.96 -0.42" stroke={ink} strokeWidth={0.2} strokeLinecap="round" fill="none" />
+          <path d="M-0.62 -0.02 L-0.96 -0.42" stroke={ink} strokeWidth={lineWidth(0.2, mode, 1.2)} strokeLinecap="round" fill="none" />
         </g>
       );
     case 'hexagon':
@@ -121,13 +144,13 @@ function SymbolShape({ symbol, bg, ink = CREAM }: { symbol: string; bg: string; 
     case 'octagon':
       return <polygon points={polygon(8, -22.5)} {...f} />;
     case 'line_h':
-      return <path d="M-1 0 H1" stroke={ink} strokeWidth={0.408} fill="none" />;
+      return <path d="M-1 0 H1" stroke={ink} strokeWidth={lineWidth(0.408, mode)} fill="none" />;
     case 'line_v':
-      return <path d="M0 -1 V1" stroke={ink} strokeWidth={0.408} fill="none" />;
+      return <path d="M0 -1 V1" stroke={ink} strokeWidth={lineWidth(0.408, mode)} fill="none" />;
     case 'line_d1':
-      return <path d="M-0.9 0.9 L0.9 -0.9" stroke={ink} strokeWidth={0.408} fill="none" />;
+      return <path d="M-0.9 0.9 L0.9 -0.9" stroke={ink} strokeWidth={lineWidth(0.408, mode)} fill="none" />;
     case 'line_d2':
-      return <path d="M-0.9 -0.9 L0.9 0.9" stroke={ink} strokeWidth={0.408} fill="none" />;
+      return <path d="M-0.9 -0.9 L0.9 0.9" stroke={ink} strokeWidth={lineWidth(0.408, mode)} fill="none" />;
     default:
       return <circle r={0.8} {...f} />;
   }
@@ -182,8 +205,8 @@ function slotsFor(n: number): Slot[] {
 }
 
 /** Hatch lines cover the whole shape: diagonals y = -x + c, evenly spaced in tile units whatever the shape size. */
-const HATCH_PITCH = 6;
-const HATCH_WIDTH = 3.6;
+const HATCH_PITCH = 6 * 1.15; // spacing between hatch lines (+15%)
+const HATCH_WIDTH = 3.6 * 0.75; // hatch lines are 25% thinner (the edge line keeps its width)
 function hatchLines(r: number): number[] {
   const step = (HATCH_PITCH * Math.SQRT2) / r;
   const out: number[] = [];
@@ -251,16 +274,17 @@ function ShapeAt({ shape, slot, fillMode, color, hatchId, styleB = false }: { sh
 
 const SQRT3_HALF = Math.sqrt(3) / 2;
 /** Style B: ring stroke = outline thickness - 10%. */
-const RING_WIDTH_B = 5.85 * 0.9;
+const RING_WIDTH_B = 5.85 * 0.9 * 0.75; // ordinary rings: 25% thinner
+const RING_EDGE_B = 5.85 * 0.9 * 1.25; // the ring on the shape's edge keeps its thickness
 /** Clear gap between rings = today's hatch gap (pitch 6 - line 3.6). */
-const RING_PITCH_B = RING_WIDTH_B + (HATCH_PITCH - HATCH_WIDTH);
-/** The ring that sits on the shape's own edge is 25% thicker; the rings inside it move in so the gaps stay the same. */
-const RING_EDGE_EXTRA = RING_WIDTH_B * 0.25;
+/** Pitch between rings: the previous pitch (thickness + 2.4) made 15% larger. */
+const RING_PITCH_B = (5.85 * 0.9 * 0.75 + 2.4) * 1.15;
+const RING_GAP_B = RING_PITCH_B - RING_WIDTH_B;
 /** Ring k (k < 0 outside the shape, 0 on its edge, k > 0 inside): distance of its outer edge from the shape edge, and its width (tile units). */
 function ringSpec(k: number): { edge: number; width: number } {
   if (k < 0) return { edge: k * RING_PITCH_B, width: RING_WIDTH_B };
-  if (k === 0) return { edge: 0, width: RING_WIDTH_B + RING_EDGE_EXTRA };
-  return { edge: k * RING_PITCH_B + RING_EDGE_EXTRA, width: RING_WIDTH_B };
+  if (k === 0) return { edge: 0, width: RING_EDGE_B };
+  return { edge: RING_EDGE_B + RING_GAP_B + (k - 1) * RING_PITCH_B, width: RING_WIDTH_B };
 }
 const SHAPE_WHITE = '#FFFFFF';
 const OUTLINE_WIDTH = 5.85;
@@ -319,80 +343,98 @@ function BasicShape({ shape, slot, fillMode, color, clipId, styleB = false }: { 
   );
 }
 
-/** Band between two offsets of a symbol's silhouette (positive = grown, negative = shrunk), painted in `color`. */
-function BandFilter({ id, outer, inner, color }: { id: string; outer: number; inner: number; color: string }) {
-  const morph = (o: number, result: string) =>
-    o > 0 ? <feMorphology in="SourceAlpha" operator="dilate" radius={o} result={result} />
-    : o < 0 ? <feMorphology in="SourceAlpha" operator="erode" radius={-o} result={result} />
-    : <feOffset in="SourceAlpha" dx={0} dy={0} result={result} />;
-  return (
-    <filter id={id} filterUnits="userSpaceOnUse" x={-4} y={-4} width={8} height={8} colorInterpolationFilters="sRGB">
-      {morph(outer, 'o')}
-      {morph(inner, 'i')}
-      <feComposite in="o" in2="i" operator="out" result="band" />
-      <feFlood floodColor={color} result="c" />
-      <feComposite in="c" in2="band" operator="in" />
-    </filter>
-  );
-}
-
 /**
  * A symbol (star, heart, ...) used as a regular shape with an outline or hatch fill. Drawn in the symbol's unit
- * space; thicknesses are given in tile units and divided by the unit scale.
+ * space; thicknesses are given in tile units and divided by the unit scale. Offsets are true round offsets: the
+ * symbol is stroked with round joins (outward) or masked by itself (inward), never approximated with filters.
  */
-function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, mask }: { symbol: string; slot: Slot; fillMode: string; color: string; uid: string; styleB: boolean; mask?: boolean }) {
+function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB }: { symbol: string; slot: Slot; fillMode: string; color: string; uid: string; styleB: boolean }) {
   const scale = slot.r * 0.95;
   const u = 1 / scale;
   const ink = COLOR_FILL[color] ?? color;
   const face = faceOf(color);
-  const shape = <SymbolUnit symbol={symbol} bg={face} ink="#000" />;
+  const isLine = LINE_TYPE.includes(symbol);
+  const sym = (inkColor: string, mode: Mode = PLAIN) => <SymbolUnit symbol={symbol} bg={face} ink={inkColor} mode={mode} />;
+  /** Paint bands of depth into the symbol (depth 0 = its edge), deepest first for filled symbols, shallowest first for line symbols. */
+  const innerBands = (bands: Array<{ lo: number; hi: number; c: string }>) => {
+    const list = isLine ? bands : [...bands].reverse();
+    return list.map((b, i) => (
+      <g key={i}>{isLine ? sym(b.c, { kind: 'inner', s: b.lo * u }) : sym(b.c, { kind: 'inner', s: b.hi * u })}</g>
+    ));
+  };
+  /** Mask of the part of the symbol deeper than `depth` (tile units) from its edge. */
+  const deepMask = (id: string, depth: number) => (
+    <mask id={id} maskUnits="userSpaceOnUse" x={-4} y={-4} width={8} height={8}>
+      {isLine ? sym('#fff', { kind: 'inner', s: depth * u }) : (
+        <>
+          {sym('#fff')}
+          {sym('#000', { kind: 'inner', s: depth * u })}
+        </>
+      )}
+    </mask>
+  );
+  const symMask = (id: string) => (
+    <mask id={id} maskUnits="userSpaceOnUse" x={-4} y={-4} width={8} height={8}>
+      {sym('#fff')}
+    </mask>
+  );
   let body: ReactNode = null;
   if (fillMode === 'outlined') {
-    // A: coloured silhouette with the face colour showing inside; B is drawn by the caller (background + white symbol).
-    const w = OUTLINE_WIDTH * u;
+    // A: coloured silhouette with the face colour inside it, leaving an edge line of OUTLINE_WIDTH.
     body = (
       <>
-        <g filter={`url(#${uid}o)`}>{shape}</g>
-        <BandFilter id={`${uid}o`} outer={0} inner={-w} color={ink} />
+        {sym(ink)}
+        {deepMask(`${uid}d`, OUTLINE_WIDTH)}
+        <g mask={`url(#${uid}d)`}>
+          <rect x={-4} y={-4} width={8} height={8} fill={face} />
+        </g>
       </>
     );
   } else if (styleB) {
-    const rings: ReactNode[] = [];
-    for (let k = -4; k <= 3; k++) {
+    // B: concentric rings. Outside the symbol: round offsets by growing the silhouette; inside: bands of depth.
+    const outward: Array<{ hi: number; c: string }> = [];
+    for (let k = -5; k <= -1; k++) {
       const rs = ringSpec(k);
-      const o = -rs.edge * u;
-      const w = rs.width * u;
-      rings.push(
-        <g key={k}>
-          <g filter={`url(#${uid}r${k + 4})`}>{shape}</g>
-          <BandFilter id={`${uid}r${k + 4}`} outer={o} inner={o - w} color={ink} />
-        </g>
-      );
+      const hi = -rs.edge;
+      outward.push({ hi, c: ink }, { hi: hi - rs.width, c: face });
     }
-    body = <>{rings}</>;
+    const inward: Array<{ lo: number; hi: number; c: string }> = [];
+    let prev = 0;
+    for (let k = 0; k <= 4; k++) {
+      const rs = ringSpec(k);
+      if (rs.edge > prev) inward.push({ lo: prev, hi: rs.edge, c: face });
+      inward.push({ lo: rs.edge, hi: rs.edge + rs.width, c: ink });
+      prev = rs.edge + rs.width;
+    }
+    inward.push({ lo: prev, hi: prev + 30, c: face });
+    body = (
+      <>
+        {outward.map((b, i) => (
+          <g key={i}>{sym(b.c, { kind: 'grow', s: b.hi * u })}</g>
+        ))}
+        {sym(face)}
+        {symMask(`${uid}m`)}
+        <g mask={`url(#${uid}m)`}>{innerBands(inward)}</g>
+      </>
+    );
   } else {
-    // A hatch: diagonal lines inside the silhouette plus a thin border.
-    const step = (HATCH_PITCH * Math.SQRT2) * u;
+    // A hatch: diagonal lines inside the silhouette plus an edge line of BORDER_WIDTH.
+    const step = HATCH_PITCH * Math.SQRT2 * u;
     const lines: number[] = [];
     for (let c = -3; c <= 3; c += step) lines.push(c);
     body = (
       <>
-        <mask id={`${uid}m`} maskUnits="userSpaceOnUse" x={-4} y={-4} width={8} height={8}>
-          <g style={{ color: '#fff' }}>
-            <SymbolUnit symbol={symbol} bg="#fff" ink="#fff" />
-          </g>
-        </mask>
-        <g mask={`url(#${uid}m)`}>
+        {sym(ink)}
+        {deepMask(`${uid}d`, BORDER_WIDTH)}
+        <g mask={`url(#${uid}d)`}>
+          <rect x={-4} y={-4} width={8} height={8} fill={face} />
           {lines.map((c, i) => (
             <path key={i} d={`M-4 ${c + 4} L4 ${c - 4}`} stroke={ink} strokeWidth={HATCH_WIDTH * u} fill="none" />
           ))}
         </g>
-        <g filter={`url(#${uid}b)`}>{shape}</g>
-        <BandFilter id={`${uid}b`} outer={0} inner={-BORDER_WIDTH * u} color={ink} />
       </>
     );
   }
-  void mask;
   return <g transform={`translate(${slot.cx} ${slot.cy}) scale(${scale})`}>{body}</g>;
 }
 
