@@ -72,6 +72,9 @@ export const SPECIAL_SYMBOLS: Array<{ id: string; label: string; classic: boolea
   { id: 'octagon', label: 'Octagon', classic: false },
   { id: 'line_h', label: 'Line, left to right', classic: false },
   { id: 'line_v', label: 'Line, top to bottom', classic: false },
+  { id: 'line_v_long', label: 'Long vertical line', classic: false },
+  { id: 'circle_small', label: 'Small circle', classic: false },
+  { id: 'square_large', label: 'Large square', classic: false },
   { id: 'line_d1', label: 'Line, bottom-left to top-right', classic: false },
   { id: 'line_d2', label: 'Line, top-left to bottom-right', classic: false },
 ];

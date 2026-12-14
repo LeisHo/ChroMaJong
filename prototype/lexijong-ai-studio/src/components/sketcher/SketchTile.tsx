@@ -75,7 +75,7 @@ const lineWidth = (base: number, m: Mode, k = 1): number => {
   return Math.max(0, w) / k;
 };
 /** Symbols that are drawn as a stroked line (everything else is a filled silhouette). */
-const LINE_TYPE = ['swirl', 'squiggle', 'check', 'line_h', 'line_v', 'line_d1', 'line_d2'];
+const LINE_TYPE = ['swirl', 'squiggle', 'check', 'line_h', 'line_v', 'line_v_long', 'line_d1', 'line_d2'];
 function SymbolUnit(props: { symbol: string; bg: string; ink?: string; mode?: Mode }): ReactNode {
   const orig = ORIGINAL_SYMBOLS.includes(props.symbol);
   const inner = <SymbolShape {...props} mode={orig ? props.mode : scaleMode(props.mode ?? PLAIN, 1 / 1.25)} />;
@@ -102,7 +102,7 @@ function SymbolShape({ symbol, bg, ink = CREAM, mode = PLAIN }: { symbol: string
     case 'heart':
       return <path d="M0 0.9 C-0.6 0.55 -1.3 0.1 -1.3 -0.4 C-1.3 -0.85 -0.95 -0.95 -0.65 -0.95 C-0.3 -0.95 -0.08 -0.75 0 -0.55 C0.08 -0.75 0.3 -0.95 0.65 -0.95 C0.95 -0.95 1.3 -0.85 1.3 -0.4 C1.3 0.1 0.6 0.55 0 0.9 Z" {...f} />;
     case 'swirl':
-      return <polyline points={swirlPoints} transform="scale(1.15)" fill="none" stroke={ink} strokeWidth={lineWidth(0.13, mode, 1.15)} strokeLinecap="round" strokeLinejoin="round" />;
+      return <polyline points={swirlPoints} transform="scale(1.15)" fill="none" stroke={ink} strokeWidth={lineWidth(0.1495, mode, 1.15)} strokeLinecap="round" strokeLinejoin="round" />;
     case 'squiggle':
       return <polyline points={mode.kind === 'grow' ? squigglePointsTrimmed : squigglePoints} fill="none" stroke={ink} strokeWidth={lineWidth(SQUIGGLE_BASE, mode)} strokeLinecap={mode.kind === 'grow' ? 'square' : 'butt'} strokeLinejoin="round" />;
     case 'plus':
@@ -110,7 +110,15 @@ function SymbolShape({ symbol, bg, ink = CREAM, mode = PLAIN }: { symbol: string
     case 'cross':
       return <path d={PLUS_PATH} transform="rotate(45)" {...f} />;
     case 'semicircle':
-      return <path d="M-1 0.5 A1 1 0 0 1 1 0.5 Z" {...f} />;
+      return <path d="M-1 0.5 A1 1 0 0 1 1 0.5 Z" transform="rotate(45)" {...f} />;
+    case 'circle_small':
+      // Half the size of the regular circle (the regular circle is 0.775 in these units).
+      return <circle r={0.3875} {...f} />;
+    case 'square_large': {
+      // The regular square (half-side 0.69 here) made 15% bigger.
+      const h = 0.69 * 1.15;
+      return <rect x={-h} y={-h} width={2 * h} height={2 * h} {...f} />;
+    }
     case 'bolt':
       return <polygon points="0.2,-1 -0.6,0.15 -0.1,0.15 -0.3,1 0.6,-0.25 0.08,-0.25 0.5,-1" {...f} />;
     case 'exclaim':
@@ -147,6 +155,9 @@ function SymbolShape({ symbol, bg, ink = CREAM, mode = PLAIN }: { symbol: string
       return <path d="M-1 0 H1" stroke={ink} strokeWidth={lineWidth(0.408, mode)} fill="none" />;
     case 'line_v':
       return <path d="M0 -1 V1" stroke={ink} strokeWidth={lineWidth(0.408, mode)} fill="none" />;
+    case 'line_v_long':
+      // 50% longer than the vertical line, stroke 10% thicker.
+      return <path d="M0 -1.5 V1.5" stroke={ink} strokeWidth={lineWidth(0.408 * 1.1, mode)} fill="none" />;
     case 'line_d1':
       return <path d="M-0.9 0.9 L0.9 -0.9" stroke={ink} strokeWidth={lineWidth(0.408, mode)} fill="none" />;
     case 'line_d2':
@@ -275,7 +286,7 @@ function ShapeAt({ shape, slot, fillMode, color, hatchId, styleB = false }: { sh
 const SQRT3_HALF = Math.sqrt(3) / 2;
 /** Style B: ring stroke = outline thickness - 10%. */
 const RING_WIDTH_B = 5.85 * 0.9 * 0.75; // ordinary rings: 25% thinner
-const RING_EDGE_B = 5.85 * 0.9 * 1.25; // the ring on the shape's edge keeps its thickness
+const RING_EDGE_B = 5.85 * 0.9 * 1.25 * 1.15; // the ring on the shape's edge keeps its thickness
 /** Clear gap between rings = today's hatch gap (pitch 6 - line 3.6). */
 /** Pitch between rings: the previous pitch (thickness + 2.4) made 15% larger. */
 const RING_PITCH_B = (5.85 * 0.9 * 0.75 + 2.4) * 1.15;
@@ -288,7 +299,7 @@ function ringSpec(k: number): { edge: number; width: number } {
 }
 const SHAPE_WHITE = '#FFFFFF';
 const OUTLINE_WIDTH = 5.85;
-const BORDER_WIDTH = 3.25; // hatch edge line, 25% thicker than before (2.6)
+const BORDER_WIDTH = 3.25 * 1.15; // hatch edge line, 25% thicker than before (2.6)
 
 /**
  * Outline / hatched shapes for 1-3 shapes per tile. They use the very same slots, rotations and outer
