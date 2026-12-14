@@ -18,6 +18,15 @@ export interface CustomSetRule {
   rowId?: string;
 }
 
+/** Made from a hand row with typed points: a hand with groups matching every slot (each by a different group) scores `points` once. */
+export interface CustomHandRule {
+  id: string;
+  name: string;
+  points: number;
+  slots: SlotRule[];
+  rowId?: string;
+}
+
 export interface DeckScoring {
   baseWinPoints: number;
   minWinPoints: number;
@@ -40,6 +49,7 @@ export interface DeckScoring {
   pureAndSpecialTiersStack: boolean;
   jackpot: { enabled: boolean; label: string; points: number; winningTileMustBeSelfDrawn: boolean };
   customSetRules: CustomSetRule[];
+  customHandRules?: CustomHandRule[];
 }
 
 export function defaultScoring(): DeckScoring {
@@ -62,6 +72,7 @@ export function defaultScoring(): DeckScoring {
     pureAndSpecialTiersStack: S.pureAndSpecialTiersStack,
     jackpot: { enabled: S.jackpot.enabled, label: S.jackpot.label, points: S.jackpot.points, winningTileMustBeSelfDrawn: S.jackpot.winningTileMustBeSelfDrawn },
     customSetRules: [],
+    customHandRules: [],
   };
 }
 
@@ -85,6 +96,7 @@ export function normalizeScoring(s: Partial<DeckScoring> | undefined): DeckScori
     specialTripleTiers: { ...d.specialTripleTiers, ...(s.specialTripleTiers ?? {}) },
     jackpot: { ...d.jackpot, ...(s.jackpot ?? {}) },
     customSetRules: s.customSetRules ?? [],
+    customHandRules: s.customHandRules ?? [],
   };
 }
 

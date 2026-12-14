@@ -64,7 +64,7 @@ export function RulesPanel({
         </button>
         <h2 className="font-semibold text-sm mr-2">4 · Rules and scoring</h2>
         {!collapsed && (
-          <button type="button" onClick={() => onScoring({ ...defaultScoring(), customSetRules: scoring.customSetRules })} className="ml-auto px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:border-white/30">
+          <button type="button" onClick={() => onScoring({ ...defaultScoring(), customSetRules: scoring.customSetRules, customHandRules: scoring.customHandRules })} className="ml-auto px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:border-white/30">
             Reset to game values
           </button>
         )}
@@ -183,6 +183,16 @@ export function RulesPanel({
                   </button>
                 </div>
                 {openRule === r.id && <SlotEditor rule={r.slot} onChange={(slot) => updateRule(r.id, { slot })} allDiff />}
+              </div>
+            ))}
+            {(scoring.customHandRules ?? []).length > 0 && (
+              <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2] pt-1">Hand rules (from hand rows)</div>
+            )}
+            {(scoring.customHandRules ?? []).map((r) => (
+              <div key={r.id} className="rounded-xl bg-[#0F3324] border border-white/10 p-2.5 flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-semibold">{r.name}</span>
+                <span className="text-[#8DB8A2]">from a hand row · {r.slots.length} {r.slots.length === 1 ? 'group' : 'groups'}</span>
+                <span className="ml-auto tabular-nums">+{r.points} pts per matching hand</span>
               </div>
             ))}
           </div>

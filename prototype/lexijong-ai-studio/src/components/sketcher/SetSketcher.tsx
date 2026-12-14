@@ -37,7 +37,8 @@ import {
   type PropName,
 } from '../../../shared/mauveProbability.ts';
 import type { MauveSetKind, TileTypeKey } from '../../../shared/mauveTypes.ts';
-import type { CustomSetRule } from '../../../shared/deckScoring.ts';
+import type { SlotRule } from '../../../shared/mauveProbability.ts';
+import type { CustomSetRule, CustomHandRule } from '../../../shared/deckScoring.ts';
 import { SketchTile as MauveTileView } from './SketchTile.tsx';
 import { ConstructorPanel } from './ConstructorPanel.tsx';
 import { AddTilesPanel } from './AddTilesPanel.tsx';
@@ -327,29 +328,49 @@ function propSame(keys: TileTypeKey[], p: PropName): boolean {
   return vals.every((x) => x === vals[0]);
 }
 
-/** A set row with typed points becomes a custom scoring rule: every group with the same pattern scores those points. */
-function ruleFromRow(row: StudyRow): CustomSetRule | null {
-  if (row.kind !== 'set' || row.points === undefined || row.tiles.length !== 3) return null;
-  const metas = [...row.tiles].sort((a, b) => a.x - b.x).map((t) => TILE_META_BY_KEY[t.key]);
-  if (metas.some((m) => !m)) return null;
-  const slot = defaultSlot(3);
-  slot.kinds = ['pure_triple', ...PROPS.map((_p, i) => `set_${i}same`)] as MauveSetKind[];
+/** The slot rule that matches groups like this one (same relations between its tiles). */
+function slotFromKeys(keys: TileTypeKey[]): { slot: SlotRule; mixed: boolean; anySpecial: boolean; allSpecial: boolean } | null {
+  const n = keys.length;
+  const metas = keys.map((k) => TILE_META_BY_KEY[k]);
+  if (n < 1 || metas.some((m) => !m)) return null;
+  const slot = defaultSlot(n);
+  if (n === 3) slot.kinds = ['pure_triple', ...PROPS.map((_p, i) => `set_${i}same`)] as MauveSetKind[];
   const allSpecial = metas.every((m) => m.special);
   const anySpecial = metas.some((m) => m.special);
   slot.specials = allSpecial ? 'only' : anySpecial ? 'allow' : 'exclude';
   let mixed = false;
   for (const p of PROPS) {
     const vals = metas.map((m) => m.props[p]);
-    const n = new Set(vals).size;
-    const rel = n === 1 ? 'same' : n === 3 ? 'diff' : 'mixed';
+    const d = new Set(vals).size;
+    const rel = d === 1 ? 'same' : d === n ? 'diff' : 'mixed';
     if (rel === 'mixed') mixed = true;
     slot.props[p] = { rel, values: allSpecial ? [...new Set(vals)] : [] };
   }
-  if (PROPS.includes('count') && !anySpecial) {
-    const ns = metas.map((m) => Number(m.props.count)).sort((a, b) => a - b);
+  if (n === 3 && PROPS.includes('count') && !anySpecial) {
+    const ns = metas.map((m) => Number(m.props.count)).sort((x, y) => x - y);
     slot.sequence = ns[1] === ns[0] + 1 && ns[2] === ns[1] + 1;
   }
-  return { id: `row:${row.id}`, name: row.name || 'Set', points: row.points, slot, makesSet: mixed || (anySpecial && !allSpecial), rowId: row.id };
+  return { slot, mixed, anySpecial, allSpecial };
+}
+
+/** A set row with typed points becomes a custom scoring rule: every group with the same pattern scores those points. */
+function ruleFromRow(row: StudyRow): CustomSetRule | null {
+  if (row.kind !== 'set' || row.points === undefined || row.tiles.length !== 3) return null;
+  const r = slotFromKeys([...row.tiles].sort((a, b) => a.x - b.x).map((t) => t.key));
+  if (!r) return null;
+  return { id: `row:${row.id}`, name: row.name || 'Set', points: row.points, slot: r.slot, makesSet: r.mixed || (r.anySpecial && !r.allSpecial), rowId: row.id };
+}
+
+/** A hand row with typed points becomes a hand rule: a hand that holds groups matching every group of the row scores those points once. */
+function handRuleFromRow(row: StudyRow): CustomHandRule | null {
+  if (row.kind === 'set' || row.points === undefined) return null;
+  const slots: SlotRule[] = [];
+  for (const g of splitGroups(row.tiles, false)) {
+    const r = slotFromKeys(g.map((t) => t.key));
+    if (r) slots.push(r.slot);
+  }
+  if (slots.length === 0) return null;
+  return { id: `hrow:${row.id}`, name: row.name || 'Hand', points: row.points, slots, rowId: row.id };
 }
 
 interface GroupInfo {
@@ -536,15 +557,26 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   const [sortOrder, setSortOrder] = useState<PropName[]>(initial.sortOrder as PropName[]);
   const [display, setDisplay] = useState<PlacedTile[]>(() => packDisplay(initial.display ?? []));
   const [rows, setRows] = useState<StudyRow[]>(initial.rows);
-  // Points typed on a set row are a scoring rule of the deck (feature 4), used by every hand.
+  // Points typed on a set row are a scoring rule of the deck (feature 4), used by every hand; hand rows give hand rules.
   useEffect(() => {
-    const want = rows.map(ruleFromRow).filter((r): r is CustomSetRule => r !== null);
+    // Duplicated rows have the same pattern: only the first one counts, so points are not paid twice.
+    const uniq = <T,>(list: T[], sig: (r: T) => string): T[] => {
+      const seen = new Set<string>();
+      return list.filter((r) => (seen.has(sig(r)) ? false : (seen.add(sig(r)), true)));
+    };
+    const want = uniq(rows.map(ruleFromRow).filter((r): r is CustomSetRule => r !== null), (r) => JSON.stringify(r.slot));
+    const wantH = uniq(rows.map(handRuleFromRow).filter((r): r is CustomHandRule => r !== null), (r) => JSON.stringify(r.slots));
     setScoring((prev) => {
       const cur = prev.customSetRules.filter((r) => r.rowId);
-      if (JSON.stringify(cur) === JSON.stringify(want)) return prev;
-      return { ...prev, customSetRules: [...prev.customSetRules.filter((r) => !r.rowId), ...want] };
+      const curH = (prev.customHandRules ?? []).filter((r) => r.rowId);
+      if (JSON.stringify(cur) === JSON.stringify(want) && JSON.stringify(curH) === JSON.stringify(wantH)) return prev;
+      return {
+        ...prev,
+        customSetRules: [...prev.customSetRules.filter((r) => !r.rowId), ...want],
+        customHandRules: [...(prev.customHandRules ?? []).filter((r) => !r.rowId), ...wantH],
+      };
     });
-  }, [rows, scoring.customSetRules]);
+  }, [rows, scoring.customSetRules, scoring.customHandRules]);
   const [activeRowId, setActiveRowId] = useState<string | null>(initial.rows[0]?.id ?? null);
   const [constructors, setConstructors] = useState<ConstructorStudy[]>(initial.constructors);
   const [studies, setStudies] = useState<SavedStudy[]>(() => loadStudies());
@@ -1564,20 +1596,20 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                     </div>
                   </div>
 
-                  {kind === 'set' && (
+                  {(
                     <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-[#D0E4D8]" onClick={(e) => e.stopPropagation()}>
-                      <span>Points for this set:</span>
+                      <span>{kind === 'set' ? 'Points for this set:' : 'Points for this hand:'}</span>
                       <input
                         type="number"
                         step="0.5"
                         value={row.points ?? ''}
-                        placeholder={String(autoPts)}
+                        placeholder={kind === 'set' ? String(autoPts) : '0'}
                         onChange={(e) => patchRow(row.id, { points: e.target.value === '' ? undefined : Number(e.target.value) })}
                         className="w-20 bg-[#12392A] border border-white/15 rounded px-1.5 py-0.5 text-[11px] font-mono"
-                        aria-label="Points for this set"
+                        aria-label={kind === 'set' ? 'Points for this set' : 'Points for this hand'}
                       />
                       <span className="text-[#8DB8A2]">
-                        {row.points === undefined ? `(game ${autoPts})` : 'rule in 4: every matching set in a hand scores this'}
+                        {row.points === undefined ? (kind === 'set' ? `(game ${autoPts})` : '(no rule)') : kind === 'set' ? 'rule in 4: every matching set in a hand scores this' : 'rule in 4: a hand with these groups scores this'}
                       </span>
                       {row.points !== undefined && (
                         <button type="button" onClick={() => patchRow(row.id, { points: undefined })} className="underline text-[#8DB8A2] hover:text-white">

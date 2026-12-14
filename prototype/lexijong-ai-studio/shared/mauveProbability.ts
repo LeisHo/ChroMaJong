@@ -584,6 +584,27 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false): HandP
     idxGroups.push(gt.tiles);
   }
   const base = scoreKinds(kinds, idxGroups, allDiff);
+  // Hand rules: every slot of the rule needs its own matching group in the hand.
+  for (const hr of ACTIVE_SCORING.customHandRules ?? []) {
+    if (!hr.points || hr.slots.length === 0) continue;
+    const gts = groups.map((g) => g.map((k) => TYPE_INDEX[k])).filter((ix) => ix.length > 0 && ix.every((i) => i !== undefined)).map((ix) => makeGroup(ix));
+    const used = new Set<number>();
+    const fit = (si: number): boolean => {
+      if (si === hr.slots.length) return true;
+      const sl = hr.slots[si];
+      for (let gi = 0; gi < gts.length; gi++) {
+        if (used.has(gi) || gts[gi].size !== slotSize(sl) || !groupMatchesSlot(gts[gi], sl)) continue;
+        used.add(gi);
+        if (fit(si + 1)) return true;
+        used.delete(gi);
+      }
+      return false;
+    };
+    if (fit(0)) {
+      customLabels.push({ label: hr.name || 'Hand rule', points: hr.points });
+      custom += hr.points;
+    }
+  }
   if (customLabels.length === 0) return base;
   return { ...base, bonuses: [...base.bonuses, ...customLabels], total: base.total + custom };
 }
