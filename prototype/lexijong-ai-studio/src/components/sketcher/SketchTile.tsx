@@ -75,7 +75,7 @@ const lineWidth = (base: number, m: Mode, k = 1): number => {
   return Math.max(0, w) / k;
 };
 /** Symbols that are drawn as a stroked line (everything else is a filled silhouette). */
-const LINE_TYPE = ['swirl', 'squiggle', 'check', 'line_h', 'line_v', 'line_v_long', 'line_d1', 'line_d2'];
+const LINE_TYPE = ['swirl', 'squiggle', 'check', 'line_h', 'line_v', 'line_v_long', 'line_d1_long', 'line_d1', 'line_d2'];
 /** A straight, flat-ended line. Offsets go around the short ends too: grown lines extend by s, inner bands shrink by s from each end. */
 function Seg({ x0, y0, x1, y1, base, mode, ink }: { x0: number; y0: number; x1: number; y1: number; base: number; mode: Mode; ink: string }): ReactNode {
   const len = Math.hypot(x1 - x0, y1 - y0);
@@ -139,7 +139,7 @@ function SymbolShape({ symbol, bg, ink = CREAM, mode = PLAIN }: { symbol: string
       return <path d="M-1 0.5 A1 1 0 0 1 1 0.5 Z" transform="rotate(45)" {...f} />;
     case 'circle_small':
       // Half the size of the regular circle (the regular circle is 0.775 in these units).
-      return <circle r={0.3875} {...f} />;
+      return <circle r={0.42625} {...f} />;
     case 'square_large': {
       // The regular square (half-side 0.69 here) made 15% bigger.
       const h = 0.69 * 1.15;
@@ -181,6 +181,9 @@ function SymbolShape({ symbol, bg, ink = CREAM, mode = PLAIN }: { symbol: string
       return <Seg x0={-1} y0={0} x1={1} y1={0} base={0.408} mode={mode} ink={ink} />;
     case 'line_v':
       return <Seg x0={0} y0={-1} x1={0} y1={1} base={0.408} mode={mode} ink={ink} />;
+    case 'line_d1_long':
+      // The bottom-left to top-right line, 50% longer, stroke 10% thicker.
+      return <Seg x0={-1.35} y0={1.35} x1={1.35} y1={-1.35} base={0.408 * 1.1} mode={mode} ink={ink} />;
     case 'line_v_long':
       // 50% longer than the vertical line, stroke 10% thicker.
       return <Seg x0={0} y0={-1.5} x1={0} y1={1.5} base={0.408 * 1.1} mode={mode} ink={ink} />;
