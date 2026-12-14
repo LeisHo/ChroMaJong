@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Minus, Play, Plus } from 'lucide-react';
+import { ChevronDown, Copy, Minus, Play, Plus } from 'lucide-react';
 import { TILE_META as TILE_META_BY_KEY, PROP_NAME, COLOR_HEX, type DeckConfig } from '../../../shared/deckConfig.ts';
 import type { DeckScoring } from '../../../shared/deckScoring.ts';
 import {
@@ -412,6 +412,7 @@ function StudyCard({
   scoring,
   onChange,
   onDelete,
+  onDuplicate,
 }: {
   study: ConstructorStudy;
   deck: DeckSpec;
@@ -421,6 +422,7 @@ function StudyCard({
   dealSize: number;
   onChange: (s: ConstructorStudy) => void;
   onDelete: () => void;
+  onDuplicate: () => void;
 }) {
   const { spec } = study;
   const [open, setOpen] = useState(true);
@@ -544,17 +546,17 @@ function StudyCard({
           className="bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-sm font-medium px-1 py-0.5 flex-1 min-w-[160px]"
           aria-label="Study name"
         />
-        {kind === 'set' && (
-          <label className="inline-flex items-center gap-1 text-[11px] text-[#D0E4D8]" title="Points (blank = game value)">
-            Points
+        {(
+          <label className="inline-flex items-center gap-1 text-[11px] text-[#D0E4D8]" title={kind === 'set' ? 'Points (blank = game value)' : 'Points for a hand of this type (added to its score)'}>
+            {kind === 'set' ? 'Points' : 'Points for this hand type'}
             <input
               type="number"
               step="0.5"
               value={study.points ?? ''}
-              placeholder={String(Math.max(0, ...(spec.slots[0]?.kinds ?? []).map((k) => (scoring.setBasePoints as Record<string, number>)[k] ?? 0)))}
+              placeholder={kind !== 'set' ? '0' : String(Math.max(0, ...(spec.slots[0]?.kinds ?? []).map((k) => (scoring.setBasePoints as Record<string, number>)[k] ?? 0)))}
               onChange={(e) => onChange({ ...study, points: e.target.value === '' ? undefined : Number(e.target.value) })}
               className="w-16 bg-[#12392A] border border-white/15 rounded px-1.5 py-0.5 text-[11px] font-mono"
-              aria-label="Points for this set type"
+              aria-label={kind === 'set' ? 'Points for this set type' : 'Points for this hand type'}
             />
           </label>
         )}
@@ -563,6 +565,9 @@ function StudyCard({
             {fo.oneIn} <span className="text-[#8DB8A2]">({fo.pct})</span>
           </span>
         )}
+        <button type="button" onClick={onDuplicate} title="Duplicate" className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border border-white/10 hover:bg-white/10">
+          <Copy className="w-3.5 h-3.5" /> Duplicate
+        </button>
         <button type="button" onClick={onDelete} title="Delete" className="p-1.5 rounded-lg hover:bg-red-500/20 text-red-300">
           <Minus className="w-4 h-4" />
         </button>
@@ -1060,6 +1065,11 @@ export function ConstructorPanel({
           scoring={scoring}
           onChange={(next) => onChange(studies.map((x) => (x.id === s.id ? next : x)))}
           onDelete={() => onChange(studies.filter((x) => x.id !== s.id))}
+          onDuplicate={() => {
+            const i = studies.findIndex((x) => x.id === s.id);
+            const copy = { ...s, id: makeUid('c'), name: `${s.name} (copy)`, spec: JSON.parse(JSON.stringify(s.spec)) };
+            onChange([...studies.slice(0, i + 1), copy, ...studies.slice(i + 1)]);
+          }}
         />
       ))}
         </>

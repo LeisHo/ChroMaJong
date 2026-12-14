@@ -167,7 +167,7 @@ export function RulesPanel({
                     <ChevronDown className={`w-4 h-4 transition-transform ${openRule === r.id ? '' : '-rotate-90'}`} />
                   </button>
                   <input value={r.name} readOnly={Boolean(r.rowId)} onChange={(e) => updateRule(r.id, { name: e.target.value })} className="bg-[#12392A] border border-white/15 rounded-md px-2 py-1 text-xs w-48" aria-label="Rule name" />
-                  {r.rowId && <span className="text-[10px] text-[#8DB8A2]">from a set row{r.makesSet ? ' · also a new kind of set' : ''}</span>}
+                  {r.rowId && <span className="text-[10px] text-[#8DB8A2]">{r.rowId.startsWith('con:') ? 'from a set type' : 'from a set row'}{r.makesSet ? ' · also a new kind of set' : ''}</span>}
                   {!r.rowId && (
                     <label className="inline-flex items-center gap-1 text-[11px] text-[#BCD6C6]" title="Hands may use this pattern as a set">
                       <input type="checkbox" checked={Boolean(r.makesSet)} onChange={(e) => updateRule(r.id, { makesSet: e.target.checked })} /> counts as a set
@@ -178,7 +178,7 @@ export function RulesPanel({
                     <input type="number" value={r.points} readOnly={Boolean(r.rowId)} onChange={(e) => updateRule(r.id, { points: Number(e.target.value) || 0 })} className={inp} aria-label="Points" />
                     pts per matching group
                   </label>
-                  <button type="button" disabled={Boolean(r.rowId)} onClick={() => patch({ customSetRules: scoring.customSetRules.filter((x) => x.id !== r.id) })} title={r.rowId ? 'Remove the points on the set row to delete this rule' : 'Delete rule'} className="ml-auto p-1 rounded hover:bg-red-500/20 text-red-300 disabled:opacity-30">
+                  <button type="button" disabled={Boolean(r.rowId)} onClick={() => patch({ customSetRules: scoring.customSetRules.filter((x) => x.id !== r.id) })} title={r.rowId ? 'Remove the points on the set row or set type to delete this rule' : 'Delete rule'} className="ml-auto p-1 rounded hover:bg-red-500/20 text-red-300 disabled:opacity-30">
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -186,12 +186,12 @@ export function RulesPanel({
               </div>
             ))}
             {(scoring.customHandRules ?? []).length > 0 && (
-              <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2] pt-1">Hand rules (from hand rows)</div>
+              <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2] pt-1">Hand rules (from hand rows and hand types)</div>
             )}
             {(scoring.customHandRules ?? []).map((r) => (
               <div key={r.id} className="rounded-xl bg-[#0F3324] border border-white/10 p-2.5 flex flex-wrap items-center gap-2 text-xs">
                 <span className="font-semibold">{r.name}</span>
-                <span className="text-[#8DB8A2]">from a hand row · {r.slots.length} {r.slots.length === 1 ? 'group' : 'groups'}</span>
+                <span className="text-[#8DB8A2]">{r.conId ? 'from a hand type' : 'from a hand row'} · {r.slots.length} {r.slots.length === 1 ? 'group' : 'groups'}</span>
                 <span className="ml-auto tabular-nums">+{r.points} pts per matching hand</span>
               </div>
             ))}

@@ -600,7 +600,13 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false): HandP
       }
       return false;
     };
-    if (fit(0)) {
+    let ok = fit(0);
+    if (ok && hr.conId) {
+      const v = new Array<number>(TYPES.length).fill(0);
+      for (const g of gts) for (const t of g.tiles) v[t]++;
+      ok = gts.length === hr.slots.length && !!hr.hand && handOk(v, gts, { numSets: hr.slots.length, uniform: false, slots: hr.slots, hand: hr.hand });
+    }
+    if (ok) {
       customLabels.push({ label: hr.name || 'Hand rule', points: hr.points });
       custom += hr.points;
     }

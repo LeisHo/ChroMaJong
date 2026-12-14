@@ -3,7 +3,7 @@
  * the live game is not affected by edits made here.
  */
 import { MAUVE_SCORING } from './mauveScoring.ts';
-import type { SlotRule } from './mauveProbability.ts';
+import type { SlotRule, HandRule } from './mauveProbability.ts';
 
 export interface CustomSetRule {
   id: string;
@@ -25,6 +25,9 @@ export interface CustomHandRule {
   points: number;
   slots: SlotRule[];
   rowId?: string;
+  /** Made from a hand type (feature 3): the hand has exactly these groups and meets these whole-hand conditions. */
+  conId?: string;
+  hand?: HandRule;
 }
 
 export interface DeckScoring {

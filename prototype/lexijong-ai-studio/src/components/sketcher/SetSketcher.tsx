@@ -557,6 +557,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   const [sortOrder, setSortOrder] = useState<PropName[]>(initial.sortOrder as PropName[]);
   const [display, setDisplay] = useState<PlacedTile[]>(() => packDisplay(initial.display ?? []));
   const [rows, setRows] = useState<StudyRow[]>(initial.rows);
+  const [constructors, setConstructors] = useState<ConstructorStudy[]>(initial.constructors);
   // Points typed on a set row are a scoring rule of the deck (feature 4), used by every hand; hand rows give hand rules.
   useEffect(() => {
     // Duplicated rows have the same pattern: only the first one counts, so points are not paid twice.
@@ -564,21 +565,33 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
       const seen = new Set<string>();
       return list.filter((r) => (seen.has(sig(r)) ? false : (seen.add(sig(r)), true)));
     };
-    const want = uniq(rows.map(ruleFromRow).filter((r): r is CustomSetRule => r !== null), (r) => JSON.stringify(r.slot));
-    const wantH = uniq(rows.map(handRuleFromRow).filter((r): r is CustomHandRule => r !== null), (r) => JSON.stringify(r.slots));
+    const setTypes = constructors
+      .filter((c) => (c.kind ?? 'hand') === 'set' && c.points !== undefined && c.points !== 0 && c.spec.slots[0])
+      .map((c): CustomSetRule => ({ id: `con:${c.id}`, name: c.name || 'Set type', points: c.points as number, slot: c.spec.slots[0], rowId: `con:${c.id}` }));
+    const want = uniq([...rows.map(ruleFromRow).filter((r): r is CustomSetRule => r !== null), ...setTypes], (r) => JSON.stringify(r.slot));
+    const fromTypes = constructors
+      .filter((c) => (c.kind ?? 'hand') === 'hand' && c.points !== undefined && c.points !== 0)
+      .map((c): CustomHandRule => ({
+        id: `hcon:${c.id}`,
+        name: c.name || 'Hand type',
+        points: c.points as number,
+        slots: c.spec.uniform ? Array.from({ length: c.spec.numSets }, () => c.spec.slots[0]) : c.spec.slots.slice(0, c.spec.numSets),
+        conId: c.id,
+        hand: c.spec.hand,
+      }));
+    const wantH = [...uniq(rows.map(handRuleFromRow).filter((r): r is CustomHandRule => r !== null), (r) => JSON.stringify(r.slots)), ...fromTypes];
     setScoring((prev) => {
       const cur = prev.customSetRules.filter((r) => r.rowId);
-      const curH = (prev.customHandRules ?? []).filter((r) => r.rowId);
+      const curH = (prev.customHandRules ?? []).filter((r) => r.rowId || r.conId);
       if (JSON.stringify(cur) === JSON.stringify(want) && JSON.stringify(curH) === JSON.stringify(wantH)) return prev;
       return {
         ...prev,
         customSetRules: [...prev.customSetRules.filter((r) => !r.rowId), ...want],
-        customHandRules: [...(prev.customHandRules ?? []).filter((r) => !r.rowId), ...wantH],
+        customHandRules: [...(prev.customHandRules ?? []).filter((r) => !r.rowId && !r.conId), ...wantH],
       };
     });
-  }, [rows, scoring.customSetRules, scoring.customHandRules]);
+  }, [rows, constructors, scoring.customSetRules, scoring.customHandRules]);
   const [activeRowId, setActiveRowId] = useState<string | null>(initial.rows[0]?.id ?? null);
-  const [constructors, setConstructors] = useState<ConstructorStudy[]>(initial.constructors);
   const [studies, setStudies] = useState<SavedStudy[]>(() => loadStudies());
   const [studyName, setStudyName] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
@@ -827,6 +840,23 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
       const copy = { ...prev[i], id: makeUid('row'), name: `${prev[i].name} (copy)`, tiles: prev[i].tiles.map((t) => ({ ...t, uid: makeUid('t') })) };
       return [...prev.slice(0, i + 1), copy, ...prev.slice(i + 1)];
     });
+  /** Copy one group of a hand row right after itself (as a new group of the same hand). */
+  const duplicateGroup = (rowId: string, gi: number) =>
+    setRows((prev) =>
+      prev.map((r) => {
+        if (r.id !== rowId) return r;
+        const sorted = [...r.tiles].sort((a, b) => a.x - b.x);
+        const gaps = rowGapsOf(sorted);
+        const group = splitGroups(sorted, r.kind === 'set')[gi];
+        if (!group) return r;
+        const last = sorted.findIndex((t) => t.uid === group[group.length - 1].uid);
+        const copies = group.map((t) => ({ ...t, uid: makeUid('t') }));
+        const tiles = [...sorted.slice(0, last + 1), ...copies, ...sorted.slice(last + 1)];
+        const g2 = [...gaps.slice(0, last + 1), ROW_MAX_GAP, ...copies.slice(1).map(() => 0), ...gaps.slice(last + 1)];
+        const cap = r.handSize ?? dealSize;
+        return { ...r, tiles: assembleTiles(tiles, g2), handSize: Math.max(cap, tiles.length) };
+      })
+    );
   const moveRow = (id: string, toIndex: number) =>
     setRows((prev) => {
       const from = prev.findIndex((r) => r.id === id);
@@ -1494,8 +1524,8 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                           <LayoutGrid className="w-3.5 h-3.5" />
                         </button>
                       )}
-                      <button type="button" title="Duplicate row" onClick={(e) => { e.stopPropagation(); duplicateRow(row.id); }} className="p-1.5 rounded-lg hover:bg-white/10">
-                        <CopyIcon className="w-3.5 h-3.5" />
+                      <button type="button" title="Duplicate row" onClick={(e) => { e.stopPropagation(); duplicateRow(row.id); }} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border border-white/10 hover:bg-white/10">
+                        <CopyIcon className="w-3.5 h-3.5" /> Duplicate row
                       </button>
                       <button type="button" title="Delete row" onClick={(e) => { e.stopPropagation(); deleteRow(row.id); }} className="p-1.5 rounded-lg hover:bg-red-500/20 text-red-300">
                         <Trash2 className="w-3.5 h-3.5" />
@@ -1543,7 +1573,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                       data-dropzone="row"
                       data-row-id={row.id}
                       className="relative"
-                      style={{ height: ROW_H + 20, minWidth: '100%', width }}
+                      style={{ height: ROW_H + (kind === 'hand' ? 38 : 20), minWidth: '100%', width }}
                     >
                       {nTiles === 0 && (
                         <div className="absolute inset-0 flex items-center pl-3 text-[11px] text-[#5F8F77] pointer-events-none">
@@ -1589,6 +1619,17 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                               <div className="text-[10px] leading-tight text-center truncate" style={{ color }} title={info.label}>
                                 {info.size}: {info.label}
                               </div>
+                            )}
+                            {kind === 'hand' && (
+                              <button
+                                type="button"
+                                title="Duplicate this group"
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={(e) => { e.stopPropagation(); duplicateGroup(row.id, gi); }}
+                                className="pointer-events-auto mx-auto flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-[#BCD6C6] hover:bg-white/10"
+                              >
+                                <CopyIcon className="w-3 h-3" /> duplicate
+                              </button>
                             )}
                           </div>
                         );
