@@ -58,6 +58,7 @@ export const SPECIAL_SYMBOLS: Array<{ id: string; label: string; classic: boolea
   { id: 'star', label: 'Star', classic: false },
   { id: 'heart', label: 'Heart', classic: false },
   { id: 'swirl', label: 'Swirl', classic: false },
+  { id: 'squiggle', label: 'Squiggle', classic: false },
   { id: 'plus', label: 'Plus', classic: false },
   { id: 'cross', label: 'Cross', classic: false },
   { id: 'semicircle', label: 'Semicircle', classic: false },

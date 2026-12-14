@@ -44,6 +44,10 @@ const swirlPoints = Array.from({ length: 90 }, (_x, i) => {
   const r = 0.08 + 0.92 * t;
   return `${(Math.cos(a) * r).toFixed(3)},${(Math.sin(a) * r).toFixed(3)}`;
 }).join(' ');
+const squigglePoints = Array.from({ length: 61 }, (_x, i) => {
+  const t = i / 60;
+  return `${(-0.95 + 1.9 * t).toFixed(3)},${(0.34 * Math.sin(t * Math.PI * 4)).toFixed(3)}`;
+}).join(' ');
 const PLUS_PATH = 'M-0.216 -0.95 H0.216 V-0.216 H0.95 V0.216 H0.216 V0.95 H-0.216 V0.216 H-0.95 V-0.216 H-0.216 Z';
 
 /** A special symbol drawn in unit space (radius about 1) as a cream silhouette. `bg` is the tile color, used for inner detail lines. */
@@ -75,6 +79,8 @@ function SymbolShape({ symbol, bg, ink = CREAM }: { symbol: string; bg: string; 
       return <path d="M0 0.9 C-0.6 0.55 -1.3 0.1 -1.3 -0.4 C-1.3 -0.85 -0.95 -0.95 -0.65 -0.95 C-0.3 -0.95 -0.08 -0.75 0 -0.55 C0.08 -0.75 0.3 -0.95 0.65 -0.95 C0.95 -0.95 1.3 -0.85 1.3 -0.4 C1.3 0.1 0.6 0.55 0 0.9 Z" {...f} />;
     case 'swirl':
       return <polyline points={swirlPoints} transform="scale(1.15)" fill="none" stroke={ink} strokeWidth={0.13} strokeLinecap="round" strokeLinejoin="round" />;
+    case 'squiggle':
+      return <polyline points={squigglePoints} fill="none" stroke={ink} strokeWidth={0.3} strokeLinecap="round" strokeLinejoin="round" />;
     case 'plus':
       return <path d={PLUS_PATH} {...f} />;
     case 'cross':
