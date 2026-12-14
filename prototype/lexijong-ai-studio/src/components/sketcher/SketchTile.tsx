@@ -46,7 +46,8 @@ const swirlPoints = Array.from({ length: 90 }, (_x, i) => {
 }).join(' ');
 const squigglePoints = Array.from({ length: 61 }, (_x, i) => {
   const t = i / 60;
-  return `${(-0.95 + 1.9 * t).toFixed(3)},${(0.34 * Math.sin(t * Math.PI * 4)).toFixed(3)}`;
+  // One full wavelength, running top to bottom.
+  return `${(0.4 * Math.sin(t * Math.PI * 2)).toFixed(3)},${(-0.95 + 1.9 * t).toFixed(3)}`;
 }).join(' ');
 const PLUS_PATH = 'M-0.216 -0.95 H0.216 V-0.216 H0.95 V0.216 H0.216 V0.95 H-0.216 V0.216 H-0.95 V-0.216 H-0.216 Z';
 
@@ -80,7 +81,7 @@ function SymbolShape({ symbol, bg, ink = CREAM }: { symbol: string; bg: string; 
     case 'swirl':
       return <polyline points={swirlPoints} transform="scale(1.15)" fill="none" stroke={ink} strokeWidth={0.13} strokeLinecap="round" strokeLinejoin="round" />;
     case 'squiggle':
-      return <polyline points={squigglePoints} fill="none" stroke={ink} strokeWidth={0.3} strokeLinecap="round" strokeLinejoin="round" />;
+      return <polyline points={squigglePoints} fill="none" stroke={ink} strokeWidth={0.375} strokeLinecap="round" strokeLinejoin="round" />;
     case 'plus':
       return <path d={PLUS_PATH} {...f} />;
     case 'cross':
@@ -200,7 +201,7 @@ function ShapeAt({ shape, slot, fillMode, color, hatchId, styleB = false }: { sh
     return <rect x={-0.82} y={-0.82} width={1.64} height={1.64} {...props} />;
   };
   // Outline: 2x thicker border (interior stays white). Border of hatched shapes keeps the normal width.
-  const sw = 2.6 / slot.r;
+  const sw = BORDER_WIDTH / slot.r;
   const swOutlineTile = 5.85;
   const kIn = Math.max(0.3, 1 - swOutlineTile / 2 / (0.85 * slot.r));
   const swOutline = swOutlineTile / (slot.r * kIn);
@@ -213,10 +214,11 @@ function ShapeAt({ shape, slot, fillMode, color, hatchId, styleB = false }: { sh
     const rings: ReactNode[] = [];
     const base = shape === 'circle' ? 0.92 : shape === 'triangle' ? 1 : 0.82;
     for (let k = -10; k < 40; k++) {
-      const off = (RING_WIDTH_B / 2 + k * RING_PITCH_B) / slot.r;
+      const rs = ringSpec(k);
+      const off = (rs.edge + rs.width / 2) / slot.r;
       const sz = shape === 'triangle' ? base - 2 * off : base - off;
       if (sz <= 0.05) break;
-      const p = { fill: 'none', stroke, strokeWidth: RING_WIDTH_B / slot.r, strokeLinejoin: 'miter' as const, strokeMiterlimit: 10 };
+      const p = { fill: 'none', stroke, strokeWidth: rs.width / slot.r, strokeLinejoin: 'miter' as const, strokeMiterlimit: 10 };
       rings.push(
         shape === 'circle' ? <circle key={k} r={sz} {...p} /> :
         shape === 'triangle' ? <polygon key={k} points={`0,${-sz} ${0.9 * sz},${0.55 * sz} ${-0.9 * sz},${0.55 * sz}`} {...p} /> :
@@ -252,9 +254,17 @@ const SQRT3_HALF = Math.sqrt(3) / 2;
 const RING_WIDTH_B = 5.85 * 0.9;
 /** Clear gap between rings = today's hatch gap (pitch 6 - line 3.6). */
 const RING_PITCH_B = RING_WIDTH_B + (HATCH_PITCH - HATCH_WIDTH);
+/** The ring that sits on the shape's own edge is 25% thicker; the rings inside it move in so the gaps stay the same. */
+const RING_EDGE_EXTRA = RING_WIDTH_B * 0.25;
+/** Ring k (k < 0 outside the shape, 0 on its edge, k > 0 inside): distance of its outer edge from the shape edge, and its width (tile units). */
+function ringSpec(k: number): { edge: number; width: number } {
+  if (k < 0) return { edge: k * RING_PITCH_B, width: RING_WIDTH_B };
+  if (k === 0) return { edge: 0, width: RING_WIDTH_B + RING_EDGE_EXTRA };
+  return { edge: k * RING_PITCH_B + RING_EDGE_EXTRA, width: RING_WIDTH_B };
+}
 const SHAPE_WHITE = '#FFFFFF';
 const OUTLINE_WIDTH = 5.85;
-const BORDER_WIDTH = 2.6;
+const BORDER_WIDTH = 3.25; // hatch edge line, 25% thicker than before (2.6)
 
 /**
  * Outline / hatched shapes for 1-3 shapes per tile. They use the very same slots, rotations and outer
@@ -282,9 +292,10 @@ function BasicShape({ shape, slot, fillMode, color, clipId, styleB = false }: { 
     const size = (inset: number) => (shape === 'circle' ? r + 1.6 - inset : shape === 'square' ? r * 0.9 + 1.6 - inset : (r + 3.2 - 2 * inset) / 2);
     const rings: ReactNode[] = [];
     for (let k = -10; k < 40; k++) {
-      const inset = RING_WIDTH_B / 2 + k * RING_PITCH_B;
+      const rs = ringSpec(k);
+      const inset = rs.edge + rs.width / 2;
       if (size(inset) <= 0.6) break;
-      rings.push(<g key={k}>{geom(inset, { fill: 'none', stroke, strokeWidth: RING_WIDTH_B })}</g>);
+      rings.push(<g key={k}>{geom(inset, { fill: 'none', stroke, strokeWidth: rs.width })}</g>);
     }
     return <>{rings}</>;
   }
@@ -346,11 +357,11 @@ function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, mask }: { sy
       </>
     );
   } else if (styleB) {
-    const w = RING_WIDTH_B * u;
-    const p = RING_PITCH_B * u;
     const rings: ReactNode[] = [];
     for (let k = -4; k <= 3; k++) {
-      const o = -k * p + 0;
+      const rs = ringSpec(k);
+      const o = -rs.edge * u;
+      const w = rs.width * u;
       rings.push(
         <g key={k}>
           <g filter={`url(#${uid}r${k + 4})`}>{shape}</g>
