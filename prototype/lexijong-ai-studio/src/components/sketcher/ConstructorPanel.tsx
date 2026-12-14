@@ -1,0 +1,1069 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, Minus, Play, Plus } from 'lucide-react';
+import { TILE_META as TILE_META_BY_KEY, PROP_NAME, COLOR_HEX, type DeckConfig } from '../../../shared/deckConfig.ts';
+import type { DeckScoring } from '../../../shared/deckScoring.ts';
+import {
+  defaultPropRule,
+  jackpotPatterns,
+  jackpotSpecialIdx,
+  TYPES,
+  MAX_ENUMERATION,
+  MAX_GROUP_SIZE,
+  PROPS,
+  VALUE_OPTIONS,
+  binom,
+  defaultHandRule,
+  defaultSlot,
+  deckSize,
+  estimateEnumeration,
+  formatOdds,
+  jackpotWays,
+  ratio,
+  scoreTileGroups,
+  slotSize,
+  specTileCount,
+  type ConstructorResult,
+  type ConstructorSpec,
+  type DeckSpec,
+  type HandPropMode,
+  type PropName,
+  type PropRule,
+  type RelMode,
+  type SlotRule,
+} from '../../../shared/mauveProbability.ts';
+import type { TileColor } from '../../../shared/mauveTypes.ts';
+import { MauveTileGlyph } from '../MauveTileView.tsx';
+import { SketchTile as MauveTileView } from './SketchTile.tsx';
+
+type MauveSetKind = string;
+const pr = (rule: SlotRule, p: PropName): PropRule => rule.props[p] ?? defaultPropRule();
+import { makeUid, type ConstructorStudy, type StudyKind } from './sketcherStore.ts';
+
+const PROP_LABEL = PROP_NAME;
+/** Set kinds for the active deck: Pure Triple, then sets sharing N-1 ... 0 properties. */
+function kindOptions(): Array<{ kind: MauveSetKind; label: string }> {
+  const P = PROPS.length;
+  return [
+    { kind: 'pure_triple', label: 'Pure Triple' },
+    ...Array.from({ length: P }, (_x, i) => {
+      const n = P - 1 - i;
+      return { kind: `set_${n}same`, label: n === 0 ? 'All different' : `${n}-match` };
+    }),
+  ];
+}
+const HAND_MODES: Array<{ mode: HandPropMode; label: string }> = [
+  { mode: 'any', label: 'Any' },
+  { mode: 'single', label: 'One value' },
+  { mode: 'two', label: 'Exactly 2' },
+  { mode: 'three', label: 'All 3+' },
+  { mode: 'not_single', label: 'Not one' },
+];
+
+const AUTO_RUN_LIMIT = 400_000;
+
+// ---------------------------------------------------------------------------
+// Presets (Leis's examples and the brief's patterns)
+// ---------------------------------------------------------------------------
+
+function slot(patch: Partial<SlotRule> & { props?: Partial<SlotRule['props']> } = {}): SlotRule {
+  const base = defaultSlot();
+  return { ...base, ...patch, props: { ...base.props, ...(patch.props ?? {}) } };
+}
+
+const kindOfSpec = (spec: ConstructorSpec): StudyKind => (spec.numSets > 1 ? 'hand' : 'set');
+
+const PRESETS: Array<{ name: string; spec: () => ConstructorSpec }> = [
+  {
+    name: 'One set sharing exactly one property',
+    spec: () => ({ numSets: 1, uniform: true, slots: [slot({ kinds: ['set_1same'] })], hand: defaultHandRule() }),
+  },
+  {
+    name: 'One set, all tiles red',
+    spec: () => ({
+      numSets: 1,
+      uniform: true,
+      slots: [slot({ props: { color: { rel: 'same', values: ['red'] } } as SlotRule['props'] })],
+      hand: defaultHandRule(),
+    }),
+  },
+  {
+    name: 'One set, all 3 properties different',
+    spec: () => ({ numSets: 1, uniform: true, slots: [slot({ kinds: ['set_0same'] })], hand: defaultHandRule() }),
+  },
+  {
+    name: 'Full hand, every set a Pure Triple',
+    spec: () => ({ numSets: 4, uniform: true, slots: [slot({ kinds: ['pure_triple'] })], hand: defaultHandRule() }),
+  },
+  {
+    name: 'Full hand, every set 1-match',
+    spec: () => ({ numSets: 4, uniform: true, slots: [slot({ kinds: ['set_1same'] })], hand: defaultHandRule() }),
+  },
+  {
+    name: 'Full hand, single color',
+    spec: () => ({
+      numSets: 4,
+      uniform: true,
+      slots: [slot()],
+      hand: { ...defaultHandRule(), props: { color: 'single', count: 'any', shape: 'any' } },
+    }),
+  },
+  {
+    name: 'All 3 special triples + 1 set',
+    spec: () => ({
+      numSets: 4,
+      uniform: false,
+      slots: [
+        slot({ kinds: ['pure_triple'], specials: 'only', props: { shape: { rel: 'any', values: ['clover'] } } as SlotRule['props'] }),
+        slot({ kinds: ['pure_triple'], specials: 'only', props: { shape: { rel: 'any', values: ['moon'] } } as SlotRule['props'] }),
+        slot({ kinds: ['pure_triple'], specials: 'only', props: { shape: { rel: 'any', values: ['sun'] } } as SlotRule['props'] }),
+        slot(),
+      ],
+      hand: defaultHandRule(),
+    }),
+  },
+  {
+    name: 'Any complete 12-tile hand (slow)',
+    spec: () => ({ numSets: 4, uniform: true, slots: [slot()], hand: defaultHandRule() }),
+  },
+  {
+    name: 'A matching pair (2 identical tiles)',
+    spec: () => ({ numSets: 1, uniform: true, slots: [slot({ size: 2, sharedCounts: [3] })], hand: defaultHandRule() }),
+  },
+  {
+    name: 'A pair sharing 2 properties',
+    spec: () => ({ numSets: 1, uniform: true, slots: [slot({ size: 2, sharedCounts: [2] })], hand: defaultHandRule() }),
+  },
+  {
+    name: '13 tiles: any 4 sets + 1 single tile (slow)',
+    spec: () => ({ numSets: 5, uniform: false, slots: [slot(), slot(), slot(), slot(), slot({ size: 1 })], hand: defaultHandRule() }),
+  },
+  {
+    name: '14 tiles: 3 Pure Triples + 1 set + a matching pair (slow)',
+    spec: () => ({
+      numSets: 5,
+      uniform: false,
+      slots: [slot({ kinds: ['pure_triple'] }), slot({ kinds: ['pure_triple'] }), slot({ kinds: ['pure_triple'] }), slot(), slot({ size: 2, sharedCounts: [3] })],
+      hand: defaultHandRule(),
+    }),
+  },
+];
+
+// ---------------------------------------------------------------------------
+// Visual summary
+// ---------------------------------------------------------------------------
+
+type Desc = { kind: 'fixed'; value: string } | { kind: 'var'; label: string; options: string[] } | { kind: 'any'; options: string[] };
+
+/** Describe what each of the 3 tiles in a set looks like for one property. */
+function describeProp(rule: SlotRule['props'][PropName], prop: PropName): [Desc, Desc, Desc] {
+  const all = (VALUE_OPTIONS[prop] ?? []).map((o) => o.value).filter((v) => prop !== 'shape' || !['clover', 'moon', 'sun'].includes(v));
+  const opts = rule.values.length ? rule.values : all;
+  if (rule.rel === 'same') {
+    if (opts.length === 1) {
+      const d: Desc = { kind: 'fixed', value: opts[0] };
+      return [d, d, d];
+    }
+    const d: Desc = { kind: 'var', label: 'A', options: opts };
+    return [d, d, d];
+  }
+  if (rule.rel === 'diff') {
+    if (opts.length === 3) return opts.map((v) => ({ kind: 'fixed', value: v }) as Desc) as [Desc, Desc, Desc];
+    return ['A', 'B', 'C'].map((l) => ({ kind: 'var', label: l, options: opts }) as Desc) as [Desc, Desc, Desc];
+  }
+  if (opts.length === 1) {
+    const d: Desc = { kind: 'fixed', value: opts[0] };
+    return [d, d, d];
+  }
+  const d: Desc = { kind: 'any', options: opts };
+  return [d, d, d];
+}
+
+function SchemaTile({ color, count, shape }: { color: Desc; count: Desc; shape: Desc }) {
+  const allFixed = color.kind === 'fixed' && count.kind === 'fixed' && shape.kind === 'fixed';
+  if (allFixed) {
+    const key = `${color.value}_${count.value}_${shape.value}` as keyof typeof TILE_META_BY_KEY;
+    const meta = TILE_META_BY_KEY[key] ?? TILE_META_BY_KEY[`${color.value}_1_${shape.value}` as keyof typeof TILE_META_BY_KEY];
+    if (meta) return <MauveTileView tile={meta} size="md" />;
+  }
+  const colorHex = color.kind === 'fixed' ? COLOR_HEX[color.value] : null;
+  const bg = '#F5EFE2';
+  const band =
+    color.kind === 'fixed'
+      ? null
+      : `linear-gradient(90deg, ${color.options
+          .map((c, i, a) => `${COLOR_HEX[c]} ${(i / a.length) * 100}%, ${COLOR_HEX[c]} ${((i + 1) / a.length) * 100}%`)
+          .join(', ')})`;
+  const glyphShape = shape.kind === 'fixed' ? shape.value : null;
+  const glyphCount = count.kind === 'fixed' ? Number(count.value) : 1;
+  return (
+    <div
+      className="relative w-12 h-[64px] sm:w-[58px] sm:h-[76px] rounded-[9px] border-2 border-dashed border-[#8DB8A2] overflow-hidden flex items-center justify-center"
+      style={{ background: bg }}
+    >
+      {band && <div className="absolute top-0 left-0 right-0 h-1.5" style={{ background: band }} />}
+      {glyphShape && !['clover', 'moon', 'sun'].includes(glyphShape) ? (
+        <div className="w-full h-full p-1">
+          <MauveTileGlyph
+            color={(color.kind === 'fixed' ? color.value : 'blue') as TileColor}
+            count={glyphCount as 1 | 2 | 3}
+            shape={glyphShape as 'circle'}
+            className={`w-full h-full overflow-visible ${colorHex ? '' : 'opacity-40 grayscale'}`}
+          />
+        </div>
+      ) : glyphShape ? (
+        <MauveTileView tile={TILE_META_BY_KEY[`${glyphShape === 'clover' ? 'red' : glyphShape === 'moon' ? 'blue' : 'yellow'}_1_${glyphShape}` as keyof typeof TILE_META_BY_KEY]} size="sm" />
+      ) : (
+        <span className="text-2xl font-bold" style={{ color: colorHex ?? '#2E7A53' }}>
+          {count.kind === 'fixed' ? count.value : <span className="text-sm font-semibold">any</span>}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function relText(rule: SlotRule['props'][PropName]): string {
+  const v = rule.values.length ? ` (${rule.values.join(' or ')})` : '';
+  if (rule.rel === 'same') return `all the same${v}`;
+  if (rule.rel === 'diff') return `all different${v}`;
+  if (rule.rel === 'mixed') return `two the same, one different${v}`;
+  return rule.values.length ? `any of ${rule.values.join(' / ')}` : 'any';
+}
+
+function SlotSummary({ rule, index, uniform, numSets }: { rule: SlotRule; index: number; uniform: boolean; numSets: number }) {
+  const size = slotSize(rule);
+  // A Pure Triple is 3 identical tiles: show every property as "same".
+  const pureOnly = rule.kinds.length === 1 && rule.kinds[0] === 'pure_triple';
+  const asSame = (r: SlotRule['props'][PropName]) => (pureOnly ? { ...r, rel: 'same' as RelMode } : r);
+  const d = {
+    color: describeProp(asSame(rule.props.color), 'color'),
+    count: describeProp(asSame(rule.props.count), 'count'),
+    shape: describeProp(asSame(rule.props.shape), 'shape'),
+  };
+  const onlySpecial = rule.specials === 'only';
+  return (
+    <div className="rounded-xl bg-[#0C2A1D] border border-white/10 p-2 space-y-1.5">
+      <div className="text-[10px] uppercase tracking-wide text-[#C48A3F] font-semibold">
+        {uniform
+          ? numSets > 1
+            ? `Applies to each of the ${numSets} groups (${size} ${size === 1 ? 'tile' : 'tiles'} each)`
+            : size === 3
+              ? 'The set'
+              : `The group (${size} ${size === 1 ? 'tile' : 'tiles'})`
+          : `Group ${index + 1} (${size} ${size === 1 ? 'tile' : 'tiles'})`}
+      </div>
+      <div className="flex items-center gap-1">
+        {onlySpecial ? (
+          ['clover', 'moon', 'sun']
+            .filter((s) => !pr(rule, 'shape').values.length || pr(rule, 'shape').values.includes(s))
+            .slice(0, 1)
+            .map((s) => Array.from({ length: size }, (_x, i) => i).map((i) => (
+              <MauveTileView key={`${s}${i}`} tile={TILE_META_BY_KEY[`${s === 'clover' ? 'red' : s === 'moon' ? 'blue' : 'yellow'}_1_${s}` as keyof typeof TILE_META_BY_KEY]} size="md" />
+            )))
+        ) : (
+          Array.from({ length: size }, (_x, i) => <SchemaTile key={i} color={d.color[i % 3]} count={d.count[i % 3]} shape={d.shape[i % 3]} />)
+        )}
+      </div>
+      <div className="text-[10px] text-[#BCD6C6] leading-snug">
+        {size === 3
+          ? rule.kinds.map((k) => kindOptions().find((o) => o.kind === k)?.label).join(' / ') || 'no set kinds'
+          : rule.sharedCounts && rule.sharedCounts.length
+            ? `${rule.sharedCounts.join(' or ')} of 3 properties the same`
+            : 'any tiles'}
+        {rule.sequence ? ' · in sequence' : ''}
+        {rule.specials === 'exclude' ? ' · no specials' : rule.specials === 'only' ? ' · specials only' : ''}
+        <br />
+        {PROPS.map((p) => `${PROP_LABEL[p]}: ${relText(pr(rule, p))}`).join(' · ')}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Editor
+// ---------------------------------------------------------------------------
+
+function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`px-2 py-1 rounded-md text-[11px] border transition-colors ${
+        on ? 'bg-[#C82828] text-[#F5F0E1] border-[#C48A3F] font-bold' : 'bg-[#12392A] border-white/15 hover:border-white/30'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function SlotEditor({ rule, onChange, allDiff }: { rule: SlotRule; onChange: (r: SlotRule) => void; allDiff: boolean }) {
+  const toggleKind = (k: MauveSetKind) =>
+    onChange({ ...rule, kinds: rule.kinds.includes(k) ? rule.kinds.filter((x) => x !== k) : [...rule.kinds, k] });
+  const setProp = (p: PropName, patch: Partial<SlotRule['props'][PropName]>) =>
+    onChange({ ...rule, props: { ...rule.props, [p]: { ...pr(rule, p), ...patch } } });
+  const size = slotSize(rule);
+  const toggleShared = (n: number) => {
+    const cur = rule.sharedCounts ?? [];
+    onChange({ ...rule, sharedCounts: cur.includes(n) ? cur.filter((x) => x !== n) : [...cur, n].sort() });
+  };
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-[11px] text-[#8DB8A2] w-16">Tiles</span>
+        <button type="button" onClick={() => onChange({ ...rule, size: Math.max(1, size - 1) })} className="w-6 h-6 rounded-md bg-white/10 hover:bg-white/20 inline-flex items-center justify-center" aria-label="Fewer tiles in this group">
+          <Minus className="w-3 h-3" />
+        </button>
+        <input
+          type="number"
+          min={1}
+          max={MAX_GROUP_SIZE}
+          value={size}
+          onChange={(e) => onChange({ ...rule, size: Math.max(1, Math.min(MAX_GROUP_SIZE, Math.round(Number(e.target.value) || 1))) })}
+          className="w-14 text-center bg-[#12392A] border border-white/20 rounded-md py-0.5 font-mono text-xs"
+          aria-label="Tiles in this group"
+        />
+        <button type="button" onClick={() => onChange({ ...rule, size: Math.min(MAX_GROUP_SIZE, size + 1) })} className="w-6 h-6 rounded-md bg-white/10 hover:bg-white/20 inline-flex items-center justify-center" aria-label="More tiles in this group">
+          <Plus className="w-3 h-3" />
+        </button>
+        <span className="text-[11px] text-[#5F8F77]">{size === 3 ? 'set' : size === 2 ? 'pair' : size === 1 ? 'single' : 'group'}</span>
+      </div>
+      {size === 3 ? (
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="text-[11px] text-[#8DB8A2] w-16">Set kind</span>
+          {kindOptions().map((o) => (
+            <Chip key={o.kind} on={rule.kinds.includes(o.kind)} onClick={() => toggleKind(o.kind)}>
+              {o.label}
+              {o.kind === 'set_0same' && !allDiff ? ' (optional rule)' : ''}
+            </Chip>
+          ))}
+        </div>
+      ) : (
+        size > 1 && (
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="text-[11px] text-[#8DB8A2] w-16">Same in</span>
+            {Array.from({ length: PROPS.length + 1 }, (_x, n) => n).map((n) => (
+              <Chip key={n} on={(rule.sharedCounts ?? []).includes(n)} onClick={() => toggleShared(n)}>
+                {n === PROPS.length ? (size === 2 ? '3 properties (identical pair)' : '3 properties (identical)') : `${n} ${n === 1 ? 'property' : 'properties'}`}
+              </Chip>
+            ))}
+          </div>
+        )
+      )}
+      <div className="flex flex-wrap items-center gap-1">
+        <span className="text-[11px] text-[#8DB8A2] w-16">Specials</span>
+        {(['allow', 'exclude', 'only'] as const).map((s) => (
+          <Chip key={s} on={rule.specials === s} onClick={() => onChange({ ...rule, specials: s })}>
+            {s === 'allow' ? 'Allowed' : s === 'exclude' ? 'None' : 'Only specials'}
+          </Chip>
+        ))}
+      </div>
+      {PROPS.includes('count') && (
+        <label className="flex items-center gap-1.5 text-[11px] cursor-pointer">
+          <span className="w-16 text-[#8DB8A2]">Numbers</span>
+          <input type="checkbox" checked={Boolean(rule.sequence)} onChange={(e) => onChange({ ...rule, sequence: e.target.checked })} />
+          In sequence (1-2-3)
+        </label>
+      )}
+      {PROPS.map((p) => (
+        <div key={p} className="flex flex-wrap items-center gap-1">
+          <span className="text-[11px] text-[#8DB8A2] w-16">{PROP_LABEL[p]}</span>
+          {(['any', 'same', 'diff'] as RelMode[]).map((r) => (
+            <Chip key={r} on={pr(rule, p).rel === r} onClick={() => setProp(p, { rel: r })}>
+              {r === 'any' ? 'Any' : r === 'same' ? 'All same' : 'All different'}
+            </Chip>
+          ))}
+          <span className="text-[11px] text-[#5F8F77] mx-1">values</span>
+          {(VALUE_OPTIONS[p] ?? []).map((o) => (
+            <Chip
+              key={o.value}
+              on={pr(rule, p).values.includes(o.value)}
+              onClick={() =>
+                setProp(p, {
+                  values: pr(rule, p).values.includes(o.value)
+                    ? pr(rule, p).values.filter((x) => x !== o.value)
+                    : [...pr(rule, p).values, o.value],
+                })
+              }
+            >
+              {p === 'color' ? <span className="inline-block w-2.5 h-2.5 rounded-full mr-1 align-middle border border-white/40" style={{ background: COLOR_HEX[o.value] }} /> : null}
+              {o.label}
+            </Chip>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+interface RunState {
+  status: 'idle' | 'running' | 'done' | 'error';
+  progress: number;
+  result?: ConstructorResult;
+  error?: string;
+  specJson?: string;
+}
+
+function StudyCard({
+  study,
+  deck,
+  allDiff,
+  dealSize,
+  config,
+  scoring,
+  onChange,
+  onDelete,
+}: {
+  study: ConstructorStudy;
+  deck: DeckSpec;
+  config: DeckConfig;
+  scoring: DeckScoring;
+  allDiff: boolean;
+  dealSize: number;
+  onChange: (s: ConstructorStudy) => void;
+  onDelete: () => void;
+}) {
+  const { spec } = study;
+  const [open, setOpen] = useState(true);
+  const [slotTab, setSlotTab] = useState(0);
+  const [run, setRun] = useState<RunState>({ status: 'idle', progress: 0 });
+  const workerRef = useRef<Worker | null>(null);
+  const jobRef = useRef(0);
+  const specJson = JSON.stringify({ spec, deck, allDiff, dealSize, config, scoring });
+  const estimate = useMemo(() => estimateEnumeration(spec, deck), [specJson]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const setSpec = (patch: Partial<ConstructorSpec>) => onChange({ ...study, spec: { ...spec, ...patch } });
+
+  const start = () => {
+    workerRef.current?.terminate();
+    const w = new Worker(new URL('./constructorWorker.ts', import.meta.url), { type: 'module' });
+    workerRef.current = w;
+    const jobId = ++jobRef.current;
+    setRun({ status: 'running', progress: 0, specJson });
+    w.onmessage = (e) => {
+      if (e.data.jobId !== jobId) return;
+      if (typeof e.data.progress === 'number') setRun((r) => ({ ...r, progress: e.data.progress }));
+      if (e.data.result) {
+        setRun({ status: 'done', progress: 1, result: e.data.result, specJson });
+        w.terminate();
+      }
+      if (e.data.error) {
+        setRun({ status: 'error', progress: 0, error: e.data.error, specJson });
+        w.terminate();
+      }
+    };
+    w.postMessage({ jobId, spec, deck, allDiff, dealSize, config, scoring });
+  };
+
+  useEffect(() => {
+    if (estimate <= AUTO_RUN_LIMIT) {
+      const t = setTimeout(start, 250);
+      return () => clearTimeout(t);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [specJson]);
+  useEffect(() => () => workerRef.current?.terminate(), []);
+
+  const stale = run.specJson !== specJson;
+  const res = run.result;
+  const kind: StudyKind = study.kind ?? 'hand';
+  const m = spec.uniform ? spec.numSets : Math.min(spec.numSets, spec.slots.length);
+  const fo = res ? formatOdds(res.p) : null;
+  const slots = spec.uniform ? [spec.slots[0]] : spec.slots.slice(0, m);
+  const totalTiles = specTileCount(spec);
+
+  // How many Pure Triples the group rules already force (always) or allow (maybe).
+  const groupRules = spec.uniform ? Array.from({ length: m }, () => spec.slots[0]) : spec.slots.slice(0, m);
+  let pureAlways = 0;
+  let pureMaybe = 0;
+  for (const r of groupRules) {
+    if (slotSize(r) !== 3) continue;
+    const onlyPure = r.kinds.length === 1 && r.kinds[0] === 'pure_triple';
+    if (onlyPure) pureAlways++;
+    else if (r.kinds.includes('pure_triple')) pureMaybe++;
+  }
+  const pureFixed = pureAlways === pureMaybe + pureAlways;
+  const pureImplied = pureAlways;
+  // A stale min/max from before the group rules fixed the count would make the result empty: reset it.
+  useEffect(() => {
+    if (pureFixed && (spec.hand.pureMin !== 0 || spec.hand.pureMax < 6)) {
+      onChange({ ...study, spec: { ...spec, hand: { ...spec.hand, pureMin: 0, pureMax: 6 } } });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pureFixed, spec.hand.pureMin, spec.hand.pureMax]);
+
+  // One rule per group is needed as soon as groups differ in size.
+  const asPerGroup = (sp: ConstructorSpec): ConstructorSpec => {
+    if (!sp.uniform) return { ...sp, slots: sp.slots.slice(0, sp.numSets) };
+    return { ...sp, uniform: false, slots: Array.from({ length: sp.numSets }, () => JSON.parse(JSON.stringify(sp.slots[0]))) };
+  };
+  const growHand = () => {
+    if (kind === 'set') {
+      const sz = Math.min(MAX_GROUP_SIZE, slotSize(spec.slots[0]) + 1);
+      setSpec({ slots: [{ ...spec.slots[0], size: sz }, ...spec.slots.slice(1)] });
+      return;
+    }
+    const sp = asPerGroup(spec);
+    const slotsN = [...sp.slots];
+    const last = slotsN[slotsN.length - 1];
+    if (slotSize(last) < 3) slotsN[slotsN.length - 1] = { ...last, size: slotSize(last) + 1 };
+    else if (slotsN.length < 8) slotsN.push(defaultSlot(1));
+    else return;
+    onChange({ ...study, spec: { ...sp, slots: slotsN, numSets: slotsN.length } });
+  };
+  const shrinkHand = () => {
+    if (kind === 'set') {
+      const sz = Math.max(1, slotSize(spec.slots[0]) - 1);
+      setSpec({ slots: [{ ...spec.slots[0], size: sz }, ...spec.slots.slice(1)] });
+      return;
+    }
+    const sp = asPerGroup(spec);
+    const slotsN = [...sp.slots];
+    const last = slotsN[slotsN.length - 1];
+    if (slotSize(last) > 1) slotsN[slotsN.length - 1] = { ...last, size: slotSize(last) - 1 };
+    else if (slotsN.length > 1) slotsN.pop();
+    else return;
+    onChange({ ...study, spec: { ...sp, slots: slotsN, numSets: slotsN.length } });
+  };
+  const groupSizesText = slots.map((r) => slotSize(r)).join(' + ');
+
+  const updateSlot = (i: number, r: SlotRule) => {
+    const next = [...spec.slots];
+    next[i] = r;
+    setSpec({ slots: next });
+  };
+
+  return (
+    <div className="rounded-xl bg-[#0C2A1D] border border-white/10">
+      <div className="flex flex-wrap items-center gap-2 p-2.5 border-b border-white/10">
+        <button type="button" onClick={() => setOpen((o) => !o)} className="p-1 rounded hover:bg-white/10" aria-label="Toggle editor">
+          <ChevronDown className={`w-4 h-4 transition-transform ${open ? '' : '-rotate-90'}`} />
+        </button>
+        <input
+          value={study.name}
+          onChange={(e) => onChange({ ...study, name: e.target.value })}
+          className="bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-sm font-medium px-1 py-0.5 flex-1 min-w-[160px]"
+          aria-label="Study name"
+        />
+        {kind === 'set' && (
+          <label className="inline-flex items-center gap-1 text-[11px] text-[#D0E4D8]" title="Points (blank = game value)">
+            Points
+            <input
+              type="number"
+              step="0.5"
+              value={study.points ?? ''}
+              placeholder={String(Math.max(0, ...(spec.slots[0]?.kinds ?? []).map((k) => (scoring.setBasePoints as Record<string, number>)[k] ?? 0)))}
+              onChange={(e) => onChange({ ...study, points: e.target.value === '' ? undefined : Number(e.target.value) })}
+              className="w-16 bg-[#12392A] border border-white/15 rounded px-1.5 py-0.5 text-[11px] font-mono"
+              aria-label="Points for this set type"
+            />
+          </label>
+        )}
+        {res && !stale && fo && (
+          <span className="text-xs font-mono tabular-nums text-[#C48A3F]">
+            {fo.oneIn} <span className="text-[#8DB8A2]">({fo.pct})</span>
+          </span>
+        )}
+        <button type="button" onClick={onDelete} title="Delete" className="p-1.5 rounded-lg hover:bg-red-500/20 text-red-300">
+          <Minus className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="p-3 grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-4">
+        {open && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <span className="text-[#8DB8A2] w-16">{kind === 'set' ? 'Set size' : 'Hand size'}</span>
+              <button type="button" title="One fewer tile" onClick={shrinkHand} className="w-7 h-7 rounded-md bg-white/10 hover:bg-white/20 inline-flex items-center justify-center">
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+              <strong className="tabular-nums text-[#C48A3F] text-sm w-6 text-center">{totalTiles}</strong>
+              <button type="button" title="One more tile" onClick={growHand} className="w-7 h-7 rounded-md bg-white/10 hover:bg-white/20 inline-flex items-center justify-center">
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+              <span className="text-[#8DB8A2]">
+                tiles{kind === 'hand' ? `: groups ${groupSizesText}` : ''}
+                
+              </span>
+            </div>
+            {kind === 'hand' && (
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="text-[11px] text-[#8DB8A2] w-16">Groups</span>
+                {spec.uniform &&
+                  [1, 2, 3, 4, 5, 6].map((n) => (
+                    <Chip
+                      key={n}
+                      on={m === n}
+                      onClick={() => {
+                        const s2 = [...spec.slots];
+                        while (s2.length < n) s2.push(defaultSlot());
+                        setSpec({ numSets: n, slots: s2, hand: { ...spec.hand, pureMax: Math.max(spec.hand.pureMax, n) } });
+                      }}
+                    >
+                      {n} x {slotSize(spec.slots[0])}
+                    </Chip>
+                  ))}
+                <Chip on={spec.uniform} onClick={() => setSpec({ uniform: true, slots: [spec.slots[0], ...spec.slots.slice(1)] })}>
+                  Same for all groups
+                </Chip>
+                <Chip
+                  on={!spec.uniform}
+                  onClick={() => {
+                    const sp = asPerGroup(spec);
+                    onChange({ ...study, spec: sp });
+                  }}
+                >
+                  Per group
+                </Chip>
+              </div>
+            )}
+            {!spec.uniform && (
+              <div className="flex flex-wrap gap-1">
+                {Array.from({ length: m }, (_, i) => (
+                  <Chip key={i} on={slotTab === i} onClick={() => setSlotTab(i)}>
+                    Group {i + 1} ({slotSize(spec.slots[i])})
+                  </Chip>
+                ))}
+              </div>
+            )}
+            <div className="rounded-lg bg-[#0C2A1D] border border-white/10 p-2.5">
+              <SlotEditor
+                rule={spec.uniform ? spec.slots[0] : spec.slots[Math.min(slotTab, m - 1)]}
+                onChange={(r) => updateSlot(spec.uniform ? 0 : Math.min(slotTab, m - 1), r)}
+                allDiff={allDiff}
+              />
+            </div>
+            {kind === 'hand' && m > 1 && (
+              <div className="rounded-lg bg-[#0C2A1D] border border-white/10 p-2.5 space-y-2">
+                <div className="text-[11px] font-semibold text-[#DCEBE2]">Whole hand</div>
+                {PROPS.map((p) => (
+                  <div key={p} className="flex flex-wrap items-center gap-1">
+                    <span className="text-[11px] text-[#8DB8A2] w-16">{PROP_LABEL[p]}</span>
+                    {HAND_MODES.map((h) => (
+                      <Chip
+                        key={h.mode}
+                        on={spec.hand.props[p] === h.mode}
+                        onClick={() => setSpec({ hand: { ...spec.hand, props: { ...spec.hand.props, [p]: h.mode } } })}
+                      >
+                        {h.label}
+                      </Chip>
+                    ))}
+                  </div>
+                ))}
+                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  {pureFixed ? (
+                    <span className="basis-full text-[#B0D0BE]">
+                      Pure Triples: exactly {pureImplied} of {m}
+                    </span>
+                  ) : (
+                    <>
+                  <label className="inline-flex items-center gap-1" title="Pure Triple = 3 identical tiles">
+                    Pure Triples: at least
+                    <select
+                      value={spec.hand.pureMin}
+                      onChange={(e) => setSpec({ hand: { ...spec.hand, pureMin: Number(e.target.value) } })}
+                      className="bg-[#12392A] border border-white/15 rounded px-1"
+                    >
+                      {Array.from({ length: m + 1 }, (_, i) => <option key={i} value={i}>{i}</option>)}
+                    </select>
+                    and at most
+                    <select
+                      value={Math.min(spec.hand.pureMax, m)}
+                      onChange={(e) => setSpec({ hand: { ...spec.hand, pureMax: Number(e.target.value) } })}
+                      className="bg-[#12392A] border border-white/15 rounded px-1"
+                    >
+                      {Array.from({ length: m + 1 }, (_, i) => <option key={i} value={i}>{i}</option>)}
+                    </select>
+                  </label>
+                  
+                    </>
+                  )}
+                  {pureAlways + pureMaybe > 0 && (
+                  <label className="inline-flex items-center gap-1" title="3 identical special tiles">
+                    Special triples: at least
+                    <select
+                      value={spec.hand.specialTriplesMin}
+                      onChange={(e) => setSpec({ hand: { ...spec.hand, specialTriplesMin: Number(e.target.value) } })}
+                      className="bg-[#12392A] border border-white/15 rounded px-1"
+                    >
+                      {[0, 1, 2, 3].map((i) => <option key={i} value={i}>{i}</option>)}
+                    </select>
+                  </label>
+                  )}
+                  <label className="inline-flex items-center gap-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={spec.hand.distinctSets}
+                      onChange={(e) => setSpec({ hand: { ...spec.hand, distinctSets: e.target.checked } })}
+                    />
+                    No repeated set
+                  </label>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className={`space-y-3 ${open ? '' : 'lg:col-span-2'}`}>
+          {!open ? (
+            <div className="rounded-xl bg-[#0A2418] border border-white/10 p-3 space-y-2">
+              {run.status === 'running' && <div className="text-xs text-[#BCD6C6]">Counting… {Math.round(run.progress * 100)}%</div>}
+              {res && !stale && res.diverseExample ? (
+                <>
+                  <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">
+                    Example
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {res.diverseExample.map((g, gi) => (
+                      <div key={gi} className="flex gap-0.5 p-1 rounded-lg bg-[#12392A] border border-white/10">
+                        {g.map((k, ti) => (
+                          <MauveTileView key={ti} tile={TILE_META_BY_KEY[k]} size="md" />
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                  {fo && (
+                    <div className="text-[11px] text-[#BCD6C6]">
+                      <strong className="text-[#C48A3F] font-mono">{fo.oneIn}</strong> <span className="font-mono">({fo.pct})</span>
+                      {kind === 'hand' && res.points ? (
+                        <>
+                          {' '}
+                          · <strong className="text-emerald-300 tabular-nums">{res.points.min === res.points.max ? res.points.min : `${res.points.min} to ${res.points.max}`}</strong> pts
+                        </>
+                      ) : null}
+                    </div>
+                  )}
+                </>
+              ) : (
+                run.status !== 'running' && (
+                  <div className="text-xs text-[#8DB8A2]">
+                    {res && !stale && res.combos === 0 ? '0' : '…'}
+                  </div>
+                )
+              )}
+            </div>
+          ) : (
+            <>
+          <div className="grid sm:grid-cols-2 gap-2">
+            {slots.map((r, i) => (
+              <SlotSummary key={i} rule={r} index={i} uniform={spec.uniform} numSets={m} />
+            ))}
+            {m > 1 && (PROPS.some((p) => spec.hand.props[p] !== 'any') || spec.hand.pureMin > 0 || spec.hand.pureMax < m || spec.hand.specialTriplesMin > 0 || spec.hand.distinctSets) ? (
+              <div className="rounded-xl bg-[#0C2A1D] border border-white/10 p-2 text-[11px] text-[#BCD6C6] space-y-0.5">
+                <div className="text-[10px] uppercase tracking-wide text-[#C48A3F] font-semibold">Whole hand</div>
+                {PROPS.filter((p) => spec.hand.props[p] !== 'any').map((p) => (
+                  <div key={p}>
+                    {PROP_LABEL[p]}: {HAND_MODES.find((h) => h.mode === spec.hand.props[p])?.label.toLowerCase()}
+                  </div>
+                ))}
+                {(spec.hand.pureMin > 0 || spec.hand.pureMax < m) && (
+                  <div>
+                    Pure Triples (3 identical tiles): at least {spec.hand.pureMin}, at most {Math.min(spec.hand.pureMax, m)}
+                  </div>
+                )}
+                {spec.hand.specialTriplesMin > 0 && <div>Special triples: at least {spec.hand.specialTriplesMin}</div>}
+                {spec.hand.distinctSets && <div>No set repeated</div>}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="rounded-xl bg-[#0C2A1D] border border-white/10 p-3 space-y-2">
+            {run.status === 'running' && (
+              <div className="space-y-1">
+                <div className="text-xs text-[#BCD6C6]">Counting every combination… {Math.round(run.progress * 100)}%</div>
+                <div className="h-1.5 rounded bg-white/10 overflow-hidden">
+                  <div className="h-full bg-[#C82828]" style={{ width: `${Math.round(run.progress * 100)}%` }} />
+                </div>
+              </div>
+            )}
+            {(run.status === 'idle' || (stale && run.status !== 'running')) && (
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[#BCD6C6]">
+                <span>
+                  {estimate.toLocaleString()} combinations
+                  {estimate > MAX_ENUMERATION ? ` (over the ${MAX_ENUMERATION.toLocaleString()} limit)` : ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={start}
+                  disabled={estimate > MAX_ENUMERATION}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#C82828] text-[#F5F0E1] font-semibold disabled:opacity-40"
+                >
+                  <Play className="w-3.5 h-3.5" /> Calculate
+                </button>
+              </div>
+            )}
+            {run.status === 'error' && <div className="text-xs text-red-300">Error: {run.error}</div>}
+            {res && !stale && fo && (
+              <div className="space-y-2">
+                <div className="text-sm">
+                  <strong className="text-[#C48A3F] font-mono">{fo.oneIn}</strong>{' '}
+                  <span className="text-[#8DB8A2] font-mono text-xs">({fo.pct})</span>
+                </div>
+                <div className="text-[11px] text-[#BCD6C6] font-mono tabular-nums">
+                  {res.combos.toLocaleString()} combos · {res.ways.toLocaleString()} / {res.total.toLocaleString()} draws
+                  {res.truncated && ' · lower bound'}
+                </div>
+                {res.expectedInDeal !== undefined && (
+                  <div className="text-[11px] text-emerald-300 font-mono tabular-nums">
+                    {dealSize}-tile deal: avg {res.expectedInDeal.toFixed(3)} per hand
+                    {res.inDealAtLeastOne && (
+                      <>
+                        {' '}
+                        · at least one: <strong>≈ {formatOdds(res.inDealAtLeastOne.p).pct}</strong> ({formatOdds(res.inDealAtLeastOne.p).oneIn}, est. ±{(res.inDealAtLeastOne.se * 100).toFixed(2)}%)
+                      </>
+                    )}
+                  </div>
+                )}
+                {kind === 'hand' && res.points && (
+                  <div className="rounded-lg bg-[#0C2A1D] border border-white/10 p-2 space-y-1">
+                    <div className="text-[11px] text-[#DCEBE2]">
+                      <span className="font-semibold">Points</span>{' '}
+                      <strong className="text-emerald-300 tabular-nums">
+                        {res.points.min === res.points.max ? res.points.min : `${res.points.min} to ${res.points.max}`}
+                      </strong>
+                      {' '}· avg <strong className="tabular-nums">{res.points.mean.toFixed(2)}</strong>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {res.points.byPoints.slice(0, 12).map((b) => (
+                        <span key={b.points} className="px-1.5 py-0.5 rounded bg-[#12392A] text-[10px] font-mono tabular-nums" title={`${b.combos.toLocaleString()} different hands, ${formatOdds(b.p).oneIn} to draw`}>
+                          {b.points} pts: {(b.share * 100).toFixed(b.share < 0.01 ? 2 : 1)}%
+                        </span>
+                      ))}
+                    </div>
+                    <div className="text-[10px] text-[#7FAA94]">
+                      Win +{scoring.baseWinPoints} · concealed +{scoring.concealed} · self-draw +{scoring.selfDraw} · locked +{scoring.lockedWin}
+                    </div>
+                  </div>
+                )}
+                {res.byKindPattern.length > 1 && (
+                  <table className="w-full text-[11px] font-mono tabular-nums">
+                    <tbody>
+                      {res.byKindPattern.slice(0, 8).map((row) => (
+                        <tr key={row.label} className="border-t border-white/5">
+                          <td className="py-0.5 pr-2 font-sans text-[#D0E4D8]">{row.label}</td>
+                          <td className="py-0.5 pr-2 text-right text-[#8DB8A2]">{row.combos.toLocaleString()}</td>
+                          <td className="py-0.5 text-right text-[#C48A3F]">{formatOdds(row.p).oneIn}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                {res.examples.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Examples</div>
+                    <div className="flex flex-wrap gap-2">
+                      {res.examples.slice(0, 6).map((ex, i) => (
+                        <div key={i} className="flex gap-1 p-1 rounded-lg bg-[#0C2A1D] border border-white/8 items-center">
+                          {ex.map((set, si) => (
+                            <div key={si} className="flex gap-0.5 pr-1 border-r last:border-r-0 border-white/10">
+                              {set.map((k, ti) => (
+                                <MauveTileView key={ti} tile={TILE_META_BY_KEY[k]} size="dict" />
+                              ))}
+                            </div>
+                          ))}
+                          {kind === 'hand' && (
+                            <span className="text-[10px] text-emerald-300 font-mono pl-1">{scoreTileGroups(ex, allDiff).total} pts</span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {res.combos === 0 && <div className="text-xs text-[#8DB8A2]">Nothing in the deck fits these rules.</div>}
+              </div>
+            )}
+          </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function JackpotCard({
+  deck,
+  scoring,
+  onScoring,
+  onAddExample,
+}: {
+  deck: DeckSpec;
+  scoring: DeckScoring;
+  onScoring: (s: DeckScoring) => void;
+  onAddExample: (keys: string[], label: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const pats = jackpotPatterns();
+  if (pats.length === 0) return null;
+  const jackpotSpecialKeys = () => jackpotSpecialIdx().map((i) => TYPES[i].key);
+  const ways = jackpotWays(deck);
+  const total = binom(deckSize(deck), 12);
+  const f = formatOdds(ratio(ways, total));
+  const specials = jackpotSpecialKeys();
+  const exampleAt = (i: number) => [...pats[i].map((ix) => TYPES[ix].key), ...specials];
+  const nEx = Math.min(6, pats.length);
+  const idxs = Array.from({ length: nEx }, (_x, i) => Math.floor((i * pats.length) / nEx));
+  const hand = (keys: string[], size: 'dict' | 'sm') => (
+    <div className="flex items-center gap-2 flex-wrap">
+      {[keys.slice(0, 3), keys.slice(3, 6), keys.slice(6, 9), keys.slice(9)].map((g, gi) => (
+        <div key={gi} className="flex gap-0.5">
+          {g.map((k, i) => (
+            <MauveTileView key={`${k}${i}`} tile={TILE_META_BY_KEY[k]} size={size} />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+  return (
+    <div className="rounded-xl bg-[#0C2A1D] border border-yellow-400/40 p-3 text-xs text-[#BCD6C6] space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" onClick={() => setOpen((o) => !o)} className="p-1 rounded hover:bg-white/10" aria-label="Collapse or expand the jackpot" aria-expanded={open}>
+          <ChevronDown className={`w-4 h-4 transition-transform ${open ? '' : '-rotate-90'}`} />
+        </button>
+        <span className="font-semibold text-yellow-200 text-sm">★ {scoring.jackpot.label}</span>
+        <span className="tabular-nums font-semibold text-emerald-300">{scoring.jackpot.points} pts</span>
+        <strong className="text-[#C48A3F] font-mono">{f.oneIn}</strong>
+        <span className="font-mono text-[#8DB8A2]">({f.pct})</span>
+        {!open && <div className="ml-auto">{hand(exampleAt(idxs[0]), 'dict')}</div>}
+      </div>
+      {open && (
+        <>
+          <div>
+            Set-free, all 3 values of 2 properties, 1 of each special tile. Fully self-drawn, {scoring.jackpot.winningTileMustBeSelfDrawn ? 'including' : 'except'} the winning one.
+          </div>
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={scoring.jackpot.winningTileMustBeSelfDrawn}
+              onChange={(e) => onScoring({ ...scoring, jackpot: { ...scoring.jackpot, winningTileMustBeSelfDrawn: e.target.checked } })}
+            />
+            Winning tile must be self-drawn
+          </label>
+          <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Examples ({pats.length.toLocaleString()} patterns)</div>
+          <div className="grid lg:grid-cols-2 gap-2">
+            {idxs.map((i) => (
+              <button
+                key={i}
+                type="button"
+                onClick={() => onAddExample(exampleAt(i), `Jackpot example ${i + 1}`)}
+                title="Add to the hand rows"
+                className="text-left rounded-lg bg-[#0F3324] hover:bg-[#14402F] p-2"
+              >
+                {hand(exampleAt(i), 'dict')}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function ConstructorPanel({
+  collapsed = false,
+  onToggleCollapsed,
+  deck,
+  allDiff,
+  dealSize,
+  mode,
+  studies,
+  onChange,
+  config,
+  scoring,
+  onScoring,
+  onAddExample,
+}: {
+  config: DeckConfig;
+  scoring: DeckScoring;
+  onScoring: (s: DeckScoring) => void;
+  onAddExample: (keys: string[], label: string) => void;
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
+  deck: DeckSpec;
+  allDiff: boolean;
+  dealSize: number;
+  mode: 'sets' | 'hands';
+  studies: ConstructorStudy[];
+  onChange: (s: ConstructorStudy[]) => void;
+}) {
+  const [presetIdx, setPresetIdx] = useState(0);
+  const kind: StudyKind = mode === 'sets' ? 'set' : 'hand';
+  const shown = studies.filter((s) => (s.kind ?? kindOfSpec(s.spec)) === kind);
+  const presets = PRESETS.map((p, i) => ({ ...p, i })).filter((p) => kindOfSpec(p.spec()) === kind);
+  const add = (name: string, spec: ConstructorSpec) =>
+    onChange([...studies, { id: makeUid('c'), name, kind: kindOfSpec(spec), spec }]);
+  const newBlank = () =>
+    onChange([
+      ...studies,
+      {
+        id: makeUid('c'),
+        name: `${kind === 'set' ? 'Set type' : 'Hand type'} ${shown.length + 1}`,
+        kind,
+        spec: {
+          numSets: kind === 'set' ? 1 : 4,
+          uniform: true,
+          slots: [{ ...defaultSlot(), kinds: allDiff ? ['pure_triple', 'set_2same', 'set_1same', 'set_0same'] : defaultSlot().kinds }],
+          hand: defaultHandRule(),
+        },
+      },
+    ]);
+
+  return (
+    <section className="rounded-2xl bg-[#0C2A1D] border border-white/10 p-3 sm:p-4 space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {onToggleCollapsed && (
+          <button type="button" onClick={onToggleCollapsed} className="p-1 rounded hover:bg-white/10" aria-label="Collapse or expand this section" aria-expanded={!collapsed} title={collapsed ? 'Expand' : 'Collapse'}>
+            <ChevronDown className={`w-4 h-4 transition-transform ${collapsed ? '-rotate-90' : ''}`} />
+          </button>
+        )}
+        <h2 className="font-semibold text-sm mr-2">3 · {mode === 'sets' ? 'Set' : 'Hand'} types</h2>
+        {!collapsed && (
+          <>
+        <button type="button" onClick={newBlank} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs bg-[#C82828] text-[#F5F0E1] font-bold">
+          <Plus className="w-3.5 h-3.5" /> New {mode === 'sets' ? 'set' : 'hand'} type
+        </button>
+        <select
+          value={presets.some((p) => p.i === presetIdx) ? presetIdx : presets[0]?.i ?? 0}
+          onChange={(e) => setPresetIdx(Number(e.target.value))}
+          className="bg-[#12392A] border border-white/15 rounded-lg px-2 py-1.5 text-xs max-w-[320px]"
+        >
+          {presets.map((p) => (
+            <option key={p.name} value={p.i}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={() => {
+            const pi = presets.some((p) => p.i === presetIdx) ? presetIdx : presets[0]?.i;
+            if (pi !== undefined) add(PRESETS[pi].name, PRESETS[pi].spec());
+          }}
+          className="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:border-white/30"
+        >
+          Add preset
+        </button>
+          </>
+        )}
+      </div>
+      {!collapsed && (
+        <>
+      {mode === 'hands' && <JackpotCard deck={deck} scoring={scoring} onScoring={onScoring} onAddExample={onAddExample} />}
+      {shown.length === 0 && <p className="text-xs text-[#8DB8A2]">No {mode === 'sets' ? 'set' : 'hand'} types</p>}
+      {shown.map((s) => (
+        <StudyCard
+          key={s.id}
+          study={s}
+          deck={deck}
+          allDiff={allDiff}
+          dealSize={dealSize}
+          config={config}
+          scoring={scoring}
+          onChange={(next) => onChange(studies.map((x) => (x.id === s.id ? next : x)))}
+          onDelete={() => onChange(studies.filter((x) => x.id !== s.id))}
+        />
+      ))}
+        </>
+      )}
+    </section>
+  );
+}

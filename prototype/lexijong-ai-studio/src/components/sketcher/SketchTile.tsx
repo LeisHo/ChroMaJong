@@ -1,0 +1,366 @@
+import { useId, type ReactNode } from 'react';
+import { MauveTileGlyph, MauveTileView, getGlyphSlots } from '../MauveTileView.tsx';
+import type { GlyphSlot } from '../MauveTileView.tsx';
+import { COLOR_HEX, type ModelTile } from '../../../shared/deckConfig.ts';
+
+const CREAM = '#FFFDF8';
+const COLOR_FILL: Record<string, string> = COLOR_HEX;
+/** White tiles get a dark face with white shapes; white specials get a dark symbol; every other color keeps the cream face. */
+const WHITE_FACE = '#26302B';
+const INK = '#1C1C1C';
+const faceOf = (color: string) => (color === 'white' ? WHITE_FACE : CREAM);
+const CLASSIC_COLORS = ['red', 'blue', 'yellow'];
+const COLOR_STROKE: Record<string, string> = { red: '#DC2626', blue: '#2563EB', yellow: '#CA8A04' };
+
+const SIZE_CLASSES: Record<string, string> = {
+  dict: 'w-6 h-[30px] rounded-[5px]',
+  xs: 'w-8 h-10 sm:w-9 sm:h-11 rounded-[6px]',
+  sm: 'w-10 h-13 sm:w-11 sm:h-14 rounded-[7px]',
+  rack: 'w-12 h-[62px] sm:w-[58px] sm:h-[76px] rounded-[9px]',
+  md: 'w-12 h-[64px] sm:w-[58px] sm:h-[76px] rounded-[9px]',
+  lg: 'w-16 h-[84px] rounded-[11px]',
+  xl: 'w-20 h-[104px] rounded-[13px]',
+};
+
+const polygon = (n: number, rot = -90, r = 1): string =>
+  Array.from({ length: n }, (_x, i) => {
+    const a = ((rot + (360 / n) * i) * Math.PI) / 180;
+    return `${(Math.cos(a) * r).toFixed(3)},${(Math.sin(a) * r).toFixed(3)}`;
+  }).join(' ');
+const starPoints = Array.from({ length: 10 }, (_x, i) => {
+  const a = ((-90 + 36 * i) * Math.PI) / 180;
+  const r = i % 2 === 0 ? 1 : 0.42;
+  return `${(Math.cos(a) * r).toFixed(3)},${(Math.sin(a) * r).toFixed(3)}`;
+}).join(' ');
+const sunPoints = Array.from({ length: 16 }, (_x, i) => {
+  const a = ((-90 + 22.5 * i) * Math.PI) / 180;
+  const r = i % 2 === 0 ? 1 : 0.53;
+  return `${(Math.cos(a) * r).toFixed(3)},${(Math.sin(a) * r).toFixed(3)}`;
+}).join(' ');
+const swirlPoints = Array.from({ length: 90 }, (_x, i) => {
+  const t = i / 89;
+  const a = t * 2.4 * Math.PI * 2;
+  const r = 0.08 + 0.92 * t;
+  return `${(Math.cos(a) * r).toFixed(3)},${(Math.sin(a) * r).toFixed(3)}`;
+}).join(' ');
+const PLUS_PATH = 'M-0.216 -0.95 H0.216 V-0.216 H0.95 V0.216 H0.216 V0.95 H-0.216 V0.216 H-0.95 V-0.216 H-0.216 Z';
+
+/** A special symbol drawn in unit space (radius about 1) as a cream silhouette. `bg` is the tile color, used for inner detail lines. */
+function SymbolUnit({ symbol, bg, ink = CREAM }: { symbol: string; bg: string; ink?: string }): ReactNode {
+  const f = { fill: ink, stroke: 'none' } as const;
+  switch (symbol) {
+    case 'clover':
+      return (
+        <g {...f}>
+          {[[0, -0.45], [0.45, 0], [0, 0.45], [-0.45, 0]].map(([x, y], i) => (
+            <circle key={i} cx={x} cy={y} r={0.4} />
+          ))}
+        </g>
+      );
+    case 'moon':
+      return <path d="M0.3 -0.95 A1 1 0 1 0 0.3 0.95 A0.78 0.78 0 1 1 0.3 -0.95 Z" {...f} />;
+    case 'sun':
+      return <polygon points={sunPoints} {...f} />;
+    case 'star':
+      return <polygon points={starPoints} {...f} />;
+    case 'heart':
+      return <path d="M0 0.9 C-0.6 0.55 -1.3 0.1 -1.3 -0.4 C-1.3 -0.85 -0.95 -0.95 -0.65 -0.95 C-0.3 -0.95 -0.08 -0.75 0 -0.55 C0.08 -0.75 0.3 -0.95 0.65 -0.95 C0.95 -0.95 1.3 -0.85 1.3 -0.4 C1.3 0.1 0.6 0.55 0 0.9 Z" {...f} />;
+    case 'swirl':
+      return <polyline points={swirlPoints} transform="scale(1.15)" fill="none" stroke={ink} strokeWidth={0.13} strokeLinecap="round" strokeLinejoin="round" />;
+    case 'plus':
+      return <path d={PLUS_PATH} {...f} />;
+    case 'cross':
+      return <path d={PLUS_PATH} transform="rotate(45)" {...f} />;
+    case 'semicircle':
+      return <path d="M-1 0.5 A1 1 0 0 1 1 0.5 Z" {...f} />;
+    case 'bolt':
+      return <polygon points="0.2,-1 -0.6,0.15 -0.1,0.15 -0.3,1 0.6,-0.25 0.08,-0.25 0.5,-1" {...f} />;
+    case 'exclaim':
+      return (
+        <g {...f}>
+          <rect x={-0.24} y={-0.95} width={0.48} height={1.3} rx={0.24} />
+          <circle cx={0} cy={0.72} r={0.264} />
+        </g>
+      );
+    case 'jewel':
+      return <polygon points="-0.55,-0.85 0.55,-0.85 1,-0.25 0,0.95 -1,-0.25" {...f} />;
+    case 'check':
+      return <polyline points="-0.9,0.05 -0.3,0.65 0.95,-0.7" fill="none" stroke={ink} strokeWidth={0.36} strokeLinecap="round" strokeLinejoin="round" />;
+    case 'dog':
+      // Simple side-profile dog: body, head with snout and ear, two legs, tail.
+      return (
+        <g {...f} transform="scale(1.2) translate(-0.08 0.05)">
+          <rect x={-0.7} y={-0.25} width={1.35} height={0.6} rx={0.28} />
+          <circle cx={0.62} cy={-0.42} r={0.34} />
+          <polygon points="0.8,-0.42 1.12,-0.3 0.82,-0.1" />
+          <polygon points="0.4,-0.7 0.58,-0.96 0.72,-0.64" />
+          <rect x={-0.55} y={0.2} width={0.24} height={0.65} rx={0.08} />
+          <rect x={0.3} y={0.2} width={0.24} height={0.65} rx={0.08} />
+          <path d="M-0.62 -0.02 L-0.96 -0.42" stroke={ink} strokeWidth={0.2} strokeLinecap="round" fill="none" />
+        </g>
+      );
+    case 'hexagon':
+      return <polygon points={polygon(6, 0)} {...f} />;
+    case 'pentagon':
+      return <polygon points={polygon(5)} {...f} />;
+    case 'octagon':
+      return <polygon points={polygon(8, -22.5)} {...f} />;
+    case 'line_h':
+      return <path d="M-1 0 H1" stroke={ink} strokeWidth={0.408} fill="none" />;
+    case 'line_v':
+      return <path d="M0 -1 V1" stroke={ink} strokeWidth={0.408} fill="none" />;
+    case 'line_d1':
+      return <path d="M-0.9 0.9 L0.9 -0.9" stroke={ink} strokeWidth={0.408} fill="none" />;
+    case 'line_d2':
+      return <path d="M-0.9 -0.9 L0.9 0.9" stroke={ink} strokeWidth={0.408} fill="none" />;
+    default:
+      return <circle r={0.8} {...f} />;
+  }
+}
+
+/** Icon only (no tile): used by pickers. */
+export function SymbolIcon({ symbol, className = 'w-7 h-7', bg = '#2563EB' }: { symbol: string; className?: string; bg?: string }) {
+  return (
+    <svg viewBox="-1.2 -1.2 2.4 2.4" className={className} aria-hidden="true">
+      <rect x={-1.2} y={-1.2} width={2.4} height={2.4} rx={0.35} fill={bg} />
+      <g transform="scale(0.78)">
+        <SymbolUnit symbol={symbol} bg={bg} ink={bg.toUpperCase() === '#FFFFFF' ? INK : CREAM} />
+      </g>
+    </svg>
+  );
+}
+
+/** Icon for a standard shape (circle, triangle, square). */
+export function ShapeIcon({ shape, className = 'w-7 h-7', color = '#2563EB' }: { shape: string; className?: string; color?: string }) {
+  return (
+    <svg viewBox="-1.2 -1.2 2.4 2.4" className={className} aria-hidden="true">
+      <rect x={-1.2} y={-1.2} width={2.4} height={2.4} rx={0.35} fill={color.toUpperCase() === '#FFFFFF' ? WHITE_FACE : CREAM} />
+      {shape === 'circle' && <circle r={0.75} fill={color} />}
+      {shape === 'triangle' && <polygon points="0,-0.85 0.8,0.55 -0.8,0.55" fill={color} />}
+      {shape === 'square' && <rect x={-0.65} y={-0.65} width={1.3} height={1.3} fill={color} />}
+    </svg>
+  );
+}
+
+interface Slot {
+  cx: number;
+  cy: number;
+  r: number;
+}
+/** Scales a whole pattern about the tile centre (24, 32). */
+const scaleSlots = (slots: Slot[], f: number): Slot[] =>
+  slots.map((s) => ({ cx: 24 + (s.cx - 24) * f, cy: 32 + (s.cy - 32) * f, r: s.r * f }));
+
+function slotsFor(n: number): Slot[] {
+  if (n === 1) return [{ cx: 24, cy: 32, r: 15 }];
+  // 2-shape patterns are 15% larger, 3-shape patterns 25% larger.
+  if (n === 2) return scaleSlots([{ cx: 24, cy: 19.5, r: 9 }, { cx: 24, cy: 44.5, r: 9 }], 1.15);
+  // 3 shapes: another 20% larger (x1.5 of the base), gaps between shapes reduced to fit.
+  if (n === 3) return [{ cx: 24, cy: 22, r: 11.7 }, { cx: 12.1, cy: 42, r: 11.7 }, { cx: 35.9, cy: 42, r: 11.7 }];
+  if (n === 4) return [{ cx: 14, cy: 21, r: 8 }, { cx: 34, cy: 21, r: 8 }, { cx: 14, cy: 43, r: 8 }, { cx: 34, cy: 43, r: 8 }];
+  if (n === 5) return [{ cx: 14, cy: 16, r: 7.4 }, { cx: 34, cy: 16, r: 7.4 }, { cx: 24, cy: 32, r: 7.4 }, { cx: 14, cy: 48, r: 7.4 }, { cx: 34, cy: 48, r: 7.4 }];
+  if (n === 6) return [14, 34].flatMap((cx) => [15, 32, 49].map((cy) => ({ cx, cy, r: 7 })));
+  const cols = 3;
+  const rows = Math.ceil(n / cols);
+  const r = Math.min(6, 24 / rows);
+  return Array.from({ length: n }, (_x, i) => ({ cx: 10 + (i % cols) * 14, cy: 32 + ((Math.floor(i / cols) - (rows - 1) / 2) * 52) / Math.max(rows, 1) , r }));
+}
+
+/** Hatch lines cover the whole shape: diagonals y = -x + c, evenly spaced in tile units whatever the shape size. */
+const HATCH_PITCH = 6;
+const HATCH_WIDTH = 3.6;
+function hatchLines(r: number): number[] {
+  const step = (HATCH_PITCH * Math.SQRT2) / r;
+  const out: number[] = [];
+  for (let c = -2.1; c <= 2.1; c += step) out.push(c);
+  return out;
+}
+
+function ShapeAt({ shape, slot, fillMode, color, hatchId }: { shape: string; slot: Slot; fillMode: string; color: string; hatchId: string }) {
+  const face = faceOf(color);
+  const stroke = COLOR_FILL[color] ?? color;
+  const fill = COLOR_FILL[color] ?? color;
+  const body = (props: Record<string, unknown>) => {
+    if (shape === 'circle') return <circle r={0.92} {...props} />;
+    if (shape === 'triangle') return <polygon points="0,-1 0.9,0.55 -0.9,0.55" {...props} />;
+    return <rect x={-0.82} y={-0.82} width={1.64} height={1.64} {...props} />;
+  };
+  // Outline: 2x thicker border (interior stays white). Border of hatched shapes keeps the normal width.
+  const sw = 2.6 / slot.r;
+  const swOutlineTile = 5.85;
+  const kIn = Math.max(0.3, 1 - swOutlineTile / 2 / (0.85 * slot.r));
+  const swOutline = swOutlineTile / (slot.r * kIn);
+  return (
+    <g transform={`translate(${slot.cx} ${slot.cy}) scale(${slot.r})`}>
+      {fillMode === 'filled' && body({ fill })}
+      {fillMode === 'outlined' && (
+        <g transform={`scale(${kIn})`}>{body({ fill: face, stroke, strokeWidth: swOutline })}</g>
+      )}
+      {fillMode === 'hatched' && (
+        <>
+          {body({ fill: face })}
+          <clipPath id={`${hatchId}${Math.round(slot.cx * 10)}${Math.round(slot.cy * 10)}`}>{body({})}</clipPath>
+          <g clipPath={`url(#${hatchId}${Math.round(slot.cx * 10)}${Math.round(slot.cy * 10)})`}>
+            {hatchLines(slot.r).map((c, i) => (
+              <path key={i} d={`M-2 ${c + 2} L2 ${c - 2}`} stroke={stroke} strokeWidth={HATCH_WIDTH / slot.r} fill="none" />
+            ))}
+          </g>
+          {body({ fill: 'none', stroke, strokeWidth: sw })}
+        </>
+      )}
+    </g>
+  );
+}
+
+const SQRT3_HALF = Math.sqrt(3) / 2;
+const OUTLINE_WIDTH = 5.85;
+const BORDER_WIDTH = 2.6;
+
+/**
+ * Outline / hatched shapes for 1-3 shapes per tile. They use the very same slots, rotations and outer
+ * sizes as the solid tiles in the game (MauveTileView), so every fill style lines up. The stroke is drawn
+ * inside the outer edge, so thicker lines never grow the shape.
+ */
+function BasicShape({ shape, slot, fillMode, color, clipId }: { shape: string; slot: GlyphSlot; fillMode: string; color: string; clipId: string }) {
+  const stroke = COLOR_FILL[color] ?? color; // exactly the solid-fill color
+  const face = faceOf(color);
+  const { cx, cy, r, angle } = slot;
+  const geom = (inset: number, props: Record<string, unknown>) => {
+    if (shape === 'circle') return <circle cx={cx} cy={cy} r={Math.max(0.5, r + 1.6 - inset)} {...props} />;
+    if (shape === 'square') {
+      const half = Math.max(0.5, r * 0.9 + 1.6 - inset);
+      return <rect x={cx - half} y={cy - half} width={half * 2} height={half * 2} {...props} />;
+    }
+    const R = Math.max(1, r + 3.2 - 2 * inset);
+    const pts = `${cx},${cy - R} ${cx - R * SQRT3_HALF},${cy + R / 2} ${cx + R * SQRT3_HALF},${cy + R / 2}`;
+    return <polygon points={pts} transform={angle ? `rotate(${angle} ${cx} ${cy})` : undefined} strokeLinejoin="miter" strokeMiterlimit={10} {...props} />;
+  };
+  if (fillMode === 'filled') return geom(0, { fill: stroke });
+  if (fillMode === 'outlined') {
+    return geom(OUTLINE_WIDTH / 2, { fill: face, stroke, strokeWidth: OUTLINE_WIDTH });
+  }
+  const step = HATCH_PITCH * Math.SQRT2;
+  const lines: number[] = [];
+  for (let c = -40; c <= 40; c += step) lines.push(c);
+  return (
+    <>
+      {geom(0, { fill: face })}
+      <clipPath id={clipId}>{geom(0, {})}</clipPath>
+      <g clipPath={`url(#${clipId})`}>
+        {lines.map((c, i) => (
+          <path key={i} d={`M${cx - 30} ${cy + c + 30} L${cx + 30} ${cy + c - 30}`} stroke={stroke} strokeWidth={HATCH_WIDTH} fill="none" />
+        ))}
+      </g>
+      {geom(BORDER_WIDTH / 2, { fill: 'none', stroke, strokeWidth: BORDER_WIDTH })}
+    </>
+  );
+}
+
+const VIEWBOX = '-1.53 -2.04 51.06 68.08';
+
+function SketchGlyph({ tile }: { tile: ModelTile }) {
+  const hatchId = useId().replace(/:/g, '');
+  const bg = COLOR_FILL[tile.color] ?? tile.color;
+  if (tile.special) {
+    return (
+      <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
+        <rect x={-24} y={-24} width={96} height={112} fill={bg} />
+        <g transform={`translate(24 32) scale(15)`}>
+          <SymbolUnit symbol={tile.special} bg={bg} ink={tile.color === 'white' ? INK : CREAM} />
+        </g>
+      </svg>
+    );
+  }
+  const faceRect = tile.color === 'white' ? <rect x={-24} y={-24} width={96} height={112} fill={WHITE_FACE} /> : null;
+  if (tile.count >= 1 && tile.count <= 3 && ['circle', 'triangle', 'square'].includes(tile.shape) && (tile.fill !== 'filled' || !CLASSIC_COLORS.includes(tile.color))) {
+    const basicSlots = getGlyphSlots(tile.count as 1 | 2 | 3, tile.shape as never);
+    return (
+      <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
+        {faceRect}
+        {basicSlots.map((sl, i) => (
+          <BasicShape key={i} shape={tile.shape} slot={sl} fillMode={tile.fill} color={tile.color} clipId={`${hatchId}c${i}`} />
+        ))}
+      </svg>
+    );
+  }
+  const slots = slotsFor(Math.max(1, tile.count));
+  if (!['circle', 'triangle', 'square'].includes(tile.shape)) {
+    // A symbol used as a regular shape: drawn solid in the tile color (fill styles do not apply).
+    const ink = COLOR_FILL[tile.color] ?? tile.color;
+    return (
+      <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
+        {faceRect}
+        {slots.map((sl, i) => (
+          <g key={i} transform={`translate(${sl.cx} ${sl.cy}) scale(${sl.r * 0.95})`}>
+            <SymbolUnit symbol={tile.shape} bg={faceOf(tile.color)} ink={ink} />
+          </g>
+        ))}
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
+      {faceRect}
+      {slots.map((s, i) => (
+        <ShapeAt key={i} shape={tile.shape} slot={s} fillMode={tile.fill} color={tile.color} hatchId={hatchId} />
+      ))}
+    </svg>
+  );
+}
+
+const CLASSIC_SPECIAL = ['clover', 'moon', 'sun'];
+const BASIC_SHAPES = ['circle', 'triangle', 'square'];
+
+export interface SketchTileProps {
+  tile: ModelTile | undefined;
+  size?: 'dict' | 'xs' | 'sm' | 'rack' | 'md' | 'lg' | 'xl';
+  selected?: boolean;
+  highlighted?: boolean;
+  title?: string;
+  onClick?: () => void;
+  className?: string;
+}
+
+/** A tile of the sketcher's active deck. Standard tiles look like the game's; the extra symbols, numbers above 3 and fill styles are drawn here. */
+export function SketchTile({ tile, size = 'md', selected = false, highlighted = false, title, onClick, className = '' }: SketchTileProps) {
+  if (!tile) return null;
+  const basic = !tile.special && BASIC_SHAPES.includes(tile.shape) && tile.count >= 1 && tile.count <= 3;
+  const classic = tile.special !== undefined && CLASSIC_SPECIAL.includes(tile.special);
+  if (CLASSIC_COLORS.includes(tile.color) && ((basic && tile.fill !== 'outlined' && tile.fill !== 'hatched') || (classic && CLASSIC_SPECIAL.includes(tile.shape)))) {
+    return (
+      <MauveTileView
+        tile={{ key: tile.key, color: tile.color as never, count: tile.count as never, shape: tile.shape as never, special: tile.special as never }}
+        size={size}
+        selected={selected}
+        highlighted={highlighted}
+        title={title ?? tile.label}
+        onClick={onClick}
+        className={className}
+      />
+    );
+  }
+  const isSpecial = Boolean(tile.special);
+  const border = isSpecial
+    ? size === 'dict' || size === 'xs' ? 'border-[2.8px] sm:border-[3.5px]' : size === 'sm' ? 'border-[3.5px] sm:border-[4.2px]' : 'border-[4.2px] sm:border-[5.6px]'
+    : size === 'dict' || size === 'xs' ? 'border-[1.5px] sm:border-2' : 'border-2 sm:border-[2.5px]';
+  const surface = selected
+    ? 'mahjong-tile-face-selected -translate-y-2 ring-2 ring-[#C48A3F] border-[#C48A3F]'
+    : `mahjong-tile-face ${isSpecial && tile.color === 'white' ? 'border-[#1C1C1C]' : 'border-[#FFFFFF]'} ${highlighted ? 'ring-2 ring-[#C48A3F]' : ''}`;
+  const Tag = onClick ? 'button' : 'div';
+  const hatchedBasic = false;
+  return (
+    <Tag
+      type={onClick ? 'button' : undefined}
+      onClick={onClick}
+      title={title ?? tile.label}
+      aria-label={tile.label}
+      className={`relative select-none overflow-hidden inline-flex items-center justify-center ${border} ${SIZE_CLASSES[size]} ${surface} ${onClick ? 'cursor-pointer hover:-translate-y-1 transition-transform duration-150' : ''} ${className}`}
+    >
+      {hatchedBasic ? (
+        <MauveTileGlyph color={tile.color as never} count={tile.count as never} form="hatch" shape={tile.shape as never} />
+      ) : (
+        <SketchGlyph tile={tile} />
+      )}
+    </Tag>
+  );
+}

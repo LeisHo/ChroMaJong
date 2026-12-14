@@ -1,0 +1,233 @@
+/**
+ * Deck configuration for the Set Sketcher (the live game keeps its own fixed 3-property deck).
+ *
+ * A deck is described by: which base properties are active (color / number / shape / fill, in key order),
+ * extra standard tile types added on top of the full product of base values, and the special tiles.
+ * `applyConfig` fills the shared registries below (TYPES, TYPE_INDEX, TILE_META, PROPS) in place, so
+ * every module that imports them always sees the active deck.
+ */
+
+export type BaseProp = 'color' | 'count' | 'shape' | 'fill';
+export const ALL_BASE_PROPS: BaseProp[] = ['color', 'count', 'shape', 'fill'];
+export const PROP_NAME: Record<string, string> = { color: 'Color', count: 'Number', shape: 'Shape', fill: 'Fill' };
+
+export const COLORS = ['red', 'blue', 'yellow'];
+/** Every color a tile can have. The first three are the deck's base colors; the others can be added as extra tiles. */
+export const ALL_COLORS = [...COLORS, 'green', 'orange', 'indigo', 'black', 'white'];
+export const COLOR_HEX: Record<string, string> = {
+  red: '#DC2626',
+  blue: '#2563EB',
+  yellow: '#EAB308',
+  green: '#00A86B', // jade
+  orange: '#F97316',
+  indigo: '#4B2DB0',
+  black: '#1C1C1C',
+  white: '#FFFFFF',
+};
+export const BASE_VALUES: Record<BaseProp, string[]> = {
+  color: COLORS,
+  count: ['1', '2', '3'],
+  shape: ['circle', 'triangle', 'square'],
+  fill: ['filled', 'outlined', 'hatched'],
+};
+export const FILL_LABEL: Record<string, string> = { filled: 'Filled', outlined: 'Outlined', hatched: 'Hatched' };
+export const MAX_NUMBER = 9;
+
+/** Canonical order of a property's values (color list, numbers ascending, base shapes first, fill list). */
+function orderValues(p: BaseProp, vals: string[]): string[] {
+  const uniq = [...new Set(vals)];
+  if (p === 'count') return uniq.sort((a, b) => Number(a) - Number(b));
+  const ref: string[] = p === 'color' ? ALL_COLORS : p === 'shape' ? [...BASE_VALUES.shape, ...SPECIAL_SYMBOLS.map((x) => x.id)] : BASE_VALUES.fill;
+  return uniq.sort((a, b) => {
+    const ia = ref.indexOf(a);
+    const ib = ref.indexOf(b);
+    return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
+  });
+}
+/** Values of property `p` in a deck. */
+export function valuesOf(cfg: DeckConfig, p: BaseProp): string[] {
+  const v = cfg.values?.[p];
+  return v && v.length > 0 ? orderValues(p, v) : [...BASE_VALUES[p]];
+}
+
+/** Special symbols. The first three are the game's own specials; the rest have no rules until you give them some. */
+export const SPECIAL_SYMBOLS: Array<{ id: string; label: string; classic: boolean }> = [
+  { id: 'clover', label: '4-Leaf Clover', classic: true },
+  { id: 'moon', label: 'Moon', classic: true },
+  { id: 'sun', label: 'Sun', classic: true },
+  { id: 'star', label: 'Star', classic: false },
+  { id: 'heart', label: 'Heart', classic: false },
+  { id: 'swirl', label: 'Swirl', classic: false },
+  { id: 'plus', label: 'Plus', classic: false },
+  { id: 'cross', label: 'Cross', classic: false },
+  { id: 'semicircle', label: 'Semicircle', classic: false },
+  { id: 'bolt', label: 'Lightning bolt', classic: false },
+  { id: 'exclaim', label: 'Exclamation mark', classic: false },
+  { id: 'jewel', label: 'Diamond (jewel)', classic: false },
+  { id: 'check', label: 'Checkmark', classic: false },
+  { id: 'dog', label: 'Dog', classic: false },
+  { id: 'hexagon', label: 'Hexagon', classic: false },
+  { id: 'pentagon', label: 'Pentagon', classic: false },
+  { id: 'octagon', label: 'Octagon', classic: false },
+  { id: 'line_h', label: 'Line, left to right', classic: false },
+  { id: 'line_v', label: 'Line, top to bottom', classic: false },
+  { id: 'line_d1', label: 'Line, bottom-left to top-right', classic: false },
+  { id: 'line_d2', label: 'Line, top-left to bottom-right', classic: false },
+];
+export const SYMBOL_LABEL: Record<string, string> = Object.fromEntries(SPECIAL_SYMBOLS.map((s) => [s.id, s.label]));
+export const CLASSIC_SPECIALS = ['clover', 'moon', 'sun'];
+
+export interface SpecialDef {
+  symbol: string;
+  color: string;
+  /** Can three identical copies form a Pure Triple (like the Clover, Moon and Sun)? */
+  triple: boolean;
+}
+export interface ExtraTile {
+  /** Value of every active property, e.g. { color: 'red', count: '4', shape: 'circle' }. */
+  values: Record<string, string>;
+}
+export interface DeckConfig {
+  /** Active properties, in tile-key order. */
+  props: string[];
+  /** Values of each property in the deck (default: BASE_VALUES). Every combination of values is in the deck. */
+  values?: Partial<Record<BaseProp, string[]>>;
+  /** Single extra tiles (older decks; the panel now adds whole values instead). */
+  extra: ExtraTile[];
+  specials: SpecialDef[];
+}
+
+export const DEFAULT_CONFIG: DeckConfig = {
+  props: ['color', 'count', 'shape'],
+  extra: [],
+  specials: [
+    { symbol: 'clover', color: 'red', triple: true },
+    { symbol: 'moon', color: 'blue', triple: true },
+    { symbol: 'sun', color: 'yellow', triple: true },
+  ],
+};
+
+export interface ModelTile {
+  key: string;
+  /** Value of each property (active ones; specials carry all four). */
+  props: Record<string, string>;
+  color: string;
+  count: number;
+  shape: string;
+  fill: string;
+  /** Symbol id when this is a special tile. */
+  special?: string;
+  /** Specials only: can form Pure Triples. */
+  triple: boolean;
+  label: string;
+  shortCode: string;
+}
+
+export const TYPES: ModelTile[] = [];
+export const TYPE_INDEX: Record<string, number> = {};
+export const TILE_META: Record<string, ModelTile> = {};
+export const PROPS: string[] = [];
+export let ACTIVE_CONFIG: DeckConfig = DEFAULT_CONFIG;
+
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+
+function stdKey(cfg: DeckConfig, vals: Record<string, string>): string {
+  return cfg.props.map((p) => vals[p] ?? '').join('_');
+}
+function specialKey(cfg: DeckConfig, vals: Record<string, string>): string {
+  let k = stdKey(cfg, vals);
+  if (!cfg.props.includes('color')) k += `_${vals.color}`;
+  if (!cfg.props.includes('shape')) k += `_${vals.shape}`;
+  return k;
+}
+
+export function buildTypes(cfg: DeckConfig): ModelTile[] {
+  const out: ModelTile[] = [];
+  const seen = new Set<string>();
+  const add = (vals: Record<string, string>, special?: SpecialDef) => {
+    const key = special ? specialKey(cfg, vals) : stdKey(cfg, vals);
+    if (seen.has(key)) return;
+    seen.add(key);
+    const countN = Number(vals.count ?? 1);
+    const fill = vals.fill ?? 'filled';
+    const shape = vals.shape ?? 'circle';
+    const color = vals.color ?? 'red';
+    let label: string;
+    if (special) label = `${cap(color)} ${SYMBOL_LABEL[special.symbol] ?? special.symbol}`;
+    else {
+      const parts: string[] = [];
+      if (cfg.props.includes('fill')) parts.push(FILL_LABEL[fill] ?? fill);
+      if (cfg.props.includes('count')) parts.push(String(countN));
+      if (cfg.props.includes('color')) parts.push(cap(color));
+      if (cfg.props.includes('shape')) parts.push((SYMBOL_LABEL[shape] ?? cap(shape)) + (cfg.props.includes('count') && countN > 1 ? 's' : ''));
+      label = parts.join(' ');
+    }
+    out.push({
+      key,
+      props: vals,
+      color,
+      count: countN,
+      shape,
+      fill,
+      special: special?.symbol,
+      triple: special ? special.triple : true,
+      label,
+      shortCode: special ? `${color[0].toUpperCase()}${special.symbol.slice(0, 3).toUpperCase()}` : `${countN}${color[0].toUpperCase()}${shape[0].toUpperCase()}`,
+    });
+  };
+  // full product of the base values of the active properties (in key order, first property slowest)
+  const rec = (i: number, cur: Record<string, string>) => {
+    if (i === cfg.props.length) {
+      add({ ...cur });
+      return;
+    }
+    const p = cfg.props[i] as BaseProp;
+    for (const v of valuesOf(cfg, p)) rec(i + 1, { ...cur, [p]: v });
+  };
+  rec(0, {});
+  for (const e of cfg.extra) {
+    const vals: Record<string, string> = {};
+    let ok = true;
+    for (const p of cfg.props) {
+      if (e.values[p] === undefined) ok = false;
+      vals[p] = e.values[p];
+    }
+    if (ok) add(vals);
+  }
+  for (const s of cfg.specials) {
+    add({ color: s.color, count: '1', shape: s.symbol, fill: 'outlined' }, s);
+  }
+  return out;
+}
+
+/** Values of each property in the active deck, for rule pickers. */
+export const VALUE_OPTIONS: Record<string, Array<{ value: string; label: string }>> = {};
+
+export function applyConfig(cfg: DeckConfig): void {
+  ACTIVE_CONFIG = cfg;
+  const list = buildTypes(cfg);
+  TYPES.length = 0;
+  TYPES.push(...list);
+  for (const k of Object.keys(TYPE_INDEX)) delete TYPE_INDEX[k];
+  for (const k of Object.keys(TILE_META)) delete TILE_META[k];
+  list.forEach((t, i) => {
+    TYPE_INDEX[t.key] = i;
+    TILE_META[t.key] = t;
+  });
+  PROPS.length = 0;
+  PROPS.push(...cfg.props);
+  for (const k of Object.keys(VALUE_OPTIONS)) delete VALUE_OPTIONS[k];
+  for (const p of cfg.props) {
+    const have = new Set<string>(valuesOf(cfg, p as BaseProp));
+    for (const t of list) if (!t.special || p === 'color') have.add(t.props[p] ?? '');
+    have.delete('');
+    const vals = orderValues(p as BaseProp, [...have].filter((v) => !(p === 'shape' && cfg.specials.some((x) => x.symbol === v) && !valuesOf(cfg, 'shape').includes(v))));
+    VALUE_OPTIONS[p] = vals.map((v) => ({ value: v, label: p === 'fill' ? FILL_LABEL[v] ?? v : p === 'shape' ? SYMBOL_LABEL[v] ?? cap(v) : cap(v) }));
+    if (p === 'shape') for (const s of cfg.specials) if (!VALUE_OPTIONS[p].some((o) => o.value === s.symbol)) VALUE_OPTIONS[p].push({ value: s.symbol, label: SYMBOL_LABEL[s.symbol] ?? s.symbol });
+  }
+}
+applyConfig(DEFAULT_CONFIG);
+
+export function configSignature(cfg: DeckConfig): string {
+  return JSON.stringify(cfg);
+}

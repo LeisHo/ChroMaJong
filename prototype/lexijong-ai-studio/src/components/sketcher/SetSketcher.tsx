@@ -1,0 +1,1796 @@
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ChevronDown,
+  Copy as CopyIcon,
+  Download,
+  FolderOpen,
+  GripVertical,
+  LayoutGrid,
+  Minus,
+  Play,
+  Plus,
+  Save,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { TILE_META as TILE_META_BY_KEY, TYPES as ALL_MAUVE_TILE_TYPES, PROP_NAME, VALUE_OPTIONS, DEFAULT_CONFIG, type DeckConfig } from '../../../shared/deckConfig.ts';
+import { normalizeScoring, defaultScoring, type DeckScoring } from '../../../shared/deckScoring.ts';
+import {
+  PROPS,
+  defaultSlot,
+  activateDeck,
+  activeScoring,
+  classifyTriple,
+  DEFAULT_DECK,
+  copiesOf,
+  countVector,
+  defaultCopiesOf,
+  deckSize,
+  scoreTileGroups,
+  type HandPoints,
+  formatOdds,
+  oddsContainedInDeal,
+  oddsExactDraw,
+  TYPE_INDEX,
+  type DeckSpec,
+  type PropName,
+} from '../../../shared/mauveProbability.ts';
+import type { MauveSetKind, TileTypeKey } from '../../../shared/mauveTypes.ts';
+import type { CustomSetRule } from '../../../shared/deckScoring.ts';
+import { SketchTile as MauveTileView } from './SketchTile.tsx';
+import { ConstructorPanel } from './ConstructorPanel.tsx';
+import { AddTilesPanel } from './AddTilesPanel.tsx';
+import { RulesPanel } from './RulesPanel.tsx';
+import { PlayTest } from './PlayTest.tsx';
+import { clearExploreCache, exploreHand, isJackpotKeys } from './handExplorer.ts';
+import { analyzeChange, migrateWorkspace, normalizeSpec, scoringWithProps } from './deckMigrate.ts';
+import {
+  downloadJson,
+  loadStudies,
+  loadVariantStore,
+  makeUid,
+  parseImport,
+  saveStudies,
+  saveVariantStore,
+  type ConstructorStudy,
+  type DeckVariant,
+  type PlacedTile,
+  type SavedStudy,
+  type StudyKind,
+  type StudyRow,
+  type Workspace,
+} from './sketcherStore.ts';
+
+const CELL_W = 50;
+const CELL_H = 66;
+const GAP = 4;
+const ROW_H = 74;
+/** Feature 1 grid: every tile sits in a cell; drops snap to the nearest cell. */
+const PITCH_X = CELL_W + GAP;
+const PITCH_Y = CELL_H + 10;
+
+function cellOf(t: { x: number; y: number }): { col: number; row: number } {
+  return { col: Math.max(0, Math.round((t.x - 4) / PITCH_X)), row: Math.max(0, Math.round((t.y - 4) / PITCH_Y)) };
+}
+function atCell(col: number, row: number): { x: number; y: number } {
+  return { x: 4 + col * PITCH_X, y: 4 + row * PITCH_Y };
+}
+/** Feature 1 spacing: tiles sit in rows; a small fixed gap (steps of GAP_STEP, at most MAX_GAP) can sit before any tile. */
+const GAP_STEP = 4;
+const MAX_GAP = 20;
+const clampGap = (g: number) => (g < 6 ? 0 : Math.max(0, Math.min(MAX_GAP, Math.round(g / GAP_STEP) * GAP_STEP)));
+
+/** Gaps of a row's tiles (sorted by x): the space before each tile beyond the natural packed position. */
+function rowGaps(list: PlacedTile[]): number[] {
+  const gaps: number[] = [];
+  let natural = 4;
+  for (const t of list) {
+    const g = clampGap(t.x - natural);
+    gaps.push(g);
+    natural = natural + g + PITCH_X;
+  }
+  return gaps;
+}
+function assembleRow(list: PlacedTile[], gaps: number[], y: number): PlacedTile[] {
+  let x = 4;
+  return list.map((t, i) => {
+    x += gaps[i];
+    const out = { ...t, x, y };
+    x += PITCH_X;
+    return out;
+  });
+}
+/** Close empty rows and large gaps: rows become consecutive, gaps small. */
+function packDisplay(tiles: PlacedTile[]): PlacedTile[] {
+  const byRow = new Map<number, PlacedTile[]>();
+  for (const t of tiles) {
+    const r = cellOf(t).row;
+    if (!byRow.has(r)) byRow.set(r, []);
+    byRow.get(r)!.push(t);
+  }
+  const out: PlacedTile[] = [];
+  [...byRow.keys()]
+    .sort((a, b) => a - b)
+    .forEach((r, ri) => {
+      const list = byRow.get(r)!.sort((a, b) => a.x - b.x);
+      out.push(...assembleRow(list, rowGaps(list), 4 + ri * PITCH_Y));
+    });
+  return out;
+}
+/** Drop a tile at (lx, ly): it joins the nearest row at the place its centre falls; a small drag past its natural spot adds a gap, dragging back removes it. */
+function dropIntoDisplay(prev: PlacedTile[], uid: string, lx: number, ly: number): PlacedTile[] {
+  const moved = prev.find((t) => t.uid === uid);
+  if (!moved) return prev;
+  const r = Math.max(0, Math.round((ly - 4) / PITCH_Y));
+  // Take the tile out of its row first, keeping the gaps its neighbours had.
+  const srcRow = cellOf(moved).row;
+  const srcList = prev.filter((t) => cellOf(t).row === srcRow).sort((a, b) => a.x - b.x);
+  const srcGaps = rowGaps(srcList);
+  const keep = srcList.map((t, k) => k).filter((k) => srcList[k].uid !== uid);
+  const srcPlaced = assembleRow(keep.map((k) => srcList[k]), keep.map((k) => srcGaps[k]), 4 + srcRow * PITCH_Y);
+  const others = [...prev.filter((t) => cellOf(t).row !== srcRow), ...srcPlaced];
+  const row = others.filter((t) => cellOf(t).row === r).sort((a, b) => a.x - b.x);
+  const gaps = rowGaps(row);
+  const packed = assembleRow(row, gaps, 4 + r * PITCH_Y);
+  const centre = lx + CELL_W / 2;
+  let i = 0;
+  // Decide the place by where the neighbours were on screen when the drag started.
+  const origX = prev.filter((t) => t.uid !== uid && cellOf(t).row === r).map((t) => t.x).sort((a, b) => a - b);
+  while (i < packed.length && origX[i] + CELL_W / 2 < centre) i++;
+  const natural = i === 0 ? 4 : packed[i - 1].x + PITCH_X;
+  const g = i === 0 ? 0 : clampGap(lx - natural);
+  const list = [...row.slice(0, i), moved, ...row.slice(i)];
+  const newGaps = [...gaps.slice(0, i), g, ...gaps.slice(i)];
+  const placed = assembleRow(list, newGaps, 4 + r * PITCH_Y);
+  const rest = others.filter((t) => cellOf(t).row !== r);
+  return packDisplay([...rest, ...placed]);
+}
+
+const PROP_LABEL = PROP_NAME;
+
+function rankOf(key: TileTypeKey, p: PropName): number {
+  const t = TILE_META_BY_KEY[key];
+  const vals = (VALUE_OPTIONS[p] ?? []).map((o) => o.value);
+  const i = vals.indexOf(t?.props[p] ?? '');
+  return i < 0 ? 999 : i;
+}
+
+/** Sort rank for the tile display: all special tiles share one "special" shape category. */
+function sortRank(key: TileTypeKey, p: PropName): number {
+  return p === 'shape' && TILE_META_BY_KEY[key]?.special ? 1000 : rankOf(key, p);
+}
+
+function layoutDisplay(
+  showDuplicates: boolean,
+  order: PropName[],
+  width: number,
+  deck: DeckSpec
+): PlacedTile[] {
+  const keys: TileTypeKey[] = [];
+  for (const m of ALL_MAUVE_TILE_TYPES) {
+    const n = showDuplicates ? Math.max(1, copiesOf(TYPE_INDEX[m.key], deck)) : 1;
+    for (let i = 0; i < n; i++) keys.push(m.key);
+  }
+  keys.sort((a, b) => {
+    // Special tiles always come last, in their own block.
+    const sa = TILE_META_BY_KEY[a]?.special ? 1 : 0;
+    const sb = TILE_META_BY_KEY[b]?.special ? 1 : 0;
+    if (sa !== sb) return sa - sb;
+    for (const p of order) {
+      const d = sortRank(a, p) - sortRank(b, p);
+      if (d) return d;
+    }
+    return 0;
+  });
+  const perLine = Math.max(3, Math.floor((width - 8) / (CELL_W + GAP)));
+  const out: PlacedTile[] = [];
+  let x = 0;
+  let r = 0;
+  let prevGroup: number | null = null;
+  for (const key of keys) {
+    const g = TILE_META_BY_KEY[key]?.special ? 10000 : sortRank(key, order[0]);
+    if (prevGroup !== null && g !== prevGroup) {
+      x = 0;
+      r++;
+    } else if (x >= perLine) {
+      x = 0;
+      r++;
+    }
+    out.push({ uid: makeUid('d'), key, ...atCell(x, r) });
+    x++;
+    prevGroup = g;
+  }
+  return out;
+}
+
+/** Row spacing (features 2 and 3): tiles are packed from x = 0; a small gap (steps of 4, up to 24) can sit before a tile. A gap of 12 or more splits a hand into groups. */
+const ROW_PITCH = CELL_W + GAP;
+const ROW_MAX_GAP = 24;
+const rowGap = (g: number) => (g < 6 ? 0 : Math.max(0, Math.min(ROW_MAX_GAP, Math.round(g / GAP_STEP) * GAP_STEP)));
+function rowGapsOf(sorted: StudyRow['tiles']): number[] {
+  const gaps: number[] = [];
+  let natural = 0;
+  for (const t of sorted) {
+    const g = rowGap(t.x - natural);
+    gaps.push(g);
+    natural += g + ROW_PITCH;
+  }
+  return gaps;
+}
+function assembleTiles(list: StudyRow['tiles'], gaps: number[]): StudyRow['tiles'] {
+  let x = 0;
+  return list.map((t, i) => {
+    x += gaps[i];
+    const out = { ...t, x };
+    x += ROW_PITCH;
+    return out;
+  });
+}
+/** Snap a row: sorted by x, no overlaps, no gap bigger than a small spacer. */
+function resolveRow(tiles: StudyRow['tiles']): StudyRow['tiles'] {
+  const sorted = [...tiles].sort((a, b) => a.x - b.x);
+  return assembleTiles(sorted, rowGapsOf(sorted));
+}
+/** Take a tile out; the tiles after it close up (a group split before it is kept). */
+function removeRowTile(tiles: StudyRow['tiles'], uid: string): StudyRow['tiles'] {
+  const sorted = [...tiles].sort((a, b) => a.x - b.x);
+  const gaps = rowGapsOf(sorted);
+  const k = sorted.findIndex((t) => t.uid === uid);
+  if (k < 0) return resolveRow(tiles);
+  if (k + 1 < sorted.length) gaps[k + 1] = k === 0 ? 0 : Math.max(gaps[k + 1], gaps[k]);
+  sorted.splice(k, 1);
+  gaps.splice(k, 1);
+  return assembleTiles(sorted, gaps);
+}
+/** Put a tile into a row: by where its centre falls (against the neighbours' places when the drag began); a small offset past its natural spot becomes a gap. */
+function insertRowTile(tiles: StudyRow['tiles'], nt: { uid: string; key: TileTypeKey }, lx?: number, origXs?: number[]): StudyRow['tiles'] {
+  const sorted = [...tiles].sort((a, b) => a.x - b.x);
+  const gaps = rowGapsOf(sorted);
+  let i = sorted.length;
+  let g = 0;
+  if (lx !== undefined) {
+    const packed = assembleTiles(sorted, gaps);
+    const xs = origXs ? [...origXs].sort((a, b) => a - b) : sorted.map((t) => t.x);
+    const centre = lx + CELL_W / 2;
+    i = 0;
+    while (i < sorted.length && (xs[i] ?? packed[i].x) + CELL_W / 2 < centre) i++;
+    const natural = i === 0 ? 0 : packed[i - 1].x + ROW_PITCH;
+    g = i === 0 ? 0 : rowGap(lx - natural);
+  }
+  const list = [...sorted.slice(0, i), { ...nt, x: 0 }, ...sorted.slice(i)];
+  return assembleTiles(list, [...gaps.slice(0, i), g, ...gaps.slice(i)]);
+}
+
+function packRow(tiles: StudyRow['tiles']): StudyRow['tiles'] {
+  return [...tiles].sort((a, b) => a.x - b.x).map((t, i) => ({ ...t, x: i * (CELL_W + GAP) }));
+}
+
+/** Two tiles further apart than this (in row pixels) belong to different groups. */
+const GROUP_SPLIT_PX = CELL_W + GAP + 12;
+const GROUP_GAP_EXTRA = 24;
+
+type RowTile = StudyRow['tiles'][number];
+
+/** Groups of a row: one group for a set row, otherwise split wherever the user left a gap. */
+function splitGroups(tiles: RowTile[], oneGroup: boolean): RowTile[][] {
+  const sorted = [...tiles].sort((a, b) => a.x - b.x);
+  if (oneGroup) return sorted.length ? [sorted] : [];
+  const groups: RowTile[][] = [];
+  let cur: RowTile[] = [];
+  sorted.forEach((t, i) => {
+    if (i > 0 && t.x - sorted[i - 1].x >= GROUP_SPLIT_PX) {
+      groups.push(cur);
+      cur = [];
+    }
+    cur.push(t);
+  });
+  if (cur.length) groups.push(cur);
+  return groups;
+}
+
+/** Lay the tiles out in groups of the given sizes (a gap between groups); leftover tiles join the last group. */
+function layoutBySizes(tiles: RowTile[], sizes: number[]): RowTile[] {
+  const sorted = [...tiles].sort((a, b) => a.x - b.x);
+  const out: RowTile[] = [];
+  let x = 0;
+  let i = 0;
+  const list = sizes.filter((n) => n > 0);
+  for (let g = 0; g < list.length && i < sorted.length; g++) {
+    for (let k = 0; k < list[g] && i < sorted.length; k++, i++) {
+      out.push({ ...sorted[i], x });
+      x += CELL_W + GAP;
+    }
+    x += GROUP_GAP_EXTRA;
+  }
+  while (i < sorted.length) {
+    out.push({ ...sorted[i], x });
+    x += CELL_W + GAP;
+    i++;
+  }
+  return out;
+}
+
+function defaultSizes(n: number, size = 3): number[] {
+  const out: number[] = [];
+  let left = n;
+  while (left > 0) {
+    out.push(Math.min(size, left));
+    left -= size;
+  }
+  return out;
+}
+
+function propSame(keys: TileTypeKey[], p: PropName): boolean {
+  const vals = keys.map((k) => rankOf(k, p));
+  return vals.every((x) => x === vals[0]);
+}
+
+/** A set row with typed points becomes a custom scoring rule: every group with the same pattern scores those points. */
+function ruleFromRow(row: StudyRow): CustomSetRule | null {
+  if (row.kind !== 'set' || row.points === undefined || row.tiles.length !== 3) return null;
+  const metas = [...row.tiles].sort((a, b) => a.x - b.x).map((t) => TILE_META_BY_KEY[t.key]);
+  if (metas.some((m) => !m)) return null;
+  const slot = defaultSlot(3);
+  slot.kinds = ['pure_triple', ...PROPS.map((_p, i) => `set_${i}same`)] as MauveSetKind[];
+  const allSpecial = metas.every((m) => m.special);
+  const anySpecial = metas.some((m) => m.special);
+  slot.specials = allSpecial ? 'only' : anySpecial ? 'allow' : 'exclude';
+  let mixed = false;
+  for (const p of PROPS) {
+    const vals = metas.map((m) => m.props[p]);
+    const n = new Set(vals).size;
+    const rel = n === 1 ? 'same' : n === 3 ? 'diff' : 'mixed';
+    if (rel === 'mixed') mixed = true;
+    slot.props[p] = { rel, values: allSpecial ? [...new Set(vals)] : [] };
+  }
+  if (PROPS.includes('count') && !anySpecial) {
+    const ns = metas.map((m) => Number(m.props.count)).sort((a, b) => a - b);
+    slot.sequence = ns[1] === ns[0] + 1 && ns[2] === ns[1] + 1;
+  }
+  return { id: `row:${row.id}`, name: row.name || 'Set', points: row.points, slot, makesSet: mixed || (anySpecial && !allSpecial), rowId: row.id };
+}
+
+interface GroupInfo {
+  size: number;
+  label: string;
+  tone: 'set' | 'bad' | 'info';
+}
+
+function describeGroup(keys: TileTypeKey[], allDiff: boolean): GroupInfo {
+  const n = keys.length;
+  if (n === 1) return { size: 1, label: 'Single tile', tone: 'info' };
+  const shared = PROPS.filter((p) => propSame(keys, p));
+  if (n === 3) {
+    const rule = classifyTriple(keys, allDiff);
+    if (!rule) return { size: 3, label: '', tone: 'info' };
+    // Name the matching properties: "1-match: color", "2-match: color, shape".
+    const m = /^set_(\d+)same$/.exec(rule.kind);
+    const names = shared.map((p) => PROP_LABEL[p].toLowerCase()).join(', ');
+    return { size: 3, label: m && Number(m[1]) > 0 && names ? `${m[1]}-match: ${names}` : rule.label, tone: 'set' };
+  }
+  const sharedText = shared.length ? `shares ${shared.map((p) => PROP_LABEL[p].toLowerCase()).join(' + ')}` : 'shares nothing';
+  if (n === 2) {
+    return { size: 2, label: shared.length === PROPS.length ? 'Identical pair' : `Pair, ${sharedText}`, tone: 'info' };
+  }
+  return { size: n, label: `${n} tiles, ${sharedText}`, tone: 'info' };
+}
+
+interface RowAnalysis {
+  over: string[];
+  exact: ReturnType<typeof oddsExactDraw> | null;
+  contained: ReturnType<typeof oddsContainedInDeal> | null;
+  groups: Array<GroupInfo & { keys: TileTypeKey[] }>;
+  points: HandPoints | null;
+  complete: string | null;
+}
+
+function completeHandText(keys: TileTypeKey[], _deck: DeckSpec, allDiff: boolean): string | null {
+  const k = keys.length;
+  if (k < 3 || k % 3 !== 0 || k > 15) return null;
+  const S = activeScoring();
+  if (isJackpotKeys(keys)) {
+    return `Jackpot hand: ${S.jackpot.points} pts${S.jackpot.winningTileMustBeSelfDrawn ? ' (winning tile must be self-drawn)' : ''}`;
+  }
+  const ex = exploreHand(keys, allDiff);
+  if (!ex.arrangementsSearched || ex.arrangements.length === 0) return `Does not split into ${k / 3} sets`;
+  let best = -Infinity;
+  let bestLabels = '';
+  for (const arr of ex.arrangements) {
+    const groups = arr.map((g) => g.map((ix) => keys[ix]));
+    const pts = scoreTileGroups(groups, allDiff).total;
+    if (pts > best) {
+      best = pts;
+      bestLabels = groups.map((g) => classifyTriple(g, allDiff)?.label ?? '?').join(', ');
+    }
+  }
+  const claim = best + S.baseWinPoints + S.concealed;
+  return `Complete hand, best split (${bestLabels}): ${claim + S.selfDraw} pts self-drawn, ${claim} on a claimed discard (both fully concealed)`;
+}
+
+function analyzeRow(row: StudyRow, deck: DeckSpec, dealSize: number, allDiff: boolean): RowAnalysis {
+  const kind: StudyKind = row.kind ?? 'hand';
+  const groupsT = splitGroups(row.tiles, kind === 'set');
+  const keys = groupsT.flat().map((t) => t.key);
+  const v = countVector(keys);
+  const over: string[] = [];
+  v.forEach((n, i) => {
+    if (n > copiesOf(i, deck)) over.push(`${ALL_MAUVE_TILE_TYPES[i].label} x${n} (only ${copiesOf(i, deck)} in the deck)`);
+  });
+  const groups = groupsT.map((g) => {
+    const gk = g.map((t) => t.key);
+    return { ...describeGroup(gk, allDiff), keys: gk };
+  });
+  if (keys.length === 0) return { over, exact: null, contained: null, groups, points: null, complete: null };
+  const target = row.handSize ?? (kind === 'set' ? 3 : dealSize);
+  const dealFor = kind === 'hand' ? target : dealSize;
+  const exact = oddsExactDraw(keys, deck);
+  const contained = keys.length <= dealFor ? oddsContainedInDeal(keys, dealFor, deck) : null;
+  const points = kind === 'hand' ? scoreTileGroups(groups.map((g) => g.keys), allDiff) : null;
+  const complete = kind === 'hand' && keys.length === target ? completeHandText(keys, deck, allDiff) : null;
+  return { over, exact, contained, groups, points, complete };
+}
+
+type DragSrc =
+  | { from: 'display'; uid: string; key: TileTypeKey }
+  | { from: 'row'; rowId: string; uid: string; key: TileTypeKey };
+
+interface DragState {
+  src: DragSrc;
+  startX: number;
+  startY: number;
+  offX: number;
+  offY: number;
+  x: number;
+  y: number;
+  moved: boolean;
+}
+
+function defaultWorkspace(): Workspace {
+  return {
+    version: 1,
+    config: DEFAULT_CONFIG,
+    scoring: defaultScoring(),
+    deck: { ...DEFAULT_DECK },
+    dealSize: 12,
+    showDuplicates: false,
+    sortOrder: ['color', 'shape', 'count'],
+    mode: 'hands',
+    rows: [{ id: makeUid('row'), name: 'Hand 1', kind: 'hand', tiles: [] }],
+    constructors: [],
+  };
+}
+
+/** Activates the deck a workspace describes and cleans the workspace up for it (unknown tiles dropped, rules completed). */
+function prepareWorkspace(raw: Workspace): Workspace & { config: DeckConfig; scoring: DeckScoring } {
+  const config = raw.config ?? DEFAULT_CONFIG;
+  const scoring = scoringWithProps(normalizeScoring(raw.scoring), config.props);
+  activateDeck(config, scoring);
+  clearExploreCache();
+  const known = (k: string) => TYPE_INDEX[k] !== undefined;
+  const sortOrder = [...(raw.sortOrder ?? []).filter((p) => config.props.includes(p)), ...config.props.filter((p) => !(raw.sortOrder ?? []).includes(p))];
+  return {
+    ...raw,
+    config,
+    scoring,
+    sortOrder,
+    deck: raw.deck ?? { ...DEFAULT_DECK },
+    dealSize: raw.dealSize ?? 12,
+    display: raw.display?.filter((t) => known(t.key)),
+    // Studies saved before Sets / Hands modes: a row of 3 tiles or fewer is a set.
+    rows: (raw.rows ?? []).map((r) => ({
+      ...r,
+      kind: r.kind ?? ((r.tiles.length > 3 ? 'hand' : 'set') as StudyKind),
+      tiles: r.tiles.filter((t) => known(t.key)),
+    })),
+    constructors: (raw.constructors ?? []).map((c) => ({
+      ...c,
+      kind: c.kind ?? ((c.spec.numSets > 1 ? 'hand' : 'set') as StudyKind),
+      spec: normalizeSpec(c.spec, config.props),
+    })),
+  };
+}
+
+export function SetSketcher({ onBack }: { onBack: () => void }) {
+  const store0 = useMemo(() => loadVariantStore(defaultWorkspace), []);
+  const [variants, setVariants] = useState<DeckVariant[]>(store0.variants);
+  const [activeVariantId, setActiveVariantId] = useState(store0.activeId);
+  const initial = useMemo(() => prepareWorkspace((store0.variants.find((v) => v.id === store0.activeId) ?? store0.variants[0]).workspace), [store0]);
+  const [config, setConfig] = useState<DeckConfig>(initial.config);
+  const [scoring, setScoring] = useState<DeckScoring>(initial.scoring);
+  // The engine works on the active deck: switch it during render so every child sees it.
+  activateDeck(config, scoring);
+  const lastScoringRef = useRef(scoring);
+  if (lastScoringRef.current !== scoring) {
+    lastScoringRef.current = scoring;
+    clearExploreCache(); // points inside cached hand explorations are out of date
+  }
+  const [pendingChange, setPendingChange] = useState<{ cfg: DeckConfig; details: string[]; label: string } | null>(null);
+  const [collapsedF4, setCollapsedF4] = useState(true);
+  const [collapsedTiles, setCollapsedTiles] = useState(true);
+  const [matrix, setMatrix] = useState<{ on: boolean; x: PropName; y: PropName }>(
+    () => (initial.matrix as { on: boolean; x: PropName; y: PropName } | undefined) ?? { on: false, x: 'count', y: 'color' }
+  );
+  const [showStudies, setShowStudies] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [mode, setMode] = useState<'sets' | 'hands'>(initial.mode ?? 'hands');
+  const [explore, setExplore] = useState<{ rowId: string; view: 'sets' | 'arr'; i: number } | null>(null);
+  const originalsRef = useRef<Record<string, StudyRow['tiles']>>({});
+  const [collapsed, setCollapsed] = useState<{ f1: boolean; f2: boolean; f3: boolean }>({ f1: false, f2: false, f3: false });
+  const [collapsedRows, setCollapsedRows] = useState<Set<string>>(new Set());
+  const toggleRowCollapsed = (id: string) =>
+    setCollapsedRows((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const [sortDrag, setSortDrag] = useState<PropName | null>(null);
+  const [ctx, setCtx] = useState<{ key: TileTypeKey; x: number; y: number } | null>(null);
+  const ctxRef = useRef<HTMLDivElement>(null);
+  const [deck, setDeck] = useState<DeckSpec>(initial.deck);
+  const [dealSize, setDealSize] = useState<number>(initial.dealSize);
+  const [allDiff, setAllDiff] = useState(false);
+  const [showDuplicates, setShowDuplicates] = useState(initial.showDuplicates);
+  const [sortOrder, setSortOrder] = useState<PropName[]>(initial.sortOrder as PropName[]);
+  const [display, setDisplay] = useState<PlacedTile[]>(() => packDisplay(initial.display ?? []));
+  const [rows, setRows] = useState<StudyRow[]>(initial.rows);
+  // Points typed on a set row are a scoring rule of the deck (feature 4), used by every hand.
+  useEffect(() => {
+    const want = rows.map(ruleFromRow).filter((r): r is CustomSetRule => r !== null);
+    setScoring((prev) => {
+      const cur = prev.customSetRules.filter((r) => r.rowId);
+      if (JSON.stringify(cur) === JSON.stringify(want)) return prev;
+      return { ...prev, customSetRules: [...prev.customSetRules.filter((r) => !r.rowId), ...want] };
+    });
+  }, [rows, scoring.customSetRules]);
+  const [activeRowId, setActiveRowId] = useState<string | null>(initial.rows[0]?.id ?? null);
+  const [constructors, setConstructors] = useState<ConstructorStudy[]>(initial.constructors);
+  const [studies, setStudies] = useState<SavedStudy[]>(() => loadStudies());
+  const [studyName, setStudyName] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const [rowDrag, setRowDrag] = useState<{ id: string; over: number | null } | null>(null);
+  const dragRef = useRef<DragState | null>(null);
+  const displayRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const relayout = useCallback(
+    (dups = showDuplicates, order = sortOrder, d = deck) => {
+      const w = displayRef.current?.clientWidth ?? 900;
+      setDisplay(layoutDisplay(dups, order, w, d));
+    },
+    [showDuplicates, sortOrder, deck]
+  );
+
+  // First layout once the canvas has a width
+  useEffect(() => {
+    if (display.length === 0) relayout();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Autosave the workspace
+  useEffect(() => {
+    const ws: Workspace = { version: 1, config, scoring, deck, dealSize, showDuplicates, sortOrder, matrix, mode, display, rows, constructors };
+    const t = setTimeout(() => setVariants((vs) => vs.map((v) => (v.id === activeVariantId ? { ...v, workspace: ws } : v))), 300);
+    return () => clearTimeout(t);
+  }, [config, scoring, deck, dealSize, showDuplicates, sortOrder, matrix, mode, display, rows, constructors, activeVariantId]);
+  useEffect(() => {
+    const t = setTimeout(() => saveVariantStore({ activeId: activeVariantId, variants }), 200);
+    return () => clearTimeout(t);
+  }, [variants, activeVariantId]);
+
+  // Close the tile-count menu on any outside click or Escape
+  useEffect(() => {
+    if (!ctx) return;
+    const down = (e: MouseEvent) => {
+      if (!ctxRef.current?.contains(e.target as Node)) setCtx(null);
+    };
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && setCtx(null);
+    document.addEventListener('mousedown', down);
+    document.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('mousedown', down);
+      document.removeEventListener('keydown', key);
+    };
+  }, [ctx]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 2500);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  const displayHeight = useMemo(
+    () => Math.max(CELL_H + 12, ...display.map((t) => t.y + CELL_H + 10)),
+    [display]
+  );
+
+  // ---------------- tile actions ----------------
+  const addToRow = useCallback((rowId: string | null, key: TileTypeKey, x?: number) => {
+    setRows((prev) => {
+      let rs = prev;
+      let id = rowId;
+      const wantKind = mode === 'sets' ? 'set' : 'hand';
+      if (!id || rs.find((r) => r.id === id)?.kind !== wantKind) {
+        // The active row belongs to the other mode: use the last row of this mode instead.
+        const alt = [...rs].reverse().find((r) => r.kind === wantKind);
+        id = alt ? alt.id : null;
+        if (alt) setActiveRowId(alt.id);
+      }
+      if (!id || !rs.some((r) => r.id === id)) {
+        id = makeUid('row');
+        rs = [...rs, { id, name: `${mode === 'sets' ? 'Set' : 'Hand'} ${rs.filter((r) => r.kind === (mode === 'sets' ? 'set' : 'hand')).length + 1}`, kind: mode === 'sets' ? 'set' : 'hand', tiles: [] }];
+        setActiveRowId(id);
+      }
+      return rs.map((r) => {
+        if (r.id !== id) return r;
+        return { ...r, tiles: insertRowTile(r.tiles, { uid: makeUid('t'), key }, x) };
+      });
+    });
+  }, [mode]);
+
+  const removeFromRow = (rowId: string, uid: string) =>
+    setRows((prev) => prev.map((r) => (r.id === rowId ? { ...r, tiles: removeRowTile(r.tiles, uid) } : r)));
+
+  const onPointerMove = useCallback((e: PointerEvent) => {
+    const d = dragRef.current;
+    if (!d) return;
+    const moved = d.moved || Math.hypot(e.clientX - d.startX, e.clientY - d.startY) > 5;
+    const next = { ...d, x: e.clientX, y: e.clientY, moved };
+    dragRef.current = next;
+    if (moved) setDrag(next);
+  }, []);
+
+  const finishDrag = useCallback(
+    (e: PointerEvent) => {
+      window.removeEventListener('pointermove', onPointerMove);
+      const d = dragRef.current;
+      dragRef.current = null;
+      setDrag(null);
+      if (!d) return;
+      const { src } = d;
+      if (!d.moved) {
+        // A click: display tile -> add to the active row; row tile -> remove it
+        if (src.from === 'display') addToRow(activeRowIdRef.current, src.key);
+        else {
+          setActiveRowId(src.rowId);
+          removeFromRow(src.rowId, src.uid);
+        }
+        return;
+      }
+      const zone = document
+        .elementsFromPoint(e.clientX, e.clientY)
+        .map((el) => (el as HTMLElement).closest?.('[data-dropzone]') as HTMLElement | null)
+        .find(Boolean);
+      const rect = zone?.getBoundingClientRect();
+      const lx = rect ? e.clientX - rect.left - d.offX + (zone!.scrollLeft || 0) : 0;
+      const ly = rect ? e.clientY - rect.top - d.offY + (zone!.scrollTop || 0) : 0;
+      const zoneType = zone?.dataset.dropzone;
+      const targetRowId = zone?.dataset.rowId;
+
+      if (src.from === 'display') {
+        if (zoneType === 'display' && rect) {
+          setDisplay((prev) => dropIntoDisplay(prev, src.uid, lx, ly));
+        } else if (zoneType === 'row' && targetRowId) {
+          setActiveRowId(targetRowId);
+          addToRow(targetRowId, src.key, lx - 4);
+        }
+        return;
+      }
+      // from a row
+      if (zoneType === 'row' && targetRowId) {
+        setActiveRowId(targetRowId);
+        setRows((prev) =>
+          prev.map((r) => {
+            if (r.id === src.rowId && r.id === targetRowId) {
+              const orig = r.tiles.filter((t) => t.uid !== src.uid).map((t) => t.x);
+              return { ...r, tiles: insertRowTile(removeRowTile(r.tiles, src.uid), { uid: src.uid, key: src.key }, Math.max(0, lx - 4), orig) };
+            }
+            if (r.id === src.rowId) return { ...r, tiles: removeRowTile(r.tiles, src.uid) };
+            if (r.id === targetRowId)
+              return { ...r, tiles: insertRowTile(r.tiles, { uid: src.uid, key: src.key }, Math.max(0, lx - 4)) };
+            return r;
+          })
+        );
+      } else {
+        // dropped outside every row: take it out of the row
+        removeFromRow(src.rowId, src.uid);
+      }
+    },
+    [addToRow, onPointerMove]
+  );
+
+  const activeRowIdRef = useRef(activeRowId);
+  activeRowIdRef.current = activeRowId;
+
+  const startDrag = (e: React.PointerEvent, src: DragSrc) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    dragRef.current = {
+      src,
+      startX: e.clientX,
+      startY: e.clientY,
+      offX: e.clientX - rect.left,
+      offY: e.clientY - rect.top,
+      x: e.clientX,
+      y: e.clientY,
+      moved: false,
+    };
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', finishDrag, { once: true });
+  };
+
+  useEffect(
+    () => () => {
+      window.removeEventListener('pointermove', onPointerMove);
+    },
+    [onPointerMove]
+  );
+
+  // ---------------- rows ----------------
+  const addRow = () => {
+    const id = makeUid('row');
+    const kind: StudyKind = mode === 'sets' ? 'set' : 'hand';
+    setRows((prev) => [...prev, { id, name: `${kind === 'set' ? 'Set' : 'Hand'} ${prev.filter((r) => r.kind === kind).length + 1}`, kind, tiles: [] }]);
+    setActiveRowId(id);
+  };
+  const revertRow = (id: string) => {
+    const orig = originalsRef.current[id];
+    if (orig) patchRow(id, { tiles: orig });
+    delete originalsRef.current[id];
+    setExplore((e) => (e && e.rowId === id ? null : e));
+  };
+  /** Rearrange a row into one of its winning splits (remembering the original so it can be reverted). */
+  const applyArrangement = (row: StudyRow, base: StudyRow['tiles'], arrangement: number[][]) => {
+    if (!originalsRef.current[row.id]) originalsRef.current[row.id] = row.tiles;
+    const baseSorted = [...base].sort((a, b) => a.x - b.x);
+    const seq = arrangement.flat().map((ix, n) => ({ ...baseSorted[ix], x: n * (CELL_W + GAP) }));
+    patchRow(row.id, { tiles: layoutBySizes(seq, arrangement.map((g) => g.length)) });
+  };
+  const addExampleRow = (keys: string[], name: string) => {
+    const id = makeUid('row');
+    const tiles = layoutBySizes(keys.map((key, i) => ({ uid: makeUid('t'), key, x: i * (CELL_W + GAP) })), [3, 3, 3, 3]);
+    setRows((prev) => [...prev, { id, name, kind: 'hand', handSize: keys.length, tiles }]);
+    setMode('hands');
+    setActiveRowId(id);
+  };
+  const patchRow = (id: string, patch: Partial<StudyRow>) =>
+    setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  const setRowSize = (row: StudyRow, n: number) => {
+    const size = Math.max(1, Math.min(30, Math.round(n)));
+    patchRow(row.id, { handSize: size });
+  };
+
+  // ---------------- deck copies (right-click a tile) ----------------
+  const setCopies = (key: TileTypeKey, n: number) => {
+    const copies = Math.max(0, Math.min(20, Math.round(Number.isFinite(n) ? n : 0)));
+    const def = defaultCopiesOf(TYPE_INDEX[key], deck);
+    const perTile = { ...(deck.perTile ?? {}) };
+    if (copies === def) delete perTile[key];
+    else perTile[key] = copies;
+    const next: DeckSpec = { ...deck, perTile: Object.keys(perTile).length ? perTile : undefined };
+    setDeck(next);
+    if (showDuplicates) relayout(true, sortOrder, next);
+  };
+  const resetCopies = () => {
+    const next: DeckSpec = { ...deck, perTile: undefined };
+    setDeck(next);
+    if (showDuplicates) relayout(true, sortOrder, next);
+  };
+  const deleteRow = (id: string) => {
+    setRows((prev) => prev.filter((r) => r.id !== id));
+    if (activeRowId === id) setActiveRowId(null);
+  };
+  const renameRow = (id: string, name: string) =>
+    setRows((prev) => prev.map((r) => (r.id === id ? { ...r, name } : r)));
+  const tidyRow = (id: string) => setRows((prev) => prev.map((r) => (r.id === id ? { ...r, tiles: packRow(r.tiles) } : r)));
+  const duplicateRow = (id: string) =>
+    setRows((prev) => {
+      const i = prev.findIndex((r) => r.id === id);
+      if (i < 0) return prev;
+      const copy = { ...prev[i], id: makeUid('row'), name: `${prev[i].name} (copy)`, tiles: prev[i].tiles.map((t) => ({ ...t, uid: makeUid('t') })) };
+      return [...prev.slice(0, i + 1), copy, ...prev.slice(i + 1)];
+    });
+  const moveRow = (id: string, toIndex: number) =>
+    setRows((prev) => {
+      const from = prev.findIndex((r) => r.id === id);
+      if (from < 0) return prev;
+      const next = [...prev];
+      const [r] = next.splice(from, 1);
+      next.splice(Math.max(0, Math.min(next.length, toIndex > from ? toIndex - 1 : toIndex)), 0, r);
+      return next;
+    });
+
+  // ---------------- studies ----------------
+  const currentWorkspace = (): Workspace => ({ version: 1, config, scoring, deck, dealSize, showDuplicates, sortOrder, matrix, mode, display, rows, constructors });
+  const applyWorkspace = (raw: Workspace) => {
+    const ws = prepareWorkspace(raw);
+    setConfig(ws.config);
+    setScoring(ws.scoring);
+    setDeck(ws.deck);
+    setDealSize(ws.dealSize);
+    setShowDuplicates(Boolean(ws.showDuplicates));
+    setSortOrder(ws.sortOrder as PropName[]);
+    if (ws.matrix) setMatrix(ws.matrix as { on: boolean; x: PropName; y: PropName });
+    setMode(ws.mode ?? 'hands');
+    setRows(ws.rows);
+    setConstructors(ws.constructors);
+    setExplore(null);
+    originalsRef.current = {};
+    setActiveRowId(ws.rows[0]?.id ?? null);
+    if (ws.display && ws.display.length) setDisplay(packDisplay(ws.display));
+    else relayout(Boolean(ws.showDuplicates), ws.sortOrder as PropName[], ws.deck);
+  };
+
+  // ---------------- deck variants ----------------
+  const flushActive = (): DeckVariant[] => variants.map((v) => (v.id === activeVariantId ? { ...v, workspace: currentWorkspace() } : v));
+  const switchVariant = (id: string) => {
+    if (id === activeVariantId) return;
+    const list = flushActive();
+    const target = list.find((v) => v.id === id);
+    if (!target) return;
+    setVariants(list);
+    setActiveVariantId(id);
+    applyWorkspace(target.workspace);
+  };
+  const addVariant = (ws: Workspace, name: string) => {
+    const id = makeUid('deck');
+    setVariants([...flushActive(), { id, name, workspace: ws }]);
+    setActiveVariantId(id);
+    applyWorkspace(ws);
+  };
+  const activeVariant = variants.find((v) => v.id === activeVariantId);
+  const uniqueName = (base: string) => {
+    let n = base;
+    let i = 2;
+    while (variants.some((v) => v.name === n)) n = `${base} ${i++}`;
+    return n;
+  };
+  const renameVariant = (name: string) => setVariants((vs) => vs.map((v) => (v.id === activeVariantId ? { ...v, name } : v)));
+  const deleteVariant = () => {
+    if (variants.length <= 1) return;
+    const rest = variants.filter((v) => v.id !== activeVariantId);
+    setVariants(rest);
+    setActiveVariantId(rest[0].id);
+    applyWorkspace(rest[0].workspace);
+  };
+
+  // ---------------- deck rules (properties, added tiles, specials) ----------------
+  /** Change the deck. If it would break tiles or rules already set up, ask first (and offer to keep the old deck as it is). */
+  const requestConfig = (cfg: DeckConfig, label: string) => {
+    const impact = analyzeChange(currentWorkspace(), config, cfg);
+    if (impact.lostTiles + impact.lostRules > 0) {
+      setPendingChange({ cfg, details: impact.details, label });
+      return;
+    }
+    applyConfigHere(cfg);
+  };
+  const applyConfigHere = (cfg: DeckConfig) => {
+    applyWorkspace({ ...migrateWorkspace(currentWorkspace(), config, cfg), display: undefined });
+  };
+  const applyConfigAsNewDeck = (cfg: DeckConfig) => {
+    const migrated = { ...migrateWorkspace(currentWorkspace(), config, cfg), display: undefined };
+    addVariant(migrated, uniqueName(`${activeVariant?.name ?? 'Deck'} (changed)`));
+  };
+  const saveStudy = () => {
+    const name = studyName.trim() || `Study ${new Date().toLocaleString()}`;
+    const existing = studies.find((s) => s.name === name);
+    const entry: SavedStudy = { id: existing?.id ?? makeUid('study'), name, savedAt: new Date().toISOString(), workspace: currentWorkspace() };
+    const next = existing ? studies.map((s) => (s.id === existing.id ? entry : s)) : [entry, ...studies];
+    setStudies(next);
+    saveStudies(next);
+    setStudyName(name);
+    setNotice(existing ? `Updated "${name}"` : `Saved "${name}"`);
+  };
+  const deleteStudy = (id: string) => {
+    const next = studies.filter((s) => s.id !== id);
+    setStudies(next);
+    saveStudies(next);
+  };
+  const importFile = async (file: File) => {
+    try {
+      const list = parseImport(await file.text());
+      if (list.length === 0) {
+        setNotice('No studies found in that file');
+        return;
+      }
+      const next = [...list, ...studies];
+      setStudies(next);
+      saveStudies(next);
+      setNotice(`Imported ${list.length} ${list.length === 1 ? 'study' : 'studies'}`);
+    } catch {
+      setNotice('Could not read that file');
+    }
+  };
+
+  const setPrimary = (p: PropName) => {
+    const order = [p, ...sortOrder.filter((x) => x !== p)];
+    setSortOrder(order);
+    relayout(showDuplicates, order);
+  };
+
+  const mProps = config.props as PropName[];
+  const mxProp: PropName = mProps.includes(matrix.x) ? matrix.x : mProps[0];
+  const myProp: PropName = mProps.includes(matrix.y) && matrix.y !== mxProp ? matrix.y : mProps.find((p) => p !== mxProp) ?? mProps[0];
+  const stdValues = (p: PropName) => {
+    const have = new Set(display.filter((t) => !TILE_META_BY_KEY[t.key]?.special).map((t) => TILE_META_BY_KEY[t.key]?.props[p]));
+    return (VALUE_OPTIONS[p] ?? []).filter((o) => have.has(o.value));
+  };
+
+
+  const displayTile = (t: PlacedTile, inMatrix: boolean) => {
+        const ti = TYPE_INDEX[t.key];
+        const copies = copiesOf(ti, deck);
+        const edited = copies !== defaultCopiesOf(ti, deck);
+        return (
+          <div
+            key={t.uid}
+            onPointerDown={(e) => startDrag(e, { from: 'display', uid: t.uid, key: t.key })}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setCtx({ key: t.key, x: Math.min(e.clientX, window.innerWidth - 230), y: Math.min(e.clientY, window.innerHeight - 190) });
+            }}
+            className={`${inMatrix ? '' : 'absolute'} cursor-grab active:cursor-grabbing select-none rounded-lg ${edited ? 'ring-2 ring-[#C48A3F]/80' : ''}`}
+            style={{
+              ...(inMatrix ? { position: 'relative' as const } : { left: t.x, top: t.y }),
+              width: CELL_W,
+              height: CELL_H,
+              touchAction: 'none',
+              opacity: drag?.src.uid === t.uid && drag.src.from === 'display' ? 0.35 : copies === 0 ? 0.3 : 1,
+            }}
+            title={`${TILE_META_BY_KEY[t.key].label}: ${copies} in the deck (right-click to change)`}
+          >
+            <MauveTileView tile={TILE_META_BY_KEY[t.key]} size="sm" />
+            <span
+              className={`absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold leading-[18px] text-center pointer-events-none shadow ${
+                copies === 0 ? 'bg-red-500 text-white' : edited ? 'bg-[#C82828] text-[#F5F0E1]' : 'bg-[#14402F] text-[#F4F1EA] border border-white/20'
+              }`}
+            >
+              {copies}
+            </span>
+          </div>
+        );
+  };
+
+  const N = deckSize(deck);
+  const overrideCount = Object.keys(deck.perTile ?? {}).length;
+  const rowKind: StudyKind = mode === 'sets' ? 'set' : 'hand';
+  const visibleRows = rows.filter((r) => (r.kind ?? 'hand') === rowKind);
+
+  return (
+    <div className="min-h-screen bg-[#0C2A1D] text-[#F4F1EA] pb-24" style={{ touchAction: drag ? 'none' : undefined }}>
+      {/* Header */}
+      <header className="sticky top-0 z-30 bg-[#0C2A1D]/95 backdrop-blur border-b border-white/10">
+        <div className="max-w-[1400px] mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-sm"
+          >
+            <ArrowLeft className="w-4 h-4" /> Back
+          </button>
+          <h1 className="text-xl font-semibold">Set sketcher</h1>
+          <span className="text-xs text-[#8DB8A2]">
+            <strong className="text-[#C48A3F] text-sm tabular-nums">{N} tiles in the deck</strong> · {ALL_MAUVE_TILE_TYPES.length} types
+            {overrideCount > 0 && (
+              <>
+                {' '}
+                · {overrideCount} tile {overrideCount === 1 ? 'type' : 'types'} edited{' '}
+                <button type="button" onClick={resetCopies} className="underline hover:text-white">
+                  reset
+                </button>
+              </>
+            )}
+          </span>
+          <div className="ml-auto flex flex-wrap items-center gap-2 text-xs">
+            <label className="inline-flex items-center gap-1.5">
+              Specials
+              <select
+                value={deck.specialCopies}
+                onChange={(e) => {
+                  const perTile = Object.fromEntries(
+                    Object.entries(deck.perTile ?? {}).filter(([k]) => !TILE_META_BY_KEY[k as TileTypeKey]?.special)
+                  );
+                  const d: DeckSpec = { ...deck, specialCopies: Number(e.target.value), perTile: Object.keys(perTile).length ? perTile : undefined };
+                  setDeck(d);
+                  if (showDuplicates) relayout(true, sortOrder, d);
+                }}
+                className="bg-[#12392A] border border-white/15 rounded-lg px-2 py-1"
+              >
+                {[0, 2, 3, 4, 5, 6, 8].map((n) => (
+                  <option key={n} value={n}>
+                    x{n}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="inline-flex items-center gap-1.5">
+              Deal
+              <select
+                value={dealSize}
+                onChange={(e) => setDealSize(Number(e.target.value))}
+                className="bg-[#12392A] border border-white/15 rounded-lg px-2 py-1"
+              >
+                <option value={12}>12 tiles</option>
+                <option value={11}>11 tiles</option>
+                <option value={9}>9 tiles</option>
+                <option value={8}>8 tiles</option>
+              </select>
+            </label>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" checked={allDiff} onChange={(e) => setAllDiff(e.target.checked)} />
+              All-different sets on
+            </label>
+          </div>
+        </div>
+        <div className="max-w-[1400px] mx-auto px-4 pb-3 flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-[#8DB8A2]">Deck</span>
+          <select value={activeVariantId} onChange={(e) => switchVariant(e.target.value)} aria-label="Deck" className="bg-[#12392A] border border-white/15 rounded-lg px-2 py-1.5">
+            {variants.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.name}
+              </option>
+            ))}
+          </select>
+          <input value={activeVariant?.name ?? ''} onChange={(e) => renameVariant(e.target.value)} aria-label="Deck name" className="bg-[#12392A] border border-white/15 rounded-lg px-2 py-1.5 w-44" />
+          <button type="button" onClick={() => addVariant({ ...defaultWorkspace(), rows: [{ id: makeUid('row'), name: 'Hand 1', kind: 'hand', tiles: [] }] }, uniqueName('Deck'))} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/15 hover:border-white/30">
+            <Plus className="w-3.5 h-3.5" /> New deck
+          </button>
+          <button type="button" onClick={() => addVariant({ ...currentWorkspace(), display: undefined }, uniqueName(`${activeVariant?.name ?? 'Deck'} copy`))} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/15 hover:border-white/30">
+            <CopyIcon className="w-3.5 h-3.5" /> Duplicate
+          </button>
+          <button type="button" onClick={deleteVariant} disabled={variants.length <= 1} title="Delete this deck" className="p-1.5 rounded-lg hover:bg-red-500/20 text-red-300 disabled:opacity-30">
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+          <button type="button" onClick={() => setPlaying(true)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1B6B44] text-[#F5F0E1] font-bold hover:bg-[#238156]" title="Test play this deck against 3 bots">
+            <Play className="w-3.5 h-3.5" /> Play this deck
+          </button>
+          <span className="mx-2 h-5 border-l border-white/15" />
+          <input value={studyName} onChange={(e) => setStudyName(e.target.value)} placeholder="Study name" aria-label="Study name" className="bg-[#12392A] border border-white/15 rounded-lg px-2 py-1.5 w-44" />
+          <button type="button" onClick={saveStudy} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#C82828] text-[#F5F0E1] font-bold">
+            <Save className="w-3.5 h-3.5" /> Save study
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadJson(`mauve-study-${(studyName || 'current').replace(/[^a-z0-9-_]+/gi, '_')}.json`, { name: studyName || 'Current study', savedAt: new Date().toISOString(), workspace: currentWorkspace() })}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/15 hover:border-white/30"
+          >
+            <Download className="w-3.5 h-3.5" /> Export
+          </button>
+          <button type="button" onClick={() => fileRef.current?.click()} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/15 hover:border-white/30">
+            <Upload className="w-3.5 h-3.5" /> Import
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void importFile(f);
+              e.target.value = '';
+            }}
+          />
+          <button type="button" onClick={() => setShowStudies((o) => !o)} aria-expanded={showStudies} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/15 hover:border-white/30">
+            <FolderOpen className="w-3.5 h-3.5" /> Saved ({studies.length})
+          </button>
+          {notice && <span className="text-emerald-300">{notice}</span>}
+        </div>
+        {showStudies && studies.length > 0 && (
+          <div className="max-w-[1400px] mx-auto px-4 pb-3 grid sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
+            {studies.map((s) => (
+              <div key={s.id} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#12392A] text-xs">
+                <FolderOpen className="w-3.5 h-3.5 text-[#8DB8A2] shrink-0" />
+                <span className="truncate font-medium">{s.name}</span>
+                <span className="text-[10px] text-[#5F8F77] shrink-0">
+                  {s.workspace.rows.length}r · {s.workspace.constructors?.length ?? 0}c
+                </span>
+                <div className="ml-auto flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      applyWorkspace(s.workspace);
+                      setStudyName(s.name);
+                      setNotice(`Loaded "${s.name}"`);
+                    }}
+                    className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20"
+                  >
+                    Load
+                  </button>
+                  <button type="button" title="Delete saved study" onClick={() => deleteStudy(s.id)} className="p-1 rounded hover:bg-red-500/20 text-red-300">
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </header>
+
+      <main className="max-w-[1400px] mx-auto px-4 pt-4 space-y-6">
+        {/* Sets / Hands mode */}
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-xs text-[#8DB8A2]">Studying</span>
+          <div className="inline-flex rounded-xl overflow-hidden border border-white/15 text-sm">
+            {(['sets', 'hands'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setMode(m)}
+                className={`px-5 py-2 ${mode === m ? 'bg-[#C82828] text-[#F5F0E1] font-bold' : 'bg-[#12392A] hover:bg-[#14402F]'}`}
+              >
+                {m === 'sets' ? 'Sets' : 'Hands'}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Feature 1: tile display */}
+        <section className="rounded-2xl bg-[#0C2A1D] border border-white/10 p-3 sm:p-4">
+          <div className="flex flex-wrap items-center gap-2 mb-3">
+<button type="button" onClick={() => setCollapsed((c) => ({ ...c, f1: !c.f1 }))} className="p-1 rounded hover:bg-white/10" aria-label="Collapse or expand this section" aria-expanded={!collapsed.f1} title={collapsed.f1 ? 'Expand' : 'Collapse'}>
+              <ChevronDown className={`w-4 h-4 transition-transform ${collapsed.f1 ? '-rotate-90' : ''}`} />
+            </button>
+            <h2 className="font-semibold text-sm mr-2">1 · All tiles</h2>
+            <span className="text-xs px-2 py-1 rounded-lg bg-[#C82828]/15 text-[#C48A3F] font-semibold tabular-nums" title="Total tiles in the deck">
+              Deck total: {N}
+            </span>
+            {!collapsed.f1 && (
+              <>
+            <div className="inline-flex rounded-lg overflow-hidden border border-white/15 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDuplicates(false);
+                  relayout(false);
+                }}
+                className={`px-3 py-1.5 ${!showDuplicates ? 'bg-[#C82828] text-[#F5F0E1] font-bold' : 'bg-[#12392A]'}`}
+              >
+                One of each ({ALL_MAUVE_TILE_TYPES.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDuplicates(true);
+                  relayout(true);
+                }}
+                className={`px-3 py-1.5 ${showDuplicates ? 'bg-[#C82828] text-[#F5F0E1] font-bold' : 'bg-[#12392A]'}`}
+              >
+                With duplicates ({N})
+              </button>
+            </div>
+            <div className="inline-flex rounded-lg overflow-hidden border border-white/15 text-xs">
+              <button type="button" onClick={() => setMatrix((m) => ({ ...m, on: false }))} className={`px-3 py-1.5 ${!matrix.on ? 'bg-[#C82828] text-[#F5F0E1] font-bold' : 'bg-[#12392A]'}`}>Grid</button>
+              <button type="button" onClick={() => setMatrix((m) => ({ ...m, on: true }))} className={`px-3 py-1.5 ${matrix.on ? 'bg-[#C82828] text-[#F5F0E1] font-bold' : 'bg-[#12392A]'}`}>Matrix</button>
+            </div>
+            {matrix.on && (
+              <>
+                {([['x', mxProp, 'X axis'], ['y', myProp, 'Y axis']] as const).map(([ax, cur, label]) => (
+                  <label key={ax} className="inline-flex items-center gap-1 text-xs text-[#8DB8A2]">
+                    {label}
+                    <select
+                      value={cur}
+                      onChange={(e) => {
+                        const v = e.target.value as PropName;
+                        setMatrix((m) => {
+                          const other = ax === 'x' ? myProp : mxProp;
+                          const o = other === v ? cur : other;
+                          return ax === 'x' ? { ...m, x: v, y: o } : { ...m, y: v, x: o };
+                        });
+                      }}
+                      className="bg-[#12392A] border border-white/15 rounded-lg px-2 py-1.5 text-xs text-[#F5F0E1]"
+                    >
+                      {mProps.map((p) => <option key={p} value={p}>{PROP_LABEL[p]}</option>)}
+                    </select>
+                  </label>
+                ))}
+              </>
+            )}
+            {!matrix.on && <span className="text-xs text-[#8DB8A2] ml-2">Sort by</span>}
+            {!matrix.on && sortOrder.map((p, i) => (
+              <button
+                key={p}
+                type="button"
+                draggable
+                title="Sort priority (drag to reorder)"
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', p);
+                  setSortDrag(p);
+                }}
+                onDragEnd={() => setSortDrag(null)}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (!sortDrag || sortDrag === p) return;
+                  const order = sortOrder.filter((x) => x !== sortDrag);
+                  order.splice(sortOrder.indexOf(p), 0, sortDrag);
+                  setSortOrder(order);
+                  relayout(showDuplicates, order);
+                  setSortDrag(null);
+                }}
+                onClick={() => setPrimary(p)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs border cursor-grab ${
+                  i === 0 ? 'border-[#C48A3F] text-[#C48A3F]' : 'border-white/15 hover:border-white/30'
+                } ${sortDrag === p ? 'opacity-40' : ''}`}
+              >
+                <GripVertical className="w-3 h-3 opacity-60" />
+                <span className="tabular-nums opacity-70">{i + 1}</span>
+                {PROP_LABEL[p]}
+              </button>
+            ))}
+            {!matrix.on && <button
+              type="button"
+              onClick={() => relayout()}
+              className="ml-auto inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:border-white/30"
+            >
+              <LayoutGrid className="w-3.5 h-3.5" /> Re-arrange
+            </button>}
+              </>
+            )}
+          </div>
+          {!collapsed.f1 && (
+            <>
+          <AddTilesPanel config={config} collapsed={collapsedTiles} onToggleCollapsed={() => setCollapsedTiles((c) => !c)} onRequest={requestConfig} />
+          {matrix.on ? (
+            <div className="overflow-x-auto rounded-xl bg-[#0C2A1D] border border-white/5 p-2">
+              <div className="grid gap-1.5" style={{ gridTemplateColumns: `max-content repeat(${stdValues(mxProp).length}, max-content)`, justifyContent: "start" }}>
+                <div className="text-[10px] text-[#8DB8A2] self-end px-1">{PROP_LABEL[myProp]} \ {PROP_LABEL[mxProp]}</div>
+                {stdValues(mxProp).map((xo) => (
+                  <div key={xo.value} className="text-[11px] font-semibold text-center text-[#C48A3F] self-end">{xo.label}</div>
+                ))}
+                {stdValues(myProp).map((yo) => (
+                  <Fragment key={yo.value}>
+                    <div className="text-[11px] font-semibold text-[#C48A3F] self-center pr-2">{yo.label}</div>
+                    {stdValues(mxProp).map((xo) => (
+                      <div key={xo.value} className="flex flex-col gap-1 p-1.5 rounded-lg bg-black/20 border border-white/5 min-h-[78px]" style={{ minWidth: CELL_W + 12 }}>
+                        {(() => {
+                          const rest = mProps.filter((p) => p !== mxProp && p !== myProp);
+                          const cell = display
+                            .filter((t) => {
+                              const m = TILE_META_BY_KEY[t.key];
+                              return m && !m.special && m.props[mxProp] === xo.value && m.props[myProp] === yo.value;
+                            })
+                            .sort((a, b) => {
+                              for (const p of rest) {
+                                const d = rankOf(a.key, p) - rankOf(b.key, p);
+                                if (d) return d;
+                              }
+                              return 0;
+                            });
+                          const lines: PlacedTile[][] = [];
+                          let prev: string | null = null;
+                          for (const t of cell) {
+                            const v = rest.length ? TILE_META_BY_KEY[t.key].props[rest[0]] : '';
+                            if (prev === null || v !== prev) lines.push([]);
+                            lines[lines.length - 1].push(t);
+                            prev = v;
+                          }
+                          return lines.map((ln, i) => (
+                            <div key={i} className="flex flex-wrap gap-1">
+                              {ln.map((t) => displayTile(t, true))}
+                            </div>
+                          ));
+                        })()}
+                      </div>
+                    ))}
+                  </Fragment>
+                ))}
+              </div>
+              {display.some((t) => TILE_META_BY_KEY[t.key]?.special) && (
+                <div className="mt-2 pt-2 border-t border-white/10">
+                  <div className="text-[11px] text-[#8DB8A2] mb-1">Special</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {display.filter((t) => TILE_META_BY_KEY[t.key]?.special).map((t) => displayTile(t, true))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+          <div
+            ref={displayRef}
+            data-dropzone="display"
+            className="relative w-full overflow-x-auto rounded-xl bg-[#0C2A1D] border border-white/5"
+            style={{
+              height: displayHeight,
+            }}
+          >
+            {display.map((t) => displayTile(t, false))}
+          </div>
+          )}
+            </>
+          )}
+        </section>
+
+        {/* Feature 2: rows */}
+        <section className="rounded-2xl bg-[#0C2A1D] border border-white/10 p-3 sm:p-4">
+          <div className="flex flex-wrap items-center gap-2 mb-3">
+<button type="button" onClick={() => setCollapsed((c) => ({ ...c, f2: !c.f2 }))} className="p-1 rounded hover:bg-white/10" aria-label="Collapse or expand this section" aria-expanded={!collapsed.f2} title={collapsed.f2 ? 'Expand' : 'Collapse'}>
+              <ChevronDown className={`w-4 h-4 transition-transform ${collapsed.f2 ? '-rotate-90' : ''}`} />
+            </button>
+            <h2 className="font-semibold text-sm mr-2">2 · {mode === 'sets' ? 'Sets' : 'Hands'}</h2>
+            {collapsed.f2 && <span className="text-[11px] text-[#7FAA94]">{visibleRows.length} {visibleRows.length === 1 ? 'row' : 'rows'}</span>}
+            {!collapsed.f2 && (
+              <>
+            <button
+              type="button"
+              onClick={addRow}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs bg-[#C82828] text-[#F5F0E1] font-bold"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add {mode === 'sets' ? 'set' : 'hand'} row
+            </button>
+              </>
+            )}
+          </div>
+
+          {!collapsed.f2 && (
+            <>
+          <div className="space-y-2">
+            {visibleRows.length === 0 && (
+              <p className="text-xs text-[#8DB8A2]">No {mode === 'sets' ? 'set' : 'hand'} rows</p>
+            )}
+            {visibleRows.map((row, idx) => {
+              const kind: StudyKind = row.kind ?? 'hand';
+              const a = analyzeRow(row, deck, dealSize, allDiff);
+              const sortedTiles = [...row.tiles].sort((x, y) => x.x - y.x);
+              const nTiles = sortedTiles.length;
+              const target = row.handSize ?? (kind === 'set' ? 3 : dealSize);
+              const dealFor = kind === 'hand' ? target : dealSize;
+              const ghostCount = Math.max(0, target - nTiles);
+              const lastX = sortedTiles.length ? sortedTiles[sortedTiles.length - 1].x : -(CELL_W + GAP);
+              const isActive = row.id === activeRowId;
+              const rowCollapsed = collapsedRows.has(row.id);
+              const width = Math.max(lastX + CELL_W + (CELL_W + GAP) * ghostCount, 0) + CELL_W * 2;
+              const exactF = a.exact ? formatOdds(a.exact.p) : null;
+              const contF = a.contained ? formatOdds(a.contained.p) : null;
+              const groupsT = splitGroups(row.tiles, kind === 'set');
+              // Hand explorer: every possible set, every winning split, jackpot check
+              const exBase = originalsRef.current[row.id] ?? row.tiles;
+              const exSorted = [...exBase].sort((x, y) => x.x - y.x);
+              const ex = kind === 'hand' && nTiles >= 3 && a.over.length === 0 ? exploreHand(exSorted.map((t) => t.key), allDiff) : null;
+              const rowExplore = explore && explore.rowId === row.id ? explore : null;
+              const curSet = ex && rowExplore?.view === 'sets' ? ex.sets[rowExplore.i % Math.max(1, ex.sets.length)] : null;
+              const curArr = ex && rowExplore?.view === 'arr' ? ex.arrangements[rowExplore.i % Math.max(1, ex.arrangements.length)] : null;
+              const hlUids = new Set<string>(curSet ? curSet.idx.map((ix) => exSorted[ix]?.uid) : []);
+              const jackpotRow = isJackpotKeys(sortedTiles.map((t) => t.key));
+              const autoPts = a.groups.length === 1 && a.groups[0].tone === 'set' ? (scoreTileGroups([a.groups[0].keys], allDiff).setPoints) : 0;
+              return (
+                <div
+                  key={row.id}
+                  onClick={() => setActiveRowId(row.id)}
+                  onDragOver={(e) => {
+                    if (!rowDrag) return;
+                    e.preventDefault();
+                    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                    const over = e.clientY < r.top + r.height / 2 ? idx : idx + 1;
+                    if (rowDrag.over !== over) setRowDrag({ ...rowDrag, over });
+                  }}
+                  onDrop={(e) => {
+                    if (!rowDrag) return;
+                    e.preventDefault();
+                    if (rowDrag.over !== null) {
+                      const before = visibleRows[rowDrag.over];
+                      moveRow(rowDrag.id, before ? rows.findIndex((r) => r.id === before.id) : rows.length);
+                    }
+                    setRowDrag(null);
+                  }}
+                  className={`relative rounded-xl border p-2 transition-colors ${
+                    isActive ? 'border-[#C48A3F] bg-[#14402F]' : 'border-white/10 bg-[#0C2A1D] hover:border-white/25'
+                  }`}
+                >
+                  {rowDrag && rowDrag.over === idx && (
+                    <div className="absolute -top-1.5 left-0 right-0 h-0.5 bg-[#C82828] rounded" />
+                  )}
+                  {rowDrag && rowDrag.over === idx + 1 && idx === visibleRows.length - 1 && (
+                    <div className="absolute -bottom-1.5 left-0 right-0 h-0.5 bg-[#C82828] rounded" />
+                  )}
+                  <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleRowCollapsed(row.id);
+                      }}
+                      className="p-1 rounded hover:bg-white/10"
+                      aria-label="Collapse or expand this row"
+                      aria-expanded={!rowCollapsed}
+                      title={rowCollapsed ? 'Expand' : 'Collapse'}
+                    >
+                      <ChevronDown className={`w-4 h-4 transition-transform ${rowCollapsed ? '-rotate-90' : ''}`} />
+                    </button>
+                    <span
+                      draggable
+                      onDragStart={(e) => {
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', row.id);
+                        setRowDrag({ id: row.id, over: null });
+                      }}
+                      onDragEnd={() => setRowDrag(null)}
+                      className="cursor-grab text-[#5F8F77] hover:text-white"
+                      title="Drag to reorder rows"
+                    >
+                      <GripVertical className="w-4 h-4" />
+                    </span>
+                    <input
+                      value={row.name}
+                      onChange={(e) => renameRow(row.id, e.target.value)}
+                      onClick={(e) => e.stopPropagation()}
+                      onFocus={() => setActiveRowId(row.id)}
+                      className="bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-sm font-medium px-1 py-0.5 w-44"
+                      aria-label="Row name"
+                    />
+                    {!rowCollapsed && <span className="inline-flex items-center gap-1 text-[11px] text-[#BCD6C6]" onClick={(e) => e.stopPropagation()}>
+                      {kind === 'set' ? 'Set size' : 'Hand size'}
+                      <button type="button" title="One fewer tile" onClick={() => setRowSize(row, target - 1)} className="w-6 h-6 rounded-md bg-white/10 hover:bg-white/20 inline-flex items-center justify-center">
+                        <Minus className="w-3 h-3" />
+                      </button>
+                      <strong className="tabular-nums text-[#C48A3F] w-5 text-center">{target}</strong>
+                      <button type="button" title="One more tile" onClick={() => setRowSize(row, target + 1)} className="w-6 h-6 rounded-md bg-white/10 hover:bg-white/20 inline-flex items-center justify-center">
+                        <Plus className="w-3 h-3" />
+                      </button>
+                      <span className="text-[#8DB8A2]">({nTiles} placed)</span>
+                    </span>}
+                    {isActive && <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#C82828] text-[#F5F0E1] font-semibold">active</span>}
+                    <div className="ml-auto flex items-center gap-1">
+                      {kind === 'hand' && !rowCollapsed && (
+                        <>
+                          <label className="inline-flex items-center gap-1 text-[11px] text-[#8DB8A2]" onClick={(e) => e.stopPropagation()} title="Group sizes (Enter)">
+                            Groups
+                            <input
+                              key={groupsT.map((g) => g.length).join('-')}
+                              defaultValue={groupsT.map((g) => g.length).join(' ')}
+                              onKeyDown={(e) => {
+                                if (e.key !== 'Enter') return;
+                                const sizes = (e.currentTarget.value.match(/\d+/g) ?? []).map(Number).filter((n) => n > 0);
+                                if (sizes.length) patchRow(row.id, { tiles: layoutBySizes(row.tiles, sizes) });
+                              }}
+                              className="w-24 bg-[#12392A] border border-white/15 rounded px-1.5 py-0.5 text-[11px] font-mono"
+                              aria-label="Group sizes"
+                            />
+                          </label>
+                          <button type="button" title="Split into sets of 3" onClick={(e) => { e.stopPropagation(); patchRow(row.id, { tiles: layoutBySizes(row.tiles, defaultSizes(nTiles)) }); }} className="px-2 py-1 rounded-lg text-[11px] hover:bg-white/10 border border-white/10">
+                            Split in 3s
+                          </button>
+                        </>
+                      )}
+                      {!rowCollapsed && (
+                        <button type="button" title="Close up gaps" onClick={(e) => { e.stopPropagation(); tidyRow(row.id); }} className="p-1.5 rounded-lg hover:bg-white/10">
+                          <LayoutGrid className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button type="button" title="Duplicate row" onClick={(e) => { e.stopPropagation(); duplicateRow(row.id); }} className="p-1.5 rounded-lg hover:bg-white/10">
+                        <CopyIcon className="w-3.5 h-3.5" />
+                      </button>
+                      <button type="button" title="Delete row" onClick={(e) => { e.stopPropagation(); deleteRow(row.id); }} className="p-1.5 rounded-lg hover:bg-red-500/20 text-red-300">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {rowCollapsed && (
+                    <div className="text-[11px] font-mono tabular-nums text-[#D0E4D8] flex flex-wrap items-center gap-x-4 gap-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {groupsT.map((g, gi) => (
+                          <div key={gi} className="flex gap-0.5">
+                            {g.map((t) => (
+                              <MauveTileView key={t.uid} tile={TILE_META_BY_KEY[t.key]} size="dict" />
+                            ))}
+                          </div>
+                        ))}
+                      </div>
+                      {a.over.length > 0 ? (
+                        <span className="text-red-300">impossible</span>
+                      ) : (
+                        exactF && (
+                          <span>
+                            odds <strong className="text-[#C48A3F]">{exactF.oneIn}</strong>
+                          </span>
+                        )
+                      )}
+                      {kind === 'hand' && a.points && (
+                        <span>
+                          points <strong className="text-emerald-300">{a.points.total}</strong>
+                        </span>
+                      )}
+                      {kind === 'set' && (
+                        <span>
+                          points <strong className="text-emerald-300">{row.points ?? autoPts}</strong>
+                        </span>
+                      )}
+                      {a.groups[0] && kind === 'set' && <span className="font-sans">{a.groups[0].label}</span>}
+                    </div>
+                  )}
+                  {!rowCollapsed && (
+                    <>
+                  <div className="overflow-x-auto rounded-lg bg-[#0C2A1D]">
+                    <div
+                      data-dropzone="row"
+                      data-row-id={row.id}
+                      className="relative"
+                      style={{ height: ROW_H + 20, minWidth: '100%', width }}
+                    >
+                      {nTiles === 0 && (
+                        <div className="absolute inset-0 flex items-center pl-3 text-[11px] text-[#5F8F77] pointer-events-none">
+                          {isActive ? 'Add tiles' : ''}
+                        </div>
+                      )}
+                      {Array.from({ length: ghostCount }, (_, gi) => (
+                        <div
+                          key={`ghost${gi}`}
+                          className="absolute top-1 rounded-[9px] border-2 border-dashed border-white/15 pointer-events-none flex items-center justify-center text-[10px] text-white/20"
+                          style={{ left: lastX + (CELL_W + GAP) * (gi + 1) + 4, width: CELL_W, height: CELL_H }}
+                        >
+                          {nTiles + gi + 1}
+                        </div>
+                      ))}
+                      {row.tiles.map((t) => (
+                        <div
+                          key={t.uid}
+                          onPointerDown={(e) => startDrag(e, { from: 'row', rowId: row.id, uid: t.uid, key: t.key })}
+                          className={`absolute top-1 cursor-grab select-none rounded-lg ${hlUids.has(t.uid) ? 'ring-2 ring-yellow-300 shadow-[0_0_14px_rgba(253,224,71,0.7)]' : jackpotRow ? 'ring-1 ring-yellow-400/60' : ''}`}
+                          style={{
+                            left: t.x + 4,
+                            width: CELL_W,
+                            height: CELL_H,
+                            touchAction: 'none',
+                            opacity: drag?.src.uid === t.uid ? 0.35 : 1,
+                          }}
+                          title={`${TILE_META_BY_KEY[t.key].label} (click to remove)`}
+                        >
+                          <MauveTileView tile={TILE_META_BY_KEY[t.key]} size="sm" />
+                        </div>
+                      ))}
+                      {groupsT.map((g, gi) => {
+                        const info = a.groups[gi];
+                        if (!info) return null;
+                        const left = g[0].x + 4;
+                        const w = g[g.length - 1].x - g[0].x + CELL_W;
+                        const color = info.tone === 'set' ? '#34D399' : info.tone === 'bad' ? '#F87171' : '#8DB8A2';
+                        return (
+                          <div key={gi} className="absolute pointer-events-none" style={{ left, width: w, top: CELL_H + 6 }}>
+                            <div className="h-1 rounded-b border-x border-b" style={{ borderColor: color }} />
+                            {info.label !== '' && (
+                              <div className="text-[10px] leading-tight text-center truncate" style={{ color }} title={info.label}>
+                                {info.size}: {info.label}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {kind === 'set' && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-[#D0E4D8]" onClick={(e) => e.stopPropagation()}>
+                      <span>Points for this set:</span>
+                      <input
+                        type="number"
+                        step="0.5"
+                        value={row.points ?? ''}
+                        placeholder={String(autoPts)}
+                        onChange={(e) => patchRow(row.id, { points: e.target.value === '' ? undefined : Number(e.target.value) })}
+                        className="w-20 bg-[#12392A] border border-white/15 rounded px-1.5 py-0.5 text-[11px] font-mono"
+                        aria-label="Points for this set"
+                      />
+                      <span className="text-[#8DB8A2]">
+                        {row.points === undefined ? `(game ${autoPts})` : 'rule in 4: every matching set in a hand scores this'}
+                      </span>
+                      {row.points !== undefined && (
+                        <button type="button" onClick={() => patchRow(row.id, { points: undefined })} className="underline text-[#8DB8A2] hover:text-white">
+                          remove rule
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {nTiles > 0 && (
+                    <div className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 text-[11px] font-mono tabular-nums text-[#D0E4D8]">
+                      {a.over.length > 0 ? (
+                        <span className="text-red-300">Impossible: {a.over.join('; ')}</span>
+                      ) : (
+                        <>
+                          {exactF && (
+                            <span title={`${a.exact!.ways.toLocaleString()} of ${a.exact!.total.toLocaleString()} possible ${nTiles}-tile draws`}>
+                              {`${nTiles}/${N}`}:{' '}
+                              <strong className="text-[#C48A3F]">{exactF.oneIn}</strong> ({exactF.pct})
+                            </span>
+                          )}
+                          {contF && nTiles < dealFor && (
+                            <span title={`${a.contained!.ways.toLocaleString()} of ${a.contained!.total.toLocaleString()} possible ${dealFor}-tile deals`}>
+                              {dealFor}/{N}: <strong className="text-emerald-300">{contF.oneIn}</strong> ({contF.pct})
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {jackpotRow && (
+                    <div className="mt-2 rounded-xl border-2 border-yellow-400 bg-yellow-400/10 p-2.5 space-y-1.5 shadow-[0_0_18px_rgba(250,204,21,0.25)]">
+                      <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-yellow-200">
+                        ★ JACKPOT: {scoring.jackpot.label} <span className="tabular-nums">{scoring.jackpot.points} pts</span>
+                      </div>
+                      <div className="flex flex-wrap items-end gap-3">
+                        {[sortedTiles.filter((t) => !TILE_META_BY_KEY[t.key].special), sortedTiles.filter((t) => TILE_META_BY_KEY[t.key].special)].map((grp, gi) => (
+                          <div key={gi} className="space-y-0.5">
+                            <div className="flex gap-0.5">
+                              {grp.map((t) => (
+                                <MauveTileView key={t.uid} tile={TILE_META_BY_KEY[t.key]} size="dict" />
+                              ))}
+                            </div>
+                            <div className="text-[10px] text-yellow-100/70">{gi === 0 ? '9 tiles, no three make a set' : 'the three specials'}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {ex && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-[#D0E4D8]" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        disabled={ex.sets.length === 0}
+                        onClick={() => setExplore({ rowId: row.id, view: 'sets', i: rowExplore?.view === 'sets' ? rowExplore.i + 1 : 0 })}
+                        className="px-2.5 py-1 rounded-lg border border-yellow-300/50 hover:bg-yellow-300/10 disabled:opacity-40"
+                        title="All possible sets"
+                      >
+                        Possible sets: <strong className="tabular-nums text-yellow-200 text-sm">{ex.sets.length}</strong>
+                      </button>
+                      {ex.arrangementsSearched && (
+                        <button
+                          type="button"
+                          disabled={ex.arrangements.length === 0}
+                          onClick={() => {
+                            const next = rowExplore?.view === 'arr' ? rowExplore.i + 1 : 0;
+                            const arr = ex.arrangements[next % ex.arrangements.length];
+                            applyArrangement(row, exBase, arr);
+                            setExplore({ rowId: row.id, view: 'arr', i: next });
+                          }}
+                          className="px-2.5 py-1 rounded-lg border border-emerald-300/50 hover:bg-emerald-300/10 disabled:opacity-40"
+                          title="All winning splits"
+                        >
+                          Winning hands: <strong className="tabular-nums text-emerald-200 text-sm">{ex.arrangements.length}{ex.arrangementsCapped ? '+' : ''}</strong>
+                        </button>
+                      )}
+                      {originalsRef.current[row.id] && (
+                        <button type="button" onClick={() => revertRow(row.id)} className="px-2.5 py-1 rounded-lg bg-[#C82828] text-[#F5F0E1] font-bold">
+                          Revert hand
+                        </button>
+                      )}
+                      {curSet && (
+                        <span>
+                          Set {(rowExplore!.i % ex.sets.length) + 1}/{ex.sets.length}: <strong>{curSet.label}</strong> ·{' '}
+                          <strong className="text-yellow-200 tabular-nums">{curSet.points}</strong> pts
+                        </span>
+                      )}
+                      {curArr && (
+                        <span>
+                          Hand {(rowExplore!.i % ex.arrangements.length) + 1}/{ex.arrangements.length} ·{' '}
+                          <strong className="text-emerald-200 tabular-nums">
+                            {scoreTileGroups(curArr.map((g) => g.map((ix) => exSorted[ix].key)), allDiff).total}
+                          </strong>{' '}
+                          pts
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {kind === 'hand' && nTiles > 0 && a.points && (
+                    <div className="mt-1 text-[11px] text-[#D0E4D8] space-y-0.5">
+                      <div>
+                        <span className="text-[#8DB8A2]">Points so far: </span>
+                        <strong className="text-emerald-300 text-sm tabular-nums">{a.points.total}</strong>
+                        <span className="text-[#8DB8A2]">
+                          {' '}
+                          · {a.points.scoredSets} {a.points.scoredSets === 1 ? 'set' : 'sets'}{a.points.bonuses.length > 0 ? ' · ' : ''}
+                        </span>
+                        {a.points.bonuses.map((b) => `${b.label} +${b.points}`).join(' · ')}
+                      </div>
+                      <div className="text-[#7FAA94] tabular-nums">
+                        Win +{scoring.baseWinPoints} · concealed +{scoring.concealed} · self-draw +{scoring.selfDraw} · locked +{scoring.lockedWin}
+                      </div>
+                      {a.complete && <div className="font-sans text-[#B0D0BE]">{a.complete}</div>}
+                    </div>
+                  )}
+                  {kind === 'set' && nTiles > 0 && a.groups[0] && (
+                    <div className="mt-1 text-[11px] font-sans text-[#B0D0BE]">{a.groups[0].label}</div>
+                  )}
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+            </>
+          )}
+        </section>
+
+        {/* Feature 3: constructor */}
+        <ConstructorPanel collapsed={collapsed.f3} onToggleCollapsed={() => setCollapsed((c) => ({ ...c, f3: !c.f3 }))} deck={deck} allDiff={allDiff} dealSize={dealSize} mode={mode} studies={constructors} onChange={setConstructors} config={config} scoring={scoring} onScoring={setScoring} onAddExample={addExampleRow} />
+
+        <RulesPanel scoring={scoring} config={config} collapsed={collapsedF4} onToggleCollapsed={() => setCollapsedF4((c) => !c)} onScoring={setScoring} onConfig={(c) => applyConfigHere(c)} />
+      </main>
+
+      {pendingChange && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true">
+          <div className="w-full max-w-md rounded-2xl bg-[#14402F] border border-white/20 shadow-2xl p-4 space-y-3">
+            <div className="font-semibold">This change affects your work</div>
+            <ul className="text-sm text-[#DCEBE2] list-disc pl-5 space-y-1">
+              {pendingChange.details.map((d) => (
+                <li key={d}>{d}</li>
+              ))}
+            </ul>
+            <div className="text-sm">Keep the current deck and make a new one?</div>
+            <div className="flex flex-wrap gap-2 justify-end text-sm">
+              <button type="button" onClick={() => setPendingChange(null)} className="px-3 py-1.5 rounded-lg border border-white/20 hover:bg-white/10">
+                Cancel
+              </button>
+              <button type="button" onClick={() => { const c = pendingChange.cfg; setPendingChange(null); applyConfigHere(c); }} className="px-3 py-1.5 rounded-lg border border-white/20 hover:bg-white/10">
+                Change this deck
+              </button>
+              <button type="button" onClick={() => { const c = pendingChange.cfg; setPendingChange(null); applyConfigAsNewDeck(c); }} className="px-3 py-1.5 rounded-lg bg-[#C82828] text-[#F5F0E1] font-bold">
+                New deck
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Right-click menu: copies of one tile in the deck */}
+      {ctx && (
+        <div
+          ref={ctxRef}
+          className="fixed z-50 w-56 rounded-xl bg-[#14402F] border border-white/20 shadow-2xl p-3 space-y-2"
+          style={{ left: ctx.x, top: ctx.y }}
+        >
+          <div className="flex items-center gap-2">
+            <MauveTileView tile={TILE_META_BY_KEY[ctx.key]} size="sm" />
+            <div className="text-xs">
+              <div className="font-semibold">{TILE_META_BY_KEY[ctx.key].label}</div>
+              <div className="text-[#8DB8A2]">copies in the deck</div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => setCopies(ctx.key, copiesOf(TYPE_INDEX[ctx.key], deck) - 1)} className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 inline-flex items-center justify-center">
+              <Minus className="w-4 h-4" />
+            </button>
+            <input
+              type="number"
+              min={0}
+              max={20}
+              value={copiesOf(TYPE_INDEX[ctx.key], deck)}
+              onChange={(e) => setCopies(ctx.key, Number(e.target.value))}
+              className="w-16 text-center bg-[#12392A] border border-white/20 rounded-lg py-1 font-mono text-base"
+              aria-label="Copies in the deck"
+            />
+            <button type="button" onClick={() => setCopies(ctx.key, copiesOf(TYPE_INDEX[ctx.key], deck) + 1)} className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 inline-flex items-center justify-center">
+              <Plus className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="flex items-center justify-between text-[11px] text-[#8DB8A2]">
+            <button type="button" onClick={() => setCopies(ctx.key, defaultCopiesOf(TYPE_INDEX[ctx.key], deck))} className="underline hover:text-white">
+              Reset to {defaultCopiesOf(TYPE_INDEX[ctx.key], deck)}
+            </button>
+            <span>Deck total: {N}</span>
+          </div>
+        </div>
+      )}
+
+      {playing && <PlayTest deck={deck} dealSize={dealSize} allDiff={allDiff} deckName={activeVariant?.name ?? 'Deck'} onClose={() => setPlaying(false)} />}
+
+      {/* Drag ghost */}
+      {drag && drag.moved && (
+        <div
+          className="fixed z-50 pointer-events-none drop-shadow-2xl"
+          style={{ left: drag.x - drag.offX, top: drag.y - drag.offY, width: CELL_W, height: CELL_H }}
+        >
+          <MauveTileView tile={TILE_META_BY_KEY[drag.src.key]} size="sm" selected />
+        </div>
+      )}
+    </div>
+  );
+}

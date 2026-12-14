@@ -1,0 +1,6 @@
+{
+  "name": "ChroMaJong",
+  "description": "A 2–6 player tabletop game blending Mahjong tile-claiming and deduction with Scrabble word crafting across curated themes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
