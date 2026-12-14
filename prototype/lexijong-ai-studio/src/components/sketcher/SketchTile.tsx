@@ -47,7 +47,7 @@ const swirlPoints = Array.from({ length: 90 }, (_x, i) => {
 const squigglePoints = Array.from({ length: 61 }, (_x, i) => {
   const t = i / 60;
   // One full wavelength, running top to bottom.
-  return `${(0.4 * Math.sin(t * Math.PI * 2)).toFixed(3)},${(-0.95 + 1.9 * t).toFixed(3)}`;
+  return `${(0.4 * Math.sin(t * Math.PI * 2)).toFixed(3)},${(-1.045 + 2.09 * t).toFixed(3)}`;
 }).join(' ');
 const PLUS_PATH = 'M-0.216 -0.95 H0.216 V-0.216 H0.95 V0.216 H0.216 V0.95 H-0.216 V0.216 H-0.95 V-0.216 H-0.216 Z';
 
@@ -81,7 +81,7 @@ function SymbolShape({ symbol, bg, ink = CREAM }: { symbol: string; bg: string; 
     case 'swirl':
       return <polyline points={swirlPoints} transform="scale(1.15)" fill="none" stroke={ink} strokeWidth={0.13} strokeLinecap="round" strokeLinejoin="round" />;
     case 'squiggle':
-      return <polyline points={squigglePoints} fill="none" stroke={ink} strokeWidth={0.375} strokeLinecap="round" strokeLinejoin="round" />;
+      return <polyline points={squigglePoints} fill="none" stroke={ink} strokeWidth={0.4125} strokeLinecap="round" strokeLinejoin="round" />;
     case 'plus':
       return <path d={PLUS_PATH} {...f} />;
     case 'cross':
