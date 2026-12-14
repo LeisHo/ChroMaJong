@@ -315,7 +315,7 @@ function ShapeAt({ shape, slot, fillMode, color, hatchId, styleB = false }: { sh
 const SQRT3_HALF = Math.sqrt(3) / 2;
 /** Style B: ring stroke = outline thickness - 10%. */
 const RING_WIDTH_B = 5.85 * 0.9 * 0.75; // ordinary rings: 25% thinner
-const RING_EDGE_B = 5.85 * 0.9 * 1.25 * 1.15; // the ring on the shape's edge keeps its thickness
+const RING_EDGE_B = 5.85 * 0.9 * 1.25 * 1.15 * 1.1; // the ring on the shape's edge keeps its thickness
 /** Clear gap between rings = today's hatch gap (pitch 6 - line 3.6). */
 /** Pitch between rings: the previous pitch (thickness + 2.4) made 15% larger. */
 const RING_PITCH_B = (5.85 * 0.9 * 0.75 + 2.4) * 1.15;
@@ -328,7 +328,7 @@ function ringSpec(k: number): { edge: number; width: number } {
 }
 const SHAPE_WHITE = '#FFFFFF';
 const OUTLINE_WIDTH = 5.85;
-const BORDER_WIDTH = 3.25 * 1.15; // hatch edge line, 25% thicker than before (2.6)
+const BORDER_WIDTH = 3.25 * 1.15 * 1.1; // hatch edge line, 25% thicker than before (2.6)
 
 /**
  * Outline / hatched shapes for 1-3 shapes per tile. They use the very same slots, rotations and outer
