@@ -47,7 +47,14 @@ const swirlPoints = Array.from({ length: 90 }, (_x, i) => {
 const PLUS_PATH = 'M-0.216 -0.95 H0.216 V-0.216 H0.95 V0.216 H0.216 V0.95 H-0.216 V0.216 H-0.95 V-0.216 H-0.216 Z';
 
 /** A special symbol drawn in unit space (radius about 1) as a cream silhouette. `bg` is the tile color, used for inner detail lines. */
-function SymbolUnit({ symbol, bg, ink = CREAM }: { symbol: string; bg: string; ink?: string }): ReactNode {
+/** Every symbol except the game's own Clover / Moon / Sun is drawn 25% bigger (for line-based icons that also makes the strokes 25% thicker). */
+const ORIGINAL_SYMBOLS = ['clover', 'moon', 'sun'];
+function SymbolUnit(props: { symbol: string; bg: string; ink?: string }): ReactNode {
+  const inner = <SymbolShape {...props} />;
+  return ORIGINAL_SYMBOLS.includes(props.symbol) ? inner : <g transform="scale(1.25)">{inner}</g>;
+}
+
+function SymbolShape({ symbol, bg, ink = CREAM }: { symbol: string; bg: string; ink?: string }): ReactNode {
   const f = { fill: ink, stroke: 'none' } as const;
   switch (symbol) {
     case 'clover':
@@ -295,6 +302,83 @@ function BasicShape({ shape, slot, fillMode, color, clipId, styleB = false }: { 
   );
 }
 
+/** Band between two offsets of a symbol's silhouette (positive = grown, negative = shrunk), painted in `color`. */
+function BandFilter({ id, outer, inner, color }: { id: string; outer: number; inner: number; color: string }) {
+  const morph = (o: number, result: string) =>
+    o > 0 ? <feMorphology in="SourceAlpha" operator="dilate" radius={o} result={result} />
+    : o < 0 ? <feMorphology in="SourceAlpha" operator="erode" radius={-o} result={result} />
+    : <feOffset in="SourceAlpha" dx={0} dy={0} result={result} />;
+  return (
+    <filter id={id} filterUnits="userSpaceOnUse" x={-4} y={-4} width={8} height={8} colorInterpolationFilters="sRGB">
+      {morph(outer, 'o')}
+      {morph(inner, 'i')}
+      <feComposite in="o" in2="i" operator="out" result="band" />
+      <feFlood floodColor={color} result="c" />
+      <feComposite in="c" in2="band" operator="in" />
+    </filter>
+  );
+}
+
+/**
+ * A symbol (star, heart, ...) used as a regular shape with an outline or hatch fill. Drawn in the symbol's unit
+ * space; thicknesses are given in tile units and divided by the unit scale.
+ */
+function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, mask }: { symbol: string; slot: Slot; fillMode: string; color: string; uid: string; styleB: boolean; mask?: boolean }) {
+  const scale = slot.r * 0.95;
+  const u = 1 / scale;
+  const ink = COLOR_FILL[color] ?? color;
+  const face = faceOf(color);
+  const shape = <SymbolUnit symbol={symbol} bg={face} ink="#000" />;
+  let body: ReactNode = null;
+  if (fillMode === 'outlined') {
+    // A: coloured silhouette with the face colour showing inside; B is drawn by the caller (background + white symbol).
+    const w = OUTLINE_WIDTH * u;
+    body = (
+      <>
+        <g filter={`url(#${uid}o)`}>{shape}</g>
+        <BandFilter id={`${uid}o`} outer={0} inner={-w} color={ink} />
+      </>
+    );
+  } else if (styleB) {
+    const w = RING_WIDTH_B * u;
+    const p = RING_PITCH_B * u;
+    const rings: ReactNode[] = [];
+    for (let k = -4; k <= 3; k++) {
+      const o = -k * p + 0;
+      rings.push(
+        <g key={k}>
+          <g filter={`url(#${uid}r${k + 4})`}>{shape}</g>
+          <BandFilter id={`${uid}r${k + 4}`} outer={o} inner={o - w} color={ink} />
+        </g>
+      );
+    }
+    body = <>{rings}</>;
+  } else {
+    // A hatch: diagonal lines inside the silhouette plus a thin border.
+    const step = (HATCH_PITCH * Math.SQRT2) * u;
+    const lines: number[] = [];
+    for (let c = -3; c <= 3; c += step) lines.push(c);
+    body = (
+      <>
+        <mask id={`${uid}m`} maskUnits="userSpaceOnUse" x={-4} y={-4} width={8} height={8}>
+          <g style={{ color: '#fff' }}>
+            <SymbolUnit symbol={symbol} bg="#fff" ink="#fff" />
+          </g>
+        </mask>
+        <g mask={`url(#${uid}m)`}>
+          {lines.map((c, i) => (
+            <path key={i} d={`M-4 ${c + 4} L4 ${c - 4}`} stroke={ink} strokeWidth={HATCH_WIDTH * u} fill="none" />
+          ))}
+        </g>
+        <g filter={`url(#${uid}b)`}>{shape}</g>
+        <BandFilter id={`${uid}b`} outer={0} inner={-BORDER_WIDTH * u} color={ink} />
+      </>
+    );
+  }
+  void mask;
+  return <g transform={`translate(${slot.cx} ${slot.cy}) scale(${scale})`}>{body}</g>;
+}
+
 /** Region of the tile closest to slot `i` (the tile rectangle cut by the bisector with every other slot). */
 function cellPolygon(slots: Array<{ cx: number; cy: number }>, i: number): string {
   let poly: Array<[number, number]> = [[-3, -3], [51, -3], [51, 67], [-3, 67]];
@@ -369,16 +453,34 @@ function SketchGlyph({ tile }: { tile: ModelTile }) {
   }
   const slots = slotsFor(Math.max(1, tile.count));
   if (!['circle', 'triangle', 'square'].includes(tile.shape)) {
-    // A symbol used as a regular shape: drawn solid in the tile color (fill styles do not apply).
+    // A symbol used as a regular shape. Solid: tile color. Outline / hatch follow the tile style (A / B).
     const ink = COLOR_FILL[tile.color] ?? tile.color;
+    const styled = tile.fill === 'outlined' || tile.fill === 'hatched';
     return (
       <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
         {faceRect}
-        {slots.map((sl, i) => (
-          <g key={i} transform={`translate(${sl.cx} ${sl.cy}) scale(${sl.r * 0.95})`}>
-            <SymbolUnit symbol={tile.shape} bg={faceOf(tile.color)} ink={ink} />
-          </g>
-        ))}
+        {slots.map((sl, i) =>
+          outlineB ? (
+            <g key={i} transform={`translate(${sl.cx} ${sl.cy}) scale(${sl.r * 0.95})`}>
+              <SymbolUnit symbol={tile.shape} bg={bg} ink={SHAPE_WHITE} />
+            </g>
+          ) : styled ? (
+            <g key={i}>
+              {styleB && slots.length > 1 && (
+                <clipPath id={`${hatchId}sc${i}`}>
+                  <polygon points={cellPolygon(slots, i)} />
+                </clipPath>
+              )}
+              <g clipPath={styleB && slots.length > 1 ? `url(#${hatchId}sc${i})` : undefined}>
+                <SymbolStyled symbol={tile.shape} slot={sl} fillMode={tile.fill} color={tile.color} uid={`${hatchId}y${i}`} styleB={styleB} />
+              </g>
+            </g>
+          ) : (
+            <g key={i} transform={`translate(${sl.cx} ${sl.cy}) scale(${sl.r * 0.95})`}>
+              <SymbolUnit symbol={tile.shape} bg={faceOf(tile.color)} ink={ink} />
+            </g>
+          )
+        )}
       </svg>
     );
   }

@@ -93,14 +93,16 @@ export function AddTilesPanel({
   const [shape, setShape] = useState('star');
   const [color, setColor] = useState('red');
   const [notice, setNotice] = useState<string | null>(null);
+  // When on, a symbol picked in the Shape row becomes a special tile (in the colour chosen below) instead of a shape value.
+  const [asSpecial, setAsSpecial] = useState(false);
   const inactive = ALL_BASE_PROPS.filter((p) => !config.props.includes(p));
 
-  const addSpecial = () => {
-    if (config.specials.some((x) => x.symbol === shape && x.color === color)) {
+  const addSpecial = (symbol: string = shape) => {
+    if (config.specials.some((x) => x.symbol === symbol && x.color === color)) {
       setNotice('Already in the deck');
       return;
     }
-    onRequest({ ...config, specials: [...config.specials, { symbol: shape, color, triple: CLASSIC_SPECIALS.includes(shape) }] }, 'add special');
+    onRequest({ ...config, specials: [...config.specials, { symbol, color, triple: CLASSIC_SPECIALS.includes(symbol) }] }, 'add special');
     setNotice(null);
   };
   /** Add or remove a whole value of a property: the deck gains / loses every combination with it. */
@@ -200,7 +202,13 @@ export function AddTilesPanel({
                     </span>
                   ))}
                   {p === 'shape' ? (
-                    <ShapePicker value="" color="#2563EB" plus exclude={cur} onChange={(v) => addValue(p, v)} />
+                    <>
+                      <ShapePicker value="" color="#2563EB" plus exclude={cur} onChange={(v) => (asSpecial ? addSpecial(v) : addValue(p, v))} />
+                      <label className="inline-flex items-center gap-1 text-[#BCD6C6] cursor-pointer select-none" title="On: the picked symbol is added as a special tile (colour chosen below). Off: it becomes a shape value of the deck.">
+                        <input type="checkbox" checked={asSpecial} onChange={(e) => setAsSpecial(e.target.checked)} className="accent-[#C82828]" />
+                        add as special
+                      </label>
+                    </>
                   ) : p === 'color' ? (
                     missing.map((c) => (
                       <button key={c} type="button" onClick={() => addValue(p, c)} aria-label={`Add ${c}`} title={`Add ${c}`} className="inline-flex items-center justify-center w-7 h-7 rounded-full border border-dashed border-white/50 hover:border-white relative" style={{ background: COLOR_HEX[c] }}>
@@ -232,7 +240,7 @@ export function AddTilesPanel({
                 <button key={c} type="button" onClick={() => setColor(c)} aria-label={c} aria-pressed={color === c} title={c[0].toUpperCase() + c.slice(1)} className={`w-7 h-7 rounded-full border-2 ${color === c ? 'border-[#C48A3F] scale-110' : c === 'white' ? 'border-white/40' : c === 'black' ? 'border-white/30' : 'border-transparent opacity-80'}`} style={{ background: COLOR_HEX[c] }} />
               ))}
             </div>
-            <button type="button" onClick={addSpecial} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#C82828] text-[#F5F0E1] font-bold">
+            <button type="button" onClick={() => addSpecial()} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#C82828] text-[#F5F0E1] font-bold">
               <Plus className="w-3.5 h-3.5" /> Add special
             </button>
             {notice && <span className="text-amber-300">{notice}</span>}
