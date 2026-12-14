@@ -517,7 +517,7 @@ function cellPolygon(slots: Array<{ cx: number; cy: number }>, i: number): strin
 
 const VIEWBOX = '-1.53 -2.04 51.06 68.08';
 
-function SketchGlyph({ tile }: { tile: ModelTile }) {
+export function SketchGlyph({ tile }: { tile: ModelTile }) {
   const hatchId = useId().replace(/:/g, '');
   const styleB = useTileStyle() === 'b';
   const outlineB = styleB && !tile.special && tile.fill === 'outlined';

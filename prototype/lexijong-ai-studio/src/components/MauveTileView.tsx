@@ -11,6 +11,8 @@ import type {
   TileTypeKey,
 } from '../../shared/mauveTypes.ts';
 import { getSeatColor } from '../utils/playerColors.ts';
+import { useContext } from 'react';
+import { TileSkinContext } from './tileSkin.ts';
 
 interface MauveTileViewProps {
   tile: Pick<MauveTile, 'color' | 'count' | 'shape' | 'key'> & {
@@ -566,6 +568,8 @@ export function MauveTileView({
   disabled = false,
   className = '',
 }: MauveTileViewProps) {
+  const skin = useContext(TileSkinContext);
+  const skinGlyph = skin ? skin(tile) : null;
   const meta = TILE_META_BY_KEY[tile.key];
   const fullLabel = meta
     ? meta.label
@@ -604,7 +608,7 @@ export function MauveTileView({
         : `mahjong-tile-face ${defaultBorderClass}`;
 
   const outlineBgClass =
-    tileForm === 'outline' ? OUTLINE_TILE_BG_CLASS[tile.color] : '';
+    tileForm === 'outline' && !skinGlyph ? OUTLINE_TILE_BG_CLASS[tile.color] : '';
 
   const needsSpecialInnerFrame =
     false;
@@ -651,6 +655,8 @@ export function MauveTileView({
             />
           </div>
         </div>
+      ) : skinGlyph ? (
+        skinGlyph
       ) : (
         <MauveTileGlyph
           color={tile.color}

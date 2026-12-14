@@ -43,6 +43,7 @@ import { ConstructorPanel } from './ConstructorPanel.tsx';
 import { AddTilesPanel } from './AddTilesPanel.tsx';
 import { RulesPanel } from './RulesPanel.tsx';
 import { PlayTest } from './PlayTest.tsx';
+import { PlayGame, whyNotPlayable } from './PlayGame.tsx';
 import { clearExploreCache, exploreHand, isJackpotKeys } from './handExplorer.ts';
 import { analyzeChange, migrateWorkspace, normalizeSpec, scoringWithProps } from './deckMigrate.ts';
 import {
@@ -1780,7 +1781,9 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
         </div>
       )}
 
-      {playing && <PlayTest deck={deck} dealSize={dealSize} allDiff={allDiff} deckName={activeVariant?.name ?? 'Deck'} onClose={() => setPlaying(false)} />}
+      {playing && (whyNotPlayable(config, deck, dealSize) === null
+        ? <PlayGame cfg={config} deck={deck} dealSize={dealSize} scoring={scoring} allDiff={allDiff} onClose={() => setPlaying(false)} />
+        : <PlayTest deck={deck} dealSize={dealSize} allDiff={allDiff} deckName={activeVariant?.name ?? 'Deck'} onClose={() => setPlaying(false)} />)}
 
       {/* Drag ghost */}
       {drag && drag.moved && (
