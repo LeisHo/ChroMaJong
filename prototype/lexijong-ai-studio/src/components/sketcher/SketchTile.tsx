@@ -183,7 +183,7 @@ function SymbolShape({ symbol, bg, ink = CREAM, mode = PLAIN }: { symbol: string
       return <Seg x0={0} y0={-1} x1={0} y1={1} base={0.408} mode={mode} ink={ink} />;
     case 'line_d1_long':
       // The bottom-left to top-right line, 50% longer, stroke 10% thicker.
-      return <Seg x0={-1.35} y0={1.35} x1={1.35} y1={-1.35} base={0.408 * 1.1} mode={mode} ink={ink} />;
+      return <Seg x0={-1.215} y0={1.215} x1={1.215} y1={-1.215} base={0.408 * 1.1} mode={mode} ink={ink} />;
     case 'line_v_long':
       // 50% longer than the vertical line, stroke 10% thicker.
       return <Seg x0={0} y0={-1.5} x1={0} y1={1.5} base={0.408 * 1.1} mode={mode} ink={ink} />;
