@@ -102,13 +102,13 @@ function Seg({ x0, y0, x1, y1, base, mode, ink }: { x0: number; y0: number; x1: 
   );
 }
 
-function SymbolUnit(props: { symbol: string; bg: string; ink?: string; mode?: Mode }): ReactNode {
+function SymbolUnit(props: { symbol: string; bg: string; ink?: string; mode?: Mode; solid?: boolean }): ReactNode {
   const orig = ORIGINAL_SYMBOLS.includes(props.symbol);
   const inner = <SymbolShape {...props} mode={orig ? props.mode : scaleMode(props.mode ?? PLAIN, 1 / 1.25)} />;
   return orig ? inner : <g transform="scale(1.25)">{inner}</g>;
 }
 
-function SymbolShape({ symbol, bg, ink = CREAM, mode = PLAIN }: { symbol: string; bg: string; ink?: string; mode?: Mode }): ReactNode {
+function SymbolShape({ symbol, bg, ink = CREAM, mode = PLAIN, solid = false }: { symbol: string; bg: string; ink?: string; mode?: Mode; solid?: boolean }): ReactNode {
   const f = fillProps(mode, ink);
   switch (symbol) {
     case 'clover':
@@ -142,7 +142,7 @@ function SymbolShape({ symbol, bg, ink = CREAM, mode = PLAIN }: { symbol: string
       return <circle r={0.42625} {...f} />;
     case 'square_large': {
       // The regular square (half-side 0.69 here) made 15% bigger.
-      const h = 0.69 * 1.15;
+      const h = 0.69 * 1.15 * (solid ? 1.1 : 1); // solid fill: another 10% bigger
       return <rect x={-h} y={-h} width={2 * h} height={2 * h} {...f} />;
     }
     case 'bolt':
@@ -182,15 +182,19 @@ function SymbolShape({ symbol, bg, ink = CREAM, mode = PLAIN }: { symbol: string
     case 'line_v':
       return <Seg x0={0} y0={-1} x1={0} y1={1} base={0.408} mode={mode} ink={ink} />;
     case 'line_d1_long':
-      // The bottom-left to top-right line, 50% longer, stroke 10% thicker.
-      return <Seg x0={-1.215} y0={1.215} x1={1.215} y1={-1.215} base={0.408 * 1.1} mode={mode} ink={ink} />;
+      // The bottom-left to top-right line: 50% longer then 10% shorter than the base diagonal; stroke 10% thicker; turned 10 degrees counterclockwise.
+      return (
+        <g transform="rotate(-10)">
+          <Seg x0={-1.0935} y0={1.0935} x1={1.0935} y1={-1.0935} base={0.408 * 1.1} mode={mode} ink={ink} />
+        </g>
+      );
     case 'line_v_long':
       // 50% longer than the vertical line, stroke 10% thicker.
       return <Seg x0={0} y0={-1.5} x1={0} y1={1.5} base={0.408 * 1.1} mode={mode} ink={ink} />;
     case 'line_d1':
-      return <Seg x0={-0.9} y0={0.9} x1={0.9} y1={-0.9} base={0.408} mode={mode} ink={ink} />;
+      return <Seg x0={-0.9} y0={0.9} x1={0.9} y1={-0.9} base={0.408 * 1.05} mode={mode} ink={ink} />;
     case 'line_d2':
-      return <Seg x0={-0.9} y0={-0.9} x1={0.9} y1={0.9} base={0.408} mode={mode} ink={ink} />;
+      return <Seg x0={-0.9} y0={-0.9} x1={0.9} y1={0.9} base={0.408 * 1.05} mode={mode} ink={ink} />;
     default:
       return <circle r={0.8} {...f} />;
   }
@@ -321,10 +325,11 @@ const RING_EDGE_B = 5.85 * 0.9 * 1.25 * 1.15 * 1.1; // the ring on the shape's e
 const RING_PITCH_B = (5.85 * 0.9 * 0.75 + 2.4) * 1.15;
 const RING_GAP_B = RING_PITCH_B - RING_WIDTH_B;
 /** Ring k (k < 0 outside the shape, 0 on its edge, k > 0 inside): distance of its outer edge from the shape edge, and its width (tile units). */
-function ringSpec(k: number): { edge: number; width: number } {
+function ringSpec(k: number, edgeScale = 1): { edge: number; width: number } {
+  const edgeW = RING_EDGE_B * edgeScale;
   if (k < 0) return { edge: k * RING_PITCH_B, width: RING_WIDTH_B };
-  if (k === 0) return { edge: 0, width: RING_EDGE_B };
-  return { edge: RING_EDGE_B + RING_GAP_B + (k - 1) * RING_PITCH_B, width: RING_WIDTH_B };
+  if (k === 0) return { edge: 0, width: edgeW };
+  return { edge: edgeW + RING_GAP_B + (k - 1) * RING_PITCH_B, width: RING_WIDTH_B };
 }
 const SHAPE_WHITE = '#FFFFFF';
 const OUTLINE_WIDTH = 5.85;
@@ -394,6 +399,8 @@ function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB }: { symbol: 
   const ink = COLOR_FILL[color] ?? color;
   const face = faceOf(color);
   const isLine = LINE_TYPE.includes(symbol);
+  // The large square's hatch edge line is 5% thinner than the others'.
+  const edgeScale = symbol === 'square_large' ? 0.95 : 1;
   const sym = (inkColor: string, mode: Mode = PLAIN) => <SymbolUnit symbol={symbol} bg={face} ink={inkColor} mode={mode} />;
   /** Paint bands of depth into the symbol (depth 0 = its edge), deepest first for filled symbols, shallowest first for line symbols. */
   const innerBands = (bands: Array<{ lo: number; hi: number; c: string }>) => {
@@ -434,14 +441,14 @@ function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB }: { symbol: 
     // B: concentric rings. Outside the symbol: round offsets by growing the silhouette; inside: bands of depth.
     const outward: Array<{ hi: number; c: string }> = [];
     for (let k = -5; k <= -1; k++) {
-      const rs = ringSpec(k);
+      const rs = ringSpec(k, edgeScale);
       const hi = -rs.edge;
       outward.push({ hi, c: ink }, { hi: hi - rs.width, c: face });
     }
     const inward: Array<{ lo: number; hi: number; c: string }> = [];
     let prev = 0;
     for (let k = 0; k <= 4; k++) {
-      const rs = ringSpec(k);
+      const rs = ringSpec(k, edgeScale);
       if (rs.edge > prev) inward.push({ lo: prev, hi: rs.edge, c: face });
       inward.push({ lo: rs.edge, hi: rs.edge + rs.width, c: ink });
       prev = rs.edge + rs.width;
@@ -465,7 +472,7 @@ function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB }: { symbol: 
     body = (
       <>
         {sym(ink)}
-        {deepMask(`${uid}d`, BORDER_WIDTH)}
+        {deepMask(`${uid}d`, BORDER_WIDTH * edgeScale)}
         <g mask={`url(#${uid}d)`}>
           <rect x={-4} y={-4} width={8} height={8} fill={face} />
           {lines.map((c, i) => (
@@ -576,7 +583,7 @@ function SketchGlyph({ tile }: { tile: ModelTile }) {
             </g>
           ) : (
             <g key={i} transform={`translate(${sl.cx} ${sl.cy}) scale(${sl.r * 0.95})`}>
-              <SymbolUnit symbol={tile.shape} bg={faceOf(tile.color)} ink={ink} />
+              <SymbolUnit symbol={tile.shape} bg={faceOf(tile.color)} ink={ink} solid />
             </g>
           )
         )}
