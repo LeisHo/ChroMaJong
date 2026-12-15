@@ -26,6 +26,7 @@ import {
 import { Solid3dView } from './Solid3dView.tsx';
 import { DEFAULT_ROT3, type Rot3 } from './solid3d.ts';
 import { useTileStyles } from './tileStyles.ts';
+import { useTileStyle } from '../../utils/tileStyle.tsx';
 import { startTilePick, stopTilePick, useTilePicking, type PickedTile } from './tilePicker.ts';
 
 const REGULAR = BASE_VALUES.shape;
@@ -112,6 +113,7 @@ const chip = (on: boolean) => `px-2 py-1 rounded-lg border text-xs ${on ? 'borde
 export function TileLookPanel() {
   const look = useTileLook();
   const { styles, activeId } = useTileStyles();
+  const styleB = useTileStyle() === 'b';
   const styleName = styles.find((x) => x.id === activeId)?.name ?? '';
   const [open, setOpen] = useState(false);
   const [shape, setShape] = useState('triangle');
@@ -281,7 +283,32 @@ export function TileLookPanel() {
               )}
             </div>
             <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold text-[#D0E4D8]">Fill and line colors ({styleName || (styleB ? 'Style B' : 'Style A')})</div>
+              {!(styleB && effFill === 'hatched' && !asSpecial) && effFill !== 'none' && (
+                <ColorField
+                  label={asSpecial ? 'Symbol color (solid)' : effFill === 'filled' ? 'Shape color' : 'Shape color (behind lines)'}
+                  value={R.shapeColor ?? (effFill === 'filled' ? baseHex : '#FFFDF8')}
+                  isSet={R.shapeColor !== undefined}
+                  onChange={(h) => setFillLook(fk, { shapeColor: h })}
+                  onReset={() => setFillLook(fk, { shapeColor: undefined })}
+                  onPickTile={() => pickFrom('shape color', (p) => setFillLook(fk, { shapeColor: lookOf(p).shapeColor }))}
+                />
+              )}
+              {(effFill === 'hatched' || (effFill === 'outlined' && !styleB)) && (
+                <ColorField
+                  label="Line color (hatch and outline)"
+                  value={R.lineColor ?? baseHex}
+                  isSet={R.lineColor !== undefined}
+                  onChange={(h) => setFillLook(fk, { lineColor: h })}
+                  onReset={() => setFillLook(fk, { lineColor: undefined })}
+                  onPickTile={() => pickFrom('line color', (p) => setFillLook(fk, { lineColor: lookOf(p).lineColor }))}
+                />
+              )}
+              {effFill === 'outlined' && styleB && <div className="text-[10px] text-[#8DB8A2]">Style B outlined tiles have no outline line; only the shape color applies.</div>}
+            </div>
+            <div className="space-y-1.5">
               <div className="text-[11px] font-semibold text-[#D0E4D8]">Outline and hatch</div>
+              {!(styleB && effFill === 'outlined') && (
               <Slider
                 label={effFill === 'hatched' ? 'Edge line thickness' : 'Outline thickness'}
                 onPickTile={() => pickFrom('outline thickness', (p) => setFillLook(fk, { outline: lookOf(p).outline === 1 ? undefined : lookOf(p).outline }))}
@@ -294,6 +321,7 @@ export function TileLookPanel() {
                 onChange={(v) => setFillLook(fk, { outline: v })}
                 onReset={() => setFillLook(fk, { outline: undefined })}
               />
+              )}
               {effFill === 'hatched' && (
                 <>
                   <Slider label="Hatch line thickness" onPickTile={() => pickFrom('hatch line thickness', (p) => setFillLook(fk, { hatchW: lookOf(p).hatchW === 1 ? undefined : lookOf(p).hatchW }))} scope={sameFill} value={R.hatchW} def={1} min={0.2} max={3} step={0.05} onChange={(v) => setFillLook(fk, { hatchW: v })} onReset={() => setFillLook(fk, { hatchW: undefined })} />

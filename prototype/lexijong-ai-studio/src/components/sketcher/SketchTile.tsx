@@ -341,9 +341,9 @@ function hatchLines(r: number, pitchMul = 1): number[] {
 
 function ShapeAt({ shape, slot, fillMode, color, hatchId, styleB = false }: { shape: string; slot: Slot; fillMode: string; color: string; hatchId: string; styleB?: boolean }) {
   const L = useContext(LookCtx);
-  const face = faceOf(color);
-  const stroke = COLOR_FILL[color] ?? color;
-  const fill = COLOR_FILL[color] ?? color;
+  const face = L.shapeColor ?? faceOf(color);
+  const stroke = L.lineColor ?? COLOR_FILL[color] ?? color;
+  const fill = L.shapeColor ?? COLOR_FILL[color] ?? color;
   const body = (props: Record<string, unknown>) => {
     if (shape === 'circle') return <circle r={0.92} {...props} />;
     if (shape === 'triangle') return <polygon points="0,-1 0.9,0.55 -0.9,0.55" {...props} />;
@@ -356,7 +356,7 @@ function ShapeAt({ shape, slot, fillMode, color, hatchId, styleB = false }: { sh
   const swOutline = swOutlineTile / (slot.r * kIn);
   if (styleB && fillMode === 'outlined') {
     return (
-      <g transform={`translate(${slot.cx} ${slot.cy}) scale(${slot.r})`}>{body({ fill: SHAPE_WHITE })}</g>
+      <g transform={`translate(${slot.cx} ${slot.cy}) scale(${slot.r})`}>{body({ fill: L.shapeColor ?? SHAPE_WHITE })}</g>
     );
   }
   if (styleB && fillMode === 'hatched') {
@@ -427,8 +427,8 @@ const BORDER_WIDTH = 3.25 * 1.15 * 1.1; // hatch edge line, 25% thicker than bef
  */
 function BasicShape({ shape, slot, fillMode, color, clipId, styleB = false }: { shape: string; slot: GlyphSlot; fillMode: string; color: string; clipId: string; styleB?: boolean }) {
   const L = useContext(LookCtx);
-  const stroke = COLOR_FILL[color] ?? color; // exactly the solid-fill color
-  const face = faceOf(color);
+  const stroke = L.lineColor ?? COLOR_FILL[color] ?? color; // exactly the solid-fill color
+  const face = L.shapeColor ?? faceOf(color);
   const { cx, cy, r, angle } = slot;
   const geom = (inset: number, props: Record<string, unknown>) => {
     if (shape === 'circle') return <circle cx={cx} cy={cy} r={Math.max(0.5, r + 1.6 - inset)} {...props} />;
@@ -440,8 +440,8 @@ function BasicShape({ shape, slot, fillMode, color, clipId, styleB = false }: { 
     const pts = `${cx},${cy - R} ${cx - R * SQRT3_HALF},${cy + R / 2} ${cx + R * SQRT3_HALF},${cy + R / 2}`;
     return <polygon points={pts} transform={angle ? `rotate(${angle} ${cx} ${cy})` : undefined} strokeLinejoin="miter" strokeMiterlimit={10} {...props} />;
   };
-  if (fillMode === 'filled') return geom(0, { fill: stroke });
-  if (styleB && fillMode === 'outlined') return geom(0, { fill: SHAPE_WHITE });
+  if (fillMode === 'filled') return geom(0, { fill: L.shapeColor ?? COLOR_FILL[color] ?? color });
+  if (styleB && fillMode === 'outlined') return geom(0, { fill: L.shapeColor ?? SHAPE_WHITE });
   if (styleB && fillMode === 'hatched') {
     // Concentric copies of the shape outline: outward until past the tile edges, inward until nothing is left.
     const size = (inset: number) => (shape === 'circle' ? r + 1.6 - inset : shape === 'square' ? r * 0.9 + 1.6 - inset : (r + 3.2 - 2 * inset) / 2);
@@ -483,8 +483,8 @@ function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, faceOverride
   const L = useContext(LookCtx);
   const scale = slot.r * 0.95;
   const u = 1 / scale;
-  const ink = inkOverride ?? COLOR_FILL[color] ?? color;
-  const face = faceOverride ?? faceOf(color);
+  const ink = inkOverride ?? L.lineColor ?? COLOR_FILL[color] ?? color;
+  const face = faceOverride ?? L.shapeColor ?? faceOf(color);
   const isLine = LINE_TYPE.includes(symbol);
   // The large square's hatch edge line is 5% thinner than the others'.
   const edgeScale = (symbol === 'square_large' ? 0.95 : 1) * edgeMul;
@@ -667,7 +667,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
       <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
         <rect x={-24} y={-24} width={96} height={112} fill={bg} />
         <g transform={rotG(sl)}>
-          <SymbolStyled symbol={tile.special} slot={sl} fillMode={tile.specialFill} color={tile.color} uid={`${hatchId}sp`} styleB={styleB} faceOverride={bg} inkOverride={tile.color === 'white' ? INK : CREAM} />
+          <SymbolStyled symbol={tile.special} slot={sl} fillMode={tile.specialFill} color={tile.color} uid={`${hatchId}sp`} styleB={styleB} faceOverride={bg} inkOverride={L.lineColor ?? (tile.color === 'white' ? INK : CREAM)} />
         </g>
       </svg>
     );
@@ -677,7 +677,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
       <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
         <rect x={-24} y={-24} width={96} height={112} fill={bg} />
         <g transform={`translate(${24 + L.dx} ${32 + L.dy}) rotate(${L.rotate}) scale(${15 * L.scale})`}>
-          <SymbolUnit symbol={tile.special} bg={bg} ink={tile.color === 'white' ? INK : CREAM} mode={tile.specialFill === 'filled' && LINE_TYPE.includes(tile.special) ? { kind: 'grow', s: tile.special === 'swirl' ? 0.09 : 0.3 } : undefined} />
+          <SymbolUnit symbol={tile.special} bg={bg} ink={L.shapeColor ?? (tile.color === 'white' ? INK : CREAM)} mode={tile.specialFill === 'filled' && LINE_TYPE.includes(tile.special) ? { kind: 'grow', s: tile.special === 'swirl' ? 0.09 : 0.3 } : undefined} />
         </g>
       </svg>
     );
@@ -714,7 +714,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
   const slots = adjustSlots(slotsFor(Math.max(1, tile.count)), L);
   if (!['circle', 'triangle', 'square'].includes(tile.shape)) {
     // A symbol used as a regular shape. Solid: tile color. Outline / hatch follow the tile style (A / B).
-    const ink = COLOR_FILL[tile.color] ?? tile.color;
+    const ink = L.shapeColor ?? COLOR_FILL[tile.color] ?? tile.color;
     const styled = tile.fill === 'outlined' || tile.fill === 'hatched';
     return (
       <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
@@ -722,7 +722,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
         {slots.map((sl, i) =>
           outlineB ? (
             <g key={i} transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot}) scale(${sl.r * 0.95})`}>
-              <SymbolUnit symbol={tile.shape} bg={bg} ink={SHAPE_WHITE} />
+              <SymbolUnit symbol={tile.shape} bg={bg} ink={L.shapeColor ?? SHAPE_WHITE} />
             </g>
           ) : styled ? (
             <g key={i}>

@@ -24,6 +24,10 @@ export interface FillLook {
   hatchW?: number;
   /** Multiplier of the distance between hatch lines. */
   hatchPitch?: number;
+  /** Color of the shape itself: the solid fill, or the background behind hatch / outline lines. Blank = the base color (solid) or the usual face. */
+  shapeColor?: string;
+  /** Color of the hatch lines and the outline. Blank = the base color. */
+  lineColor?: string;
 }
 export interface BorderLook {
   /** Multiplier of the tile border thickness (1 = as now, 0 = none). */
@@ -198,6 +202,8 @@ export interface ResolvedLook {
   outline: number;
   hatchW: number;
   hatchPitch: number;
+  shapeColor?: string;
+  lineColor?: string;
 }
 export const DEFAULT_RESOLVED: ResolvedLook = { dx: 0, dy: 0, scale: 1, spacing: 1, rotate: 0, rotateStep: 0, outline: 1, hatchW: 1, hatchPitch: 1 };
 export function resolveLook(look: TileLook, t: LookTile): ResolvedLook {
@@ -219,6 +225,8 @@ export function resolveLook(look: TileLook, t: LookTile): ResolvedLook {
     outline: fOwn?.outline ?? fReg?.outline ?? 1,
     hatchW: fOwn?.hatchW ?? fReg?.hatchW ?? 1,
     hatchPitch: fOwn?.hatchPitch ?? fReg?.hatchPitch ?? 1,
+    shapeColor: fOwn?.shapeColor ?? fReg?.shapeColor,
+    lineColor: fOwn?.lineColor ?? fReg?.lineColor,
   };
 }
 export function resolveBorder(look: TileLook, t: LookTile): { mul: number | undefined; color: string | undefined } {
