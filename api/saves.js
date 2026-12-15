@@ -1,0 +1,57 @@
+// Vercel function: keeps the app's saves in a GitHub repo (the token stays here, never in the browser).
+// Environment variables (Vercel project settings):
+//   GITHUB_TOKEN (required), GITHUB_REPO (default LeisHo/ChroMaJong), GITHUB_SAVES_BRANCH (default "saves"),
+//   GITHUB_SAVES_PATH (default saves/saves.json), SAVES_PASSCODE (optional; clients send it as x-saves-passcode).
+// Same logic as prototype/lexijong-ai-studio/shared/githubSaves.ts (used by the local dev server); keep the two in step.
+module.exports = async function handler(req, res) {
+  const env = process.env;
+  const send = (status, body) => res.status(status).json(body);
+  const token = env.GITHUB_TOKEN;
+  const repo = env.GITHUB_REPO || 'LeisHo/ChroMaJong';
+  const branch = env.GITHUB_SAVES_BRANCH || 'saves';
+  const path = env.GITHUB_SAVES_PATH || 'saves/saves.json';
+  if (!token) return send(200, { configured: false });
+  if (env.SAVES_PASSCODE && req.headers['x-saves-passcode'] !== env.SAVES_PASSCODE) return send(401, { configured: true, error: 'passcode' });
+  const api = `https://api.github.com/repos/${repo}`;
+  const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'chromajong-saves', 'X-GitHub-Api-Version': '2022-11-28' };
+  const gh = (url, init) => fetch(url, { ...init, headers: { ...headers, ...((init && init.headers) || {}) } });
+  const read = async () => {
+    const r = await gh(`${api}/contents/${path}?ref=${encodeURIComponent(branch)}`);
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error(`GitHub ${r.status}`);
+    const j = await r.json();
+    return { sha: j.sha, text: Buffer.from(j.content, 'base64').toString('utf8') };
+  };
+  try {
+    if (req.method === 'GET') {
+      const f = await read();
+      return send(200, { configured: true, bundle: f ? JSON.parse(f.text) : null });
+    }
+    if (req.method === 'PUT' || req.method === 'POST') {
+      const bundle = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+      if (!bundle || bundle.app !== 'chromajong-saves') return send(400, { error: 'not a saves bundle' });
+      const b = await gh(`${api}/git/ref/heads/${encodeURIComponent(branch)}`);
+      if (b.status === 404) {
+        const info = await (await gh(api)).json();
+        const base = await (await gh(`${api}/git/ref/heads/${info.default_branch}`)).json();
+        const c = await gh(`${api}/git/refs`, { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: base.object.sha }) });
+        if (!c.ok) throw new Error(`could not create branch (${c.status})`);
+      }
+      const existing = await read();
+      const put = await gh(`${api}/contents/${path}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          message: `Save sketcher data (${new Date().toISOString()})`,
+          content: Buffer.from(JSON.stringify(bundle, null, 1), 'utf8').toString('base64'),
+          branch,
+          ...(existing ? { sha: existing.sha } : {}),
+        }),
+      });
+      if (!put.ok) throw new Error(`GitHub ${put.status}`);
+      return send(200, { configured: true, ok: true, savedAt: bundle.exportedAt });
+    }
+    return send(405, { error: 'method' });
+  } catch (e) {
+    return send(502, { configured: true, error: e instanceof Error ? e.message : 'failed' });
+  }
+};

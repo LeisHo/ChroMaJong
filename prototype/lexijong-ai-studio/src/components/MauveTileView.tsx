@@ -637,6 +637,7 @@ export function MauveTileView({
       disabled={onClick ? disabled : undefined}
       title={title ?? fullLabel}
       aria-label={fullLabel}
+      data-tsize={size}
       aria-pressed={onClick ? selected : undefined}
       className={`relative select-none overflow-hidden inline-flex items-center justify-center ${borderWidthClass} ${SIZE_CLASSES[size]} ${surfaceClass} ${outlineBgClass} ${interactiveClass} ${ringClass} ${className}`}
     >
@@ -732,6 +733,7 @@ export function MauveTileBack({ size = 'xs' }: { size?: 'xs' | 'sm' | 'md' }) {
         : 'w-6 h-8 rounded-[4px]';
   return (
     <div
+      data-tback={size}
       className={`${dim} mauve-tile-back border border-[#6E8FD6]/20 inline-block shrink-0`}
       aria-hidden="true"
     />

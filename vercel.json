@@ -3,7 +3,12 @@
   "installCommand": "cd prototype/lexijong-ai-studio && npm install --legacy-peer-deps",
   "buildCommand": "cd prototype/lexijong-ai-studio && npm run build",
   "outputDirectory": "prototype/lexijong-ai-studio/dist",
+  "git": {
+    "deploymentEnabled": {
+      "saves": false
+    }
+  },
   "rewrites": [
-    { "source": "/(.*)", "destination": "/index.html" }
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]
 }

@@ -14,7 +14,7 @@ export function TileStylePanel() {
     setNewName('');
   };
   return (
-    <div className="fixed bottom-2 right-2 z-[60] text-[#F5F0E1]">
+    <div className="tile-style-fab fixed bottom-2 right-2 z-[60] text-[#F5F0E1]">
       {open && (
         <div className="mb-1.5 w-72 rounded-xl border border-white/20 bg-[#0F3324] p-3 shadow-2xl space-y-2.5 text-xs" role="dialog" aria-label="Tile styles">
           <div className="flex items-center">

@@ -1,0 +1,126 @@
+import { useSyncExternalStore } from 'react';
+import { applySaves, collectSaves, isSaveKey, SYNC_KEY, type SavesBundle } from './savesBundle.ts';
+
+/**
+ * Keeps this browser's saves in step with the copy in GitHub (through /api/saves, see shared/githubSaves.ts).
+ *  - First connect: a browser that has saves while GitHub has none uploads them; an empty browser downloads GitHub's.
+ *  - Afterwards every save is uploaded a few seconds after it changes.
+ *  - If both sides changed, the person picks which copy to keep.
+ */
+export type SyncState =
+  | { kind: 'off' }
+  | { kind: 'checking' }
+  | { kind: 'needs-passcode' }
+  | { kind: 'ok'; savedAt: string | null; busy?: boolean; error?: string }
+  | { kind: 'conflict'; remote: SavesBundle };
+
+interface Meta {
+  /** exportedAt of the bundle both sides last agreed on. */
+  synced?: string;
+  /** Local saves changed since then. */
+  dirty?: boolean;
+  passcode?: string;
+}
+const readMeta = (): Meta => {
+  try {
+    return JSON.parse(localStorage.getItem(SYNC_KEY) ?? '{}') as Meta;
+  } catch {
+    return {};
+  }
+};
+const writeMeta = (m: Meta) => localStorage.setItem(SYNC_KEY, JSON.stringify(m));
+
+let state: SyncState = { kind: 'off' };
+const listeners = new Set<() => void>();
+const set = (s: SyncState) => {
+  state = s;
+  listeners.forEach((l) => l());
+};
+export const useSyncState = (): SyncState =>
+  useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => state,
+    () => state
+  );
+
+async function call(method: 'GET' | 'PUT', body?: SavesBundle): Promise<{ status: number; json: { configured?: boolean; bundle?: SavesBundle | null; error?: string } | null }> {
+  try {
+    const r = await fetch('/api/saves', {
+      method,
+      headers: { 'Content-Type': 'application/json', 'x-saves-passcode': readMeta().passcode ?? '' },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const ct = r.headers.get('content-type') ?? '';
+    return { status: r.status, json: ct.includes('json') ? await r.json() : null };
+  } catch {
+    return { status: 0, json: null };
+  }
+}
+
+export function setPasscode(p: string): void {
+  writeMeta({ ...readMeta(), passcode: p });
+  void initSync();
+}
+
+const hasLocalSaves = () => Object.keys(collectSaves().keys).length > 0;
+
+export async function pushNow(): Promise<void> {
+  const cur = state;
+  set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null, busy: true });
+  const b = collectSaves();
+  const r = await call('PUT', b);
+  if (r.status === 401) return set({ kind: 'needs-passcode' });
+  if (r.status === 200 && r.json?.configured) {
+    writeMeta({ ...readMeta(), synced: b.exportedAt, dirty: false });
+    return set({ kind: 'ok', savedAt: b.exportedAt });
+  }
+  set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null, error: r.json?.error ?? 'could not save to GitHub' });
+}
+
+export function pullRemote(b: SavesBundle): void {
+  applySaves(b);
+  writeMeta({ ...readMeta(), synced: b.exportedAt, dirty: false });
+  window.location.reload();
+}
+
+export async function initSync(): Promise<void> {
+  set({ kind: 'checking' });
+  const r = await call('GET');
+  if (r.status === 401) return set({ kind: 'needs-passcode' });
+  if (r.status !== 200 || !r.json?.configured) return set({ kind: 'off' });
+  const remote = r.json.bundle ?? null;
+  const meta = readMeta();
+  if (!remote) {
+    if (hasLocalSaves()) return void (await pushNow());
+    return set({ kind: 'ok', savedAt: null });
+  }
+  if (!hasLocalSaves()) return pullRemote(remote);
+  if (!meta.synced) return set({ kind: 'conflict', remote }); // both sides have saves and never met
+  if (remote.exportedAt > meta.synced) {
+    if (meta.dirty) return set({ kind: 'conflict', remote });
+    return pullRemote(remote);
+  }
+  if (meta.dirty) return void (await pushNow());
+  set({ kind: 'ok', savedAt: meta.synced });
+}
+
+let timer: ReturnType<typeof setTimeout> | undefined;
+/** Call once at startup: watches for saves and uploads them shortly after they change. */
+export function startSync(): void {
+  const orig = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (this: Storage, k: string, v: string) {
+    const changed = this === localStorage && isSaveKey(k) && this.getItem(k) !== v;
+    orig.call(this, k, v);
+    if (changed) {
+      writeMeta({ ...readMeta(), dirty: true });
+      if (state.kind === 'ok') {
+        clearTimeout(timer);
+        timer = setTimeout(() => void pushNow(), 4000);
+      }
+    }
+  };
+  void initSync();
+}

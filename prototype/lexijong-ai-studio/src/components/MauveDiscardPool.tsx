@@ -4,8 +4,9 @@ import { TILE_META_BY_KEY } from '../../shared/mauveEngine.ts';
 import type { MauveDiscardRecord } from '../../shared/mauveTypes.ts';
 import { MauveTileView } from './MauveTileView.tsx';
 
-const CELL_W = 48;
-const CELL_H = 60;
+const isPhone = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches;
+const CELL_W = isPhone() ? 28 : 48;
+const CELL_H = isPhone() ? 36 : 60;
 const CENTER_COLS = 3;
 const CENTER_ROWS = 2;
 

@@ -1,4 +1,6 @@
+import 'dotenv/config';
 import express from 'express';
+import { handleSaves } from './shared/githubSaves.ts';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -532,6 +534,14 @@ async function startServer() {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
+  });
+
+  // Saves in a GitHub repo (see shared/githubSaves.ts). Needs GITHUB_TOKEN in .env; without it the app just reports "not configured".
+  app.use('/api/saves', express.json({ limit: '25mb' }));
+  app.all('/api/saves', async (req, res) => {
+    const pass = req.headers['x-saves-passcode'];
+    const r = await handleSaves(req.method, Array.isArray(pass) ? pass[0] : pass, req.body, process.env);
+    res.status(r.status).json(r.body);
   });
 
   const server = http.createServer(app);

@@ -47,6 +47,7 @@ import { TileLookPanel } from './TileLookPanel.tsx';
 import { RulesPanel } from './RulesPanel.tsx';
 import { PlayTest } from './PlayTest.tsx';
 import { PlayGame, whyNotPlayable } from './PlayGame.tsx';
+import { AllSavesButtons } from './AllSavesButtons.tsx';
 import { clearExploreCache, exploreHand, isJackpotKeys } from './handExplorer.ts';
 import { analyzeChange, migrateWorkspace, normalizeSpec, scoringWithProps } from './deckMigrate.ts';
 import {
@@ -1173,6 +1174,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
           <button type="button" onClick={() => setShowStudies((o) => !o)} aria-expanded={showStudies} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/15 hover:border-white/30">
             <FolderOpen className="w-3.5 h-3.5" /> Saved ({studies.length})
           </button>
+          <AllSavesButtons />
           {notice && <span className="text-emerald-300">{notice}</span>}
         </div>
         {showStudies && studies.length > 0 && (

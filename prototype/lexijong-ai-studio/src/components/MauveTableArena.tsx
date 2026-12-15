@@ -198,7 +198,7 @@ function MauveOpponentSeat({
   return (
     <div
       data-seat={player.id}
-      className={`rounded-xl p-3 border transition-colors flex flex-col gap-1.5 ${
+      className={`mm-seat rounded-xl p-3 border transition-colors flex flex-col gap-1.5 ${
         player.locked ? 'ring-[3px] ring-[#4F80E8] ring-offset-0 ' : ''
       }${
         isActive
@@ -241,7 +241,7 @@ function MauveOpponentSeat({
       </div>
 
       {/* Concealed tile backs WITH opponent's live spacing (fixed height row) */}
-      <div className="flex items-center h-8 shrink-0 gap-0.5 overflow-hidden">
+      <div className="flex items-center h-8 shrink-0 gap-0.5 overflow-hidden mm-backs">
         {orderIds.slice(0, restCount).map((tid, i) => (
           <motion.div
             key={tid}
@@ -270,7 +270,7 @@ function MauveOpponentSeat({
 
       {/* Exposed face-up sets: space for the most sets a hand can hold, so the panel never changes height */}
       <div
-        className="flex flex-wrap content-start gap-1.5 pt-1.5 border-t border-white/10 shrink-0 overflow-hidden"
+        className="flex flex-wrap content-start gap-1.5 pt-1.5 border-t border-white/10 shrink-0 overflow-hidden mm-exposed"
         style={{ height: exposedRows * 40 + (exposedRows - 1) * 6 + 7 }}
       >
         {player.exposedMelds.map((meld) => (
@@ -288,7 +288,7 @@ function MauveOpponentSeat({
 
       {/* Discards summary or individual river (fixed height) */}
       {centerDiscardPool ? (
-        <div className="pt-1.5 border-t border-white/10 flex items-center justify-between text-[11px] text-[#8DB8A2] tabular-nums gap-2 h-5 shrink-0">
+        <div className="pt-1.5 border-t border-white/10 flex items-center justify-between text-[11px] text-[#8DB8A2] tabular-nums gap-2 h-5 shrink-0 mm-disc">
           <span>
             {player.concealedCount} hidden · Discards {player.discards.length}
           </span>
@@ -359,7 +359,9 @@ export function MauveTableArena({
   // Gaps added around a marked pair, so dissolving the pair takes its gaps away again.
   const gapLogRef = useRef<Array<{ gid: string; left: string; right: string }>>([]);
   const [dragState, setDragState] = useState<DragState | null>(null);
-  const [pinGuide, setPinGuide] = useState<boolean>(state.showRulesOnScreen);
+  const [pinGuide, setPinGuide] = useState<boolean>(
+    state.showRulesOnScreen && !(typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches)
+  );
   const [poolColorTab, setPoolColorTab] = useState<TileColor>('red');
   const [claimSecondsLeft, setClaimSecondsLeft] = useState<number>(0);
   const [sortOrder, setSortOrder] = useState<[MauveSortAxis, MauveSortAxis, MauveSortAxis]>([
@@ -1226,7 +1228,7 @@ export function MauveTableArena({
     state.players[(state.activePlayerIndex + 1) % state.players.length]?.id;
 
   return (
-    <div className="min-h-screen mauve-table-felt flex flex-col">
+    <div className="min-h-screen mauve-table-felt flex flex-col mm-root">
       {/* Discard flight: the tile travels from its spot in the discarder's hand to the discard area */}
       {flight && (
         <motion.div
@@ -1255,9 +1257,9 @@ export function MauveTableArena({
       )}
 
       {/* Compact Top Bar */}
-      <header className="sticky top-0 z-30 bg-[#0C2A1D]/92 backdrop-blur-md border-b border-white/10 px-3 sm:px-6 min-h-[60px] py-1.5 flex items-center justify-between gap-4">
+      <header className="sticky top-0 z-30 bg-[#0C2A1D]/92 backdrop-blur-md border-b border-white/10 px-3 sm:px-6 min-h-[60px] py-1.5 flex items-center justify-between gap-4 mm-header">
         <div className="flex items-center gap-3 min-w-0">
-          <span className="font-display text-3xl sm:text-4xl font-bold leading-none text-[#F5F0E1] whitespace-nowrap shrink-0">
+          <span className="font-display text-3xl sm:text-4xl font-bold leading-none text-[#F5F0E1] whitespace-nowrap shrink-0 mm-title">
             ChroMaJong
           </span>
           <span className="hidden md:inline text-xs text-[#BCD6C6] whitespace-nowrap truncate tabular-nums">
@@ -1289,7 +1291,8 @@ export function MauveTableArena({
             }`}
           >
             <BookOpen className="w-3.5 h-3.5" />
-            <span>{pinGuide ? 'Guide On' : 'Guide Off'}</span>
+            <span className="max-md:hidden">{pinGuide ? 'Guide On' : 'Guide Off'}</span>
+            <span className="md:hidden">Guide</span>
           </button>
 
           <button
@@ -1323,7 +1326,7 @@ export function MauveTableArena({
       </header>
 
       {/* Mobile Compact Info Strip */}
-      <div className="md:hidden px-3 py-1.5 bg-[#0C2A1D]/75 border-b border-white/8 flex items-center justify-between text-[11px] text-[#BCD6C6] tabular-nums">
+      <div className="md:hidden px-3 py-1 mm-strip bg-[#0C2A1D]/75 border-b border-white/8 flex items-center justify-between text-[11px] text-[#BCD6C6] tabular-nums">
         <span>
           R{state.roundNumber} · Need {state.ruleConfig.minWinPoints}+ pts
         </span>
@@ -1334,10 +1337,10 @@ export function MauveTableArena({
       </div>
 
       {/* Main Content Area: Table + Docked Guide Panel */}
-      <div className="flex-1 max-w-none w-full mx-auto px-2 sm:px-3 py-2 flex flex-col xl:flex-row gap-3">
-        <div className="flex-1 min-w-0 flex flex-col gap-2">
+      <div className="flex-1 max-w-none w-full mx-auto px-2 sm:px-3 py-2 flex flex-col xl:flex-row gap-3 mm-main">
+        <div className="flex-1 min-w-0 flex flex-col gap-2 mm-col">
           {/* Opponents Zone */}
-          <section aria-label="Opponents" className={`grid gap-2.5 sm:gap-3 ${opponentGridClass}`}>
+          <section aria-label="Opponents" className={`grid gap-2.5 sm:gap-3 ${opponentGridClass} mm-opps`}>
             {opponents.map((opp) => (
               <MauveOpponentSeat
                 key={opp.id}
@@ -1364,9 +1367,12 @@ export function MauveTableArena({
 
           {/* Compact Mobile Guide Strip (below xl) */}
           {pinGuide && (
+            <div className="md:hidden fixed inset-0 z-40 bg-black/55" onClick={() => setPinGuide(false)} aria-hidden="true" />
+          )}
+          {pinGuide && (
             <section
               aria-label="Scoring Guide and Tile Pool"
-              className="xl:hidden rounded-xl bg-[#0C2A1D]/88 border border-white/10 p-3.5 space-y-3"
+              className="xl:hidden rounded-xl bg-[#0C2A1D]/88 border border-white/10 p-3.5 space-y-3 max-md:fixed max-md:inset-x-2 max-md:top-12 max-md:bottom-2 max-md:z-50 max-md:overflow-y-auto max-md:bg-[#0C2A1D] max-md:shadow-2xl"
             >
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-sm gap-2 flex-wrap">
@@ -1523,9 +1529,9 @@ export function MauveTableArena({
           )}
 
           {/* Center discard area: fixed height, claim prompts and results overlay it */}
-          <section className="relative shrink-0 min-h-[96px] sm:h-[268px] rounded-2xl bg-[#0C2A1D]/78 border border-white/10 p-3 flex gap-4 text-left">
+          <section className="relative shrink-0 min-h-[96px] sm:h-[268px] rounded-2xl bg-[#0C2A1D]/78 border border-white/10 p-3 flex gap-4 text-left mm-center">
             {(state.phase === 'CLAIM_WINDOW' || state.phase === 'ROUND_OVER') && (
-              <div className="absolute left-0 right-0 top-0 min-h-full z-30 rounded-2xl bg-[#0C2A1D]/97 border border-[#C48A3F]/40 p-4 flex flex-col items-center justify-center text-center gap-3 shadow-2xl">
+              <div className="absolute left-0 right-0 top-0 min-h-full z-30 rounded-2xl bg-[#0C2A1D]/97 border border-[#C48A3F]/40 p-4 flex flex-col items-center justify-center text-center gap-3 shadow-2xl mm-overlay">
             {state.phase === 'CLAIM_WINDOW' && state.pendingDiscard && (
               <div className="w-full max-w-4xl flex flex-row items-center justify-center gap-6">
                 <div className="flex items-center gap-4">
@@ -1701,7 +1707,7 @@ export function MauveTableArena({
                   </div>
 
                   {won && (
-                    <div className="w-72 shrink-0 rounded-xl bg-[#14402F] border border-white/10 px-4 py-3 flex flex-col justify-center">
+                    <div className="w-72 shrink-0 rounded-xl bg-[#14402F] border border-white/10 px-4 py-3 flex flex-col justify-center mm-score">
                       <div className="text-sm font-bold text-[#BCD6C6] mb-1.5">Scoring</div>
                       <ul className="space-y-1 text-base text-[#F5F0E1] tabular-nums">
                         {items.map((it, i) => (
@@ -1784,7 +1790,7 @@ export function MauveTableArena({
           </section>
 
           {/* Turn indicator above your own panel (reserved height so nothing jumps) */}
-          <div className="h-6 shrink-0 text-center text-base font-bold text-[#F5F0E1]">
+          <div className="h-6 shrink-0 text-center text-base font-bold text-[#F5F0E1] mm-turn">
             {isMyDrawTurn || isMyDiscardTurn ? 'Your Turn' : ''}
             {(isMyDrawTurn || isMyDiscardTurn) && clockSecondsLeft !== null && (
               <span
@@ -1799,7 +1805,7 @@ export function MauveTableArena({
           {/* Player Workbench */}
           <section
             aria-label="Your Hand"
-            className={`relative shrink-0 rounded-2xl bg-[#0C2A1D]/92 border border-white/15 p-3 sm:p-4 shadow-2xl space-y-2 ${viewer.locked ? 'ring-[3px] ring-[#4F80E8]' : ''}`}
+            className={`mm-hand relative shrink-0 rounded-2xl bg-[#0C2A1D]/92 border border-white/15 p-3 sm:p-4 shadow-2xl space-y-2 ${viewer.locked ? 'ring-[3px] ring-[#4F80E8]' : ''}`}
           >
             {isPrivacyLocked && (
               <div className="absolute inset-0 z-20 rounded-2xl bg-[#0C2A1D] border border-[#C48A3F]/45 flex flex-col items-center justify-center p-6 text-center gap-3">
@@ -1845,7 +1851,7 @@ export function MauveTableArena({
             )}
 
             {/* Player Header, Live Set Point Meter & Wait Indicator */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mm-hand-head">
               <div className="flex items-center gap-3 flex-wrap">
                 <span className="text-sm font-semibold text-[#F5F0E1] inline-flex items-center gap-1.5">
                   {state.colorCodeDiscardsByPlayer && (
@@ -2022,7 +2028,7 @@ export function MauveTableArena({
             </div>
 
             {/* Your exposed sets: row always reserved so the panel never changes height */}
-            <div className="flex flex-wrap items-center content-start gap-2 h-[50px] overflow-hidden">
+            <div className="flex flex-wrap items-center content-start gap-2 h-[50px] overflow-hidden mm-hand-melds">
               {viewer.exposedMelds.length > 0 && (
                 <span className="text-[11px] text-emerald-300 font-medium">Locked sets:</span>
               )}
@@ -2047,7 +2053,7 @@ export function MauveTableArena({
                 </div>
               )}
 
-              <div className="flex items-end justify-start sm:justify-center gap-1 sm:gap-2 overflow-x-auto pt-9 pb-1 px-1">
+              <div className="flex items-end justify-start sm:justify-center gap-1 sm:gap-2 overflow-x-auto pt-9 pb-1 px-1 mm-rack">
                 {(() => {
                   const elements: React.ReactNode[] = [];
                   let i = 0;
@@ -2240,7 +2246,7 @@ export function MauveTableArena({
             </div>
 
             {/* Primary Turn Actions */}
-            <div className="relative flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10 min-h-[49px]">
+            <div className="relative flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10 min-h-[49px] mm-actions">
               <div className="flex items-center gap-3 flex-wrap">
                 {!viewer.locked && lockMessage && (
                   <span role="status" className="absolute left-0 bottom-full mb-1 text-xs font-bold text-[#C48A3F]">

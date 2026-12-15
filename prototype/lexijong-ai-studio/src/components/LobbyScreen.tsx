@@ -376,11 +376,11 @@ export function LobbyScreen({
 
     return (
       <div className="min-h-screen mauve-table-felt flex flex-col">
-        <header className="border-b border-white/10 px-4 sm:px-8 h-14 flex items-center justify-between gap-8">
-          <span className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#F5F0E1] whitespace-nowrap shrink-0">
+        <header className="border-b border-white/10 px-3 sm:px-8 h-14 flex items-center justify-between gap-2 sm:gap-8">
+          <span className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#F5F0E1] whitespace-nowrap shrink-0">
             ChroMaJong
           </span>
-          <nav className="flex items-center gap-6 text-sm text-[#BCD6C6]">
+          <nav className="flex items-center gap-3 sm:gap-6 text-xs sm:text-sm text-[#BCD6C6]">
             <button
               type="button"
               onClick={() => onOpenRules('mauve')}
@@ -692,8 +692,8 @@ export function LobbyScreen({
 
     return (
       <div className="min-h-screen table-felt flex flex-col">
-        <header className="border-b border-white/10 px-4 sm:px-8 h-14 flex items-center justify-between gap-8">
-          <span className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#F5F0E1] whitespace-nowrap shrink-0">
+        <header className="border-b border-white/10 px-3 sm:px-8 h-14 flex items-center justify-between gap-2 sm:gap-8">
+          <span className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#F5F0E1] whitespace-nowrap shrink-0">
             LexiJong
           </span>
           <nav className="flex items-center gap-6 text-sm text-[#B7CEC4]">
@@ -943,11 +943,11 @@ export function LobbyScreen({
   return (
     <div className={`min-h-screen flex flex-col ${isMauve ? 'mauve-table-felt' : 'table-felt'}`}>
       {/* Top Bar Contract: [Brand] — [Nav Links] — [Primary CTA] */}
-      <header className="border-b border-white/10 px-4 sm:px-8 h-14 flex items-center justify-between gap-8">
-        <span className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#F5F0E1] whitespace-nowrap shrink-0">
+      <header className="border-b border-white/10 px-3 sm:px-8 h-14 flex items-center justify-between gap-2 sm:gap-8">
+        <span className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#F5F0E1] whitespace-nowrap shrink-0">
           {isMauve ? 'ChroMaJong' : 'LexiJong'}
         </span>
-        <nav className="flex items-center gap-6 text-sm text-[#BCD6C6]">
+        <nav className="flex items-center gap-3 sm:gap-6 text-xs sm:text-sm text-[#BCD6C6]">
           {!isMauve && (
             <button
               type="button"
@@ -972,7 +972,7 @@ export function LobbyScreen({
               ? onStartMauveSolo(playerCount, playerName, currentMauveFlags)
               : onStartSolo(themeId, playerCount, playerName, currentLexiFlags)
           }
-          className="px-4 py-2 text-xs font-bold rounded-lg bg-[#C82828] hover:bg-[#DB3A3A] text-[#F5F0E1] whitespace-nowrap shrink-0 transition-colors"
+          className="px-3 sm:px-4 py-2 text-xs font-bold rounded-lg bg-[#C82828] hover:bg-[#DB3A3A] text-[#F5F0E1] whitespace-nowrap shrink-0 transition-colors"
         >
           Quick Play
         </button>
@@ -985,24 +985,24 @@ export function LobbyScreen({
             <button
               type="button"
               onClick={() => onChangeGameEdition('mauve')}
-              className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
+              className={`min-h-[38px] px-2.5 sm:px-4 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
                 isMauve
                   ? 'bg-[#C82828] text-[#F5F0E1]'
                   : 'text-[#BCD6C6] hover:text-white'
               }`}
             >
-              ChroMaJong (Color × set)
+              ChroMaJong<span className="max-sm:hidden"> (Color × set)</span>
             </button>
             <button
               type="button"
               onClick={() => onChangeGameEdition('lexijong')}
-              className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
+              className={`min-h-[38px] px-2.5 sm:px-4 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
                 !isMauve
                   ? 'bg-[#E6A735] text-[#17211E]'
                   : 'text-[#BCD6C6] hover:text-white'
               }`}
             >
-              LexiJong (Classic Word Edition)
+              LexiJong<span className="max-sm:hidden"> (Classic Word Edition)</span>
             </button>
           </div>
 

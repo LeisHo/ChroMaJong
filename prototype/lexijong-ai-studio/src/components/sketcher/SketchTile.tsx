@@ -674,7 +674,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
       <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
         <rect x={-24} y={-24} width={96} height={112} fill={bg} />
         <g transform={`translate(${24 + L.dx} ${32 + L.dy}) rotate(${L.rotate}) scale(${15 * L.scale})`}>
-          <SymbolUnit symbol={tile.special} bg={bg} ink={tile.color === 'white' ? INK : CREAM} />
+          <SymbolUnit symbol={tile.special} bg={bg} ink={tile.color === 'white' ? INK : CREAM} mode={tile.specialFill === 'filled' && LINE_TYPE.includes(tile.special) ? { kind: 'grow', s: tile.special === 'swirl' ? 0.09 : 0.3 } : undefined} />
         </g>
       </svg>
     );

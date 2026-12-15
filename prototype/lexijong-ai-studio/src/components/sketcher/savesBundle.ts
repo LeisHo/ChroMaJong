@@ -1,0 +1,47 @@
+/** Everything the sketcher keeps in the browser (decks, studies, tile looks and styles, results), as one JSON bundle. */
+export const BUNDLE_APP = 'chromajong-saves';
+export interface SavesBundle {
+  app: typeof BUNDLE_APP;
+  version: 1;
+  exportedAt: string;
+  keys: Record<string, string>;
+}
+export const SYNC_KEY = 'chromajong.syncmeta';
+export const isSaveKey = (k: string) => (k.startsWith('mauvejaune.') || k.startsWith('chromajong.')) && !k.includes('online_session') && !k.startsWith('chromajong.sync');
+
+export function collectSaves(): SavesBundle {
+  const keys: Record<string, string> = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && isSaveKey(k)) keys[k] = localStorage.getItem(k) ?? '';
+  }
+  return { app: BUNDLE_APP, version: 1, exportedAt: new Date().toISOString(), keys };
+}
+
+export function parseBundle(text: string): SavesBundle {
+  const b = JSON.parse(text) as Partial<SavesBundle>;
+  if (b.app !== BUNDLE_APP || typeof b.keys !== 'object' || b.keys === null) throw new Error('This is not a ChroMaJong saves file.');
+  return b as SavesBundle;
+}
+
+/** Writes the bundle into this browser (replacing the same keys) and returns how many keys were written. */
+export function applySaves(b: SavesBundle): number {
+  let n = 0;
+  for (const [k, v] of Object.entries(b.keys)) {
+    if (!isSaveKey(k) || typeof v !== 'string') continue;
+    localStorage.setItem(k, v);
+    n++;
+  }
+  return n;
+}
+
+export function downloadSaves(): number {
+  const b = collectSaves();
+  const blob = new Blob([JSON.stringify(b, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `chromajong-saves-${b.exportedAt.slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  return Object.keys(b.keys).length;
+}
