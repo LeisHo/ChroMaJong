@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { applySaves, parseBundle } from './savesBundle.ts';
 import {
   ArrowLeft,
   ChevronDown,
@@ -985,7 +986,17 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   };
   const importFile = async (file: File) => {
     try {
-      const list = parseImport(await file.text());
+      const text = await file.text();
+      try {
+        // A file made by "Export all saves": load everything from it.
+        const n = applySaves(parseBundle(text));
+        setNotice(`Imported ${n} saves, reloading...`);
+        setTimeout(() => window.location.reload(), 600);
+        return;
+      } catch {
+        /* not a saves bundle: read it as studies */
+      }
+      const list = parseImport(text);
       if (list.length === 0) {
         setNotice('No studies found in that file');
         return;
