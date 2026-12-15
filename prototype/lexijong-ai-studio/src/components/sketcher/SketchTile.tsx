@@ -626,7 +626,16 @@ function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, faceOverride
     </mask>
   );
   let body: ReactNode = null;
-  if (fillMode === 'outlined') {
+  if (fillMode === 'outlined' && isLine) {
+    // A line is drawn as a fully white stroke (the line itself) with the outline around it, so no base color shows inside it.
+    const w = OUTLINE_WIDTH * L.outline * edgeMul * u;
+    body = (
+      <>
+        <SymbolUnit symbol={symbol} bg={face} ink={ink} mode={{ kind: 'grow', s: LINE_GROW + w }} />
+        <SymbolUnit symbol={symbol} bg={face} ink={face} mode={{ kind: 'grow', s: LINE_GROW }} />
+      </>
+    );
+  } else if (fillMode === 'outlined') {
     // A: coloured silhouette with the face colour inside it, leaving an edge line of OUTLINE_WIDTH.
     body = (
       <>
@@ -772,18 +781,22 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
     );
   }
   if (tile.special && (tile.specialFill === 'outlined' || tile.specialFill === 'hatched')) {
-    // A special with an outline or hatch fill: the symbol drawn on the color of the tile.
-    // Hatched: like a regular hatched tile (face, colored lines). Outline: the tile's color with a white symbol.
-    const hatchSp = tile.specialFill === 'hatched';
-    const spBg = hatchSp ? faceOf(tile.color) : bg;
-    const spLine = L.lineColor ?? (hatchSp ? (tile.color === 'white' ? SHAPE_WHITE : COLOR_FILL[tile.color] ?? tile.color) : tile.color === 'white' ? INK : CREAM);
+    // A special looks exactly like a regular tile with the same fill and settings (style A: colored lines on the face;
+    // style B outline: colored tile with a white symbol).
     const sl = adjustSlots([{ cx: 24, cy: 32, r: 15 / 0.95 }], L)[0] as Slot;
+    const spOutB = styleB && tile.specialFill === 'outlined';
     return (
       <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
-        <rect x={-24} y={-24} width={96} height={112} fill={spBg} />
-        <g transform={rotG(sl)}>
-          <SymbolStyled symbol={tile.special} slot={sl} fillMode={tile.specialFill} color={tile.color} uid={`${hatchId}sp`} styleB={styleB} faceOverride={spBg} inkOverride={spLine} />
-        </g>
+        <rect x={-24} y={-24} width={96} height={112} fill={spOutB ? (tile.color === 'white' ? WHITE_FACE : bg) : faceOf(tile.color)} />
+        {spOutB ? (
+          <g transform={`translate(${sl.cx} ${sl.cy}) rotate(${(sl as { rot?: number }).rot ?? 0}) scale(${sl.r * 0.95})`}>
+            <SymbolUnit symbol={tile.special} bg={bg} ink={L.shapeColor ?? SHAPE_WHITE} />
+          </g>
+        ) : (
+          <g transform={rotG(sl)}>
+            <SymbolStyled symbol={tile.special} slot={sl} fillMode={tile.specialFill} color={tile.color} uid={`${hatchId}sp`} styleB={styleB} />
+          </g>
+        )}
       </svg>
     );
   }
