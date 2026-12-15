@@ -87,18 +87,88 @@
                 if (g.type === 'slider') { c.min = g.min; c.max = g.max; c.step = g.step; }
                 if (g.type === 'select') c.options = g.options;
                 ctrls.push(c);
-                ctrls.push({ id: 'chkGsLock' + g.key, type: 'checkbox', label: '   Lock (players cannot change)', value: false });
+                ctrls.push({ id: 'chkGsLock' + g.key, type: 'checkbox', label: 'Lock', value: false });
             });
             addControls(ctrls, content, 'GAME_SETUP_' + sub.toUpperCase());
+            // The lock checkbox goes to the left of its setting's title (no row of its own).
+            GAME[sub].forEach(function (g) {
+                var lock = document.getElementById('chkGsLock' + g.key);
+                var main = document.getElementById(PREFIX[g.type] + g.key);
+                if (!lock || !main) return;
+                var lockRow = lock.closest('.dev-row');
+                var row = main.closest('.dev-row');
+                if (!row || row === lockRow) return;
+                lock.title = 'Lock: players cannot change this setting';
+                lock.style.marginRight = '6px';
+                lock.style.flex = '0 0 auto';
+                row.insertBefore(lock, row.firstChild);
+                if (lockRow) lockRow.remove();
+            });
         });
     }
 
     // ---------------- UI ----------------
-    var FONT_OPTIONS = [{ value: '', text: 'Default (Inter)' }].concat([
-        'Arial', 'Helvetica', 'Verdana', 'Tahoma', 'Trebuchet MS', 'Times New Roman', 'Georgia', 'Garamond',
-        'Courier New', 'Lucida Console', 'Impact', 'Comic Sans MS', 'Palatino', 'Segoe UI', 'Calibri', 'Cambria',
-        'Century Gothic', 'Rockwell', 'Consolas',
-    ].map(function (f) { return { value: f, text: f }; }));
+
+    // ---- Text types: each gets its own font, size, weight and letter spacing (applied by src/devpanel/devSettings.ts) ----
+    // Families: the "Apply to all similar" button next to a font copies it to every type of the same family.
+    var TEXT_TYPES = [
+        { group: 'Game Title', key: 'GameTitle', family: 'title' },
+        { group: 'Page header', key: 'PageHeader', family: 'page', subs: [
+            { group: 'Sub title', key: 'PageSub' }, { group: 'Tertiary title', key: 'PageTertiary' }, { group: 'Other text', key: 'PageOther' } ] },
+        { group: 'Sub header', key: 'SubHeader', family: 'sub', subs: [
+            { group: 'Sub title', key: 'SubSub' }, { group: 'Tertiary title', key: 'SubTertiary' }, { group: 'Other text', key: 'SubOther' } ] },
+        { group: 'Body text', key: 'Body', family: 'body' },
+        { group: 'Buttons', key: 'Buttons', family: 'buttons' },
+        { group: 'Labels', key: 'Labels', family: 'labels' },
+        { group: 'Small print', key: 'SmallPrint', family: 'small' },
+    ];
+    var FONT_LIST = ['Inter', 'Fraunces', 'Arial', 'Helvetica', 'Verdana', 'Tahoma', 'Trebuchet MS', 'Times New Roman',
+        'Georgia', 'Garamond', 'Courier New', 'Lucida Console', 'Impact', 'Comic Sans MS', 'Palatino', 'Segoe UI',
+        'Calibri', 'Cambria', 'Century Gothic', 'Rockwell', 'Consolas'];
+    var FONT_OPTS = [{ value: '', text: 'As designed' }].concat(FONT_LIST.map(function (f) { return { value: f, text: f }; }));
+
+    function buildTextTypes(uiContent) {
+        var textContent = addSubgroup(uiContent, 'Text');
+        function typeControls(t) {
+            return [
+                { id: 'selectUiFont' + t.key, type: 'select', label: 'Font:', value: '', options: FONT_OPTS },
+                { id: 'sliderUiSize' + t.key, type: 'slider', label: 'Size (px, 0 = as designed):', value: 0, min: 0, max: 96, step: 1 },
+                { id: 'sliderUiWeight' + t.key, type: 'slider', label: 'Weight (0 = as designed):', value: 0, min: 0, max: 900, step: 100 },
+                { id: 'sliderUiSpacing' + t.key, type: 'slider', label: 'Letter spacing (px, -2 = as designed):', value: -2, min: -2, max: 12, step: 0.1 },
+            ];
+        }
+        // The family's members, for the Apply button.
+        function familyKeys(top) { return [top.key].concat((top.subs || []).map(function (x) { return x.key; })); }
+        function addApplyButton(ctrlId, keys) {
+            var sel = document.getElementById(ctrlId);
+            if (!sel || keys.length < 2) return;
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'dev-action-button';
+            btn.textContent = 'Apply to all';
+            btn.title = 'Use this font for every text type in this group (' + keys.length + ' types)';
+            btn.style.marginLeft = '6px';
+            btn.addEventListener('click', function () {
+                keys.forEach(function (k) {
+                    var el = document.getElementById('selectUiFont' + k);
+                    if (!el) return;
+                    el.value = sel.value;
+                    el.dispatchEvent(new Event('change', { bubbles: true }));
+                });
+            });
+            sel.closest('.dev-row').appendChild(btn);
+        }
+        TEXT_TYPES.forEach(function (top) {
+            var content = addSubgroup(textContent, top.group);
+            addControls(typeControls(top), content, 'UI_TEXT_' + top.key.toUpperCase());
+            addApplyButton('selectUiFont' + top.key, familyKeys(top));
+            (top.subs || []).forEach(function (sub) {
+                var sc = addSubgroup(content, sub.group);
+                addControls(typeControls(sub), sc, 'UI_TEXT_' + sub.key.toUpperCase());
+                addApplyButton('selectUiFont' + sub.key, familyKeys(top));
+            });
+        });
+    }
 
     function buildUi() {
         var uiTitle = document.querySelector('#desktopTabContent > .dev-section > .dev-section-title[data-sid="UI"]');
@@ -120,10 +190,7 @@
             { id: 'sliderUiTileScale', type: 'slider', label: 'Table tile size (%):', value: 100, min: 60, max: 160, step: 1 },
             { id: 'sliderUiRadius', type: 'slider', label: 'Corner roundness (%):', value: 100, min: 0, max: 250, step: 5 },
         ], addSubgroup(uiContent, 'Sizes'), 'UI_SIZES');
-        addControls([
-            { id: 'selectUiFont', type: 'select', label: 'App font:', value: '', options: FONT_OPTIONS },
-            { id: 'sliderUiFontWeight', type: 'slider', label: 'Text weight:', value: 400, min: 300, max: 900, step: 100 },
-        ], addSubgroup(uiContent, 'Font'), 'UI_FONT');
+        buildTextTypes(uiContent);
     }
 
     window.chromaDevSetup = function () {

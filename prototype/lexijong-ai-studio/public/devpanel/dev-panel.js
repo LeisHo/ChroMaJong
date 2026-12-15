@@ -8114,6 +8114,9 @@
         return list;
     })();
     const CHROMA_SECRET_KEY = 'chromajong.syncsecret';
+    // DEV_PANEL_SAVE_SECRET, hard-coded on purpose (the template's disclosed exception, owner-approved: it only stops casual
+    // POSTs to /api/save-settings; the real boundary is GITHUB_TOKEN, which stays on the server).
+    const CHROMA_DEFAULT_SECRET = 'PkrbMti03M6xm3FEThYXa8gGW_08BOGj';
     async function chromaFetchJson(url, init) {
         const r = await fetch(url, init);
         const ct = r.headers.get('content-type') || '';
@@ -8138,7 +8141,7 @@
     async function chromaRemoteSave(payload) {
         payload.savedAt = new Date().toISOString();
         localStorage.setItem(DEV_PANEL_LOCALSTORAGE_KEY, JSON.stringify(payload));
-        let secret = localStorage.getItem(CHROMA_SECRET_KEY) || '';
+        let secret = localStorage.getItem(CHROMA_SECRET_KEY) || CHROMA_DEFAULT_SECRET;
         for (const ep of CHROMA_REMOTE_ENDPOINTS) {
             try {
                 const probe = await fetch(ep, { method: 'OPTIONS' }).catch(() => null);

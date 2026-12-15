@@ -167,6 +167,27 @@ const COLOR_UTILS: Array<[string, string]> = [
 ];
 const RADII: Record<string, number> = { sm: 0.25, md: 0.375, lg: 0.5, xl: 0.75, '2xl': 1, '3xl': 1.5 };
 
+
+/**
+ * Text types of the dev panel's UI > Text group, in CSS order (later rules win ties): each is a selector for the
+ * kind of text it restyles.
+ */
+const TEXT_TYPES: Array<{ key: string; sel: string }> = [
+  { key: 'Body', sel: 'html body :is(p, li, td, th, dd)' },
+  { key: 'Labels', sel: 'html body label' },
+  { key: 'Buttons', sel: 'html body button' },
+  { key: 'SmallPrint', sel: 'html body :is([class~="text-[9px]"], [class~="text-[10px]"], [class~="text-[11px]"])' },
+  { key: 'PageHeader', sel: 'html body h1:not(.font-display)' },
+  { key: 'PageOther', sel: 'html body h1 ~ p' },
+  { key: 'PageSub', sel: 'html body h1 + p' },
+  { key: 'PageTertiary', sel: 'html body p:has(+ h1)' },
+  { key: 'SubHeader', sel: 'html body :is(h2, h3)' },
+  { key: 'SubOther', sel: 'html body :is(h2, h3) ~ p' },
+  { key: 'SubSub', sel: 'html body :is(h2, h3) + p' },
+  { key: 'SubTertiary', sel: 'html body p:has(+ h2, + h3)' },
+  { key: 'GameTitle', sel: 'html body :is(span.font-display, .mm-title)' },
+];
+
 let styleEl: HTMLStyleElement | null = null;
 export function applyUiOverrides(): void {
   if (typeof document === 'undefined') return;
@@ -188,10 +209,18 @@ export function applyUiOverrides(): void {
   if (Number.isFinite(round) && round !== 100) {
     css.push(`:root{${Object.entries(RADII).map(([k, r]) => `--radius-${k}:${((r * round) / 100).toFixed(3)}rem`).join(';')}}`);
   }
-  const font = vals.selectUiFont;
-  if (typeof font === 'string' && font) css.push(`html body,html button,html input,html select,html textarea{font-family:"${font}",system-ui,sans-serif !important}`);
-  const weight = Number(vals.sliderUiFontWeight);
-  if (Number.isFinite(weight) && weight !== 400) css.push(`html body{font-weight:${weight}}`);
+  for (const t of TEXT_TYPES) {
+    const decl: string[] = [];
+    const font = vals['selectUiFont' + t.key];
+    if (typeof font === 'string' && font) decl.push(`font-family:"${font}",system-ui,sans-serif !important`);
+    const size = Number(vals['sliderUiSize' + t.key]);
+    if (Number.isFinite(size) && size > 0) decl.push(`font-size:${size}px !important`);
+    const weight = Number(vals['sliderUiWeight' + t.key]);
+    if (Number.isFinite(weight) && weight > 0) decl.push(`font-weight:${weight} !important`);
+    const ls = Number(vals['sliderUiSpacing' + t.key]);
+    if (Number.isFinite(ls) && ls > -2) decl.push(`letter-spacing:${ls}px !important`);
+    if (decl.length) css.push(`${t.sel}{${decl.join(';')}}`);
+  }
   if (css.length === 0 && !styleEl) return;
   if (!styleEl) {
     styleEl = document.createElement('style');
