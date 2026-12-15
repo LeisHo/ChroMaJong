@@ -592,6 +592,7 @@ function Hatch3D({ sl, parts, cols, uid, edgeMul, wMul, pMul, inside, outside }:
 
 function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, faceOverride, inkOverride, edgeMul = 1, noOutward = false }: { symbol: string; slot: Slot; fillMode: string; color: string; uid: string; styleB: boolean; faceOverride?: string; inkOverride?: string; edgeMul?: number; noOutward?: boolean }) {
   const L = useContext(LookCtx);
+  const wide = useContext(WideCtx);
   const scale = slot.r * 0.95;
   const u = 1 / scale;
   const ink = inkOverride ?? L.lineColor ?? COLOR_FILL[color] ?? color;
@@ -662,7 +663,7 @@ function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, faceOverride
     const g0 = lineCore ? Math.max(-2 * u, ((edgeB - 1) * RING_EDGE_B * u) / 2) : 0;
     const gm = (v: number): Mode => (v >= 0 ? { kind: 'grow', s: v } : { kind: 'inner', s: -v });
     // (the parts of a 3D shape never overlap: their rings stay inside their own part)
-    for (let k = -5; !noOutward && k <= -1; k++) {
+    for (let k = wide ? -18 : -5; !noOutward && k <= -1; k++) {
       const rs = ringSpec(k, edgeB, L.hatchW, L.hatchPitch, centered);
       const hi = -rs.edge - (lineCore ? (RING_EDGE_B * edgeB) / 2 : 0);
       outward.push({ hi, c: ink }, { hi: hi - rs.width, c: face });
@@ -748,12 +749,16 @@ function cellPolygon(slots: Array<{ cx: number; cy: number }>, i: number): strin
 
 const VIEWBOX = '-1.53 -2.04 51.06 68.08';
 
-export function SketchGlyph({ tile }: { tile: ModelTile }) {
+/** Set while the pattern of a hatched border is drawn: the offset rings run all the way out to the tile edges. */
+const WideCtx = createContext(false);
+export function SketchGlyph({ tile, lookAs, wide = false }: { tile: ModelTile; lookAs?: string; wide?: boolean }) {
   const look = useTileLook();
-  const L = resolveLook(look, tile);
+  const L = resolveLook(look, lookAs ? { ...tile, specialFill: lookAs } : tile);
   return (
     <LookCtx.Provider value={L}>
-      <SketchGlyphInner tile={tile} touched={lookTouches(look, tile)} />
+      <WideCtx.Provider value={wide}>
+        <SketchGlyphInner tile={tile} touched={lookTouches(look, tile)} />
+      </WideCtx.Provider>
     </LookCtx.Provider>
   );
 }
@@ -975,19 +980,16 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
     bord.mul !== undefined || bord.color !== undefined
       ? { ...(bord.mul !== undefined ? { borderWidth: `${(baseBorder * bord.mul).toFixed(2)}px` } : {}), ...(bord.color && !selected ? { borderColor: bord.color === 'self' ? ownHex : bord.color } : {}) }
       : undefined;
-  if (bord.hatch && !selected) {
-    // Hatched border: the border itself is transparent; diagonal stripes are painted into the border box and the face covers the rest.
-    const bw = baseBorder * (bord.mul ?? 1);
-    const hc = bord.color === 'self' ? ownHex : bord.color ?? defaultBorderColor;
-    const stripe = Math.max(1, bw * 0.45) * (bord.hatchW ?? 1);
-    const pitch = stripe + Math.max(1.5, bw * 0.7) * (bord.hatchP ?? 1);
-    borderStyle = {
-      ...(borderStyle ?? {}),
-      borderWidth: `${bw.toFixed(2)}px`,
-      borderColor: 'transparent',
-      background: `linear-gradient(180deg, #fffdf8 0%, #f5efe2 100%) padding-box, repeating-linear-gradient(45deg, ${hc} 0 ${stripe.toFixed(2)}px, transparent ${stripe.toFixed(2)}px ${pitch.toFixed(2)}px) border-box, linear-gradient(180deg, #fffdf8 0%, #f5efe2 100%) border-box`,
-    };
-  }
+  // Hatched border (special fill type): no real border; the outer ring of the tile (border thickness) shows the hatch lines of the shape.
+  const isHB = Boolean(tile.special) && tile.specialFill === 'hatchborder';
+  const hbL = isHB ? resolveLook(look, tile) : null;
+  const hbWidth = baseBorder * (bord.mul ?? 1);
+  if (isHB) borderStyle = { ...(borderStyle ?? {}), borderWidth: 0 };
+  const hbInner = hbL?.inner && hbL.inner !== 'none' ? hbL.inner : undefined;
+  const glyphTile = isHB ? { ...tile, specialFill: hbInner } : tile;
+  const hbColor = hbL?.lineColor ?? ownHex;
+  const hbStripe = 2 * (hbL?.hatchW ?? 1);
+  const hbPitch = hbStripe + 3.2 * (hbL?.hatchPitch ?? 1);
   return (
     <Tag
       type={onClick ? 'button' : undefined}
@@ -1008,7 +1010,26 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
       {hatchedBasic ? (
         <MauveTileGlyph color={tile.color as never} count={tile.count as never} form="hatch" shape={tile.shape as never} />
       ) : (
-        <SketchGlyph tile={tile} />
+        <SketchGlyph tile={glyphTile} />
+      )}
+      {isHB && hbWidth > 0 && (
+        <span
+          aria-hidden="true"
+          className="absolute inset-0 pointer-events-none rounded-[inherit]"
+          style={{
+            padding: `${hbWidth.toFixed(2)}px`,
+            WebkitMask: 'linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)',
+            WebkitMaskComposite: 'xor',
+            mask: 'linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0)',
+            ...(styleB ? {} : { background: `repeating-linear-gradient(45deg, ${hbColor} 0 ${hbStripe.toFixed(2)}px, #F5EFE2 ${hbStripe.toFixed(2)}px ${hbPitch.toFixed(2)}px)` }),
+          }}
+        >
+          {styleB && (
+            <span className="absolute inset-0 flex items-center justify-center">
+              <SketchGlyph tile={{ ...tile, specialFill: 'hatched' }} lookAs="hatchborder" wide />
+            </span>
+          )}
+        </span>
       )}
     </Tag>
   );

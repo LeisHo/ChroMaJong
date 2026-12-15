@@ -30,7 +30,7 @@ export const BASE_VALUES: Record<BaseProp, string[]> = {
   shape: ['circle', 'triangle', 'square'],
   fill: ['filled', 'outlined', 'hatched'],
 };
-export const FILL_LABEL: Record<string, string> = { filled: 'Filled', outlined: 'Outlined', hatched: 'Hatched' };
+export const FILL_LABEL: Record<string, string> = { filled: 'Filled', outlined: 'Outlined', hatched: 'Hatched', hatchborder: 'Hatched border' };
 export const MAX_NUMBER = 9;
 
 /** Canonical order of a property's values (color list, numbers ascending, base shapes first, fill list). */

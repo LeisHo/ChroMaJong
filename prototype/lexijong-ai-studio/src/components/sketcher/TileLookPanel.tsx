@@ -158,7 +158,7 @@ export function TileLookPanel() {
   const fn = fillName(tile);
   const sk = shapeKey(shape, effCount, asSpecial);
   const fk = fillKey(shape, effCount, fn, asSpecial);
-  const bk = borderKey(fn, asSpecial);
+  const bk = borderKey(fn, asSpecial, shape);
   const ck = colorKey(color, asSpecial);
   const pickCustomColor = async () => {
     try {
@@ -172,7 +172,7 @@ export function TileLookPanel() {
   const shapeName = (SYMBOL_LABEL[shape] ?? shape[0].toUpperCase() + shape.slice(1)).toLowerCase();
   const who = asSpecial ? 'special tiles only: ' : '';
   const sameShape = `${who}every tile with ${effCount === 1 ? 'a single' : effCount} ${shapeName}${effCount === 1 ? '' : 's'}, any color or fill`;
-  const fillWords = effFill === 'filled' ? 'a solid fill' : effFill === 'outlined' ? 'an outline' : effFill === 'none' ? 'no fill' : 'hatching';
+  const fillWords = effFill === 'filled' ? 'a solid fill' : effFill === 'outlined' ? 'an outline' : effFill === 'none' ? 'no fill' : effFill === 'hatchborder' ? 'a hatched border' : 'hatching';
   const sameFill = `${who}${shapeName} tiles with ${fillWords}, with 1, 2 or 3 shapes (unless a count has its own setting)`;
   const sameBorder = `${who}all tiles with ${fillWords}`;
   const baseHex = resolveColor(look, color, asSpecial) ?? COLOR_HEX[color] ?? '#2563EB';
@@ -181,7 +181,7 @@ export function TileLookPanel() {
   const borderSelf = B.color === 'self';
   const borderHex = borderSelf ? '#FFFFFF' : B.color ?? '#FFFFFF';
   const rot3: Rot3 = look.rot3d?.[shape] ?? DEFAULT_ROT3[shape] ?? [0, 0, 0];
-  const fillOptions = asSpecial ? ['none', ...BASE_VALUES.fill] : BASE_VALUES.fill;
+  const fillOptions = asSpecial ? ['none', ...BASE_VALUES.fill, 'hatchborder'] : BASE_VALUES.fill;
   const fillLabel = (f: string) => (f === 'none' ? 'No fill' : FILL_LABEL[f]);
 
   return (
@@ -295,6 +295,21 @@ export function TileLookPanel() {
                 <Slider label="Spacing between shapes" onPickTile={() => pickFrom('spacing between shapes', (p) => setShapeLook(sk, { spacing: lookOf(p).spacing === 1 ? undefined : lookOf(p).spacing }))} scope={sameShape} value={R.spacing} def={1} min={0.4} max={1.8} step={0.01} onChange={(v) => setShapeLook(sk, { spacing: v })} onReset={() => setShapeLook(sk, { spacing: undefined })} />
               )}
             </div>
+            {effFill === 'hatchborder' && (
+              <div className="space-y-1.5">
+                <div data-tx="ssh" className="text-[11px] font-semibold text-[#D0E4D8]">Hatched border</div>
+                <div className="text-[10px] text-[#8DB8A2]">The border thickness (in the border settings below) sets how wide the border is. Hatch offset lines of the shape are shown only inside that border.</div>
+                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Fill inside the border">
+                  <span className="text-[11px] text-[#8DB8A2]">Fill inside the border</span>
+                  {['none', 'filled', 'outlined', 'hatched'].map((f) => (
+                    <button key={f} type="button" aria-pressed={(R.inner ?? 'none') === f} onClick={() => setFillLook(fk, { inner: f === 'none' ? undefined : f })} className={chip((R.inner ?? 'none') === f)}>
+                      {fillLabel(f)}
+                    </button>
+                  ))}
+                </div>
+                {(R.inner ?? 'none') !== 'none' && <div className="text-[10px] text-[#8DB8A2]">The inside uses the settings of the {R.inner} special look (select that fill above to edit them).</div>}
+              </div>
+            )}
             <div className="space-y-1.5">
               <div data-tx="ssh" className="text-[11px] font-semibold text-[#D0E4D8]">Fill and line colors ({styleName || (styleB ? 'Style B' : 'Style A')})</div>
               {!(styleB && effFill === 'hatched' && !asSpecial) && effFill !== 'none' && (
@@ -307,9 +322,9 @@ export function TileLookPanel() {
                   onPickTile={() => pickFrom('shape color', (p) => setFillLook(fk, { shapeColor: lookOf(p).shapeColor }))}
                 />
               )}
-              {(effFill === 'hatched' || (effFill === 'outlined' && !styleB)) && (
+              {(effFill === 'hatched' || effFill === 'hatchborder' || (effFill === 'outlined' && !styleB)) && (
                 <ColorField
-                  label="Line color (hatch and outline)"
+                  label={effFill === 'hatchborder' ? 'Line color (border hatch)' : 'Line color (hatch and outline)'}
                   value={R.lineColor ?? baseHex}
                   isSet={R.lineColor !== undefined}
                   onChange={(h) => setFillLook(fk, { lineColor: h })}
@@ -323,7 +338,7 @@ export function TileLookPanel() {
               <div data-tx="ssh" className="text-[11px] font-semibold text-[#D0E4D8]">Outline and hatch</div>
               {!(styleB && effFill === 'outlined') && (
               <Slider
-                label={effFill === 'hatched' ? 'Edge line thickness' : 'Outline thickness'}
+                label={effFill === 'hatched' || effFill === 'hatchborder' ? 'Edge line thickness' : 'Outline thickness'}
                 onPickTile={() => pickFrom('outline thickness', (p) => setFillLook(fk, { outline: lookOf(p).outline === 1 ? undefined : lookOf(p).outline }))}
                 scope={effFill === 'filled' || effFill === 'none' ? `${effFill === 'none' ? 'no fill' : 'a solid fill'} has no outline` : sameFill}
                 value={R.outline}
@@ -335,7 +350,7 @@ export function TileLookPanel() {
                 onReset={() => setFillLook(fk, { outline: undefined })}
               />
               )}
-              {effFill === 'hatched' && (
+              {(effFill === 'hatched' || effFill === 'hatchborder') && (
                 <>
                   <Slider label="Hatch line thickness" onPickTile={() => pickFrom('hatch line thickness', (p) => setFillLook(fk, { hatchW: lookOf(p).hatchW === 1 ? undefined : lookOf(p).hatchW }))} scope={sameFill} value={R.hatchW} def={1} min={0.2} max={3} step={0.05} onChange={(v) => setFillLook(fk, { hatchW: v })} onReset={() => setFillLook(fk, { hatchW: undefined })} />
                   <Slider label="Hatch line spacing" onPickTile={() => pickFrom('hatch line spacing', (p) => setFillLook(fk, { hatchPitch: lookOf(p).hatchPitch === 1 ? undefined : lookOf(p).hatchPitch }))} scope={sameFill} value={R.hatchPitch} def={1} min={0.4} max={3} step={0.05} onChange={(v) => setFillLook(fk, { hatchPitch: v })} onReset={() => setFillLook(fk, { hatchPitch: undefined })} />
@@ -435,16 +450,6 @@ export function TileLookPanel() {
                 onChange={(h) => setBorderEntry(bk, { color: h })}
                 onReset={() => setBorderEntry(bk, { color: undefined })}
               />
-              <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title={sameBorder}>
-                <input type="checkbox" checked={B.hatch} onChange={(e) => setBorderEntry(bk, { hatch: e.target.checked || undefined })} />
-                Hatched border (the border is made of hatch lines in the border color)
-              </label>
-              {B.hatch && (
-                <>
-                  <Slider label="Border hatch line thickness" scope={sameBorder} value={B.hatchW ?? 1} def={1} min={0.3} max={3} step={0.1} digits={1} onChange={(v) => setBorderEntry(bk, { hatchW: v })} onReset={() => setBorderEntry(bk, { hatchW: undefined })} />
-                  <Slider label="Border hatch line spacing" scope={sameBorder} value={B.hatchP ?? 1} def={1} min={0.3} max={3} step={0.1} digits={1} onChange={(v) => setBorderEntry(bk, { hatchP: v })} onReset={() => setBorderEntry(bk, { hatchP: undefined })} />
-                </>
-              )}
               <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title={sameBorder}>
                 <input type="checkbox" checked={B.sub} onChange={(e) => setBorderEntry(bk, { sub: e.target.checked || undefined })} />
                 Add a subborder (a thinner border inside the main border)

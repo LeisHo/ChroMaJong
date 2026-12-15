@@ -247,6 +247,7 @@ export function AddTilesPanel({
                   {FILL_LABEL[f]}
                 </option>
               ))}
+              <option value="hatchborder">{FILL_LABEL.hatchborder}</option>
             </select>
             <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title="In whole-hand fill conditions (all filled, all outlined, all hatched...) this special fits whatever the fill is. Not used where specials are excluded or not counted.">
               <input type="checkbox" checked={fillWild} onChange={(e) => setFillWild(e.target.checked)} />

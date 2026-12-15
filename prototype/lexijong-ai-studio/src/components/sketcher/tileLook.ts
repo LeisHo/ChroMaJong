@@ -31,6 +31,8 @@ export interface FillLook {
   shapeColor?: string;
   /** Color of the hatch lines and the outline. Blank = the base color. */
   lineColor?: string;
+  /** Hatched-border specials only: the fill inside the border ('none' = just the border). */
+  inner?: string;
 }
 export interface BorderLook {
   /** Multiplier of the tile border thickness (1 = as now, 0 = none). */
@@ -42,10 +44,6 @@ export interface BorderLook {
   /** Multiplier of the subborder thickness (1 = a bit under half the main border). */
   subMul?: number;
   subColor?: string;
-  /** The border is drawn as diagonal hatch lines (in the border color) instead of a solid line. */
-  hatch?: boolean;
-  hatchW?: number;
-  hatchP?: number;
 }
 export interface TileLook {
   /** Base colors by color value. A key starting with "sp:" is for special tiles of that color only. */
@@ -143,7 +141,8 @@ const clean = <T extends object>(o: T): T | undefined => {
 const sp = (special: boolean) => (special ? 'sp:' : '');
 export const shapeKey = (shape: string, count: number, special = false) => `${sp(special)}${shape}|${count}`;
 export const fillKey = (shape: string, count: number, fill: string, special = false) => `${sp(special)}${shape}|${count}|${fill}`;
-export const borderKey = (fill: string, special = false) => `${sp(special)}${fill}`;
+/** Border settings of a special tile are kept per shape and fill (sp:shape|fill); the older shared key sp:fill is only a fallback. */
+export const borderKey = (fill: string, special = false, shape?: string) => (special && shape ? `sp:${shape}|${fill}` : `${sp(special)}${fill}`);
 export const colorKey = (color: string, special = false) => `${sp(special)}${color}`;
 
 export function setColorLook(key: string, hex: string | undefined): void {
@@ -272,6 +271,7 @@ export interface ResolvedLook {
   hatchPitch: number;
   shapeColor?: string;
   lineColor?: string;
+  inner?: string;
 }
 export const DEFAULT_RESOLVED: ResolvedLook = { dx: 0, dy: 0, scale: 1, spacing: 1, rotate: 0, rotateStep: 0, flipX: false, flipY: false, outline: 1, hatchW: 1, hatchPitch: 1 };
 /** Fill settings (edge line, hatch) of a shape: its own count's entry, else the nearest other count's, so one setting reaches 1, 2 and 3 shapes alike. */
@@ -307,11 +307,14 @@ export function resolveLook(look: TileLook, t: LookTile): ResolvedLook {
     hatchPitch: fOwn?.hatchPitch ?? fReg?.hatchPitch ?? 1,
     shapeColor: fOwn?.shapeColor ?? fReg?.shapeColor,
     lineColor: fOwn?.lineColor ?? fReg?.lineColor,
+    inner: fOwn?.inner ?? fReg?.inner,
   };
 }
-export function resolveBorder(look: TileLook, t: LookTile): { mul: number | undefined; color: string | undefined; sub: boolean; subMul: number | undefined; subColor: string | undefined; hatch: boolean; hatchW: number | undefined; hatchP: number | undefined } {
+export function resolveBorder(look: TileLook, t: LookTile): { mul: number | undefined; color: string | undefined; sub: boolean; subMul: number | undefined; subColor: string | undefined} {
   const fn = fillName(t);
-  const own = t.special ? look.borders?.[borderKey(fn, true)] : undefined;
+  const ownShape = t.special ? look.borders?.[borderKey(fn, true, shapeOf(t))] : undefined;
+  const ownOld = t.special ? look.borders?.[borderKey(fn, true)] : undefined;
+  const own: BorderLook | undefined = ownShape || ownOld ? { ...ownOld, ...ownShape } : undefined;
   const reg = look.borders?.[borderKey(fn)];
   return {
     mul: own?.mul ?? reg?.mul ?? look.borderMul,
@@ -319,9 +322,6 @@ export function resolveBorder(look: TileLook, t: LookTile): { mul: number | unde
     sub: Boolean(own?.sub ?? reg?.sub),
     subMul: own?.subMul ?? reg?.subMul,
     subColor: own?.subColor ?? reg?.subColor,
-    hatch: Boolean(own?.hatch ?? reg?.hatch),
-    hatchW: own?.hatchW ?? reg?.hatchW,
-    hatchP: own?.hatchP ?? reg?.hatchP,
   };
 }
 /** Base color chosen for this tile's color (special tiles: their own, else the regular one). */
@@ -340,7 +340,6 @@ export function lookTouches(look: TileLook, t: LookTile & { color: string }): bo
     b.mul !== undefined ||
     b.color !== undefined ||
     b.sub ||
-    b.hatch ||
     look.shapes[shapeKey(sh, n)] !== undefined ||
     fillEntry(look, sh, n, fn, false) !== undefined ||
     (isSp && (look.shapes[shapeKey(sh, n, true)] !== undefined || look.fills[fillKey(sh, n, fn, true)] !== undefined))
