@@ -26,6 +26,7 @@ import {
   scoreTileGroups,
   slotSize,
   specTileCount,
+  explainImpossible,
   tallyExamples,
   type ConstructorResult,
   type ConstructorSpec,
@@ -497,7 +498,7 @@ function StudyCard({
   const rederive = (sp: ConstructorSpec): ConstructorSpec => (sp.sharedAll && !sp.uniform ? { ...sp, slots: deriveSharedSlots(sp) } : sp);
   const setSpec = (patch: Partial<ConstructorSpec>) => onChange({ ...study, spec: rederive({ ...spec, ...patch }) });
 
-  const [showPts, setShowPts] = useState(false);
+  const [showPts, setShowPts] = useState(true);
   const [openEx, setOpenEx] = useState<number | null>(null);
   const tooManyTiles = specTileCount(spec) > dealSize;
   const start = (force = false) => {
@@ -1091,7 +1092,7 @@ function StudyCard({
               ) : (
                 run.status !== 'running' && (
                   <div className="text-xs text-[#8DB8A2]">
-                    {res && !stale && res.combos === 0 ? '0' : '…'}
+                    {res && !stale && res.combos === 0 ? `Impossible: ${explainImpossible(spec, deck, dealSize)}` : '…'}
                   </div>
                 )
               )}
@@ -1237,7 +1238,7 @@ function StudyCard({
                     </div>
                   </div>
                 )}
-                {res.combos === 0 && <div className="text-xs text-[#8DB8A2]">Nothing in the deck fits these rules.</div>}
+                {res.combos === 0 && <div className="text-xs text-[#8DB8A2]">Impossible: {explainImpossible(spec, deck, dealSize)}</div>}
               </div>
             )}
           </div>

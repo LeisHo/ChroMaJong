@@ -37,6 +37,8 @@ export const MAUVE_SCORING = {
   baseWinPoints: 0,
   /** Minimum total points to declare a win. Leis set the default to 4 (2026-12-14); the lobby can change it. */
   minWinPointsDefault: 4,
+  /** Default for the gameplay-setup "max points": the cap on any win, and the value of a hand dealt complete. */
+  maxPointsDefault: 20,
   minWinPointsOptions: [0, 1, 2, 3, 4, 6],
 
   /** Base points per set (brief open question 3). 0 = everything comes from the pattern table. */
@@ -370,13 +372,27 @@ function round2(x: number): number {
   return Math.round(x * 100) / 100;
 }
 
+/**
+ * Max points rule: any win is clamped to `maxPoints`; a hand dealt complete (`dealt`) is worth exactly `maxPoints`.
+ * The difference shows as its own bonus line so the parts still add up to the total.
+ */
+export function applyMauvePointCap(score: MauveHandScore, ruleConfig: Partial<MauveRuleConfig> | undefined, dealt = false): MauveHandScore {
+  const max = ruleConfig?.maxPoints;
+  if (typeof max !== 'number' || max <= 0) return score;
+  if (dealt) {
+    return { ...score, handBonuses: [...score.handBonuses, { label: 'Dealt a winning hand', points: max - score.total }], total: max };
+  }
+  if (score.total <= max) return score;
+  return { ...score, handBonuses: [...score.handBonuses, { label: `Capped at ${max}`, points: max - score.total }], total: max };
+}
+
 /** Score a finished win from its sets (or as the jackpot). */
 export function scoreMauveWin(
   sets: Array<{ setKind: MauveSetKind; tiles: ScoredTile[] }>,
-  opts: { concealed: boolean; selfDraw: boolean; locked?: boolean; isJackpotWin?: boolean; ruleConfig?: Partial<MauveRuleConfig> }
+  opts: { concealed: boolean; selfDraw: boolean; locked?: boolean; isJackpotWin?: boolean; dealt?: boolean; ruleConfig?: Partial<MauveRuleConfig> }
 ): MauveHandScore {
-  if (opts.isJackpotWin) return scoreMauveJackpot(opts);
-  return scoreMauveSetHand(sets, opts);
+  const raw = opts.isJackpotWin ? scoreMauveJackpot(opts) : scoreMauveSetHand(sets, opts);
+  return applyMauvePointCap(raw, opts.ruleConfig, opts.dealt);
 }
 
 /** " (Mei pays 6)" / " (each other player pays 2.33)" for logs. */

@@ -46,6 +46,8 @@ export interface CustomHandRule {
 export interface DeckScoring {
   baseWinPoints: number;
   minWinPoints: number;
+  /** Most points a hand may score; higher totals are clamped (0 = no limit). */
+  maxPoints?: number;
   concealed: number;
   selfDraw: number;
   lockedWin: number;
@@ -75,6 +77,7 @@ export function defaultScoring(): DeckScoring {
   return {
     baseWinPoints: S.baseWinPoints,
     minWinPoints: S.minWinPointsDefault,
+    maxPoints: 0,
     concealed: S.concealed,
     selfDraw: S.selfDraw,
     lockedWin: S.lockedWin,

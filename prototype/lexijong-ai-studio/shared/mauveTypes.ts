@@ -23,6 +23,8 @@ export interface MauveRuleConfig {
   presetId: MauvePresetId;
   targetTiles: 9 | 12;
   minWinPoints: number;
+  /** Most points any win can be worth; higher totals are clamped. A hand dealt complete wins at exactly this. */
+  maxPoints: number;
   copiesPerTile: number;
   specialCopiesPerTile: number;
   allDifferentNextPlayerOnly: boolean;
@@ -222,6 +224,7 @@ export type MauveClientWsMessage =
       playerName: string;
       presetId: MauvePresetId;
       minWinPoints?: number;
+      maxPoints?: number;
       specialCopiesPerTile?: number;
       allDifferentNextPlayerOnly?: boolean;
       allDifferentCountsPoints?: boolean;
@@ -239,6 +242,7 @@ export type MauveClientWsMessage =
       type: 'mauve_update_room_settings';
       presetId?: MauvePresetId;
       minWinPoints?: number;
+      maxPoints?: number;
       specialCopiesPerTile?: number;
       allDifferentNextPlayerOnly?: boolean;
       allDifferentCountsPoints?: boolean;

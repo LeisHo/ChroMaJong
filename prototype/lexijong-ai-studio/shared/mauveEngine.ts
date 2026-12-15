@@ -24,6 +24,7 @@ import {
   getSetBasePoints,
   isMauveJackpotShape,
   scoreMauveJackpot,
+  applyMauvePointCap,
   scoreMauveSetHand,
   type MauveHandScore,
 } from './mauveScoring.ts';
@@ -453,7 +454,8 @@ export function getMauveRuleConfig(
   customMinWinPoints?: number,
   allDifferentNextPlayerOnly = true,
   allDifferentCountsPoints = false,
-  specialCopiesPerTile: number = MAUVE_SCORING.specialCopiesDefault
+  specialCopiesPerTile: number = MAUVE_SCORING.specialCopiesDefault,
+  maxPoints: number = MAUVE_SCORING.maxPointsDefault
 ): MauveRuleConfig {
   // 27 standard tile types x 4 copies + 3 specials x specialCopiesPerTile (default 4) = 120 tiles
   const copiesPerTile = MAUVE_SCORING.copiesPerTile;
@@ -469,6 +471,8 @@ export function getMauveRuleConfig(
     presetId: presetId === 'quick_9' ? 'quick_9' : 'standard_12',
     targetTiles: presetId === 'quick_9' ? 9 : 12,
     minWinPoints: clampedMin,
+    maxPoints:
+      typeof maxPoints === 'number' && Number.isFinite(maxPoints) ? Math.max(1, Math.min(200, Math.round(maxPoints))) : MAUVE_SCORING.maxPointsDefault,
     copiesPerTile,
     specialCopiesPerTile: clampedSpec,
     allDifferentNextPlayerOnly,
@@ -656,6 +660,8 @@ export interface MauveWinContext {
   selfDraw?: boolean;
   /** The winner's hand was locked in (+lockedWin points). */
   locked?: boolean;
+  /** The hand was complete when dealt: it wins at once for the max points. */
+  dealt?: boolean;
 }
 
 /**
@@ -663,6 +669,19 @@ export interface MauveWinContext {
  * sets (plus exposed sets), or the "Truly Bad Hand" jackpot.
  */
 export function findWinningMauvePartition(
+  concealedTiles: MauveTile[],
+  exposedMelds: MauveExposedMeld[],
+  ruleConfig: MauveRuleConfig,
+  ctx: MauveWinContext = {}
+): MauvePartitionResult | null {
+  const r = findWinningMauvePartitionRaw(concealedTiles, exposedMelds, ruleConfig, ctx);
+  if (!r) return null;
+  const score = applyMauvePointCap(r.score, ruleConfig, ctx.dealt === true);
+  if (score === r.score) return r;
+  return { ...r, score, totalSetPoints: score.total, meetsThreshold: ctx.dealt === true ? true : r.meetsThreshold };
+}
+
+function findWinningMauvePartitionRaw(
   concealedTiles: MauveTile[],
   exposedMelds: MauveExposedMeld[],
   ruleConfig: MauveRuleConfig,

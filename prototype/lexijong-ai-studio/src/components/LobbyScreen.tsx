@@ -32,6 +32,7 @@ export interface SetupRuleFlags {
 export interface MauveSetupRuleFlags {
   presetId: MauvePresetId;
   minWinPoints: number;
+  maxPoints?: number;
   specialCopiesPerTile: number;
   allDifferentNextPlayerOnly: boolean;
   allDifferentCountsPoints: boolean;
@@ -301,6 +302,7 @@ export function LobbyScreen({
   // ChroMaJong config
   const [mauvePreset, setMauvePreset] = useState<MauvePresetId>('standard_12');
   const [minWinPoints, setMinWinPoints] = useState<number>(MAUVE_SCORING.minWinPointsDefault);
+  const [maxPoints, setMaxPoints] = useState<number>(MAUVE_SCORING.maxPointsDefault);
   const [specialCopies, setSpecialCopies] = useState<number>(MAUVE_SCORING.specialCopiesDefault);
   const [allDifferentNextPlayerOnly, setAllDifferentNextPlayerOnly] = useState<boolean>(true);
   const [allDifferentCountsPoints, setAllDifferentCountsPoints] = useState<boolean>(false);
@@ -405,6 +407,7 @@ export function LobbyScreen({
   const currentMauveFlags: MauveSetupRuleFlags = {
     presetId: mauvePreset,
     minWinPoints,
+    maxPoints,
     specialCopiesPerTile: specialCopies,
     allDifferentNextPlayerOnly,
     allDifferentCountsPoints,
@@ -635,6 +638,29 @@ export function LobbyScreen({
                       className="w-28 rounded-xl bg-[#12392A] border border-white/15 px-3 py-2 text-sm font-mono font-bold text-[#C48A3F] focus:outline-none focus:border-[#C48A3F] disabled:opacity-60"
                     />
                     <span className="text-xs text-[#8DB8A2]">pts required (default {MAUVE_SCORING.minWinPointsDefault})</span>
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="online-max-points" className="block text-xs text-[#BCD6C6] mb-1.5">
+                    Max Points
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="online-max-points"
+                      type="number"
+                      min={1}
+                      max={200}
+                      disabled={!isHost}
+                      value={mauveOnlineState.ruleConfig.maxPoints ?? MAUVE_SCORING.maxPointsDefault}
+                      onChange={(e) => {
+                        const raw = parseInt(e.target.value, 10);
+                        if (Number.isNaN(raw)) return;
+                        onOnlineAction({ type: 'mauve_update_room_settings', maxPoints: Math.max(1, Math.min(200, raw)) });
+                      }}
+                      className="w-28 rounded-xl bg-[#12392A] border border-white/15 px-3 py-2 text-sm font-mono font-bold text-[#C48A3F] focus:outline-none focus:border-[#C48A3F] disabled:opacity-60"
+                    />
+                    <span className="text-xs text-[#8DB8A2]">win cap; a hand dealt complete wins at this (default {MAUVE_SCORING.maxPointsDefault})</span>
                   </div>
                 </div>
 
@@ -1488,6 +1514,32 @@ export function LobbyScreen({
                         />
                         <span className="text-xs text-[#8DB8A2]">
                           Blocks winning hands below this point total (default {MAUVE_SCORING.minWinPointsDefault})
+                        </span>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between text-xs text-[#BCD6C6] mb-1.5">
+                        <label htmlFor="setup-max-points">Max Points</label>
+                        <span className="font-mono text-[#C48A3F] font-semibold">Cap {maxPoints} pts</span>
+                      </div>
+                      <div className="flex items-center gap-2.5">
+                        <input
+                          id="setup-max-points"
+                          type="number"
+                          min={1}
+                          max={200}
+                          step={1}
+                          value={maxPoints}
+                          onChange={(e) => {
+                            const raw = parseInt(e.target.value, 10);
+                            if (Number.isNaN(raw)) return;
+                            setMaxPoints(Math.max(1, Math.min(200, raw)));
+                          }}
+                          className="w-28 rounded-xl bg-[#0C2A1D] border border-white/15 px-3.5 py-2 text-sm font-mono font-bold text-[#C48A3F] focus:outline-none focus:border-[#C48A3F]"
+                        />
+                        <span className="text-xs text-[#8DB8A2]">
+                          Any win is capped here. A hand dealt complete wins at once for exactly this (default {MAUVE_SCORING.maxPointsDefault})
                         </span>
                       </div>
                     </div>

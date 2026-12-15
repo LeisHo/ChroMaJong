@@ -48,6 +48,7 @@ export interface LocalMauveSetupConfig {
   playMode: 'solo' | 'pass_and_play';
   presetId: MauvePresetId;
   minWinPoints?: number;
+  maxPoints?: number;
   specialCopiesPerTile?: number;
   allDifferentNextPlayerOnly?: boolean;
   allDifferentCountsPoints?: boolean;
@@ -102,9 +103,11 @@ export function useLocalMauveGame() {
     winType: 'self_draw' | 'claim_win',
     ruleConfig: MauveRoomState['ruleConfig'],
     dealtBy?: MauvePlayerState,
-    isJackpotWin = false
+    isJackpotWin = false,
+    dealtHand = false
   ): MauveWinBreakdown => {
     const score = scoreMauveWin(sets, {
+      dealt: dealtHand,
       concealed: winner.exposedMelds.every((m) => m.concealedKong),
       selfDraw: winType === 'self_draw',
       locked: Boolean(winner.locked),
@@ -159,6 +162,30 @@ export function useLocalMauveGame() {
         ),
       };
 
+      // A hand that is complete when dealt (the starter's 11 tiles plus the opening draw) wins at once for the max points.
+      if (deck.length > 0) {
+        const peek = [...starter.concealedHand, deck[deck.length - 1]];
+        const dealtWin = findWinningMauvePartition(peek, [], baseState.ruleConfig, { selfDraw: true, dealt: true });
+        if (dealtWin) {
+          const drawn = deck.pop()!;
+          const winner = { ...starter, concealedHand: peek, concealedCount: peek.length, newTileId: drawn.id };
+          const withWinner = nextPlayers.map((p) => (p.id === winner.id ? winner : p));
+          const breakdown = buildWinBreakdown(withWinner, winner, dealtWin.sets, 'self_draw', baseState.ruleConfig, undefined, dealtWin.isJackpotWin, true);
+          setState({
+            ...nextState,
+            players: applyMauvePayments(withWinner, breakdown),
+            wallCount: deck.length,
+            winBreakdown: breakdown,
+            phase: 'ROUND_OVER',
+            logs: addLog(nextState.logs, `${winner.name} was dealt a complete winning hand and wins for ${breakdown.totalAwarded} pts${describePayers(breakdown)}.`, 'win'),
+          });
+          setClaimQueue([]);
+          setViewerId(baseState.playMode === 'pass_and_play' ? winner.id : nextPlayers[0].id);
+          setPrivacyLockedForId(null);
+          return;
+        }
+      }
+
       setState(nextState);
       setClaimQueue([]);
       if (baseState.playMode === 'pass_and_play') {
@@ -204,7 +231,8 @@ export function useLocalMauveGame() {
         config.minWinPoints,
         config.allDifferentNextPlayerOnly ?? true,
         config.allDifferentCountsPoints ?? false,
-        config.specialCopiesPerTile ?? 4
+        config.specialCopiesPerTile ?? 4,
+        config.maxPoints
       );
 
       const initial: MauveRoomState = {
@@ -246,7 +274,8 @@ export function useLocalMauveGame() {
       setPoints: number,
       winType: 'self_draw' | 'claim_win',
       dealtBy?: MauvePlayerState,
-      isJackpotWin = false
+      isJackpotWin = false,
+      dealtHand = false
     ) => {
       clearTimers();
       const winner = cur.players.find((p) => p.id === winnerId)!;
@@ -257,7 +286,8 @@ export function useLocalMauveGame() {
         winType,
         cur.ruleConfig,
         dealtBy,
-        isJackpotWin
+        isJackpotWin,
+        dealtHand
       );
       const nextPlayers = applyMauvePayments(cur.players, breakdown);
       setClaimQueue([]);

@@ -815,7 +815,12 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
     }
   }
   // The built-in hand patterns (all pure, single color, ...) are not used here: only the deck's own hand types score.
-  if (!noCustom) return { ...base, bonuses: customLabels, total: base.setPoints + custom };
+  if (!noCustom) {
+    const raw = base.setPoints + custom;
+    const max = ACTIVE_SCORING.maxPoints ?? 0;
+    if (max > 0 && raw > max) return { ...base, bonuses: [...customLabels, { label: `Capped at ${max}`, points: max - raw }], total: max };
+    return { ...base, bonuses: customLabels, total: raw };
+  }
   if (customLabels.length === 0) return base;
   return { ...base, bonuses: [...base.bonuses, ...customLabels], total: base.total + custom };
 }
@@ -1045,6 +1050,41 @@ export function estimateEnumeration(spec: ConstructorSpec, deck: DeckSpec): numb
     return Number(binom(n + spec.numSets - 1, spec.numSets));
   }
   return lists.reduce((p, l) => p * l.length, 1);
+}
+
+/** Why a pattern has no qualifying hand, in plain words (null when no clear reason is found). */
+export function explainImpossible(spec: ConstructorSpec, deck: DeckSpec, dealSize: number): string {
+  const total = specTileCount(spec);
+  const quads = (spec.uniform ? [spec.slots[0]] : spec.slots.slice(0, spec.numSets)).some((s) => slotSize(s) >= 4);
+  if (!quads && total > dealSize) return `The number of tiles doesn't add up: the groups need ${total} tiles but the deal is ${dealSize} (and no group draws an extra tile after exposing).`;
+  const lists = slotLists(spec, deck);
+  const m = spec.uniform ? spec.numSets : Math.min(spec.numSets, spec.slots.length);
+  for (let i = 0; i < Math.min(m, lists.length); i++) {
+    if (lists[i].length === 0) {
+      const sz = slotSize(spec.uniform ? spec.slots[0] : spec.slots[i]);
+      return `Group ${i + 1} (${sz} tiles) has no tile combination in this deck that fits its rule. Not enough tile types or duplicates: a pair needs 2 copies of one tile and a quad needs 4.`;
+    }
+  }
+  // Whole-hand "same value" conditions: how many tiles of the deck can share the required properties?
+  const h = spec.hand;
+  const conds = (Object.keys(h.props) as PropName[]).filter((p) => (h.props[p] ?? 'any') === 'single');
+  if (conds.length > 0) {
+    const need = h.propsMin !== undefined ? Math.min(h.propsMin, conds.length) : h.propsOr ? 1 : conds.length;
+    const excludeSpecials = (spec.uniform ? [spec.slots[0]] : spec.slots.slice(0, m)).every((s) => s.specials === 'exclude') || h.specialsFree;
+    const subsets = (arr: PropName[], k: number): PropName[][] => (k === 0 ? [[]] : arr.flatMap((x, i) => subsets(arr.slice(i + 1), k - 1).map((r) => [x, ...r])));
+    let best = 0;
+    for (const sub of subsets(conds, need)) {
+      const byClass = new Map<string, number>();
+      for (let i = 0; i < TYPES.length; i++) {
+        if (TYPES[i].special && (excludeSpecials || sub.some((p) => !tileHas(TYPES[i], p)))) continue;
+        const key = sub.map((p) => propVal(TYPES[i], p)).join('|');
+        byClass.set(key, (byClass.get(key) ?? 0) + copiesOf(i, deck));
+      }
+      for (const n of byClass.values()) best = Math.max(best, n);
+    }
+    if (best < total) return `Not enough tiles: at most ${best} tiles in the deck share ${need === 1 ? 'a property' : `${need} properties`} as the whole-hand rule requires, but the hand needs ${total}.`;
+  }
+  return 'Not enough tile duplicates to fulfil these rules together (the groups would need more copies of the same tiles than the deck has), or the group and whole-hand rules contradict each other.';
 }
 
 function slotLists(spec: ConstructorSpec, deck: DeckSpec): GroupType[][] {

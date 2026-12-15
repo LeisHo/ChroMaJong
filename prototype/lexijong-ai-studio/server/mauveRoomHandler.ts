@@ -184,7 +184,8 @@ function dealMauveRound(room: InternalMauveRoom, nextRoundNumber: number): void 
     room.state.ruleConfig.minWinPoints,
     room.state.ruleConfig.allDifferentNextPlayerOnly,
     room.state.ruleConfig.allDifferentCountsPoints,
-    room.state.ruleConfig.specialCopiesPerTile
+    room.state.ruleConfig.specialCopiesPerTile,
+    room.state.ruleConfig.maxPoints
   );
   const { deck, initialCounts } = createMauveDeck(
     playerCount,
@@ -225,6 +226,21 @@ function dealMauveRound(room: InternalMauveRoom, nextRoundNumber: number): void 
     `Round ${nextRoundNumber} dealt (${room.state.ruleConfig.targetTiles / 3} sets, need ${room.state.ruleConfig.minWinPoints}+ pts). ${starter.name} starts.`,
     'neutral'
   );
+  // A hand that is complete when dealt (the starter's 11 tiles plus the opening draw) wins at once for the max points.
+  if (room.wall.length > 0) {
+    const peek = [...starter.concealedHand, room.wall[room.wall.length - 1]];
+    const dealtWin = findWinningMauvePartition(peek, [], room.state.ruleConfig, { selfDraw: true, dealt: true });
+    if (dealtWin) {
+      const drawn = room.wall.pop()!;
+      starter.concealedHand = [...starter.concealedHand, drawn];
+      starter.concealedCount = starter.concealedHand.length;
+      starter.newTileId = drawn.id;
+      room.state.wallCount = room.wall.length;
+      addLog(room, `${starter.name} was dealt a complete winning hand!`, 'win');
+      triggerMauveWin(room, starter, dealtWin.sets, dealtWin.totalSetPoints, 'self_draw', undefined, dealtWin.isJackpotWin, true);
+      return;
+    }
+  }
   broadcastMauveRoom(room);
   maybeRunMauveBotTurn(room);
 }
@@ -254,10 +270,12 @@ function triggerMauveWin(
   setPoints: number,
   winType: 'self_draw' | 'claim_win',
   dealtBy?: MauvePlayerState,
-  isJackpotWin = false
+  isJackpotWin = false,
+  dealtHand = false
 ): void {
   clearMauveRoomTimers(room);
   const score = scoreMauveWin(sets, {
+    dealt: dealtHand,
     concealed: winner.exposedMelds.every((m) => m.concealedKong),
     selfDraw: winType === 'self_draw',
     locked: Boolean(winner.locked),
@@ -854,6 +872,7 @@ export function handleMauveRoomMessage(
       if (
         msg.presetId ||
         typeof msg.minWinPoints === 'number' ||
+        typeof msg.maxPoints === 'number' ||
         typeof msg.specialCopiesPerTile === 'number' ||
         typeof msg.allDifferentNextPlayerOnly === 'boolean' ||
         typeof msg.allDifferentCountsPoints === 'boolean'
@@ -883,7 +902,8 @@ export function handleMauveRoomMessage(
           nextMin,
           nextAllDiffNextOnly,
           nextAllDiffCountsPts,
-          nextSpecialCopies
+          nextSpecialCopies,
+          typeof msg.maxPoints === 'number' ? msg.maxPoints : room.state.ruleConfig.maxPoints
         );
       }
       if (typeof msg.showRulesOnScreen === 'boolean') {
