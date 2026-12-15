@@ -504,11 +504,18 @@ function prepareWorkspace(raw: Workspace): Workspace & { config: DeckConfig; sco
     dealSize: raw.dealSize ?? 12,
     display: raw.display?.filter((t) => known(t.key)),
     // Studies saved before Sets / Hands modes: a row of 3 tiles or fewer is a set.
-    rows: (raw.rows ?? []).map((r) => ({
-      ...r,
-      kind: r.kind ?? ((r.tiles.length > 3 ? 'hand' : 'set') as StudyKind),
-      tiles: r.tiles.filter((t) => known(t.key)),
-    })),
+    // Tiles of a type missing from this deck are set aside in the row, never deleted, and come back when the type does.
+    rows: (raw.rows ?? []).map((r) => {
+      const all = [...r.tiles, ...(r.parked ?? []).filter((p) => !r.tiles.some((t) => t.uid === p.uid))];
+      const tiles = all.filter((t) => known(t.key)).sort((a, b) => a.x - b.x);
+      const parked = all.filter((t) => !known(t.key));
+      return {
+        ...r,
+        kind: r.kind ?? ((r.tiles.length > 3 ? 'hand' : 'set') as StudyKind),
+        tiles,
+        parked: parked.length ? parked : undefined,
+      };
+    }),
     constructors: (raw.constructors ?? []).map((c) => {
       const kind = c.kind ?? ((c.spec.numSets > 1 ? 'hand' : 'set') as StudyKind);
       const spec = normalizeSpec(c.spec, config.props);

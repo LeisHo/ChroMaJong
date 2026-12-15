@@ -62,7 +62,7 @@ export function analyzeChange(ws: Workspace, oldCfg: DeckConfig, newCfg: DeckCon
   const removedExtras = Math.max(0, oldCfg.extra.length - newCfg.extra.length) + Math.max(0, oldCfg.specials.length - newCfg.specials.length);
   if (removedExtras > 0 && oldCfg.props.join() !== newCfg.props.join()) lostTiles += removedExtras;
   if (changedTiles) details.push(`${changedTiles} tile${changedTiles === 1 ? '' : 's'} in your rows would change`);
-  if (lostTiles) details.push(`${lostTiles} tile${lostTiles === 1 ? '' : 's'} in your rows would be removed`);
+  if (lostTiles) details.push(`${lostTiles} tile${lostTiles === 1 ? '' : 's'} in your rows would be set aside (kept in the row, restored if the tile comes back)`);
   if (lostRules) details.push(`${lostRules} rule${lostRules === 1 ? '' : 's'} use ${removed.map((p) => PROP_NAME[p] ?? p).join(' / ')}, which would be ignored`);
   return { lostTiles: lostTiles + changedTiles, lostRules, details };
 }
@@ -79,13 +79,17 @@ export function migrateWorkspace(ws: Workspace, oldCfg: DeckConfig, newCfg: Deck
     ...ws,
     config: newCfg,
     deck: { ...ws.deck, perTile: Object.keys(perTile).length ? perTile : undefined },
-    rows: ws.rows.map((r) => ({
-      ...r,
-      tiles: r.tiles.flatMap((t) => {
+    // Manual examples are never lost: a tile with no place in the new deck is set aside in the row (and put back if its type returns).
+    rows: ws.rows.map((r) => {
+      const tiles: typeof r.tiles = [];
+      const parked = [...(r.parked ?? [])];
+      for (const t of r.tiles) {
         const nk = map(t.key);
-        return nk ? [{ ...t, key: nk }] : [];
-      }),
-    })),
+        if (nk) tiles.push({ ...t, key: nk });
+        else parked.push(t);
+      }
+      return { ...r, tiles, ...(parked.length ? { parked } : { parked: undefined }) };
+    }),
     display: ws.display ? ws.display.flatMap((t) => { const nk = map(t.key); return nk ? [{ ...t, key: nk }] : []; }) : ws.display,
   };
 }

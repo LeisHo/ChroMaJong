@@ -28,6 +28,8 @@ export interface StudyRow {
   exposeOnTurn?: boolean;
   /** An example started with Add example that does not hold all its tiles yet. */
   unfinished?: boolean;
+  /** Tiles whose type is not in the current deck: kept here (never deleted) and put back if the type returns. */
+  parked?: Array<{ uid: string; key: TileTypeKey; x: number }>;
   tiles: Array<{ uid: string; key: TileTypeKey; x: number }>;
 }
 

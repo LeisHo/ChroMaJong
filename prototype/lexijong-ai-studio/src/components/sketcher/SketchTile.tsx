@@ -558,10 +558,6 @@ function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, faceOverride
         </g>
       </>
     );
-  } else if (isLine && fillMode === 'hatched') {
-    // A line is too thin to hold hatching: a hatched line is drawn solid in the base color, and the edge line thickness sets its weight.
-    const g = LINE_GROW * (Math.min(L.outline, 1) + 0.25 * Math.max(0, L.outline - 1)) * edgeScale; // above 1 it thickens slowly, so a swirl never fills in
-    body = <SymbolUnit symbol={symbol} bg={face} ink={ink} mode={g > 0 ? { kind: 'grow', s: g } : PLAIN} />;
   } else if (styleB) {
     // B: concentric rings. Outside the symbol: round offsets by growing the silhouette; inside: bands of depth.
     const outward: Array<{ hi: number; c: string }> = [];
@@ -579,7 +575,8 @@ function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, faceOverride
       inward.push({ lo: rs.edge, hi: rs.edge + rs.width, c: ink });
       prev = rs.edge + rs.width;
     }
-    inward.push({ lo: prev, hi: prev + 30, c: face });
+    // The middle of a line symbol (the swirl itself) keeps the base color; the offset rings around it are the hatching.
+    inward.push({ lo: prev, hi: prev + 30, c: isLine ? ink : face });
     body = (
       <>
         {outward.map((b, i) => (
