@@ -313,6 +313,14 @@ export interface ConstructorSpec {
   hand: HandRule;
   /** Editor only (the counting ignores it): groups of the same size share one rule, edited together. */
   bySize?: boolean;
+  /**
+   * Editor only: one rule (`shared`) for every group whatever its size; `slots` is derived from it (deriveSharedSlots)
+   * so the counting sees ordinary per-group rules.
+   */
+  sharedAll?: boolean;
+  shared?: SlotRule;
+  /** With sharedAll: extra conditions per group size, e.g. { "2": { identical: true } } = pairs must be identical. */
+  sizeExtras?: Record<string, { identical?: boolean }>;
 }
 
 export function slotSize(slot: SlotRule | undefined): number {
@@ -336,6 +344,67 @@ export function defaultSlot(size = 3): SlotRule {
     sequence: false,
     sharedCounts: [],
   };
+}
+
+const kindCount = (k: MauveSetKind): number => (k === 'pure_triple' ? PROPS.length : Number(/^set_(\d)same$/.exec(k)?.[1] ?? -1));
+const kindOfCount = (n: number): MauveSetKind | undefined => (n === PROPS.length ? 'pure_triple' : n >= 0 && n < PROPS.length ? (`set_${n}same` as MauveSetKind) : undefined);
+
+/**
+ * The same rule written for another group size. A triple's set kinds become "same in N properties" for other sizes (a pair: 3 =
+ * identical, 2 = share two, ...) and back. Conditions that cannot hold for the size are dropped and named in `dropped`.
+ */
+export function adaptSlotToSize(rule: SlotRule, size: number): { rule: SlotRule; dropped: string[] } {
+  const from = slotSize(rule);
+  const dropped: string[] = [];
+  const out: SlotRule = JSON.parse(JSON.stringify(rule));
+  out.size = size;
+  if (from !== size) {
+    const all = [...Array(PROPS.length + 1).keys()];
+    let counts: number[];
+    if (from === 3) {
+      const ks = rule.kinds.map(kindCount).filter((n) => n >= 0);
+      counts = ks.length >= all.length ? [] : [...new Set(ks)].sort();
+    } else counts = [...(rule.sharedCounts ?? [])];
+    if (size === 3) {
+      out.sharedCounts = [];
+      const kinds = counts.map(kindOfCount).filter((k): k is MauveSetKind => !!k);
+      out.kinds = kinds.length ? kinds : defaultSlot(3).kinds;
+    } else if (size === 1) {
+      out.sharedCounts = [];
+      if (counts.length) dropped.push('"same in N properties" (a single tile has nothing to match)');
+    } else out.sharedCounts = counts;
+  }
+  if (size <= 2) {
+    for (const p of PROPS) {
+      if (out.props[p] && out.props[p].rel === 'mixed') {
+        out.props[p] = { ...out.props[p], rel: 'any' };
+        dropped.push(`"mixed ${p}" (needs 3+ tiles)`);
+      }
+    }
+    if (size === 2 && out.sequence === undefined) out.sequence = false;
+  }
+  return { rule: out, dropped };
+}
+
+/** One group of this size must be made of identical tiles: replaces its match-type condition (the shared rule's other conditions stay). */
+export function identicalSlot(rule: SlotRule, size: number): SlotRule {
+  const r: SlotRule = JSON.parse(JSON.stringify(rule));
+  r.size = size;
+  if (size === 3) {
+    r.kinds = ['pure_triple'];
+    r.sharedCounts = [];
+  } else if (size >= 2) r.sharedCounts = [PROPS.length];
+  return r;
+}
+
+/** The per-group rules of a spec in "same for all groups" mode with mixed sizes. */
+export function deriveSharedSlots(spec: ConstructorSpec): SlotRule[] {
+  const base = spec.shared ?? spec.slots[0] ?? defaultSlot(3);
+  const sizes = spec.slots.slice(0, spec.numSets).map((x) => slotSize(x));
+  return sizes.map((z) => {
+    const { rule } = adaptSlotToSize(base, z);
+    return spec.sizeExtras?.[String(z)]?.identical ? identicalSlot(rule, z) : rule;
+  });
 }
 export function defaultHandRule(): HandRule {
   return {

@@ -1721,7 +1721,12 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                     </div>
                   )}
 
-                  {kind === 'set' && (
+                  {kind === 'set' && row.tiles.length > 0 && row.tiles.length !== 3 && (
+                    <div className="mt-1.5 text-[11px] text-[#8DB8A2]">
+                      {row.tiles.length === 2 ? 'A pair can only be claimed from a discard to win.' : 'Only sets of 3 can be claimed from a discard (other groups only to win).'}
+                    </div>
+                  )}
+                  {kind === 'set' && (row.tiles.length === 0 || row.tiles.length === 3) && (
                     <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-[#D0E4D8]" onClick={(e) => e.stopPropagation()}>
                       <span>Claim a discard for this set:</span>
                       <select

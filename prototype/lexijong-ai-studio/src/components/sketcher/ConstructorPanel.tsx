@@ -11,7 +11,9 @@ import {
   MAX_GROUP_SIZE,
   PROPS,
   VALUE_OPTIONS,
+  adaptSlotToSize,
   binom,
+  deriveSharedSlots,
   defaultHandRule,
   defaultSlot,
   deckSize,
@@ -303,7 +305,7 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
   );
 }
 
-export function SlotEditor({ rule, onChange, allDiff }: { rule: SlotRule; onChange: (r: SlotRule) => void; allDiff: boolean }) {
+export function SlotEditor({ rule, onChange, allDiff, hideSize }: { rule: SlotRule; onChange: (r: SlotRule) => void; allDiff: boolean; hideSize?: boolean }) {
   const toggleKind = (k: MauveSetKind) =>
     onChange({ ...rule, kinds: rule.kinds.includes(k) ? rule.kinds.filter((x) => x !== k) : [...rule.kinds, k] });
   const setProp = (p: PropName, patch: Partial<SlotRule['props'][PropName]>) =>
@@ -315,6 +317,7 @@ export function SlotEditor({ rule, onChange, allDiff }: { rule: SlotRule; onChan
   };
   return (
     <div className="space-y-2">
+      {!hideSize && (
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-[11px] text-[#8DB8A2] w-16">Tiles</span>
         <button type="button" onClick={() => onChange({ ...rule, size: Math.max(1, size - 1) })} className="w-6 h-6 rounded-md bg-white/10 hover:bg-white/20 inline-flex items-center justify-center" aria-label="Fewer tiles in this group">
@@ -334,6 +337,7 @@ export function SlotEditor({ rule, onChange, allDiff }: { rule: SlotRule; onChan
         </button>
         <span className="text-[11px] text-[#5F8F77]">{size === 3 ? 'set' : size === 2 ? 'pair' : size === 1 ? 'single' : 'group'}</span>
       </div>
+      )}
       {size === 3 ? (
         <div className="flex flex-wrap items-center gap-1">
           <span className="text-[11px] text-[#8DB8A2] w-16">Set kind</span>
@@ -455,7 +459,9 @@ function StudyCard({
   const sigNow = pointsSig(scoring);
   const estimate = useMemo(() => estimateEnumeration(spec, deck), [specJson]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const setSpec = (patch: Partial<ConstructorSpec>) => onChange({ ...study, spec: { ...spec, ...patch } });
+  /** In "same for all groups" mode with mixed sizes, the per-group rules are always derived from the shared rule. */
+  const rederive = (sp: ConstructorSpec): ConstructorSpec => (sp.sharedAll && !sp.uniform ? { ...sp, slots: deriveSharedSlots(sp) } : sp);
+  const setSpec = (patch: Partial<ConstructorSpec>) => onChange({ ...study, spec: rederive({ ...spec, ...patch }) });
 
   const start = (force = false) => {
     const hit = force ? null : getCachedResult(specJson);
@@ -601,7 +607,7 @@ function StudyCard({
     const slotsN = sz.map((size, i) => (sp.slots[i] ? { ...sp.slots[i], size, ...(size === 3 ? {} : {}) } : defaultSlot(size)));
     const same = sz.every((x) => x === sz[0]);
     const uniform = spec.uniform && same;
-    onChange({ ...study, spec: { ...sp, uniform, slots: uniform ? [slotsN[0], ...slotsN.slice(1)] : slotsN, numSets: sz.length, hand: { ...sp.hand, pureMax: Math.max(sp.hand.pureMax, sz.filter((x) => x === 3).length) } } });
+    onChange({ ...study, spec: rederive({ ...sp, uniform, slots: uniform ? [slotsN[0], ...slotsN.slice(1)] : slotsN, numSets: sz.length, hand: { ...sp.hand, pureMax: Math.max(sp.hand.pureMax, sz.filter((x) => x === 3).length) } }) });
   };
 
   const updateSlot = (i: number, r: SlotRule) => {
@@ -727,30 +733,40 @@ function StudyCard({
                       {n} x {slotSize(spec.slots[0])}
                     </Chip>
                   ))}
-                <Chip on={spec.uniform} onClick={() => setSpec({ uniform: true, slots: [spec.slots[0], ...spec.slots.slice(1)] })}>
+                <Chip
+                  on={spec.uniform || !!spec.sharedAll}
+                  onClick={() => {
+                    const zs = spec.slots.slice(0, m).map((x) => slotSize(x));
+                    if (spec.uniform || spec.sharedAll) return;
+                    if (zs.every((z) => z === zs[0])) return setSpec({ uniform: true, bySize: false, slots: [spec.slots[0], ...spec.slots.slice(1)] });
+                    // Mixed sizes: one rule for every group, written for the triples and adapted to each size.
+                    const ref = spec.slots.slice(0, m).find((x) => slotSize(x) === 3) ?? spec.slots[0];
+                    onChange({ ...study, spec: rederive({ ...spec, uniform: false, bySize: false, sharedAll: true, shared: JSON.parse(JSON.stringify(ref)) }) });
+                  }}
+                >
                   Same for all groups
                 </Chip>
                 <Chip
-                  on={!spec.uniform}
+                  on={!spec.uniform && !spec.bySize && !spec.sharedAll}
                   onClick={() => {
                     const sp = asPerGroup(spec);
-                    onChange({ ...study, spec: sp });
+                    onChange({ ...study, spec: { ...sp, bySize: false, sharedAll: false } });
                   }}
                 >
                   Per group
                 </Chip>
                 {!spec.uniform && (
                   <Chip
-                    on={!!spec.bySize}
+                    on={!!spec.bySize && !spec.sharedAll}
                     onClick={() => {
-                      if (spec.bySize) return setSpec({ bySize: false });
+                      if (spec.bySize && !spec.sharedAll) return setSpec({ bySize: false });
                       // Each size takes the rule of its first group.
                       const next = [...spec.slots];
                       for (let j = 0; j < Math.min(next.length, m); j++) {
                         const first = next.findIndex((x, k) => k < m && slotSize(x) === slotSize(next[j]));
                         if (first !== j) next[j] = JSON.parse(JSON.stringify(next[first]));
                       }
-                      setSpec({ bySize: true, slots: next });
+                      setSpec({ bySize: true, sharedAll: false, slots: next });
                     }}
                   >
                     Same for each size
@@ -758,7 +774,7 @@ function StudyCard({
                 )}
               </div>
             )}
-            {!spec.uniform && !spec.bySize && (
+            {!spec.uniform && !spec.bySize && !spec.sharedAll && (
               <div className="flex flex-wrap gap-1">
                 {Array.from({ length: m }, (_, i) => (
                   <Chip key={i} on={slotTab === i} onClick={() => setSlotTab(i)}>
@@ -767,7 +783,7 @@ function StudyCard({
                 ))}
               </div>
             )}
-            {!spec.uniform && spec.bySize && (
+            {!spec.uniform && spec.bySize && !spec.sharedAll && (
               <div className="flex flex-wrap gap-1">
                 {Array.from(new Set(spec.slots.slice(0, m).map((x) => slotSize(x)))).map((z) => (
                   <Chip key={z} on={slotSize(spec.slots[Math.min(slotTab, m - 1)]) === z} onClick={() => setSlotTab(spec.slots.slice(0, m).findIndex((x) => slotSize(x) === z))}>
@@ -778,11 +794,41 @@ function StudyCard({
             )}
             <div className="rounded-lg bg-[#0C2A1D] border border-white/10 p-2.5">
               <SlotEditor
-                rule={spec.uniform ? spec.slots[0] : spec.slots[Math.min(slotTab, m - 1)]}
-                onChange={(r) => updateSlot(spec.uniform ? 0 : Math.min(slotTab, m - 1), r)}
+                rule={spec.sharedAll && !spec.uniform ? spec.shared ?? spec.slots[0] : spec.uniform ? spec.slots[0] : spec.slots[Math.min(slotTab, m - 1)]}
+                onChange={(r) => (spec.sharedAll && !spec.uniform ? setSpec({ shared: r }) : updateSlot(spec.uniform ? 0 : Math.min(slotTab, m - 1), r))}
                 allDiff={allDiff}
+                hideSize={!!spec.sharedAll && !spec.uniform}
               />
             </div>
+            {spec.sharedAll && !spec.uniform && (
+              <div className="rounded-lg bg-[#0C2A1D] border border-white/10 p-2.5 space-y-1.5 text-[11px] text-[#D0E4D8]">
+                <div className="font-semibold text-[#DCEBE2]">One rule for every group</div>
+                <div className="text-[#8DB8A2]">Written for {slotSize(spec.shared ?? spec.slots[0])}-tile groups and adapted to each size (a set kind becomes "same in N properties" for a pair).</div>
+                {Array.from(new Set(spec.slots.slice(0, m).map((x) => slotSize(x)))).map((z) => {
+                  const cnt = spec.slots.slice(0, m).filter((x) => slotSize(x) === z).length;
+                  const ad = adaptSlotToSize(spec.shared ?? spec.slots[0], z);
+                  const on = !!spec.sizeExtras?.[String(z)]?.identical;
+                  return (
+                    <div key={z} className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                      <span className="w-40">
+                        Extra for {z}-tile groups ({cnt}x)
+                      </span>
+                      {z >= 2 && (
+                        <label className="inline-flex items-center gap-1 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={on}
+                            onChange={(e) => setSpec({ sizeExtras: { ...(spec.sizeExtras ?? {}), [String(z)]: { ...(spec.sizeExtras?.[String(z)] ?? {}), identical: e.target.checked } } })}
+                          />
+                          all tiles identical (replaces the match-type condition for this size)
+                        </label>
+                      )}
+                      {ad.dropped.length > 0 && <span className="text-amber-300/90">skipped here: {ad.dropped.join('; ')}</span>}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             {kind === 'hand' && m > 1 && (
               <div className="rounded-lg bg-[#0C2A1D] border border-white/10 p-2.5 space-y-2">
                 <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-[#DCEBE2]">
