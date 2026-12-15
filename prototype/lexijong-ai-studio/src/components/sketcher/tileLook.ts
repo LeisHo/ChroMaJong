@@ -42,6 +42,10 @@ export interface BorderLook {
   /** Multiplier of the subborder thickness (1 = a bit under half the main border). */
   subMul?: number;
   subColor?: string;
+  /** The border is drawn as diagonal hatch lines (in the border color) instead of a solid line. */
+  hatch?: boolean;
+  hatchW?: number;
+  hatchP?: number;
 }
 export interface TileLook {
   /** Base colors by color value. A key starting with "sp:" is for special tiles of that color only. */
@@ -305,7 +309,7 @@ export function resolveLook(look: TileLook, t: LookTile): ResolvedLook {
     lineColor: fOwn?.lineColor ?? fReg?.lineColor,
   };
 }
-export function resolveBorder(look: TileLook, t: LookTile): { mul: number | undefined; color: string | undefined; sub: boolean; subMul: number | undefined; subColor: string | undefined } {
+export function resolveBorder(look: TileLook, t: LookTile): { mul: number | undefined; color: string | undefined; sub: boolean; subMul: number | undefined; subColor: string | undefined; hatch: boolean; hatchW: number | undefined; hatchP: number | undefined } {
   const fn = fillName(t);
   const own = t.special ? look.borders?.[borderKey(fn, true)] : undefined;
   const reg = look.borders?.[borderKey(fn)];
@@ -315,6 +319,9 @@ export function resolveBorder(look: TileLook, t: LookTile): { mul: number | unde
     sub: Boolean(own?.sub ?? reg?.sub),
     subMul: own?.subMul ?? reg?.subMul,
     subColor: own?.subColor ?? reg?.subColor,
+    hatch: Boolean(own?.hatch ?? reg?.hatch),
+    hatchW: own?.hatchW ?? reg?.hatchW,
+    hatchP: own?.hatchP ?? reg?.hatchP,
   };
 }
 /** Base color chosen for this tile's color (special tiles: their own, else the regular one). */
@@ -333,6 +340,7 @@ export function lookTouches(look: TileLook, t: LookTile & { color: string }): bo
     b.mul !== undefined ||
     b.color !== undefined ||
     b.sub ||
+    b.hatch ||
     look.shapes[shapeKey(sh, n)] !== undefined ||
     fillEntry(look, sh, n, fn, false) !== undefined ||
     (isSp && (look.shapes[shapeKey(sh, n, true)] !== undefined || look.fills[fillKey(sh, n, fn, true)] !== undefined))

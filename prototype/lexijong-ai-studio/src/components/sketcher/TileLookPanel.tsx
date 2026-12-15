@@ -436,6 +436,16 @@ export function TileLookPanel() {
                 onReset={() => setBorderEntry(bk, { color: undefined })}
               />
               <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title={sameBorder}>
+                <input type="checkbox" checked={B.hatch} onChange={(e) => setBorderEntry(bk, { hatch: e.target.checked || undefined })} />
+                Hatched border (the border is made of hatch lines in the border color)
+              </label>
+              {B.hatch && (
+                <>
+                  <Slider label="Border hatch line thickness" scope={sameBorder} value={B.hatchW ?? 1} def={1} min={0.3} max={3} step={0.1} digits={1} onChange={(v) => setBorderEntry(bk, { hatchW: v })} onReset={() => setBorderEntry(bk, { hatchW: undefined })} />
+                  <Slider label="Border hatch line spacing" scope={sameBorder} value={B.hatchP ?? 1} def={1} min={0.3} max={3} step={0.1} digits={1} onChange={(v) => setBorderEntry(bk, { hatchP: v })} onReset={() => setBorderEntry(bk, { hatchP: undefined })} />
+                </>
+              )}
+              <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title={sameBorder}>
                 <input type="checkbox" checked={B.sub} onChange={(e) => setBorderEntry(bk, { sub: e.target.checked || undefined })} />
                 Add a subborder (a thinner border inside the main border)
               </label>

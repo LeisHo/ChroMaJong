@@ -594,7 +594,7 @@ function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, faceOverride
   // The large square's hatch edge line is 5% thinner than the others'.
   const edgeScale = (symbol === 'square_large' ? 0.95 : 1) * edgeMul;
   // A line is too thin to have an outline or hatching of its own, so outlined / hatched lines are drawn thicker (by LINE_GROW on each side).
-  const LINE_GROW = isLine && fillMode !== 'filled' ? (symbol === 'swirl' ? 0.09 : 0.3) : 0;
+  const LINE_GROW = isLine && fillMode !== 'filled' ? (symbol === 'swirl' ? 0.09 : 0.3) * (fillMode === 'hatched' ? Math.max(0.15, edgeScale) : 1) : 0;
   const widen = (m: Mode): Mode => {
     if (!LINE_GROW) return m;
     if (m.kind === 'plain') return { kind: 'grow', s: LINE_GROW };
@@ -951,10 +951,23 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
   const hatchedBasic = false;
   // Border thickness / color chosen in the tile look panel (thickness is a multiple of today's, 0 = none).
   const baseBorder = isSpecial ? (size === 'dict' || size === 'xs' ? 3.5 : size === 'sm' ? 4.2 : 5.6) : borderB ? (size === 'dict' || size === 'xs' ? 2.6 : size === 'sm' ? 3.15 : 4.2) : size === 'dict' || size === 'xs' ? 2 : 2.5;
-  const borderStyle: React.CSSProperties | undefined =
+  let borderStyle: React.CSSProperties | undefined =
     bord.mul !== undefined || bord.color !== undefined
       ? { ...(bord.mul !== undefined ? { borderWidth: `${(baseBorder * bord.mul).toFixed(2)}px` } : {}), ...(bord.color && !selected ? { borderColor: bord.color === 'self' ? ownHex : bord.color } : {}) }
       : undefined;
+  if (bord.hatch && !selected) {
+    // Hatched border: the border itself is transparent; diagonal stripes are painted into the border box and the face covers the rest.
+    const bw = baseBorder * (bord.mul ?? 1);
+    const hc = bord.color === 'self' ? ownHex : bord.color ?? defaultBorderColor;
+    const stripe = Math.max(1, bw * 0.45) * (bord.hatchW ?? 1);
+    const pitch = stripe + Math.max(1.5, bw * 0.7) * (bord.hatchP ?? 1);
+    borderStyle = {
+      ...(borderStyle ?? {}),
+      borderWidth: `${bw.toFixed(2)}px`,
+      borderColor: 'transparent',
+      background: `linear-gradient(180deg, #fffdf8 0%, #f5efe2 100%) padding-box, repeating-linear-gradient(45deg, ${hc} 0 ${stripe.toFixed(2)}px, transparent ${stripe.toFixed(2)}px ${pitch.toFixed(2)}px) border-box, linear-gradient(180deg, #fffdf8 0%, #f5efe2 100%) border-box`,
+    };
+  }
   return (
     <Tag
       type={onClick ? 'button' : undefined}

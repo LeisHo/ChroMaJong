@@ -863,6 +863,15 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
     patchRow(row.id, { tiles: layoutBySizes(seq, arrangement.map((g) => g.length)) });
   };
   const addExampleRow = (keys: string[], name: string) => {
+    // Only tiles of this deck (known type, enough copies) go into an example.
+    const used: Record<string, number> = {};
+    keys = keys.filter((k) => {
+      const ix = TYPE_INDEX[k];
+      if (ix === undefined) return false;
+      used[k] = (used[k] ?? 0) + 1;
+      return used[k] <= copiesOf(ix, deck);
+    });
+    if (keys.length === 0) return;
     const id = makeUid('row');
     const tiles = layoutBySizes(keys.map((key, i) => ({ uid: makeUid('t'), key, x: i * (CELL_W + GAP) })), [3, 3, 3, 3]);
     setRows((prev) => [...prev, { id, name, kind: 'hand', handSize: keys.length, tiles }]);
@@ -1822,7 +1831,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                       </select>
                       {row.claim && <span className="text-[#8DB8A2]">applies in test play</span>}
                       <span className="text-[#8DB8A2]">A winning tile can always be claimed, whatever the set.</span>
-                      {row.tiles.length >= 4 && (
+                      {true && (
                         <>
                           <label className="inline-flex items-center gap-1 cursor-pointer" title="After you expose this set, draw one more tile, then discard">
                             <input type="checkbox" checked={!!row.drawExtra} onChange={(e) => patchRow(row.id, { drawExtra: e.target.checked })} />
@@ -1832,6 +1841,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                             <input type="checkbox" checked={!!row.exposeOnTurn} onChange={(e) => patchRow(row.id, { exposeOnTurn: e.target.checked })} />
                             Can be exposed on my turn
                           </label>
+                          {row.tiles.length > 0 && row.tiles.length < 4 && <span className="text-[#8DB8A2]">(used when the set has 4 tiles)</span>}
                         </>
                       )}
                     </div>

@@ -7,6 +7,8 @@ import {
   jackpotPatterns,
   jackpotSpecialIdx,
   TYPES,
+  TYPE_INDEX,
+  copiesOf,
   MAX_ENUMERATION,
   MAX_GROUP_SIZE,
   PROPS,
@@ -546,7 +548,26 @@ function StudyCard({
   }, [run.status]);
 
   const stale = run.specJson !== specJson;
-  const res = run.result;
+  // Examples only use tiles that exist in this deck (known type, with enough copies); anything else is dropped.
+  const res = useMemo(() => {
+    const r = run.result;
+    if (!r) return r;
+    const ok = (groups: string[][] | undefined) => {
+      if (!groups) return true;
+      const used: Record<string, number> = {};
+      for (const g of groups) for (const k of g) {
+        const ix = TYPE_INDEX[k];
+        if (ix === undefined) return false;
+        used[k] = (used[k] ?? 0) + 1;
+        if (used[k] > copiesOf(ix, deck)) return false;
+      }
+      return true;
+    };
+    const examples = (r.examples ?? []).filter((e) => ok(e as string[][]));
+    const diverse = ok(r.diverseExample as string[][] | undefined) ? r.diverseExample : examples[0] as typeof r.diverseExample;
+    return { ...r, examples, diverseExample: diverse };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run.result, deck]);
   const kind: StudyKind = study.kind ?? 'hand';
   const m = spec.uniform ? spec.numSets : Math.min(spec.numSets, spec.slots.length);
   const fo = res ? formatOdds(res.p) : null;
