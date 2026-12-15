@@ -831,7 +831,11 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
     const withoutBases = new Set(matchedHand.filter(isWithout).map(baseName));
     const ranked = [...matchedHand]
       .filter((r) => !(anyMatched && isAll(r)) && !(curvesMatched && isAllProp(r)) && !(isWith(r) && withoutBases.has(baseName(r))))
-      .sort((a, b) => b.points - a.points);
+      // When types conflict, the more specific one (stricter whole-hand level, then stricter sets) pays its own points; points break ties.
+      .sort((a, b) => {
+        const x = handRuleLevels(a), y = handRuleLevels(b);
+        return y.need - x.need || (y.sets ?? 0) - (x.sets ?? 0) || b.points - a.points;
+      });
     for (const r of ranked) {
       if (paid.some((o) => handRulesConflict(o, r))) continue;
       paid.push(r);
@@ -858,7 +862,7 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
 }
 
 /** How many properties each group must share (3 = Pure Triple, 2, 1), when a rule fixes it the same for every group; the group size of its groups. */
-function handRuleLevels(r: CustomHandRule): { sets: number | undefined; size: string; props: number } {
+function handRuleLevels(r: CustomHandRule): { sets: number | undefined; size: string; props: number; need: number } {
   let sets: number | undefined;
   let mixed = false;
   const sizes = new Set<number>();
@@ -873,7 +877,10 @@ function handRuleLevels(r: CustomHandRule): { sets: number | undefined; size: st
     else if (sets !== c) mixed = true;
   }
   const props = r.hand ? PROPS.filter((p) => (r.hand!.props[p] ?? 'any') === 'single').length : 0;
-  return { sets: mixed ? undefined : sets, size: [...sizes].filter((n) => n >= 3).sort().join(','), props };
+  // How many of those whole-hand conditions must hold: "Any 1 property" and "Any 2 properties" are different levels.
+  const h = r.hand;
+  const need = !h || props === 0 ? 0 : h.propsMin !== undefined ? Math.min(h.propsMin, props) : h.propsOr ? 1 : props;
+  return { sets: mixed ? undefined : sets, size: [...sizes].filter((n) => n >= 3).sort().join(','), props, need };
 }
 /** Two hand types contradict each other when they need different set levels (1 / 2 properties, triples), different group sizes (triples vs quads), or a different number of whole-hand single-value properties. */
 function handRulesConflict(a: CustomHandRule, b: CustomHandRule): boolean {
@@ -881,7 +888,7 @@ function handRulesConflict(a: CustomHandRule, b: CustomHandRule): boolean {
   const y = handRuleLevels(b);
   if (x.sets !== undefined && y.sets !== undefined && x.sets !== y.sets) return true;
   if (x.size && y.size && x.size !== y.size) return true;
-  if (x.props > 0 && y.props > 0 && x.props !== y.props) return true;
+  if (x.props > 0 && y.props > 0 && (x.props !== y.props || x.need !== y.need)) return true;
   // An all-curves / all-straights hand already fixes the shape, so it can't stack with a one-shape whole-hand type.
   // All pure triples / all quads don't stack on a whole-hand single shape, fill or color.
   const allPure = (r: CustomHandRule) => { const l = handRuleLevels(r); return l.sets === 3 || l.size.split(',').includes('4'); };
