@@ -1053,13 +1053,12 @@ function StudyCard({
               <div className="flex flex-wrap items-center gap-2 text-xs text-[#BCD6C6]">
                 <span>
                   {estimate.toLocaleString()} combinations
-                  {estimate > MAX_ENUMERATION ? ` (over the ${MAX_ENUMERATION.toLocaleString()} limit)` : ''}
+                  {estimate > MAX_ENUMERATION ? ` (over ${MAX_ENUMERATION.toLocaleString()}: it counts that many and gives a lower bound)` : ''}
                 </span>
                 <button
                   type="button"
                   onClick={() => start()}
-                  disabled={estimate > MAX_ENUMERATION}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#C82828] text-[#F5F0E1] font-semibold disabled:opacity-40"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#C82828] text-[#F5F0E1] font-semibold"
                 >
                   <Play className="w-3.5 h-3.5" /> Calculate
                 </button>
@@ -1276,6 +1275,8 @@ export function ConstructorPanel({
   const [collapseSignal, setCollapseSignal] = useState({ n: 0, open: true });
   const [recalc, setRecalc] = useState<{ ids: string[]; i: number } | null>(null);
   const recalcCurrent = recalc ? recalc.ids[recalc.i] ?? null : null;
+  /** Types with no saved result for their current rules, deck and points. */
+  const uncalculated = shown.filter((x) => !getCachedResult(calcKey(x.spec, deck, allDiff, dealSize, config, scoring)));
   const recalcName = shown.find((x) => x.id === recalcCurrent)?.name ?? '';
   /** Most likely first, from the calculated (saved) results; types not calculated yet go last. Click again to flip. */
   const sortByProbability = () => {
@@ -1335,6 +1336,17 @@ export function ConstructorPanel({
         ) : (
           <button type="button" disabled={shown.length === 0} onClick={() => { resetExampleBalance(); setRecalc({ ids: shown.map((x) => x.id), i: 0 }); }} title="Recalculate every type here one after another, ignoring the saved results" className="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/10 disabled:opacity-40">
             Recalculate all
+          </button>
+        )}
+        {!recalc && (
+          <button
+            type="button"
+            disabled={uncalculated.length === 0}
+            onClick={() => { resetExampleBalance(); setRecalc({ ids: uncalculated.map((x) => x.id), i: 0 }); }}
+            title="Calculate only the types that have no result yet, one after another"
+            className="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/10 disabled:opacity-40"
+          >
+            Recalculate uncalculated{uncalculated.length > 0 ? ` (${uncalculated.length})` : ''}
           </button>
         )}
         <button type="button" onClick={() => setCollapseSignal((c) => ({ n: c.n + 1, open: false }))} className="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/10">
