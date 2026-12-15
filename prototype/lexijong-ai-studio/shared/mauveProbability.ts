@@ -7,7 +7,7 @@
  * Counting is done with BigInt so large hands stay exact; only the final ratio is a float.
  */
 import type { TileTypeKey } from './mauveTypes.ts';
-import { TYPES, TYPE_INDEX, PROPS, VALUE_OPTIONS, applyConfig, DEFAULT_CONFIG, CLASSIC_SPECIALS, type DeckConfig, type ModelTile } from './deckConfig.ts';
+import { CURVED_SHAPES, TYPES, TYPE_INDEX, PROPS, VALUE_OPTIONS, applyConfig, DEFAULT_CONFIG, CLASSIC_SPECIALS, type DeckConfig, type ModelTile } from './deckConfig.ts';
 import { defaultScoring, patternBonusesGeneric, type CustomHandRule, type CustomSetRule, type DeckScoring } from './deckScoring.ts';
 
 export { TYPES, TYPE_INDEX, PROPS, VALUE_OPTIONS };
@@ -278,6 +278,8 @@ export interface SlotRule {
   props: Record<PropName, PropRule>;
   /** Numbers must run in sequence (1-2-3, 3-4-5, ...). Needs the Number property. */
   sequence?: boolean;
+  /** Every tile's shape is made only of straight lines ('straight') or only of curves ('curved'). */
+  family?: 'straight' | 'curved';
   /**
    * Allowed numbers of properties that are the same across the whole group (0-3). Empty = any.
    * For a pair: 3 = identical pair, 2 = share two properties, and so on.
@@ -502,7 +504,14 @@ function groupFitsDeck(g: GroupType, deck: DeckSpec): boolean {
   return true;
 }
 
+export function tileInFamily(ti: number, family: 'straight' | 'curved' | undefined): boolean {
+  if (!family) return true;
+  const curved = CURVED_SHAPES.includes(TYPES[ti].shape);
+  return family === 'curved' ? curved : !curved;
+}
+
 export function groupMatchesSlot(g: GroupType, slot: SlotRule): boolean {
+  if (slot.family && g.tiles.some((ti) => !tileInFamily(ti, slot.family))) return false;
   if (g.size === 3 && g.kind && g.kind !== ('custom' as MauveSetKind) && !slot.kinds.includes(g.kind)) return false;
   if (slot.specials === 'exclude' && g.anySpecial) return false;
   if (slot.specials === 'only' && !g.allSpecial) return false;
@@ -528,6 +537,7 @@ export function generateGroups(slot: SlotRule, deck: DeckSpec): GroupType[] {
     const pairs: GroupType[] = [];
     for (let i = 0; i < TYPES.length; i++) {
       if (copiesOf(i, deck) < 2) continue;
+      if (!tileInFamily(i, slot.family)) continue;
       if (slot.specials === 'exclude' && TYPES[i].special) continue;
       if (slot.specials === 'only' && !TYPES[i].special) continue;
       if (PROPS.some((p) => { const vals = propRule(slot, p).values; return vals.length > 0 && !vals.includes(propVal(TYPES[i], p)); })) continue;
@@ -539,6 +549,7 @@ export function generateGroups(slot: SlotRule, deck: DeckSpec): GroupType[] {
   const cand: number[] = [];
   for (let i = 0; i < TYPES.length; i++) {
     if (copiesOf(i, deck) < 1) continue;
+    if (!tileInFamily(i, slot.family)) continue;
     if (slot.sequence && TYPES[i].special) continue;
     if (slot.specials === 'exclude' && TYPES[i].special) continue;
     if (slot.specials === 'only' && !TYPES[i].special) continue;

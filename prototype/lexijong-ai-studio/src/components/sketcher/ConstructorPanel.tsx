@@ -283,6 +283,7 @@ function SlotSummary({ rule, index, uniform, numSets }: { rule: SlotRule; index:
             ? `${rule.sharedCounts.join(' or ')} of 3 properties the same`
             : 'any tiles'}
         {rule.sequence ? ' · in sequence' : ''}
+        {rule.family === 'straight' ? ' · only straight lines' : rule.family === 'curved' ? ' · only curves' : ''}
         {rule.specials === 'exclude' ? ' · no specials' : rule.specials === 'only' ? ' · specials only' : ''}
         <br />
         {PROPS.map((p) => `${PROP_LABEL[p]}: ${relText(pr(rule, p))}`).join(' · ')}
@@ -379,6 +380,17 @@ export function SlotEditor({ rule, onChange, allDiff, hideSize }: { rule: SlotRu
           In sequence (1-2-3)
         </label>
       )}
+      <div className="flex flex-wrap items-center gap-3 text-[11px]">
+        <span className="w-16 text-[#8DB8A2]">Lines</span>
+        <label className="inline-flex items-center gap-1 cursor-pointer" title="Every shape in the group is made only of straight lines">
+          <input type="checkbox" checked={rule.family === 'straight'} onChange={(e) => onChange({ ...rule, family: e.target.checked ? 'straight' : undefined })} />
+          Only straight lines
+        </label>
+        <label className="inline-flex items-center gap-1 cursor-pointer" title="Every shape in the group is made only of curves (circle, clover, moon, heart, swirl, squiggle, semicircle, dog, dot, sphere, quarter / half / 3/4 circle)">
+          <input type="checkbox" checked={rule.family === 'curved'} onChange={(e) => onChange({ ...rule, family: e.target.checked ? 'curved' : undefined })} />
+          Only curves
+        </label>
+      </div>
       {PROPS.map((p) => (
         <div key={p} className="flex flex-wrap items-center gap-1">
           <span className="text-[11px] text-[#8DB8A2] w-16">{PROP_LABEL[p]}</span>
