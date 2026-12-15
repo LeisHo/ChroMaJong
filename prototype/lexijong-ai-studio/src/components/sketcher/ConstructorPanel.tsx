@@ -83,11 +83,24 @@ const RECALC_LIMIT = 300_000_000;
 /** Point breakdown of one example: set points plus each bonus line. */
 function ExampleBreakdown({ groups, allDiff }: { groups: string[][]; allDiff: boolean }) {
   const hp = scoreTileGroups(groups, allDiff);
+  // 1- or 2-property results name the properties: whole-hand ones that are a single value, else what each set shares.
+  const named = (label: string): string => {
+    if (!/(\b[12]\s*[- ]?\s*(propert|match))/i.test(label)) return label;
+    const idx = groups.map((g) => g.map((k) => TYPE_INDEX[k]).filter((i) => i !== undefined && !TYPES[i].special));
+    const all = idx.flat();
+    const handSingle = PROPS.filter((p) => all.length > 0 && new Set(all.map((i) => TYPES[i].props[p])).size === 1);
+    if (handSingle.length > 0 && !/match\s*sets?/i.test(label)) return `${label} (${handSingle.map((p) => PROP_NAME[p] ?? p).join(', ')})`;
+    const per = idx.filter((g) => g.length >= 3).map((g) => {
+      const sh = PROPS.filter((p) => new Set(g.map((i) => TYPES[i].props[p])).size === 1);
+      return sh.length ? sh.map((p) => PROP_NAME[p] ?? p).join('+') : 'none';
+    });
+    return per.length ? `${label} (sets: ${per.join(', ')})` : label;
+  };
   return (
     <div className="rounded-lg bg-[#0C2A1D] border border-white/10 px-2 py-1 text-[11px] text-[#BCD6C6] space-y-0.5">
       {hp.bonuses.map((b, i) => (
         <div key={i}>
-          {b.label}: <strong className="text-emerald-300 tabular-nums">{b.points >= 0 ? '+' : ''}{b.points}</strong>
+          {named(b.label)}: <strong className="text-emerald-300 tabular-nums">{b.points >= 0 ? '+' : ''}{b.points}</strong>
         </div>
       ))}
       <div className="border-t border-white/10 pt-0.5">
