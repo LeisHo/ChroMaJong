@@ -414,14 +414,20 @@ const RING_EDGE_B = 5.85 * 0.9 * 1.25 * 1.15 * 1.1; // the ring on the shape's e
 const RING_PITCH_B = (5.85 * 0.9 * 0.75 + 2.4) * 1.15;
 const RING_GAP_B = RING_PITCH_B - RING_WIDTH_B;
 /** Ring k (k < 0 outside the shape, 0 on its edge, k > 0 inside): distance of its outer edge from the shape edge, and its width (tile units). */
-function ringSpec(k: number, edgeScale = 1, wMul = 1, pMul = 1): { edge: number; width: number } {
+function ringSpec(k: number, edgeScale = 1, wMul = 1, pMul = 1, centered = true): { edge: number; width: number } {
   const edgeW = RING_EDGE_B * edgeScale;
   const w = RING_WIDTH_B * wMul;
   const pitch = RING_PITCH_B * pMul;
   const gap = Math.max(0.3, pitch - w);
-  if (k < 0) return { edge: k * (w + gap), width: w };
-  if (k === 0) return { edge: 0, width: edgeW };
-  return { edge: edgeW + gap + (k - 1) * (w + gap), width: w };
+  if (!centered) {
+    if (k < 0) return { edge: k * (w + gap), width: w };
+    if (k === 0) return { edge: 0, width: edgeW };
+    return { edge: edgeW + gap + (k - 1) * (w + gap), width: w };
+  }
+  // The edge line is centred on the shape's outline; the rings are offsets of that thick line's inner and outer boundaries.
+  if (k < 0) return { edge: k * (w + gap) - edgeW / 2, width: w };
+  if (k === 0) return { edge: -edgeW / 2, width: edgeW };
+  return { edge: edgeW / 2 + gap + (k - 1) * (w + gap), width: w };
 }
 const SHAPE_WHITE = '#FFFFFF';
 const OUTLINE_WIDTH = 5.85;
@@ -535,13 +541,13 @@ function Hatch3D({ sl, parts, cols, uid, edgeMul, wMul, pMul, inside, outside }:
   // Rings as distance bands from the boundary, in symbol units: inside (positive) and outside.
   const inBands: Array<{ d0: number; d1: number }> = [];
   for (let k = 0; inside && k < 14; k++) {
-    const rs = ringSpec(k, edgeMul, wMul, pMul);
+    const rs = ringSpec(k, edgeMul, wMul, pMul, false);
     if (rs.edge / scale > 0.95) break;
     inBands.push({ d0: rs.edge / scale, d1: (rs.edge + rs.width) / scale });
   }
   const outBands: Array<{ d0: number; d1: number }> = [];
   for (let k = -1; outside && k >= -3; k--) {
-    const rs = ringSpec(k, edgeMul, wMul, pMul);
+    const rs = ringSpec(k, edgeMul, wMul, pMul, false);
     const hi = -rs.edge / scale;
     outBands.push({ d0: Math.max(0, hi - rs.width / scale), d1: hi });
   }
@@ -594,7 +600,7 @@ function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, faceOverride
   // The large square's hatch edge line is 5% thinner than the others'.
   const edgeScale = (symbol === 'square_large' ? 0.95 : 1) * edgeMul;
   // A line is too thin to have an outline or hatching of its own, so outlined / hatched lines are drawn thicker (by LINE_GROW on each side).
-  const LINE_GROW = isLine && fillMode !== 'filled' ? (symbol === 'swirl' ? 0.09 : 0.3) * (fillMode === 'hatched' ? Math.max(0.15, edgeScale) : 1) : 0;
+  const LINE_GROW = isLine && fillMode !== 'filled' ? (symbol === 'swirl' ? 0.09 : 0.3) : 0;
   const widen = (m: Mode): Mode => {
     if (!LINE_GROW) return m;
     if (m.kind === 'plain') return { kind: 'grow', s: LINE_GROW };
@@ -648,31 +654,45 @@ function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, faceOverride
     );
   } else if (styleB) {
     // B: concentric rings. Outside the symbol: round offsets by growing the silhouette; inside: bands of depth.
+    const edgeB = edgeScale * L.outline;
     const outward: Array<{ hi: number; c: string }> = [];
+    const centered = !noOutward;
+    // A line is its own edge line: its weight follows the edge line thickness, and the rings are offsets of its two sides.
+    const lineCore = isLine && centered;
+    const g0 = lineCore ? Math.max(-2 * u, ((edgeB - 1) * RING_EDGE_B * u) / 2) : 0;
+    const gm = (v: number): Mode => (v >= 0 ? { kind: 'grow', s: v } : { kind: 'inner', s: -v });
     // (the parts of a 3D shape never overlap: their rings stay inside their own part)
     for (let k = -5; !noOutward && k <= -1; k++) {
-      const rs = ringSpec(k, edgeScale, L.hatchW, L.hatchPitch);
-      const hi = -rs.edge;
+      const rs = ringSpec(k, edgeB, L.hatchW, L.hatchPitch, centered);
+      const hi = -rs.edge - (lineCore ? (RING_EDGE_B * edgeB) / 2 : 0);
       outward.push({ hi, c: ink }, { hi: hi - rs.width, c: face });
     }
+    if (centered && !lineCore) outward.push({ hi: (RING_EDGE_B * edgeB) / 2, c: ink });
     const inward: Array<{ lo: number; hi: number; c: string }> = [];
-    let prev = 0;
-    for (let k = 0; k <= 4; k++) {
-      const rs = ringSpec(k, edgeScale, L.hatchW, L.hatchPitch);
-      if (rs.edge > prev) inward.push({ lo: prev, hi: rs.edge, c: face });
-      inward.push({ lo: rs.edge, hi: rs.edge + rs.width, c: ink });
-      prev = rs.edge + rs.width;
+    if (!lineCore) {
+      let prev = 0;
+      for (let k = 0; k <= 4; k++) {
+        const rs = ringSpec(k, edgeB, L.hatchW, L.hatchPitch, centered);
+        if (rs.edge > prev) inward.push({ lo: prev, hi: rs.edge, c: face });
+        inward.push({ lo: Math.max(0, rs.edge), hi: rs.edge + rs.width, c: ink });
+        prev = rs.edge + rs.width;
+      }
+      inward.push({ lo: prev, hi: prev + 30, c: isLine ? ink : face });
     }
-    // The middle of a line symbol (the swirl itself) keeps the base color; the offset rings around it are the hatching.
-    inward.push({ lo: prev, hi: prev + 30, c: isLine ? ink : face });
     body = (
       <>
         {outward.map((b, i) => (
-          <g key={i}>{sym(b.c, { kind: 'grow', s: b.hi * u })}</g>
+          <g key={i}>{sym(b.c, gm(g0 + b.hi * u))}</g>
         ))}
-        {sym(face)}
-        {symMask(`${uid}m`)}
-        <g mask={`url(#${uid}m)`}>{innerBands(inward)}</g>
+        {lineCore ? (
+          sym(ink, gm(g0))
+        ) : (
+          <>
+            {sym(face)}
+            {symMask(`${uid}m`)}
+            <g mask={`url(#${uid}m)`}>{innerBands(inward)}</g>
+          </>
+        )}
       </>
     );
   } else {

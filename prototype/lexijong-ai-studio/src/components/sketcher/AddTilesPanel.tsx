@@ -97,15 +97,16 @@ export function AddTilesPanel({
   const [asSpecial, setAsSpecial] = useState(false);
   // Fill of a new special ('' = none: it only counts toward color patterns).
   const [specialFill, setSpecialFill] = useState('');
+  const [fillWild, setFillWild] = useState(false);
   const inactive = ALL_BASE_PROPS.filter((p) => !config.props.includes(p));
 
   const addSpecial = (symbol: string = shape) => {
     const sf = specialFill || undefined;
-    if (config.specials.some((x) => x.symbol === symbol && x.color === color && x.fill === sf)) {
+    if (config.specials.some((x) => x.symbol === symbol && x.color === color && x.fill === sf && Boolean(x.fillWild) === fillWild)) {
       setNotice('Already in the deck');
       return;
     }
-    onRequest({ ...config, specials: [...config.specials, { symbol, color, triple: CLASSIC_SPECIALS.includes(symbol), ...(sf ? { fill: sf } : {}) }] }, 'add special');
+    onRequest({ ...config, specials: [...config.specials, { symbol, color, triple: CLASSIC_SPECIALS.includes(symbol), ...(sf ? { fill: sf } : {}), ...(fillWild ? { fillWild: true } : {}) }] }, 'add special');
     setNotice(null);
   };
   /** Add or remove a whole value of a property: the deck gains / loses every combination with it. */
@@ -247,6 +248,10 @@ export function AddTilesPanel({
                 </option>
               ))}
             </select>
+            <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title="In whole-hand fill conditions (all filled, all outlined, all hatched...) this special fits whatever the fill is. Not used where specials are excluded or not counted.">
+              <input type="checkbox" checked={fillWild} onChange={(e) => setFillWild(e.target.checked)} />
+              Scored as all fills
+            </label>
             <button type="button" onClick={() => addSpecial()} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#C82828] text-[#F5F0E1] font-bold">
               <Plus className="w-3.5 h-3.5" /> Add special
             </button>
@@ -267,7 +272,7 @@ export function AddTilesPanel({
                 ) : null;
               })}
               {config.specials.map((s, i) => {
-                const t = TYPES.find((x) => x.special === s.symbol && x.color === s.color && x.specialFill === s.fill) ?? TILE_META[''];
+                const t = TYPES.find((x) => x.special === s.symbol && x.color === s.color && x.specialFill === s.fill && Boolean(x.fillWild) === Boolean(s.fillWild)) ?? TILE_META[''];
                 return t ? (
                   <div key={`s${i}`} className="relative" title={`${SYMBOL_LABEL[s.symbol] ?? s.symbol}`}>
                     <SketchTile tile={t} size="sm" />

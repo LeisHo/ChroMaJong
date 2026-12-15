@@ -100,6 +100,8 @@ export interface SpecialDef {
   triple: boolean;
   /** Fill of the symbol (a value of the Fill property). Set: the special also counts toward fill patterns. Blank: color only. */
   fill?: string;
+  /** Scored for all fill types: in whole-hand fill conditions (all filled, all outlined, ...) this special fits whatever the fill is, unless specials are excluded or not counted. */
+  fillWild?: boolean;
 }
 export interface ExtraTile {
   /** Value of every active property, e.g. { color: 'red', count: '4', shape: 'circle' }. */
@@ -139,6 +141,8 @@ export interface ModelTile {
   triple: boolean;
   /** Specials only: the fill chosen for it (it counts toward fill patterns); undefined = color only. */
   specialFill?: string;
+  /** Specials only: counts as any fill in whole-hand fill conditions. */
+  fillWild?: boolean;
   label: string;
   shortCode: string;
 }
@@ -154,8 +158,9 @@ const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 function stdKey(cfg: DeckConfig, vals: Record<string, string>): string {
   return cfg.props.map((p) => vals[p] ?? '').join('_');
 }
-function specialKey(cfg: DeckConfig, vals: Record<string, string>, specialFill?: string): string {
+function specialKey(cfg: DeckConfig, vals: Record<string, string>, specialFill?: string, wild?: boolean): string {
   let k = stdKey(cfg, vals);
+  if (wild) k += '_wild';
   if (!cfg.props.includes('color')) k += `_${vals.color}`;
   if (!cfg.props.includes('shape')) k += `_${vals.shape}`;
   if (specialFill && !cfg.props.includes('fill')) k += `_${specialFill}`;
@@ -166,7 +171,7 @@ export function buildTypes(cfg: DeckConfig): ModelTile[] {
   const out: ModelTile[] = [];
   const seen = new Set<string>();
   const add = (vals: Record<string, string>, special?: SpecialDef) => {
-    let key = special ? specialKey(cfg, vals, special.fill) : stdKey(cfg, vals);
+    let key = special ? specialKey(cfg, vals, special.fill, special.fillWild) : stdKey(cfg, vals);
     // A special that looks like a regular tile (e.g. a circle special when circle is also a shape value) keeps its own key.
     if (special && seen.has(key)) key += '_sp';
     if (seen.has(key)) return;
@@ -194,6 +199,7 @@ export function buildTypes(cfg: DeckConfig): ModelTile[] {
       fill,
       special: special?.symbol,
       specialFill: special?.fill,
+      fillWild: special?.fillWild || undefined,
       triple: special ? special.triple : true,
       label,
       shortCode: special ? `${color[0].toUpperCase()}${special.symbol.slice(0, 3).toUpperCase()}` : `${countN}${color[0].toUpperCase()}${shape[0].toUpperCase()}`,

@@ -1038,6 +1038,7 @@ function handOk(vIn: number[], groups: GroupType[], spec: ConstructorSpec): bool
     // (With "Special Pure Triples don't count" on, the special triples were already taken out of v.)
     for (let i = 0; i < TYPES.length; i++) {
       if (!v[i]) continue;
+      if (p === 'fill' && TYPES[i].special && TYPES[i].fillWild) continue; // fits any fill
       if (tileHas(TYPES[i], p)) vals.add(propVal(TYPES[i], p));
       else {
         vals.add('\u2205a');

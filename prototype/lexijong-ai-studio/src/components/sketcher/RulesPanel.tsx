@@ -129,7 +129,7 @@ export function RulesPanel({
             <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Special tiles</div>
             <div className="flex flex-wrap gap-2">
               {config.specials.map((s, i) => {
-                const t = TYPES.find((x) => x.special === s.symbol && x.color === s.color && x.specialFill === s.fill);
+                const t = TYPES.find((x) => x.special === s.symbol && x.color === s.color && x.specialFill === s.fill && Boolean(x.fillWild) === Boolean(s.fillWild));
                 return (
                   <label key={`${s.symbol}${s.color}${s.fill ?? ""}`} className="inline-flex items-center gap-2 text-xs rounded-lg bg-[#12392A]/60 px-2 py-1 cursor-pointer">
                     <SketchTile tile={t} size="dict" />
