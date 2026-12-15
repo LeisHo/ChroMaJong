@@ -173,7 +173,7 @@ export function TileLookPanel() {
   const who = asSpecial ? 'special tiles only: ' : '';
   const sameShape = `${who}every tile with ${effCount === 1 ? 'a single' : effCount} ${shapeName}${effCount === 1 ? '' : 's'}, any color or fill`;
   const fillWords = effFill === 'filled' ? 'a solid fill' : effFill === 'outlined' ? 'an outline' : effFill === 'none' ? 'no fill' : 'hatching';
-  const sameFill = `${who}${effCount === 1 ? 'single' : effCount} ${shapeName}${effCount === 1 ? '' : 's'} with ${fillWords}`;
+  const sameFill = `${who}${shapeName} tiles with ${fillWords}, with 1, 2 or 3 shapes (unless a count has its own setting)`;
   const sameBorder = `${who}all tiles with ${fillWords}`;
   const baseHex = resolveColor(look, color, asSpecial) ?? COLOR_HEX[color] ?? '#2563EB';
   const baseSet = look.colors[ck] !== undefined;

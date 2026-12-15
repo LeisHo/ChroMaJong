@@ -229,6 +229,16 @@ export interface ResolvedLook {
   lineColor?: string;
 }
 export const DEFAULT_RESOLVED: ResolvedLook = { dx: 0, dy: 0, scale: 1, spacing: 1, rotate: 0, rotateStep: 0, flipX: false, flipY: false, outline: 1, hatchW: 1, hatchPitch: 1 };
+/** Fill settings (edge line, hatch) of a shape: its own count's entry, else the nearest other count's, so one setting reaches 1, 2 and 3 shapes alike. */
+function fillEntry(look: TileLook, sh: string, n: number, fn: string, special: boolean): FillLook | undefined {
+  const own = look.fills[fillKey(sh, n, fn, special)];
+  if (own || special) return own;
+  for (const m of [1, 2, 3]) {
+    const e = m === n ? undefined : look.fills[fillKey(sh, m, fn)];
+    if (e) return e;
+  }
+  return undefined;
+}
 export function resolveLook(look: TileLook, t: LookTile): ResolvedLook {
   const isSp = Boolean(t.special);
   const fn = fillName(t);
@@ -237,7 +247,7 @@ export function resolveLook(look: TileLook, t: LookTile): ResolvedLook {
   const sOwn = isSp ? look.shapes[shapeKey(sh, n, true)] : undefined;
   const sReg = look.shapes[shapeKey(sh, n)];
   const fOwn = isSp ? look.fills[fillKey(sh, n, fn, true)] : undefined;
-  const fReg = look.fills[fillKey(sh, n, fn)];
+  const fReg = fillEntry(look, sh, n, fn, false);
   return {
     dx: sOwn?.dx ?? sReg?.dx ?? 0,
     dy: sOwn?.dy ?? sReg?.dy ?? 0,
@@ -276,7 +286,7 @@ export function lookTouches(look: TileLook, t: LookTile & { color: string }): bo
     b.mul !== undefined ||
     b.color !== undefined ||
     look.shapes[shapeKey(sh, n)] !== undefined ||
-    look.fills[fillKey(sh, n, fn)] !== undefined ||
+    fillEntry(look, sh, n, fn, false) !== undefined ||
     (isSp && (look.shapes[shapeKey(sh, n, true)] !== undefined || look.fills[fillKey(sh, n, fn, true)] !== undefined))
   );
 }
