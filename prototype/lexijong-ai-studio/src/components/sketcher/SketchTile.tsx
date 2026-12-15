@@ -190,6 +190,9 @@ function SymbolShape({ symbol, bg, ink = CREAM, mode = PLAIN, solid = false }: {
     case 'circle_quarter':
       // A quarter of the regular circle (same radius, 0.775), pivot at the circle's centre.
       return <path d="M0 0 L0 -0.775 A0.775 0.775 0 0 1 0.775 0 Z" transform="translate(-0.3875 0.3875)" {...f} />;
+    case 'circle_half':
+      // Half of the regular circle (same radius, 0.775), flat side left, centred in the box.
+      return <path d="M0 -0.775 A0.775 0.775 0 0 1 0 0.775 Z" transform="translate(-0.3875 0)" {...f} />;
     case 'circle_three_quarter':
       return <path d="M0 0 L0.775 0 A0.775 0.775 0 1 1 0 -0.775 Z" {...f} />;
     case 'square_large': {

@@ -82,6 +82,7 @@ export const SPECIAL_SYMBOLS: Array<{ id: string; label: string; classic: boolea
   { id: 'sphere', label: 'Sphere (3D)', classic: false },
   { id: 'pyramid', label: 'Pyramid (3D)', classic: false },
   { id: 'circle_quarter', label: 'Quarter circle', classic: false },
+  { id: 'circle_half', label: 'Half circle', classic: false },
   { id: 'circle_three_quarter', label: '3/4 circle', classic: false },
   { id: 'square_large', label: 'Large square', classic: false },
   { id: 'line_d1', label: 'Line, bottom-left to top-right', classic: false },
