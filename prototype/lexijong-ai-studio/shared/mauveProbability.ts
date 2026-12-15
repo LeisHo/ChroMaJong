@@ -814,6 +814,8 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
       custom += r.points;
     }
   }
+  // The built-in hand patterns (all pure, single color, ...) are not used here: only the deck's own hand types score.
+  if (!noCustom) return { ...base, bonuses: customLabels, total: base.setPoints + custom };
   if (customLabels.length === 0) return base;
   return { ...base, bonuses: [...base.bonuses, ...customLabels], total: base.total + custom };
 }
@@ -844,6 +846,10 @@ function handRulesConflict(a: CustomHandRule, b: CustomHandRule): boolean {
   if (x.size && y.size && x.size !== y.size) return true;
   if (x.props > 0 && y.props > 0 && x.props !== y.props) return true;
   // An all-curves / all-straights hand already fixes the shape, so it can't stack with a one-shape whole-hand type.
+  // All pure triples / all quads don't stack on a whole-hand single shape, fill or color.
+  const allPure = (r: CustomHandRule) => { const l = handRuleLevels(r); return l.sets === 3 || l.size.split(',').includes('4'); };
+  const wholeSingle = (r: CustomHandRule) => (['shape', 'fill', 'color'] as const).some((p) => (r.hand?.props[p] ?? 'any') === 'single');
+  if ((allPure(a) && wholeSingle(b)) || (allPure(b) && wholeSingle(a))) return true;
   const fam = (r: CustomHandRule) => Boolean(r.hand?.family);
   const shapeSingle = (r: CustomHandRule) => (r.hand?.props.shape ?? 'any') === 'single';
   if ((fam(a) && shapeSingle(b)) || (fam(b) && shapeSingle(a))) return true;

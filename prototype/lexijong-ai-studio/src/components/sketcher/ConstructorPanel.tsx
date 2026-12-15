@@ -84,7 +84,7 @@ function ExampleBreakdown({ groups, allDiff }: { groups: string[][]; allDiff: bo
   return (
     <div className="rounded-lg bg-[#0C2A1D] border border-white/10 px-2 py-1 text-[11px] text-[#BCD6C6] space-y-0.5">
       <div>
-        {hp.scoredSets} {hp.scoredSets === 1 ? 'set' : 'sets'}: <strong className="text-emerald-300 tabular-nums">{hp.setPoints}</strong> pts
+        Set points: <strong className="text-emerald-300 tabular-nums">{hp.setPoints}</strong> pts
       </div>
       {hp.bonuses.map((b, i) => (
         <div key={i}>

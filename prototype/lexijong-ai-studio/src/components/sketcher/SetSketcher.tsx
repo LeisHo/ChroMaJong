@@ -1960,7 +1960,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                         <strong className="text-emerald-300 text-sm tabular-nums">{a.points.total}</strong>
                         <span className="text-[#8DB8A2]">
                           {' '}
-                          · {a.points.scoredSets} {a.points.scoredSets === 1 ? 'set' : 'sets'}{a.points.bonuses.length > 0 ? ' · ' : ''}
+                          {a.points.bonuses.length > 0 ? '· ' : ''}
                         </span>
                         {a.points.bonuses.map((b) => `${b.label} +${b.points}`).join(' · ')}
                       </div>
