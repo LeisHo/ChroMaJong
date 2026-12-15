@@ -15,6 +15,7 @@ import {
   resetTileLook,
   setBorderEntry,
   setShade3d,
+  setRot3d,
   shades3d,
   setColorLook,
   setFillLook,
@@ -22,6 +23,8 @@ import {
   shapeKey,
   useTileLook,
 } from './tileLook.ts';
+import { Solid3dView } from './Solid3dView.tsx';
+import { DEFAULT_ROT3, type Rot3 } from './solid3d.ts';
 import { useTileStyles } from './tileStyles.ts';
 import { startTilePick, stopTilePick, useTilePicking, type PickedTile } from './tilePicker.ts';
 
@@ -172,6 +175,7 @@ export function TileLookPanel() {
   const baseSet = look.colors[ck] !== undefined;
   const borderSelf = B.color === 'self';
   const borderHex = borderSelf ? '#FFFFFF' : B.color ?? '#FFFFFF';
+  const rot3: Rot3 = look.rot3d?.[shape] ?? DEFAULT_ROT3[shape] ?? [0, 0, 0];
   const fillOptions = asSpecial ? ['none', ...BASE_VALUES.fill] : BASE_VALUES.fill;
   const fillLabel = (f: string) => (f === 'none' ? 'No fill' : FILL_LABEL[f]);
 
@@ -316,6 +320,32 @@ export function TileLookPanel() {
                     onPickTile={() => pickFrom(name.toLowerCase(), (p) => setShade3d(i, shades3d(hexOf(p.tile.color, Boolean(p.tile.special)), getTileLook())[i]))}
                   />
                 ))}
+                {shape !== 'sphere' ? (
+                  <div className="flex flex-wrap items-start gap-4 pt-1">
+                    <Solid3dView id={shape} rot={rot3} colors={shades3d(baseHex, look)} onChange={(r) => setRot3d(shape, r)} />
+                    <div className="space-y-1.5">
+                      <div className="text-[10px] text-[#8DB8A2]">Drag the shape to turn it, or use the sliders (turns about the shape's own axes). Every tile of this shape uses these angles.</div>
+                      {(['Turn forward / back (x)', 'Turn left / right (y)', 'Roll (z)'] as const).map((name, i) => (
+                        <Slider
+                          key={name}
+                          label={name}
+                          scope=""
+                          value={rot3[i]}
+                          def={DEFAULT_ROT3[shape][i]}
+                          min={-180}
+                          max={180}
+                          step={1}
+                          digits={1}
+                          onChange={(v) => setRot3d(shape, rot3.map((x, k) => (k === i ? v : x)) as Rot3)}
+                          onReset={() => setRot3d(shape, rot3.map((x, k) => (k === i ? DEFAULT_ROT3[shape][i] : x)) as Rot3)}
+                          onPickTile={() => pickFrom(`angle ${i + 1}`, (p) => setRot3d(shape, ((): Rot3 => { const src = getTileLook().rot3d?.[p.tile.special ?? p.tile.shape] ?? DEFAULT_ROT3[shape]; return rot3.map((x, k) => (k === i ? src[i] : x)) as Rot3; })()))}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-[10px] text-[#8DB8A2]">A sphere looks the same from every angle.</div>
+                )}
                 <div className="text-[10px] text-[#8DB8A2]">Colors left on default are shaded from each tile's own color. A color you set is used on every tile.</div>
               </div>
             )}

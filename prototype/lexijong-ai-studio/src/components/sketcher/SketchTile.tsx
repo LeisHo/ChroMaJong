@@ -3,6 +3,7 @@ import { MauveTileGlyph, MauveTileView, getGlyphSlots } from '../MauveTileView.t
 import type { GlyphSlot } from '../MauveTileView.tsx';
 import { COLOR_HEX, type ModelTile } from '../../../shared/deckConfig.ts';
 import { useTileStyle } from '../../utils/tileStyle.tsx';
+import { DEFAULT_ROT3, polySymbol, solidParts } from './solid3d.ts';
 import { handleTilePick } from './tilePicker.ts';
 import { DEFAULT_RESOLVED, shades3d, getTileLook, lookTouches, resolveBorder, resolveColor, resolveLook, subscribeTileLook, useTileLook, type ResolvedLook } from './tileLook.ts';
 
@@ -266,6 +267,10 @@ function SymbolShape({ symbol, bg, ink = CREAM, mode = PLAIN, solid = false }: {
         </g>
       );
     default: {
+      if (symbol.startsWith('poly:')) {
+        const pf = mode.kind === 'plain' ? ({ fill: ink, stroke: ink, strokeWidth: 0.03, strokeLinejoin: 'round' } as const) : f;
+        return <polygon points={symbol.slice(5)} {...pf} />;
+      }
       const part = PARTS_3D[symbol];
       if (part) {
         const pf = mode.kind === 'plain' ? ({ fill: ink, stroke: ink, strokeWidth: 0.03, strokeLinejoin: 'round' } as const) : f;
@@ -628,20 +633,23 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
     const cols = shades3d(base, getTileLook());
     const face3 = faceOf(tile.color);
     const sl3 = adjustSlots(tile.special ? [{ cx: 24, cy: 32, r: 15 / 0.95 }] : slotsFor(Math.max(1, tile.count)), L);
+    const rot = getTileLook().rot3d?.[id3] ?? DEFAULT_ROT3[id3];
+    const parts: Array<{ sym: string; shade: number }> =
+      id3 === 'sphere' ? [0, 1, 2].map((p) => ({ sym: `sphere:${p}`, shade: p })) : solidParts(id3, rot).map((q) => ({ sym: polySymbol(q.pts), shade: q.shade }));
     return (
       <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
         {tile.color === 'white' && <rect x={-24} y={-24} width={96} height={112} fill={WHITE_FACE} />}
         {sl3.map((sl, i) =>
           fm === 'outlined' || fm === 'hatched' ? (
             <g key={i} transform={rotG(sl)}>
-              {[0, 1, 2].map((p) => (
-                <SymbolStyled key={p} symbol={`${id3}:${p}`} slot={sl as Slot} fillMode={fm} color={tile.color} uid={`${hatchId}d${i}${p}`} styleB={styleB} faceOverride={face3} inkOverride={cols[p]} edgeMul={0.4} />
+              {parts.map((part, p) => (
+                <SymbolStyled key={p} symbol={part.sym} slot={sl as Slot} fillMode={fm} color={tile.color} uid={`${hatchId}d${i}${p}`} styleB={styleB} faceOverride={face3} inkOverride={cols[part.shade]} edgeMul={0.4} />
               ))}
             </g>
           ) : (
             <g key={i} transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot}) scale(${sl.r * 0.95})`}>
-              {[0, 1, 2].map((p) => (
-                <SymbolUnit key={p} symbol={`${id3}:${p}`} bg={face3} ink={cols[p]} solid />
+              {parts.map((part, p) => (
+                <SymbolUnit key={p} symbol={part.sym} bg={face3} ink={cols[part.shade]} solid />
               ))}
             </g>
           )

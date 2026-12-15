@@ -41,6 +41,8 @@ export interface TileLook {
   borderColor?: string;
   /** Colors of the three parts of the 3D shapes: lightest (top right), middle, darkest (bottom left). Blank = shaded from the tile's own color. */
   shade3d?: Array<string | undefined>;
+  /** Angles of the 3D shapes (x, y, z in degrees) by shape id. */
+  rot3d?: Record<string, [number, number, number]>;
   /** shape|number (special tiles: sp:shape|number) */
   shapes: Record<string, ShapeLook>;
   /** shape|number|fill (special tiles: sp:shape|number|fill) */
@@ -71,7 +73,7 @@ function read(): TileLook {
     const raw = localStorage.getItem(KEY);
     if (!raw) return EMPTY;
     const p = JSON.parse(raw) as Partial<TileLook>;
-    return { colors: p.colors ?? {}, shade3d: p.shade3d, borders: p.borders, borderMul: p.borderMul, borderColor: p.borderColor, shapes: p.shapes ?? {}, fills: p.fills ?? {} };
+    return { colors: p.colors ?? {}, shade3d: p.shade3d, rot3d: p.rot3d, borders: p.borders, borderMul: p.borderMul, borderColor: p.borderColor, shapes: p.shapes ?? {}, fills: p.fills ?? {} };
   } catch {
     return EMPTY;
   }
@@ -130,6 +132,12 @@ export function setBorderEntry(key: string, patch: BorderLook): void {
   else delete borders[key];
   commit({ ...current, borders });
 }
+export function setRot3d(id: string, rot: [number, number, number] | undefined): void {
+  const rot3d = { ...current.rot3d };
+  if (rot === undefined) delete rot3d[id];
+  else rot3d[id] = rot;
+  commit({ ...current, rot3d: Object.keys(rot3d).length ? rot3d : undefined });
+}
 export function setShade3d(i: number, hex: string | undefined): void {
   const arr = [...(current.shade3d ?? [undefined, undefined, undefined])];
   arr[i] = hex;
@@ -170,6 +178,7 @@ export function resetTileLook(): void {
   commit(EMPTY);
 }
 export const isDefaultLook = (l: TileLook): boolean =>
+  Object.keys(l.rot3d ?? {}).length === 0 &&
   !(l.shade3d ?? []).some((x) => x !== undefined) &&
   Object.keys(l.colors).length === 0 &&
   Object.keys(l.borders ?? {}).length === 0 &&
