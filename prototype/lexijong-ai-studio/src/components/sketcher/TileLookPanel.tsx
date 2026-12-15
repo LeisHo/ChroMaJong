@@ -84,14 +84,15 @@ function TilePickButton({ label, onClick }: { label: string; onClick: () => void
 }
 
 function Slider({ label, scope, value, def, min, max, step, onChange, onReset, onPickTile, digits = 2 }: { label: string; scope: string; value: number; def: number; min: number; max: number; step: number; onChange: (v: number) => void; onReset: () => void; onPickTile?: () => void; digits?: number }) {
+  // Every slider starts at 0 (a slider whose range goes negative keeps its negative start) and has no upper limit: the number box takes any value and the slider stretches to it.
+  const lo = Math.min(0, min, value);
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <span className="w-36 text-[#BCD6C6]">{label}</span>
-      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} aria-label={label} className="w-48 accent-[#C48A3F]" />
+      <input type="range" min={lo} max={Math.max(max, value)} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} aria-label={label} className="w-48 accent-[#C48A3F]" />
       <input
         type="number"
-        min={min}
-        max={max}
+        min={lo}
         step={step}
         value={Number(value.toFixed(digits))}
         onChange={(e) => e.target.value !== '' && onChange(Number(e.target.value))}
