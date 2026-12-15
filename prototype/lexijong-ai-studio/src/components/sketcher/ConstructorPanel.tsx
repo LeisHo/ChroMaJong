@@ -585,6 +585,24 @@ function StudyCard({
     onChange({ ...study, spec: { ...sp, slots: slotsN, numSets: slotsN.length } });
   };
   const groupSizesText = slots.map((r) => slotSize(r)).join(' + ');
+  // "N groups of S tiles" rows, read from the group sizes in order (runs of the same size).
+  const sizes = (spec.uniform ? Array.from({ length: m }, () => slotSize(spec.slots[0])) : spec.slots.slice(0, m).map((x) => slotSize(x)));
+  const comp: Array<{ size: number; count: number }> = [];
+  for (const z of sizes) {
+    const last = comp[comp.length - 1];
+    if (last && last.size === z) last.count++;
+    else comp.push({ size: z, count: 1 });
+  }
+  const MAX_GROUPS = 14;
+  const applyComp = (rows: Array<{ size: number; count: number }>) => {
+    const sz = rows.flatMap((r) => Array.from({ length: Math.max(0, r.count) }, () => r.size)).slice(0, MAX_GROUPS);
+    if (sz.length === 0) return;
+    const sp = asPerGroup(spec);
+    const slotsN = sz.map((size, i) => (sp.slots[i] ? { ...sp.slots[i], size, ...(size === 3 ? {} : {}) } : defaultSlot(size)));
+    const same = sz.every((x) => x === sz[0]);
+    const uniform = spec.uniform && same;
+    onChange({ ...study, spec: { ...sp, uniform, slots: uniform ? [slotsN[0], ...slotsN.slice(1)] : slotsN, numSets: sz.length, hand: { ...sp.hand, pureMax: Math.max(sp.hand.pureMax, sz.filter((x) => x === 3).length) } } });
+  };
 
   const updateSlot = (i: number, r: SlotRule) => {
     const next = [...spec.slots];
@@ -648,6 +666,46 @@ function StudyCard({
                 
               </span>
             </div>
+            {kind === 'hand' && (
+              <div className="flex flex-wrap items-center gap-2 text-[11px]" role="group" aria-label="Build the hand from groups">
+                <span className="text-[#8DB8A2] w-16">Build</span>
+                {comp.map((row, i) => (
+                  <span key={i} className="inline-flex items-center gap-1 rounded-lg bg-[#12392A] border border-white/10 px-1.5 py-1">
+                    <input
+                      type="number"
+                      min={1}
+                      max={MAX_GROUPS}
+                      value={row.count}
+                      aria-label={`Number of groups, row ${i + 1}`}
+                      onChange={(e) => applyComp(comp.map((r, k) => (k === i ? { ...r, count: Math.max(1, Math.min(MAX_GROUPS, Math.round(Number(e.target.value) || 1))) } : r)))}
+                      className="w-11 bg-[#0C2A1D] border border-white/15 rounded px-1 py-0.5 font-mono"
+                    />
+                    <span className="text-[#8DB8A2]">x</span>
+                    <select
+                      value={row.size}
+                      aria-label={`Tiles per group, row ${i + 1}`}
+                      onChange={(e) => applyComp(comp.map((r, k) => (k === i ? { ...r, size: Number(e.target.value) } : r)))}
+                      className="bg-[#0C2A1D] border border-white/15 rounded px-1 py-0.5"
+                    >
+                      {Array.from({ length: MAX_GROUP_SIZE }, (_x, k) => k + 1).map((n) => (
+                        <option key={n} value={n}>
+                          {n === 3 ? '3 (set)' : n === 2 ? '2 (pair)' : n === 1 ? '1 (single)' : `${n} tiles`}
+                        </option>
+                      ))}
+                    </select>
+                    {comp.length > 1 && (
+                      <button type="button" aria-label={`Remove row ${i + 1}`} onClick={() => applyComp(comp.filter((_r, k) => k !== i))} className="p-0.5 rounded hover:bg-white/10">
+                        <Minus className="w-3 h-3" />
+                      </button>
+                    )}
+                  </span>
+                ))}
+                <button type="button" onClick={() => applyComp([...comp, { size: 2, count: 1 }])} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-white/15 hover:bg-white/10">
+                  <Plus className="w-3 h-3" /> Add groups
+                </button>
+                <span className="text-[#8DB8A2]">= <strong className="text-[#C48A3F] tabular-nums">{totalTiles}</strong> tiles</span>
+              </div>
+            )}
             {kind === 'hand' && (
               <div className="flex flex-wrap items-center gap-1">
                 <span className="text-[11px] text-[#8DB8A2] w-16">Groups</span>
