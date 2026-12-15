@@ -371,6 +371,8 @@ export function MauveTableArena({
     'shape',
   ]);
   const [autoSortActive, setAutoSortActive] = useState<boolean>(true);
+  // "Specials right" is its own switch: on = special tiles sit at the right end whatever the sort buttons say; off = they sort like any tile.
+  const [specialsRight, setSpecialsRight] = useState<boolean>(false);
   const [sortDrag, setSortDrag] = useState<SortDragState | null>(null);
   const [expandedGuideKind, setExpandedGuideKind] = useState<MauveSetKind | null>(null);
   const [expandedBonusId, setExpandedBonusId] = useState<string | null>(null);
@@ -876,6 +878,13 @@ export function MauveTableArena({
     return new Set<string>();
   }, [state.phase, isPrivacyLocked, claimOptions, hoveredClaimIds]);
 
+  /** With "Specials right" on, moves special tiles to the end (keeping the order inside each group). */
+  const pinSpecials = (ids: string[]): string[] => {
+    if (!specialsRight) return ids;
+    const sp = new Set(sortableHand.filter((t) => t.special).map((t) => t.id));
+    return [...ids.filter((id) => !sp.has(id)), ...ids.filter((id) => sp.has(id))];
+  };
+
   // Live auto-sort: keeps viewer's rack synchronized with the current priority button order
   // unless paused by manual tile movement, spacing edits, or shuffling.
   useEffect(() => {
@@ -886,14 +895,16 @@ export function MauveTableArena({
     if (sortableHand.length === 0) return;
 
     const currentIds = sortableHand.map((t) => t.id);
-    const inputSig = `${viewer.id}|${currentIds.join(',')}|${viewerBreaks.join(',')}|${sortOrder.join(',')}|${state.ruleConfig.allDifferentCountsPoints ? 1 : 0}`;
+    const inputSig = `${viewer.id}|${currentIds.join(',')}|${viewerBreaks.join(',')}|${sortOrder.join(',')}|${specialsRight ? 1 : 0}|${state.ruleConfig.allDifferentCountsPoints ? 1 : 0}`;
     if (inputSig === lastAutoSortInputRef.current) return;
 
-    const sortedIds = sortMauveHandByPriority(
-      sortableHand,
-      sortOrder,
-      unseenCounts,
-      state.ruleConfig
+    const sortedIds = pinSpecials(
+      sortMauveHandByPriority(
+        sortableHand,
+        sortOrder,
+        unseenCounts,
+        state.ruleConfig
+      )
     );
     const orderChanged =
       sortedIds.length === currentIds.length &&
@@ -907,6 +918,7 @@ export function MauveTableArena({
     autoSortActive,
     isPrivacyLocked,
     sortOrder,
+    specialsRight,
     viewer.id,
     sortableHand,
     viewerBreaks,
@@ -1025,11 +1037,13 @@ export function MauveTableArena({
   const applyOptimalPrioritySort = (nextOrder: [MauveSortAxis, MauveSortAxis, MauveSortAxis]) => {
     lastAutoSortInputRef.current = '';
     setAutoSortActive(true);
-    const sortedIds = sortMauveHandByPriority(
-      sortableHand,
-      nextOrder,
-      unseenCounts,
-      state.ruleConfig
+    const sortedIds = pinSpecials(
+      sortMauveHandByPriority(
+        sortableHand,
+        nextOrder,
+        unseenCounts,
+        state.ruleConfig
+      )
     );
     const currentIds = sortableHand.map((t) => t.id);
     const orderChanged =
@@ -1155,14 +1169,17 @@ export function MauveTableArena({
     onReorderHand(ids, []);
   };
 
-  const hasSpecialInHand = sortableHand.some((t) => t.special);
   const handleSpecialsRight = () => {
-    setAutoSortActive(false);
-    const plain = sortableHand.filter((t) => !t.special).map((t) => t.id);
-    const specials = sortableHand.filter((t) => t.special).map((t) => t.id);
+    const next = !specialsRight;
+    setSpecialsRight(next);
     soundFX.playTileClack(1.05);
-    // The newest tile is pinned after these by the table, so specials end up just left of it.
-    onReorderHand([...plain, ...specials], []);
+    // With auto sort on, the sort effect re-runs by itself. With a hand arranged by hand, only the specials move: the rest stays as it is.
+    if (!autoSortActive && next) {
+      const plain = sortableHand.filter((t) => !t.special).map((t) => t.id);
+      const specials = sortableHand.filter((t) => t.special).map((t) => t.id);
+      // The newest tile is pinned after these by the table, so specials end up just left of it.
+      onReorderHand([...plain, ...specials], viewerBreaks.length ? viewerBreaks : []);
+    }
   };
 
   const kongOption = isMyDiscardTurn && state.wallCount > 0 ? findMauveKongOption(viewer) : null;
@@ -2006,9 +2023,9 @@ export function MauveTableArena({
                 <button
                   type="button"
                   onClick={handleSpecialsRight}
-                  disabled={!hasSpecialInHand}
-                  title="Move all special tiles (Clover, Moon, Sun) to the right end of the hand"
-                  className="min-h-[38px] px-2.5 rounded-lg bg-[#12392A] hover:bg-[#1B5238] disabled:opacity-40 border border-white/10 text-xs font-bold text-[#EAF3EC] whitespace-nowrap transition-colors"
+                  aria-pressed={specialsRight}
+                  title="On: special tiles (Clover, Moon, Sun) stay at the right end of the hand. Off: they sort like any other tile. It does not change the sort buttons."
+                  className={`min-h-[38px] px-2.5 rounded-lg border text-xs font-bold whitespace-nowrap transition-colors ${specialsRight ? 'bg-[#C48A3F] border-[#C48A3F] text-[#1C1C1C]' : 'bg-[#12392A] hover:bg-[#1B5238] border-white/10 text-[#EAF3EC]'}`}
                 >
                   Specials right
                 </button>
