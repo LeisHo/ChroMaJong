@@ -23,6 +23,9 @@ export interface StudyRow {
   points?: number;
   /** Set rows: who may claim a discard to make this set (blank = the game's own rule). */
   claim?: 'any' | 'next' | 'none';
+  /** Set rows of 4+: draw a tile after exposing it / may expose it on your own turn (unchecked by default). */
+  drawExtra?: boolean;
+  exposeOnTurn?: boolean;
   tiles: Array<{ uid: string; key: TileTypeKey; x: number }>;
 }
 
@@ -34,6 +37,11 @@ export interface ConstructorStudy {
   points?: number;
   /** Sets mode: who may claim a discard to complete this set type (blank = the game's own rule). Only for 3-tile sets. */
   claim?: 'any' | 'next' | 'none';
+  /** Set types of 4+ tiles: draw a tile after exposing it / may expose it on your own turn (unchecked by default). */
+  drawExtra?: boolean;
+  exposeOnTurn?: boolean;
+  /** Set once the one-time default for the 4-tile set types had its turn. */
+  migrated4?: boolean;
   spec: ConstructorSpec;
 }
 

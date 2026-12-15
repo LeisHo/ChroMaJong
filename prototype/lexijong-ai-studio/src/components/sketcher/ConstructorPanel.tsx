@@ -429,10 +429,12 @@ function StudyCard({
   onChange,
   onDelete,
   onDuplicate,
+  onApplyToAll,
   collapseSignal,
   recalcCurrent,
   onRecalcDone,
 }: {
+  onApplyToAll?: (patch: Partial<ConstructorStudy>) => void;
   study: ConstructorStudy;
   deck: DeckSpec;
   config: DeckConfig;
@@ -454,6 +456,7 @@ function StudyCard({
     if (collapseSignal.n > 0) setOpen(collapseSignal.open);
   }, [collapseSignal.n]); // eslint-disable-line react-hooks/exhaustive-deps
   const [slotTab, setSlotTab] = useState(0);
+  const [exCycle, setExCycle] = useState(0);
   const [run, setRun] = useState<RunState>({ status: 'idle', progress: 0 });
   const workerRef = useRef<Worker | null>(null);
   const jobRef = useRef(0);
@@ -659,7 +662,7 @@ function StudyCard({
             />
           </label>
         )}
-        {kind === 'set' && slotSize(spec.slots[0]) === 3 && (
+        {kind === 'set' && slotSize(spec.slots[0]) >= 3 && (
           <label className="inline-flex items-center gap-1 text-[11px] text-[#D0E4D8]" title="Who may claim a discard to complete this set. A winning tile can always be claimed.">
             Claim a discard
             <select
@@ -674,6 +677,23 @@ function StudyCard({
               <option value="none">Nobody</option>
             </select>
           </label>
+        )}
+        {kind === 'set' && slotSize(spec.slots[0]) >= 4 && (
+          <>
+            <label className="inline-flex items-center gap-1 text-[11px] text-[#D0E4D8] cursor-pointer" title="After you expose this set (claimed or on your turn), draw one more tile, then discard">
+              <input type="checkbox" checked={!!study.drawExtra} onChange={(e) => onChange({ ...study, drawExtra: e.target.checked })} />
+              Draw an extra tile after exposing
+            </label>
+            <label className="inline-flex items-center gap-1 text-[11px] text-[#D0E4D8] cursor-pointer" title="If you hold all its tiles on your own turn you may expose them, then draw a tile">
+              <input type="checkbox" checked={!!study.exposeOnTurn} onChange={(e) => onChange({ ...study, exposeOnTurn: e.target.checked })} />
+              Can be exposed on my turn
+            </label>
+          </>
+        )}
+        {kind === 'set' && slotSize(spec.slots[0]) >= 3 && onApplyToAll && (
+          <button type="button" onClick={() => onApplyToAll({ claim: study.claim, ...(slotSize(spec.slots[0]) >= 4 ? { drawExtra: !!study.drawExtra, exposeOnTurn: !!study.exposeOnTurn } : {}) })} title="Copy these claim settings to every set type" className="px-2 py-1 rounded-lg text-[11px] border border-white/10 hover:bg-white/10">
+            Apply to all set types
+          </button>
         )}
         {res && !stale && fo && (
           <span className="text-xs font-mono tabular-nums text-[#C48A3F]">
@@ -959,10 +979,14 @@ function StudyCard({
               {res && !stale && res.diverseExample ? (
                 <>
                   <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">
-                    Example
+                    Example{(res.examples?.length ?? 0) > 0 ? ` ${(exCycle % ((res.examples?.length ?? 0) + 1)) + 1} of ${(res.examples?.length ?? 0) + 1} (click to see another)` : ''}
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    {res.diverseExample.map((g, gi) => (
+                  <div
+                    className={`flex flex-wrap gap-2 ${(res.examples?.length ?? 0) > 0 ? 'cursor-pointer' : ''}`}
+                    onClick={() => setExCycle((n) => n + 1)}
+                    title="Click to show another example"
+                  >
+                    {(((exCycle % ((res.examples?.length ?? 0) + 1)) === 0 ? res.diverseExample : (res.examples as string[][][])[(exCycle % ((res.examples?.length ?? 0) + 1)) - 1])).map((g, gi) => (
                       <div key={gi} className="flex gap-0.5 p-1 rounded-lg bg-[#12392A] border border-white/10">
                         {g.map((k, ti) => (
                           <MauveTileView key={ti} tile={TILE_META_BY_KEY[k]} size="md" />
@@ -1148,6 +1172,7 @@ function JackpotCard({
   onAddExample: (keys: string[], label: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [jpCycle, setJpCycle] = useState(0);
   const pats = jackpotPatterns();
   if (pats.length === 0) return null;
   const jackpotSpecialKeys = () => jackpotSpecialIdx().map((i) => TYPES[i].key);
@@ -1179,7 +1204,7 @@ function JackpotCard({
         <span className="tabular-nums font-semibold text-emerald-300">{scoring.jackpot.points} pts</span>
         <strong className="text-[#C48A3F] font-mono">{f.oneIn}</strong>
         <span className="font-mono text-[#8DB8A2]">({f.pct})</span>
-        {!open && <div className="ml-auto">{hand(exampleAt(idxs[0]), 'dict')}</div>}
+        {!open && <div className="ml-auto cursor-pointer" title="Click to show another example" onClick={() => setJpCycle((n) => n + 1)}>{hand(exampleAt(idxs[jpCycle % idxs.length]), 'dict')}</div>}
       </div>
       {open && (
         <>
@@ -1360,6 +1385,9 @@ export function ConstructorPanel({
           scoring={scoring}
           onChange={(next) => onChange(studies.map((x) => (x.id === s.id ? next : x)))}
           onDelete={() => onChange(studies.filter((x) => x.id !== s.id))}
+          onApplyToAll={(patch) =>
+            onChange(studies.map((x) => ((x.kind ?? 'hand') === 'set' && slotSize(x.spec.slots[0]) >= 3 ? { ...x, claim: patch.claim, ...(slotSize(x.spec.slots[0]) >= 4 ? { drawExtra: patch.drawExtra ?? false, exposeOnTurn: patch.exposeOnTurn ?? false } : {}) } : x)))
+          }
           onDuplicate={() => {
             const i = studies.findIndex((x) => x.id === s.id);
             const copy = { ...s, id: makeUid('c'), name: `${s.name} (copy)`, spec: JSON.parse(JSON.stringify(s.spec)) };

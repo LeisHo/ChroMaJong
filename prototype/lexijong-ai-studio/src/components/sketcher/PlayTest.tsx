@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { X, RotateCcw } from 'lucide-react';
-import { TILE_META, TYPES } from '../../../shared/deckConfig.ts';
-import { activeScoring, claimScopeFor, classifyTriple, copiesOf, scoreTileGroups, type DeckSpec } from '../../../shared/mauveProbability.ts';
+import { TILE_META, TYPES, TYPE_INDEX } from '../../../shared/deckConfig.ts';
+import { activeScoring, claimScopeFor, classifyTriple, copiesOf, groupMatchesSlot, makeGroup, scoreTileGroups, slotSize, type DeckSpec } from '../../../shared/mauveProbability.ts';
+import type { ClaimRule } from '../../../shared/deckScoring.ts';
 import { exploreHand, isJackpotKeys } from './handExplorer.ts';
 import { SketchTile } from './SketchTile.tsx';
 
@@ -28,6 +29,9 @@ interface WinResult {
 interface MeldOption {
   pair: [string, string];
   label: string;
+  /** A set of 4: the third tile from your hand (the claimed tile makes the fourth). */
+  extra?: string;
+  drawExtra?: boolean;
 }
 interface Game {
   /** Sets you claimed from discards (shown apart; your hand is no longer concealed). */
@@ -54,7 +58,7 @@ const shuffle = <T,>(a: T[]): T[] => {
 };
 
 /** The best winning split of these tiles with its points, or null when the tiles do not win. */
-function evaluateWin(keys: string[], allDiff: boolean, selfDraw: boolean, concealed = true): WinResult | null {
+function evaluateWin(keys: string[], allDiff: boolean, selfDraw: boolean, concealed = true, fours: string[][] = []): WinResult | null {
   const S = activeScoring();
   const n = keys.length;
   if (n < 3 || n % 3 !== 0) return null;
@@ -72,7 +76,7 @@ function evaluateWin(keys: string[], allDiff: boolean, selfDraw: boolean, concea
   if (!ex.arrangementsSearched || ex.arrangements.length === 0) return null;
   let best: WinResult | null = null;
   for (const arr of ex.arrangements) {
-    const groups = arr.map((g) => g.map((i) => keys[i]));
+    const groups = [...arr.map((g) => g.map((i) => keys[i])), ...fours];
     const hp = scoreTileGroups(groups, allDiff);
     const total = hp.total + extraTotal;
     if (!best || total > best.total) {
@@ -90,6 +94,18 @@ function evaluateWin(keys: string[], allDiff: boolean, selfDraw: boolean, concea
   if (best && best.total < S.minWinPoints) return null;
   return best;
 }
+
+/** The rule of a 4-tile set (claim scope, extra draw, exposing on your turn) these four tiles make, if any. */
+function fourRuleFor(keys: string[]): ClaimRule | undefined {
+  const rules = (activeScoring().claimRules ?? []).filter((r) => slotSize(r.slot) === 4);
+  if (rules.length === 0 || keys.length !== 4) return undefined;
+  const ix = keys.map((k) => TYPE_INDEX[k]);
+  if (ix.some((i) => i === undefined)) return undefined;
+  const g = makeGroup(ix);
+  return rules.find((r) => groupMatchesSlot(g, r.slot));
+}
+const threesOf = (melds: string[][]) => melds.filter((m) => m.length !== 4).flat();
+const foursOf = (melds: string[][]) => melds.filter((m) => m.length === 4);
 
 const tripleCache = new Map<string, boolean>();
 function isSet(a: string, b: string, c: string, allDiff: boolean): boolean {
@@ -118,6 +134,18 @@ function meldOptionsFor(hand: string[], key: string, from: number, allDiff: bool
       seen.add(sig);
       out.push({ pair: [hand[i], hand[j]], label: c.label });
     }
+  // Sets of 4: three tiles from your hand and the discard (who may claim it comes from the set's own rule).
+  const seen4 = new Set<string>();
+  for (let i = 0; i < hand.length; i++)
+    for (let j = i + 1; j < hand.length; j++)
+      for (let k = j + 1; k < hand.length; k++) {
+        const sig = [hand[i], hand[j], hand[k]].sort().join('+');
+        if (seen4.has(sig)) continue;
+        const rule = fourRuleFor([hand[i], hand[j], hand[k], key]);
+        if (!rule || rule.scope === 'none' || (rule.scope === 'next' && from !== 3)) continue;
+        seen4.add(sig);
+        out.push({ pair: [hand[i], hand[j]], extra: hand[k], label: rule.name || 'set of 4', drawExtra: !!rule.drawExtra });
+      }
   return out;
 }
 
@@ -167,8 +195,8 @@ export function PlayTest({ deck, dealSize, allDiff, deckName, why, onClose }: { 
   const typeKeys = useMemo(() => TYPES.filter((_t, i) => copiesOf(i, deck) > 0).map((t) => t.key), [deck]);
   const S = activeScoring();
 
-  const humanWin = useMemo(() => (g.phase === 'discard' && g.turn === 0 && g.hands[0].length % 3 === 0 ? evaluateWin([...g.hands[0], ...g.melds.flat()], allDiff, true, g.melds.length === 0) : null), [g, allDiff]);
-  const claimWin = useMemo(() => (g.phase === 'claim' && g.claim ? evaluateWin([...g.hands[0], ...g.melds.flat(), g.claim.key], allDiff, false, g.melds.length === 0) : null), [g, allDiff]);
+  const humanWin = useMemo(() => (g.phase === 'discard' && g.turn === 0 && g.hands[0].length % 3 === 0 ? evaluateWin([...g.hands[0], ...threesOf(g.melds)], allDiff, true, g.melds.length === 0, foursOf(g.melds)) : null), [g, allDiff]);
+  const claimWin = useMemo(() => (g.phase === 'claim' && g.claim ? evaluateWin([...g.hands[0], ...threesOf(g.melds), g.claim.key], allDiff, false, g.melds.length === 0, foursOf(g.melds)) : null), [g, allDiff]);
 
   const finish = useCallback((game: Game, winner: number, res: WinResult, from: number | null, key?: string): Game => {
     const hands = game.hands.map((h) => [...h]);
@@ -186,7 +214,7 @@ export function PlayTest({ deck, dealSize, allDiff, deckName, why, onClose }: { 
       for (let step = 1; step <= 3; step++) {
         const q = (from + step) % 4;
         if (q === 0) {
-          const w = evaluateWin([...cur.hands[0], ...cur.melds.flat(), key], allDiff, false, cur.melds.length === 0);
+          const w = evaluateWin([...cur.hands[0], ...threesOf(cur.melds), key], allDiff, false, cur.melds.length === 0, foursOf(cur.melds));
           const opts = meldOptionsFor(cur.hands[0], key, from, allDiff);
           if (w || opts.length > 0) return { ...cur, phase: 'claim', claim: { key, from }, meldOptions: opts, msg: w ? `${SEAT_NAMES[from]} discarded a tile that wins for you.` : `${SEAT_NAMES[from]} discarded a tile you can claim for a set.` };
         } else {
@@ -250,18 +278,25 @@ export function PlayTest({ deck, dealSize, allDiff, deckName, why, onClose }: { 
   const claimMeld = (opt: MeldOption) => {
     if (!g.claim) return;
     const hand = [...g.hands[0]];
-    for (const k of opt.pair) hand.splice(hand.indexOf(k), 1);
+    for (const k of opt.extra ? [...opt.pair, opt.extra] : opt.pair) hand.splice(hand.indexOf(k), 1);
+    const wall = [...g.wall];
+    let drawn: string | null = null;
+    if (opt.extra && opt.drawExtra && wall.length > 0) {
+      drawn = wall.shift() as string;
+      hand.push(drawn);
+    }
     setG({
       ...g,
       hands: g.hands.map((h, x) => (x === 0 ? hand : h)),
-      melds: [...g.melds, [opt.pair[0], opt.pair[1], g.claim.key]],
+      wall,
+      melds: [...g.melds, opt.extra ? [opt.pair[0], opt.pair[1], opt.extra, g.claim.key] : [opt.pair[0], opt.pair[1], g.claim.key]],
       discards: g.discards.slice(0, -1),
       turn: 0,
       phase: 'discard',
-      drawn: null,
+      drawn,
       claim: null,
       meldOptions: [],
-      msg: `You claimed a set (${opt.label}). Discard a tile.`,
+      msg: `You claimed a set (${opt.label}).${drawn ? ' You drew an extra tile.' : ''} Discard a tile.`,
     });
   };
   const pass = () => {
@@ -277,6 +312,39 @@ export function PlayTest({ deck, dealSize, allDiff, deckName, why, onClose }: { 
     }
     cur = nextTurn(cur, (from + 1) % 4);
     setG(cur);
+  };
+
+  /** Sets of 4 you hold on your own turn that may be exposed (then you draw a tile). */
+  const exposeOptions = useMemo(() => {
+    const out: Array<{ idx: number[]; label: string }> = [];
+    if (g.phase !== 'discard' || g.turn !== 0) return out;
+    const h = g.hands[0];
+    const seen = new Set<string>();
+    for (let a = 0; a < h.length; a++)
+      for (let b = a + 1; b < h.length; b++)
+        for (let c = b + 1; c < h.length; c++)
+          for (let d = c + 1; d < h.length; d++) {
+            const keys = [h[a], h[b], h[c], h[d]];
+            const sig = [...keys].sort().join('+');
+            if (seen.has(sig)) continue;
+            const rule = fourRuleFor(keys);
+            if (!rule || !rule.exposeOnTurn) continue;
+            seen.add(sig);
+            out.push({ idx: [a, b, c, d], label: rule.name || 'set of 4' });
+          }
+    return out;
+  }, [g]);
+  const exposeOnTurn = (o: { idx: number[]; label: string }) => {
+    const h = g.hands[0];
+    const tiles = o.idx.map((i) => h[i]);
+    const rest = h.filter((_k, i) => !o.idx.includes(i));
+    const wall = [...g.wall];
+    let drawn: string | null = null;
+    if (wall.length > 0) {
+      drawn = wall.shift() as string;
+      rest.push(drawn);
+    }
+    setG({ ...g, hands: g.hands.map((x, i) => (i === 0 ? rest : x)), wall, melds: [...g.melds, tiles], drawn, msg: `You exposed a set (${o.label}) and drew a tile. Discard a tile.` });
   };
 
   const hand = g.hands[0];
@@ -395,6 +463,11 @@ export function PlayTest({ deck, dealSize, allDiff, deckName, why, onClose }: { 
                 <button type="button" onClick={declare} disabled={!humanWin} className="px-3 py-1.5 rounded-lg font-bold bg-emerald-500 text-black disabled:opacity-30">
                   Declare win{humanWin ? ` (${humanWin.total} pts)` : ''}
                 </button>
+                {exposeOptions.map((o, i) => (
+                  <button key={i} type="button" onClick={() => exposeOnTurn(o)} className="px-3 py-1.5 rounded-lg text-xs bg-[#C48A3F] text-black font-bold">
+                    Expose {o.label} and draw
+                  </button>
+                ))}
                 <span className="text-[#8DB8A2]">Click a tile to discard it.</span>
               </>
             )}

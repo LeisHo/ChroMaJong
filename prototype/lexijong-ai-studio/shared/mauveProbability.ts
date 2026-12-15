@@ -448,7 +448,7 @@ export interface GroupType {
   key: string;
 }
 
-function makeGroup(tiles: number[], kind?: MauveSetKind): GroupType {
+export function makeGroup(tiles: number[], kind?: MauveSetKind): GroupType {
   const sorted = [...tiles].sort((a, b) => a - b);
   const rel = {} as Record<PropName, 'same' | 'diff' | 'mixed'>;
   let shared = 0;

@@ -509,11 +509,13 @@ function prepareWorkspace(raw: Workspace): Workspace & { config: DeckConfig; sco
       kind: r.kind ?? ((r.tiles.length > 3 ? 'hand' : 'set') as StudyKind),
       tiles: r.tiles.filter((t) => known(t.key)),
     })),
-    constructors: (raw.constructors ?? []).map((c) => ({
-      ...c,
-      kind: c.kind ?? ((c.spec.numSets > 1 ? 'hand' : 'set') as StudyKind),
-      spec: normalizeSpec(c.spec, config.props),
-    })),
+    constructors: (raw.constructors ?? []).map((c) => {
+      const kind = c.kind ?? ((c.spec.numSets > 1 ? 'hand' : 'set') as StudyKind);
+      const spec = normalizeSpec(c.spec, config.props);
+      // One time: the 4-tile set types that already exist get claiming, the extra draw and exposing on your turn switched on. Everything else stays unchecked.
+      const four = kind === 'set' && (spec.slots[0]?.size ?? 3) === 4 && !c.migrated4;
+      return { ...c, kind, spec, migrated4: true, ...(four ? { claim: c.claim ?? ('any' as const), drawExtra: true, exposeOnTurn: true } : {}) };
+    }),
   };
 }
 
@@ -562,6 +564,10 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   const [display, setDisplay] = useState<PlacedTile[]>(() => packDisplay(initial.display ?? []));
   const [rows, setRows] = useState<StudyRow[]>(initial.rows);
   const [constructors, setConstructors] = useState<ConstructorStudy[]>(initial.constructors);
+  // New types made after the one-time 4-tile default stay unchecked: mark them as handled.
+  useEffect(() => {
+    if (constructors.some((c) => !c.migrated4)) setConstructors((p) => p.map((c) => (c.migrated4 ? c : { ...c, migrated4: true })));
+  }, [constructors]);
   // Points typed on a set row are a scoring rule of the deck (feature 4), used by every hand; hand rows give hand rules.
   useEffect(() => {
     // Duplicated rows have the same pattern: only the first one counts, so points are not paid twice.
@@ -586,13 +592,16 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
     const wantH = [...uniq(rows.map(handRuleFromRow).filter((r): r is CustomHandRule => r !== null), (r) => JSON.stringify(r.slots)), ...fromTypes];
     const wantC: ClaimRule[] = [];
     for (const row of rows) {
-      if (row.kind !== 'set' || !row.claim || row.tiles.length !== 3) continue;
+      const n = row.tiles.length;
+      if (row.kind !== 'set' || n < 3 || (!row.claim && !(n >= 4 && (row.drawExtra || row.exposeOnTurn)))) continue;
       const r = slotFromKeys([...row.tiles].sort((a, b) => a.x - b.x).map((t) => t.key));
-      if (r) wantC.push({ id: `claim:${row.id}`, name: row.name || 'Set', slot: r.slot, scope: row.claim, rowId: row.id });
+      if (r) wantC.push({ id: `claim:${row.id}`, name: row.name || 'Set', slot: r.slot, scope: row.claim ?? 'none', rowId: row.id, ...(n >= 4 ? { drawExtra: !!row.drawExtra, exposeOnTurn: !!row.exposeOnTurn } : {}) });
     }
     for (const c of constructors) {
-      if ((c.kind ?? 'hand') !== 'set' || !c.claim || !c.spec.slots[0] || (c.spec.slots[0].size ?? 3) !== 3) continue;
-      wantC.push({ id: `claim:con:${c.id}`, name: c.name || 'Set type', slot: c.spec.slots[0], scope: c.claim, rowId: `con:${c.id}` });
+      const sl = c.spec.slots[0];
+      const n = sl?.size ?? 3;
+      if ((c.kind ?? 'hand') !== 'set' || !sl || n < 3 || (!c.claim && !(n >= 4 && (c.drawExtra || c.exposeOnTurn)))) continue;
+      wantC.push({ id: `claim:con:${c.id}`, name: c.name || 'Set type', slot: sl, scope: c.claim ?? 'none', rowId: `con:${c.id}`, ...(n >= 4 ? { drawExtra: !!c.drawExtra, exposeOnTurn: !!c.exposeOnTurn } : {}) });
     }
     setScoring((prev) => {
       if (JSON.stringify(prev.claimRules ?? []) !== JSON.stringify(wantC)) prev = { ...prev, claimRules: wantC };
@@ -1725,12 +1734,12 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                     </div>
                   )}
 
-                  {kind === 'set' && row.tiles.length > 0 && row.tiles.length !== 3 && (
+                  {kind === 'set' && row.tiles.length > 0 && row.tiles.length < 3 && (
                     <div className="mt-1.5 text-[11px] text-[#8DB8A2]">
-                      {row.tiles.length === 2 ? 'A pair can only be claimed from a discard to win.' : 'Only sets of 3 can be claimed from a discard (other groups only to win).'}
+                      {row.tiles.length === 2 ? 'A pair can only be claimed from a discard to win.' : 'A single tile can only be claimed from a discard to win.'}
                     </div>
                   )}
-                  {kind === 'set' && (row.tiles.length === 0 || row.tiles.length === 3) && (
+                  {kind === 'set' && (row.tiles.length === 0 || row.tiles.length >= 3) && (
                     <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-[#D0E4D8]" onClick={(e) => e.stopPropagation()}>
                       <span>Claim a discard for this set:</span>
                       <select
@@ -1746,6 +1755,18 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                       </select>
                       {row.claim && <span className="text-[#8DB8A2]">applies in test play</span>}
                       <span className="text-[#8DB8A2]">A winning tile can always be claimed, whatever the set.</span>
+                      {row.tiles.length >= 4 && (
+                        <>
+                          <label className="inline-flex items-center gap-1 cursor-pointer" title="After you expose this set, draw one more tile, then discard">
+                            <input type="checkbox" checked={!!row.drawExtra} onChange={(e) => patchRow(row.id, { drawExtra: e.target.checked })} />
+                            Draw an extra tile after exposing
+                          </label>
+                          <label className="inline-flex items-center gap-1 cursor-pointer" title="If you hold all these tiles on your own turn you may expose them, then draw a tile">
+                            <input type="checkbox" checked={!!row.exposeOnTurn} onChange={(e) => patchRow(row.id, { exposeOnTurn: e.target.checked })} />
+                            Can be exposed on my turn
+                          </label>
+                        </>
+                      )}
                     </div>
                   )}
 

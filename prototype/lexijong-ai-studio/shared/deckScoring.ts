@@ -25,6 +25,10 @@ export interface ClaimRule {
   slot: SlotRule;
   scope: 'any' | 'next' | 'none';
   rowId: string;
+  /** Sets of 4+: after claiming (or exposing) it you draw one more tile, then discard. */
+  drawExtra?: boolean;
+  /** Sets of 4+: you may expose it on your own turn when you hold all its tiles, then draw a tile. */
+  exposeOnTurn?: boolean;
 }
 
 /** Made from a hand row with typed points: a hand with groups matching every slot (each by a different group) scores `points` once. */
