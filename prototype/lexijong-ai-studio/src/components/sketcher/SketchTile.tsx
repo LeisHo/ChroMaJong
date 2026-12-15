@@ -768,7 +768,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
             </g>
           ) : (
             <g key={i} transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot}) scale(${sl.r * 0.95 * ((sl as { fx?: number }).fx ?? 1)} ${sl.r * 0.95 * ((sl as { fy?: number }).fy ?? 1)})`}>
-              <SymbolUnit symbol={tile.shape} bg={faceOf(tile.color)} ink={ink} solid />
+              <SymbolUnit symbol={tile.shape} bg={faceOf(tile.color)} ink={ink} solid mode={LINE_TYPE.includes(tile.shape) ? { kind: 'grow', s: tile.shape === 'swirl' ? 0.09 : 0.3 } : undefined} />
             </g>
           )
         )}
