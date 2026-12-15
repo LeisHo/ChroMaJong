@@ -354,8 +354,8 @@ export function TileLookPanel() {
                   Always show the solid shape (the fill look), whatever the tile's fill
                 </label>
                 <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer">
-                  <input type="checkbox" checked={Boolean(look.outer3d?.[shape])} onChange={(e) => setOuter3d(shape, e.target.checked)} />
-                  Outline mode: only the outer outline (none between the parts)
+                  <input type="checkbox" checked={look.outer3d?.[shape] !== false} onChange={(e) => setOuter3d(shape, e.target.checked)} />
+                  Outline mode: only the outer outline (none between the parts), parts in their own colors
                 </label>
                 {['Lightest (top right)', 'Middle', 'Darkest (bottom left)'].map((name, i) => (
                   <ColorField

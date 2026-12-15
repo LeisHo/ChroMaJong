@@ -157,8 +157,9 @@ export function setSolid3d(id: string, on: boolean): void {
 }
 export function setOuter3d(id: string, on: boolean): void {
   const outer3d = { ...current.outer3d };
-  if (on) outer3d[id] = true;
-  else delete outer3d[id];
+  // Outer outline only is the default; the box being off is stored as false.
+  if (on) delete outer3d[id];
+  else outer3d[id] = false;
   commit({ ...current, outer3d: Object.keys(outer3d).length ? outer3d : undefined });
 }
 export function setShade3d(i: number, hex: string | undefined): void {
