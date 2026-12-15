@@ -5,7 +5,7 @@ import { applySaves, collectSaves, isSaveKey, SYNC_KEY, type SavesBundle } from 
  * Keeps this browser's saves in step with the copy in GitHub (through /api/saves, see shared/githubSaves.ts).
  *  - First connect: a browser that has saves while GitHub has none uploads them; an empty browser downloads GitHub's.
  *  - Afterwards every save is uploaded a few seconds after it changes.
- *  - If both sides changed, the person picks which copy to keep.
+ *  - Both sides never differ for long: this browser's changes always go to GitHub; nothing asks which copy to keep.
  */
 export type SyncState =
   | { kind: 'off' }
@@ -168,9 +168,12 @@ export async function initSync(): Promise<void> {
     return set({ kind: 'ok', savedAt: null });
   }
   if (!hasLocalSaves()) return pullRemote(remote);
-  if (!meta.synced) return set({ kind: 'conflict', remote }); // both sides have saves and never met
+  // There is never a choice to make: GitHub and this browser are kept the same.
+  // First meeting of two copies: GitHub's is loaded (this browser's is kept as a backup first).
+  if (!meta.synced) return pullRemote(remote);
   if (remote.exportedAt > meta.synced) {
-    if (meta.dirty) return set({ kind: 'conflict', remote });
+    // Changed here and elsewhere: what is in this browser is saved to GitHub (GitHub keeps the older copy in its branch history).
+    if (meta.dirty) return void (await pushNow());
     return pullRemote(remote);
   }
   if (meta.dirty) return void (await pushNow());
