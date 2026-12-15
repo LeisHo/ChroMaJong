@@ -78,6 +78,26 @@ const RECALC_LIMIT = 300_000_000;
 // Presets (Leis's examples and the brief's patterns)
 // ---------------------------------------------------------------------------
 
+/** Point breakdown of one example: set points plus each bonus line. */
+function ExampleBreakdown({ groups, allDiff }: { groups: string[][]; allDiff: boolean }) {
+  const hp = scoreTileGroups(groups, allDiff);
+  return (
+    <div className="rounded-lg bg-[#0C2A1D] border border-white/10 px-2 py-1 text-[11px] text-[#BCD6C6] space-y-0.5">
+      <div>
+        {hp.scoredSets} {hp.scoredSets === 1 ? 'set' : 'sets'}: <strong className="text-emerald-300 tabular-nums">{hp.setPoints}</strong> pts
+      </div>
+      {hp.bonuses.map((b, i) => (
+        <div key={i}>
+          {b.label}: <strong className="text-emerald-300 tabular-nums">{b.points >= 0 ? '+' : ''}{b.points}</strong>
+        </div>
+      ))}
+      <div className="border-t border-white/10 pt-0.5">
+        Total <strong className="text-emerald-300 tabular-nums">{hp.total}</strong> pts
+      </div>
+    </div>
+  );
+}
+
 function slot(patch: Partial<SlotRule> & { props?: Partial<SlotRule['props']> } = {}): SlotRule {
   const base = defaultSlot();
   return { ...base, ...patch, props: { ...base.props, ...(patch.props ?? {}) } };
@@ -477,6 +497,8 @@ function StudyCard({
   const rederive = (sp: ConstructorSpec): ConstructorSpec => (sp.sharedAll && !sp.uniform ? { ...sp, slots: deriveSharedSlots(sp) } : sp);
   const setSpec = (patch: Partial<ConstructorSpec>) => onChange({ ...study, spec: rederive({ ...spec, ...patch }) });
 
+  const [showPts, setShowPts] = useState(false);
+  const [openEx, setOpenEx] = useState<number | null>(null);
   const tooManyTiles = specTileCount(spec) > dealSize;
   const start = (force = false) => {
     if (tooManyTiles) {
@@ -1045,6 +1067,15 @@ function StudyCard({
                       </div>
                     ))}
                   </div>
+                  <button type="button" onClick={() => setShowPts((v) => !v)} className="text-[10px] underline text-[#8DB8A2] hover:text-white">
+                    {showPts ? 'Hide points' : 'Show points'}
+                  </button>
+                  {showPts && (
+                    <ExampleBreakdown
+                      groups={(((exCycle % ((res.examples?.length ?? 0) + 1)) === 0 ? res.diverseExample : (res.examples as string[][][])[(exCycle % ((res.examples?.length ?? 0) + 1)) - 1])) as string[][]}
+                      allDiff={allDiff}
+                    />
+                  )}
                   {fo && (
                     <div className="text-[11px] text-[#BCD6C6]">
                       <strong className="text-[#C48A3F] font-mono">{fo.oneIn}</strong> <span className="font-mono">({fo.pct})</span>
@@ -1183,7 +1214,12 @@ function StudyCard({
                     <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Examples</div>
                     <div className="flex flex-wrap gap-2">
                       {res.examples.slice(0, 6).map((ex, i) => (
-                        <div key={i} className="flex gap-1 p-1 rounded-lg bg-[#0C2A1D] border border-white/8 items-center">
+                        <div key={i} className="space-y-1">
+                        <div
+                          onClick={() => setOpenEx((v) => (v === i ? null : i))}
+                          title="Click for the point breakdown"
+                          className="flex gap-1 p-1 rounded-lg bg-[#0C2A1D] border border-white/8 items-center cursor-pointer hover:border-white/30"
+                        >
                           {ex.map((set, si) => (
                             <div key={si} className="flex gap-0.5 pr-1 border-r last:border-r-0 border-white/10">
                               {set.map((k, ti) => (
@@ -1194,6 +1230,8 @@ function StudyCard({
                           {kind === 'hand' && (
                             <span className="text-[10px] text-emerald-300 font-mono pl-1">{scoreTileGroups(ex, allDiff).total} pts</span>
                           )}
+                        </div>
+                        {openEx === i && <ExampleBreakdown groups={ex as string[][]} allDiff={allDiff} />}
                         </div>
                       ))}
                     </div>
