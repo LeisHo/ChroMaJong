@@ -67,6 +67,7 @@ const HAND_MODES: Array<{ mode: HandPropMode; label: string }> = [
   { mode: 'any', label: 'Any' },
   { mode: 'single', label: 'One value' },
   { mode: 'two', label: 'Exactly 2' },
+  { mode: 'max_two', label: '2 or fewer' },
   { mode: 'three', label: 'All 3+' },
   { mode: 'not_single', label: 'Not one' },
 ];

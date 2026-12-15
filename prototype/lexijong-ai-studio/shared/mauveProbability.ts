@@ -285,7 +285,7 @@ export interface SlotRule {
   sharedCounts?: number[];
 }
 
-export type HandPropMode = 'any' | 'single' | 'two' | 'three' | 'not_single';
+export type HandPropMode = 'any' | 'single' | 'two' | 'max_two' | 'three' | 'not_single';
 
 export interface HandRule {
   props: Record<PropName, HandPropMode>;
@@ -1171,7 +1171,7 @@ function handOk(vIn: number[], groups: GroupType[], spec: ConstructorSpec): bool
     }
     const n = vals.size;
     const ok =
-      mode === 'single' ? n === 1 : mode === 'two' ? n === 2 : mode === 'three' ? n >= 3 : mode === 'not_single' ? n !== 1 : true;
+      mode === 'single' ? n === 1 : mode === 'two' ? n === 2 : mode === 'max_two' ? n <= 2 : mode === 'three' ? n >= 3 : mode === 'not_single' ? n !== 1 : true;
     checked++;
     if (ok) passed++;
   }
