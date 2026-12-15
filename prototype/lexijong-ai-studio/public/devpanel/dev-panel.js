@@ -8113,7 +8113,6 @@
         if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') list.push('https://chromajong.vercel.app/api/save-settings');
         return list;
     })();
-    const CHROMA_SECRET_KEY = 'chromajong.syncsecret';
     // DEV_PANEL_SAVE_SECRET, hard-coded on purpose (the template's disclosed exception, owner-approved: it only stops casual
     // POSTs to /api/save-settings; the real boundary is GITHUB_TOKEN, which stays on the server).
     const CHROMA_DEFAULT_SECRET = 'PkrbMti03M6xm3FEThYXa8gGW_08BOGj';
@@ -8141,23 +8140,18 @@
     async function chromaRemoteSave(payload) {
         payload.savedAt = new Date().toISOString();
         localStorage.setItem(DEV_PANEL_LOCALSTORAGE_KEY, JSON.stringify(payload));
-        let secret = localStorage.getItem(CHROMA_SECRET_KEY) || CHROMA_DEFAULT_SECRET;
+        const secret = CHROMA_DEFAULT_SECRET;
         for (const ep of CHROMA_REMOTE_ENDPOINTS) {
             try {
                 const probe = await fetch(ep, { method: 'OPTIONS' }).catch(() => null);
                 if (probe && probe.status === 404) continue;
-                if (!secret) {
-                    secret = window.prompt('Dev panel save secret (DEV_PANEL_SAVE_SECRET) - needed once per browser to save to GitHub. Cancel to keep this save local only.') || '';
-                    if (!secret) return;
-                }
                 // GET-merge-POST, never a blind overwrite (template step 6b).
                 const current = await chromaFetchJson(ep).catch(() => ({}));
                 const merged = Object.assign({}, current, payload);
                 if (current.controls && payload.controls) merged.controls = Object.assign({}, current.controls, payload.controls);
                 const r = await fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dev-Panel-Secret': secret }, body: JSON.stringify(merged) });
-                if (r.status === 401) { localStorage.removeItem(CHROMA_SECRET_KEY); flashDevHeaderSyncStatus(false, 'Wrong save secret - saved locally only'); return; }
+                if (r.status === 401) { flashDevHeaderSyncStatus(false, 'Save secret rejected by the server - saved locally only'); return; }
                 if (!r.ok || (r.headers.get('content-type') || '').indexOf('json') < 0) continue;
-                localStorage.setItem(CHROMA_SECRET_KEY, secret);
                 flashDevHeaderSyncStatus(true, 'Saved to GitHub');
                 return;
             } catch (e) { /* next endpoint */ }

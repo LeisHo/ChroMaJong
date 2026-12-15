@@ -46,6 +46,8 @@ export const useSyncState = (): SyncState =>
     () => state
   );
 
+// The same owner-approved value as the dev panel's save secret (DEV_PANEL_SAVE_SECRET); it is the saves passcode too, so nothing is asked.
+const DEV_PANEL_SAVE_SECRET = 'PkrbMti03M6xm3FEThYXa8gGW_08BOGj';
 const REMOTE = 'https://chromajong.vercel.app/api/saves';
 const isLocalHost = typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname);
 /** Which endpoint is in use: this server's, or (on localhost with no token here) the deployed site's. */
@@ -55,7 +57,7 @@ async function rawCall(url: string, method: 'GET' | 'PUT', body?: SavesBundle): 
   try {
     const r = await fetch(url, {
       method,
-      headers: { 'Content-Type': 'application/json', 'x-saves-passcode': readMeta().passcode ?? '' },
+      headers: { 'Content-Type': 'application/json', 'x-saves-passcode': readMeta().passcode ?? DEV_PANEL_SAVE_SECRET },
       body: body ? JSON.stringify(body) : undefined,
     });
     const ct = r.headers.get('content-type') ?? '';
