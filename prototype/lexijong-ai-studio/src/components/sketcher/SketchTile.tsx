@@ -479,7 +479,26 @@ function BasicShape({ shape, slot, fillMode, color, clipId, styleB = false }: { 
  * space; thicknesses are given in tile units and divided by the unit scale. Offsets are true round offsets: the
  * symbol is stroked with round joins (outward) or masked by itself (inward), never approximated with filters.
  */
-function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, faceOverride, inkOverride, edgeMul = 1 }: { symbol: string; slot: Slot; fillMode: string; color: string; uid: string; styleB: boolean; faceOverride?: string; inkOverride?: string; edgeMul?: number }) {
+/** An outlined 3D shape with only its outer outline: the parts are painted solid inside a mask of the whole shape shrunk by the edge width. */
+function Outer3D({ sl, parts, cols, face, ink, uid, depth }: { sl: { cx: number; cy: number; r: number; rot?: number }; parts: Array<{ sym: string; shade: number }>; cols: string[]; face: string; ink: string; uid: string; depth: number }) {
+  const scale = sl.r * 0.95;
+  return (
+    <g transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot ?? 0}) scale(${scale})`}>
+      <defs>
+        <filter id={`${uid}f`} x="-0.3" y="-0.3" width="1.6" height="1.6">
+          <feMorphology operator="erode" radius={depth / scale} />
+        </filter>
+      </defs>
+      {parts.map((p, i) => <SymbolUnit key={i} symbol={p.sym} bg={face} ink={ink} solid />)}
+      <mask id={`${uid}m`} maskUnits="userSpaceOnUse" x={-4} y={-4} width={8} height={8}>
+        <g filter={`url(#${uid}f)`}>{parts.map((p, i) => <SymbolUnit key={i} symbol={p.sym} bg="#fff" ink="#fff" solid />)}</g>
+      </mask>
+      <g mask={`url(#${uid}m)`}>{parts.map((p, i) => <SymbolUnit key={i} symbol={p.sym} bg={face} ink={cols[p.shade]} solid />)}</g>
+    </g>
+  );
+}
+
+function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, faceOverride, inkOverride, edgeMul = 1, noOutward = false }: { symbol: string; slot: Slot; fillMode: string; color: string; uid: string; styleB: boolean; faceOverride?: string; inkOverride?: string; edgeMul?: number; noOutward?: boolean }) {
   const L = useContext(LookCtx);
   const scale = slot.r * 0.95;
   const u = 1 / scale;
@@ -535,7 +554,8 @@ function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, faceOverride
   } else if (styleB) {
     // B: concentric rings. Outside the symbol: round offsets by growing the silhouette; inside: bands of depth.
     const outward: Array<{ hi: number; c: string }> = [];
-    for (let k = -5; k <= -1; k++) {
+    // (the parts of a 3D shape never overlap: their rings stay inside their own part)
+    for (let k = -5; !noOutward && k <= -1; k++) {
       const rs = ringSpec(k, edgeScale, L.hatchW, L.hatchPitch);
       const hi = -rs.edge;
       outward.push({ hi, c: ink }, { hi: hi - rs.width, c: face });
@@ -631,7 +651,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
   const id3 = tile.special ?? tile.shape;
   if (THREE_D.includes(id3)) {
     // A 3D shape: three flat parts, each in its own shade of the tile color (light from the top right).
-    const fm = tile.special ? tile.specialFill ?? 'filled' : tile.fill;
+    const fm = getTileLook().solid3d?.[id3] ? 'filled' : tile.special ? tile.specialFill ?? 'filled' : tile.fill;
     const base = (tile.special ? getTileLook().colors[`sp:${tile.color}`] : undefined) ?? getTileLook().colors[tile.color] ?? COLOR_FILL[tile.color] ?? tile.color;
     const cols = shades3d(base, getTileLook());
     const face3 = faceOf(tile.color);
@@ -643,10 +663,12 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
       <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
         {tile.color === 'white' && <rect x={-24} y={-24} width={96} height={112} fill={WHITE_FACE} />}
         {sl3.map((sl, i) =>
-          fm === 'outlined' || fm === 'hatched' ? (
+          fm === 'outlined' && getTileLook().outer3d?.[id3] ? (
+            <Outer3D key={i} sl={sl} parts={parts} cols={cols} face={face3} ink={base} uid={`${hatchId}o${i}`} depth={OUTLINE_WIDTH * L.outline * 0.4} />
+          ) : fm === 'outlined' || fm === 'hatched' ? (
             <g key={i} transform={rotG(sl)}>
               {parts.map((part, p) => (
-                <SymbolStyled key={p} symbol={part.sym} slot={sl as Slot} fillMode={fm} color={tile.color} uid={`${hatchId}d${i}${p}`} styleB={styleB} faceOverride={face3} inkOverride={cols[part.shade]} edgeMul={0.4} />
+                <SymbolStyled key={p} symbol={part.sym} slot={sl as Slot} fillMode={fm} color={tile.color} uid={`${hatchId}d${i}${p}`} styleB={styleB} faceOverride={fm === 'outlined' ? cols[part.shade] : face3} inkOverride={fm === 'outlined' ? base : cols[part.shade]} edgeMul={0.4} noOutward />
               ))}
             </g>
           ) : (

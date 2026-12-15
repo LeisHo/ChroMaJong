@@ -47,6 +47,10 @@ export interface TileLook {
   shade3d?: Array<string | undefined>;
   /** Angles of the 3D shapes (x, y, z in degrees) by shape id. */
   rot3d?: Record<string, [number, number, number]>;
+  /** 3D shapes (by shape id) shown as their solid three-shade shape whatever the tile's fill. */
+  solid3d?: Record<string, boolean>;
+  /** 3D shapes (by shape id) whose outline mode draws only the outer outline, none between the parts. */
+  outer3d?: Record<string, boolean>;
   /** shape|number (special tiles: sp:shape|number) */
   shapes: Record<string, ShapeLook>;
   /** shape|number|fill (special tiles: sp:shape|number|fill) */
@@ -142,6 +146,18 @@ export function setRot3d(id: string, rot: [number, number, number] | undefined):
   else rot3d[id] = rot;
   commit({ ...current, rot3d: Object.keys(rot3d).length ? rot3d : undefined });
 }
+export function setSolid3d(id: string, on: boolean): void {
+  const solid3d = { ...current.solid3d };
+  if (on) solid3d[id] = true;
+  else delete solid3d[id];
+  commit({ ...current, solid3d: Object.keys(solid3d).length ? solid3d : undefined });
+}
+export function setOuter3d(id: string, on: boolean): void {
+  const outer3d = { ...current.outer3d };
+  if (on) outer3d[id] = true;
+  else delete outer3d[id];
+  commit({ ...current, outer3d: Object.keys(outer3d).length ? outer3d : undefined });
+}
 export function setShade3d(i: number, hex: string | undefined): void {
   const arr = [...(current.shade3d ?? [undefined, undefined, undefined])];
   arr[i] = hex;
@@ -183,6 +199,8 @@ export function resetTileLook(): void {
 }
 export const isDefaultLook = (l: TileLook): boolean =>
   Object.keys(l.rot3d ?? {}).length === 0 &&
+  Object.keys(l.solid3d ?? {}).length === 0 &&
+  Object.keys(l.outer3d ?? {}).length === 0 &&
   !(l.shade3d ?? []).some((x) => x !== undefined) &&
   Object.keys(l.colors).length === 0 &&
   Object.keys(l.borders ?? {}).length === 0 &&

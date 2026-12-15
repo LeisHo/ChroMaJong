@@ -15,6 +15,8 @@ import {
   resetTileLook,
   setBorderEntry,
   setShade3d,
+  setSolid3d,
+  setOuter3d,
   setRot3d,
   shades3d,
   setColorLook,
@@ -337,6 +339,14 @@ export function TileLookPanel() {
                     <span key={pos} className="absolute top-full -mt-1 w-2.5 h-2.5 rounded-full border-2 border-white -translate-x-1/2" style={{ left: `${pos}%`, background: shades3d(baseHex, look)[i] }} />
                   ))}
                 </div>
+                <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer">
+                  <input type="checkbox" checked={Boolean(look.solid3d?.[shape])} onChange={(e) => setSolid3d(shape, e.target.checked)} />
+                  Always show the solid shape (the fill look), whatever the tile's fill
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer">
+                  <input type="checkbox" checked={Boolean(look.outer3d?.[shape])} onChange={(e) => setOuter3d(shape, e.target.checked)} />
+                  Outline mode: only the outer outline (none between the parts)
+                </label>
                 {['Lightest (top right)', 'Middle', 'Darkest (bottom left)'].map((name, i) => (
                   <ColorField
                     key={name}
