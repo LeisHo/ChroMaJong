@@ -39,6 +39,8 @@ export interface ConstructorStudy {
   kind?: StudyKind;
   /** Sets mode: the point value you give this set type (blank = the game's own value). */
   points?: number;
+  /** Left out of the automatic points-from-probability scaling when false (default: included). */
+  autoPoints?: boolean;
   /** Sets mode: who may claim a discard to complete this set type (blank = the game's own rule). Only for 3-tile sets. */
   claim?: 'any' | 'next' | 'none';
   /** Set types of 4+ tiles: draw a tile after exposing it / may expose it on your own turn (unchecked by default). */

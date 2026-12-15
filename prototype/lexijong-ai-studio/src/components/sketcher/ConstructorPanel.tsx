@@ -716,6 +716,12 @@ function StudyCard({
           className="bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-sm font-medium px-1 py-0.5 flex-1 min-w-[160px]"
           aria-label="Study name"
         />
+        {kind === 'hand' && (
+          <label className="inline-flex items-center gap-1 text-[11px] text-[#D0E4D8]" title="Count this type when points are generated from probabilities (Auto points)">
+            <input type="checkbox" checked={study.autoPoints !== false} onChange={(e) => onChange({ ...study, autoPoints: e.target.checked ? undefined : false })} />
+            Auto points
+          </label>
+        )}
         {(
           <label className="inline-flex items-center gap-1 text-[11px] text-[#D0E4D8]" title={kind === 'set' ? 'Points (blank = game value)' : 'Points for a hand of this type (added to its score)'}>
             {kind === 'set' ? 'Points' : 'Points for this hand type'}
@@ -1376,6 +1382,34 @@ export function ConstructorPanel({
   /** Types with no saved result for their current rules, deck and points. */
   const uncalculated = shown.filter((x) => !getCachedResult(calcKey(x.spec, deck, allDiff, dealSize, config, scoring)));
   const recalcName = shown.find((x) => x.id === recalcCurrent)?.name ?? '';
+  // Auto points: the rarest checked hand type gets `autoMax` points, the most likely one 1, the rest follow the log of their odds (whole numbers).
+  const [autoMax, setAutoMax] = useState(50);
+  const [autoPending, setAutoPending] = useState(false);
+  const autoIncluded = shown.filter((x) => x.autoPoints !== false);
+  const autoUncalc = autoIncluded.filter((x) => !getCachedResult(calcKey(x.spec, deck, allDiff, dealSize, config, scoring)));
+  const applyAutoPoints = () => {
+    const pOf = (s: ConstructorStudy) => getCachedResult(calcKey(s.spec, deck, allDiff, dealSize, config, scoring))?.result.p ?? 0;
+    const rated = autoIncluded.map((s) => ({ id: s.id, p: pOf(s) })).filter((r) => r.p > 0);
+    if (rated.length === 0) return;
+    const L = (p: number) => Math.log(1 / p);
+    const lo = Math.min(...rated.map((r) => L(r.p))); // most likely
+    const hi = Math.max(...rated.map((r) => L(r.p))); // least likely
+    const pts = new Map(rated.map((r) => [r.id, hi === lo ? 1 : Math.max(1, Math.round(1 + ((autoMax - 1) * (L(r.p) - lo)) / (hi - lo)))]));
+    onChange(studies.map((s) => (pts.has(s.id) ? { ...s, points: pts.get(s.id) } : s)));
+  };
+  const runAutoPoints = () => {
+    if (autoUncalc.length > 0) {
+      resetExampleBalance();
+      setAutoPending(true);
+      setRecalc({ ids: autoUncalc.map((x) => x.id), i: 0 });
+    } else applyAutoPoints();
+  };
+  useEffect(() => {
+    if (!autoPending || recalc) return;
+    const t = setTimeout(() => { setAutoPending(false); applyAutoPoints(); }, 400);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoPending, recalc]);
   /** Most likely first, from the calculated (saved) results; types not calculated yet go last. Click again to flip. */
   const sortByProbability = () => {
     const pOf = (s: ConstructorStudy): number | null =>
@@ -1446,6 +1480,25 @@ export function ConstructorPanel({
           >
             Recalculate uncalculated{uncalculated.length > 0 ? ` (${uncalculated.length})` : ''}
           </button>
+        )}
+        {mode === 'hands' && (
+          <span className="inline-flex items-center gap-2 px-2 py-1 rounded-lg border border-white/15 text-xs">
+            <button
+              type="button"
+              disabled={autoIncluded.length === 0 || autoPending}
+              onClick={runAutoPoints}
+              title="Give every checked hand type whole-number points from its probability: the most likely gets 1, the least likely gets the value on the slider, the rest in between (log scale). Calculates types with no result first."
+              className="px-2 py-0.5 rounded bg-[#C48A3F] text-[#1C1C1C] font-bold disabled:opacity-40"
+            >
+              {autoPending ? 'Calculating…' : 'Auto points'}
+            </button>
+            <label className="inline-flex items-center gap-1.5 text-[#D0E4D8]" title="Points of the least likely checked hand type">
+              rarest =
+              <input type="range" min={2} max={200} step={1} value={autoMax} onChange={(e) => setAutoMax(Number(e.target.value))} />
+              <input type="number" min={2} value={autoMax} onChange={(e) => setAutoMax(Math.max(2, Math.round(Number(e.target.value)) || 2))} className="w-14 bg-[#12392A] border border-white/15 rounded px-1 py-0.5 font-mono" />
+              pts
+            </label>
+          </span>
         )}
         <button type="button" onClick={() => setCollapseSignal((c) => ({ n: c.n + 1, open: false }))} className="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/10">
           Collapse all
