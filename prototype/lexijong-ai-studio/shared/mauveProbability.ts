@@ -511,7 +511,9 @@ export function tileInFamily(ti: number, family: 'straight' | 'curved' | undefin
 }
 
 export function groupMatchesSlot(g: GroupType, slot: SlotRule): boolean {
-  if (g.size === 3 && g.kind && g.kind !== ('custom' as MauveSetKind) && !slot.kinds.includes(g.kind)) return false;
+  // A valid triple with no set kind (all-different while that set is switched off) still has the kind its matching properties give it.
+  const gk = g.kind ?? (g.size === 3 && PROPS.every((q) => g.rel[q] !== 'mixed') ? (g.shared >= PROPS.length ? 'pure_triple' : (`set_${g.shared}same` as MauveSetKind)) : undefined);
+  if (g.size === 3 && gk && gk !== ('custom' as MauveSetKind) && !slot.kinds.includes(gk)) return false;
   if (slot.specials === 'exclude' && g.anySpecial) return false;
   if (slot.specials === 'only' && !g.allSpecial) return false;
   if (slot.sharedCounts && slot.sharedCounts.length > 0 && !slot.sharedCounts.includes(g.shared)) return false;

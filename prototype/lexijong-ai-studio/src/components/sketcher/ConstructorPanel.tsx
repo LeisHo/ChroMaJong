@@ -774,6 +774,15 @@ function StudyCard({
             {fo.oneIn} <span className="text-[#8DB8A2]">({fo.pct})</span>
           </span>
         )}
+        <button
+          type="button"
+          disabled={run.status === 'running'}
+          onClick={() => { resetExampleBalance(); start(true); }}
+          title="Calculate this type again from scratch, ignoring the saved result"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border border-white/10 hover:bg-white/10 disabled:opacity-40"
+        >
+          <Play className="w-3.5 h-3.5" /> Recalculate
+        </button>
         {startExampleBtn}
         <button type="button" onClick={onDuplicate} title="Duplicate" className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border border-white/10 hover:bg-white/10">
           <Copy className="w-3.5 h-3.5" /> Duplicate

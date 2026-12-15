@@ -567,6 +567,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   const [dealSize, setDealSize] = useState<number>(initial.dealSize);
   const [allDiff, setAllDiff] = useState(false);
   const [showDuplicates, setShowDuplicates] = useState(initial.showDuplicates);
+  const [, setRecalcTick] = useState(0);
   const [sortOrder, setSortOrder] = useState<PropName[]>(initial.sortOrder as PropName[]);
   const [display, setDisplay] = useState<PlacedTile[]>(() => packDisplay(initial.display ?? []));
   const [rows, setRows] = useState<StudyRow[]>(initial.rows);
@@ -1672,6 +1673,9 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                           <LayoutGrid className="w-3.5 h-3.5" />
                         </button>
                       )}
+                      <button type="button" title="Recalculate this row: odds and points are worked out again" onClick={(e) => { e.stopPropagation(); clearExploreCache(); setRecalcTick((t) => t + 1); }} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border border-white/10 hover:bg-white/10">
+                        Recalculate
+                      </button>
                       <button type="button" title="Duplicate row" onClick={(e) => { e.stopPropagation(); duplicateRow(row.id); }} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border border-white/10 hover:bg-white/10">
                         <CopyIcon className="w-3.5 h-3.5" /> Duplicate row
                       </button>
