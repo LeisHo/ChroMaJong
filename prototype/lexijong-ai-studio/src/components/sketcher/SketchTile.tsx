@@ -702,11 +702,15 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
     );
   }
   if (tile.special) {
+    // Fill type "filled": the shape is colored on the tile's face (like a regular filled tile). Outline type: colored tile, white shape.
+    const filledSp = tile.specialFill === 'filled';
+    const spFace = filledSp ? faceOf(tile.color) : bg;
+    const spInk = L.shapeColor ?? (filledSp ? (tile.color === 'white' ? SHAPE_WHITE : COLOR_FILL[tile.color] ?? tile.color) : tile.color === 'white' ? INK : CREAM);
     return (
       <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
-        <rect x={-24} y={-24} width={96} height={112} fill={bg} />
+        <rect x={-24} y={-24} width={96} height={112} fill={spFace} />
         <g transform={`translate(${24 + L.dx} ${32 + L.dy}) rotate(${L.rotate}) scale(${15 * L.scale * (L.flipX ? -1 : 1)} ${15 * L.scale * (L.flipY ? -1 : 1)})`}>
-          <SymbolUnit symbol={tile.special} bg={bg} ink={L.shapeColor ?? (tile.color === 'white' ? INK : CREAM)} mode={tile.specialFill === 'filled' && LINE_TYPE.includes(tile.special) ? { kind: 'grow', s: tile.special === 'swirl' ? 0.09 : 0.3 } : undefined} />
+          <SymbolUnit symbol={tile.special} bg={spFace} ink={spInk} mode={tile.specialFill === 'filled' && LINE_TYPE.includes(tile.special) ? { kind: 'grow', s: tile.special === 'swirl' ? 0.09 : 0.3 } : undefined} />
         </g>
       </svg>
     );
@@ -818,7 +822,7 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
     }
   };
   const basic = !tile.special && BASIC_SHAPES.includes(tile.shape) && tile.count >= 1 && tile.count <= 3;
-  const classic = tile.special !== undefined && CLASSIC_SPECIAL.includes(tile.special) && (!tile.specialFill || tile.specialFill === 'filled');
+  const classic = tile.special !== undefined && CLASSIC_SPECIAL.includes(tile.special) && !tile.specialFill;
   if (!touched && CLASSIC_COLORS.includes(tile.color) && ((basic && tile.fill !== 'outlined' && tile.fill !== 'hatched') || (classic && CLASSIC_SPECIAL.includes(tile.shape)))) {
     return (
       <span className="contents" onClickCapture={pickClick}>

@@ -33,12 +33,20 @@ export async function handleSaves(method: string, passcode: string | undefined, 
   const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'chromajong-saves', 'X-GitHub-Api-Version': '2022-11-28' };
   const gh = (url: string, init?: RequestInit) => fetch(url, { ...init, headers: { ...headers, ...(init?.headers as Record<string, string> | undefined) } });
 
-  const read = async () => {
+  // The contents API only returns inline content up to 1 MB; the raw media type serves up to 100 MB. The sha comes from the plain call.
+  const read = async (withText = true) => {
     const r = await gh(`${api}/contents/${path}?ref=${encodeURIComponent(branch)}`);
     if (r.status === 404) return null;
     if (!r.ok) throw new Error(`GitHub ${r.status}`);
-    const j = (await r.json()) as { sha: string; content: string };
-    return { sha: j.sha, text: Buffer.from(j.content, 'base64').toString('utf8') };
+    const j = await r.json();
+    if (!withText) return { sha: j.sha, text: '' };
+    let text = j.content ? Buffer.from(j.content, 'base64').toString('utf8') : '';
+    if (!text) {
+      const raw = await gh(`${api}/contents/${path}?ref=${encodeURIComponent(branch)}`, { headers: { Accept: 'application/vnd.github.raw+json' } });
+      if (!raw.ok) throw new Error(`GitHub ${raw.status}`);
+      text = await raw.text();
+    }
+    return { sha: j.sha, text };
   };
 
   try {
@@ -57,7 +65,7 @@ export async function handleSaves(method: string, passcode: string | undefined, 
         const c = await gh(`${api}/git/refs`, { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: base.object.sha }) });
         if (!c.ok) throw new Error(`could not create branch (${c.status})`);
       }
-      const existing = await read();
+      const existing = await read(false);
       const put = await gh(`${api}/contents/${path}`, {
         method: 'PUT',
         body: JSON.stringify({

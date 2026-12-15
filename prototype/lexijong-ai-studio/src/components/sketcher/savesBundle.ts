@@ -7,7 +7,9 @@ export interface SavesBundle {
   keys: Record<string, string>;
 }
 export const SYNC_KEY = 'chromajong.syncmeta';
-export const isSaveKey = (k: string) => (k.startsWith('mauvejaune.') || k.startsWith('chromajong.')) && !k.includes('online_session') && !k.startsWith('chromajong.sync');
+/** Result caches of older versions are never read again; keeping them out keeps the bundle small (Vercel limits a request to 4.5 MB). */
+const OLD_CACHE = /^mauvejaune\.sketcher\.results\.v[123]$/;
+export const isSaveKey = (k: string) => (k.startsWith('mauvejaune.') || k.startsWith('chromajong.')) && !k.includes('online_session') && !k.startsWith('chromajong.sync') && !OLD_CACHE.test(k);
 
 export function collectSaves(): SavesBundle {
   const keys: Record<string, string> = {};

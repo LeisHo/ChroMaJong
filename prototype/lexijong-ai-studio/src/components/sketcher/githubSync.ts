@@ -118,7 +118,7 @@ export async function pushNow(): Promise<void> {
     writeMeta({ ...readMeta(), synced: b.exportedAt, dirty: false });
     return set({ kind: 'ok', savedAt: b.exportedAt });
   }
-  set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null, error: r.json?.error ?? 'could not save to GitHub' });
+  set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null, error: r.json?.error ?? (r.status === 413 ? 'save is too big for the server (4.5 MB)' : `could not save to GitHub (status ${r.status})`) });
 }
 
 export function pullRemote(b: SavesBundle): void {
@@ -131,7 +131,7 @@ export async function initSync(): Promise<void> {
   set({ kind: 'checking' });
   const r = await call('GET');
   if (r.status === 401) return set({ kind: 'needs-passcode' });
-  if (r.status !== 200 || !r.json?.configured) return set({ kind: 'off' });
+  if (r.status !== 200 || !r.json?.configured) return set(r.status >= 500 || r.status === 413 ? { kind: 'ok', savedAt: readMeta().synced ?? null, error: r.json?.error ?? `GitHub read failed (status ${r.status})` } : { kind: 'off' });
   const remote = r.json.bundle ?? null;
   const meta = readMeta();
   if (!remote) {
