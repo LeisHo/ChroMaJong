@@ -16,6 +16,9 @@ export interface ShapeLook {
   rotate?: number;
   /** Extra rotation added for each next shape of a numbered tile, in degrees. */
   rotateStep?: number;
+  /** Mirror every shape left to right / top to bottom. */
+  flipX?: boolean;
+  flipY?: boolean;
 }
 export interface FillLook {
   /** Multiplier of the outline (outlined tiles) or the edge line (hatched tiles). 1 = as now. */
@@ -217,13 +220,15 @@ export interface ResolvedLook {
   spacing: number;
   rotate: number;
   rotateStep: number;
+  flipX: boolean;
+  flipY: boolean;
   outline: number;
   hatchW: number;
   hatchPitch: number;
   shapeColor?: string;
   lineColor?: string;
 }
-export const DEFAULT_RESOLVED: ResolvedLook = { dx: 0, dy: 0, scale: 1, spacing: 1, rotate: 0, rotateStep: 0, outline: 1, hatchW: 1, hatchPitch: 1 };
+export const DEFAULT_RESOLVED: ResolvedLook = { dx: 0, dy: 0, scale: 1, spacing: 1, rotate: 0, rotateStep: 0, flipX: false, flipY: false, outline: 1, hatchW: 1, hatchPitch: 1 };
 export function resolveLook(look: TileLook, t: LookTile): ResolvedLook {
   const isSp = Boolean(t.special);
   const fn = fillName(t);
@@ -240,6 +245,8 @@ export function resolveLook(look: TileLook, t: LookTile): ResolvedLook {
     spacing: sOwn?.spacing ?? sReg?.spacing ?? 1,
     rotate: sOwn?.rotate ?? sReg?.rotate ?? 0,
     rotateStep: sOwn?.rotateStep ?? sReg?.rotateStep ?? 0,
+    flipX: sOwn?.flipX ?? sReg?.flipX ?? false,
+    flipY: sOwn?.flipY ?? sReg?.flipY ?? false,
     outline: fOwn?.outline ?? fReg?.outline ?? 1,
     hatchW: fOwn?.hatchW ?? fReg?.hatchW ?? 1,
     hatchPitch: fOwn?.hatchPitch ?? fReg?.hatchPitch ?? 1,

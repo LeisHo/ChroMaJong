@@ -11,11 +11,15 @@ import { DEFAULT_RESOLVED, shades3d, getTileLook, lookTouches, resolveBorder, re
 const LookCtx = createContext<ResolvedLook>(DEFAULT_RESOLVED);
 
 /** Moves, scales and spreads the shape slots of a tile by its look. */
-function adjustSlots<T extends { cx: number; cy: number; r: number }>(slots: T[], L: ResolvedLook): Array<T & { rot: number }> {
-  return slots.map((s, i) => ({ ...s, cx: 24 + (s.cx - 24) * L.spacing + L.dx, cy: 32 + (s.cy - 32) * L.spacing + L.dy, r: s.r * L.scale, rot: L.rotate + i * L.rotateStep }));
+function adjustSlots<T extends { cx: number; cy: number; r: number }>(slots: T[], L: ResolvedLook): Array<T & { rot: number; fx: number; fy: number }> {
+  return slots.map((s, i) => ({ ...s, cx: 24 + (s.cx - 24) * L.spacing + L.dx, cy: 32 + (s.cy - 32) * L.spacing + L.dy, r: s.r * L.scale, rot: L.rotate + i * L.rotateStep, fx: L.flipX ? -1 : 1, fy: L.flipY ? -1 : 1 }));
 }
 /** Turns a drawn shape around its own center. */
-const rotG = (sl: { cx: number; cy: number; rot?: number }) => (sl.rot ? `rotate(${sl.rot} ${sl.cx} ${sl.cy})` : undefined);
+const rotG = (sl: { cx: number; cy: number; rot?: number; fx?: number; fy?: number }) => {
+  const mirror = (sl.fx ?? 1) !== 1 || (sl.fy ?? 1) !== 1 ? `translate(${sl.cx} ${sl.cy}) scale(${sl.fx ?? 1} ${sl.fy ?? 1}) translate(${-sl.cx} ${-sl.cy})` : '';
+  const turn = sl.rot ? `rotate(${sl.rot} ${sl.cx} ${sl.cy})` : '';
+  return `${turn} ${mirror}`.trim() || undefined;
+};
 
 const CREAM = '#FFFDF8';
 const COLOR_FILL: Record<string, string> = { ...COLOR_HEX };
@@ -483,10 +487,10 @@ function BasicShape({ shape, slot, fillMode, color, clipId, styleB = false }: { 
  * symbol is stroked with round joins (outward) or masked by itself (inward), never approximated with filters.
  */
 /** An outlined 3D shape with only its outer outline: the parts are painted solid inside a mask of the whole shape shrunk by the edge width. */
-function Outer3D({ sl, parts, cols, face, ink, uid, depth }: { sl: { cx: number; cy: number; r: number; rot?: number }; parts: Array<{ sym: string; shade: number }>; cols: string[]; face: string; ink: string; uid: string; depth: number }) {
+function Outer3D({ sl, parts, cols, face, ink, uid, depth }: { sl: { cx: number; cy: number; r: number; rot?: number; fx?: number; fy?: number }; parts: Array<{ sym: string; shade: number }>; cols: string[]; face: string; ink: string; uid: string; depth: number }) {
   const scale = sl.r * 0.95;
   return (
-    <g transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot ?? 0}) scale(${scale})`}>
+    <g transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot ?? 0}) scale(${scale * (sl.fx ?? 1)} ${scale * (sl.fy ?? 1)})`}>
       <defs>
         <filter id={`${uid}f`} x="-0.3" y="-0.3" width="1.6" height="1.6">
           <feMorphology operator="erode" radius={depth / scale} />
@@ -675,7 +679,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
               ))}
             </g>
           ) : (
-            <g key={i} transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot}) scale(${sl.r * 0.95})`}>
+            <g key={i} transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot}) scale(${sl.r * 0.95 * ((sl as { fx?: number }).fx ?? 1)} ${sl.r * 0.95 * ((sl as { fy?: number }).fy ?? 1)})`}>
               {parts.map((part, p) => (
                 <SymbolUnit key={p} symbol={part.sym} bg={face3} ink={cols[part.shade]} solid />
               ))}
@@ -701,7 +705,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
     return (
       <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
         <rect x={-24} y={-24} width={96} height={112} fill={bg} />
-        <g transform={`translate(${24 + L.dx} ${32 + L.dy}) rotate(${L.rotate}) scale(${15 * L.scale})`}>
+        <g transform={`translate(${24 + L.dx} ${32 + L.dy}) rotate(${L.rotate}) scale(${15 * L.scale * (L.flipX ? -1 : 1)} ${15 * L.scale * (L.flipY ? -1 : 1)})`}>
           <SymbolUnit symbol={tile.special} bg={bg} ink={L.shapeColor ?? (tile.color === 'white' ? INK : CREAM)} mode={tile.specialFill === 'filled' && LINE_TYPE.includes(tile.special) ? { kind: 'grow', s: tile.special === 'swirl' ? 0.09 : 0.3 } : undefined} />
         </g>
       </svg>
@@ -746,7 +750,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
         {faceRect}
         {slots.map((sl, i) =>
           outlineB ? (
-            <g key={i} transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot}) scale(${sl.r * 0.95})`}>
+            <g key={i} transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot}) scale(${sl.r * 0.95 * ((sl as { fx?: number }).fx ?? 1)} ${sl.r * 0.95 * ((sl as { fy?: number }).fy ?? 1)})`}>
               <SymbolUnit symbol={tile.shape} bg={bg} ink={L.shapeColor ?? SHAPE_WHITE} />
             </g>
           ) : styled ? (
@@ -763,7 +767,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
               </g>
             </g>
           ) : (
-            <g key={i} transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot}) scale(${sl.r * 0.95})`}>
+            <g key={i} transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot}) scale(${sl.r * 0.95 * ((sl as { fx?: number }).fx ?? 1)} ${sl.r * 0.95 * ((sl as { fy?: number }).fy ?? 1)})`}>
               <SymbolUnit symbol={tile.shape} bg={faceOf(tile.color)} ink={ink} solid />
             </g>
           )

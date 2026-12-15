@@ -277,6 +277,16 @@ export function TileLookPanel() {
               <Slider label="Shift up / down" onPickTile={() => pickFrom('shift up / down', (p) => setShapeLook(sk, { dy: lookOf(p).dy || undefined }))} scope={sameShape} value={R.dy} def={0} min={-14} max={14} step={0.1} digits={1} onChange={(v) => setShapeLook(sk, { dy: v })} onReset={() => setShapeLook(sk, { dy: undefined })} />
               <Slider label="Size of the shape" onPickTile={() => pickFrom('size of the shape', (p) => setShapeLook(sk, { scale: lookOf(p).scale === 1 ? undefined : lookOf(p).scale }))} scope={sameShape} value={R.scale} def={1} min={0.4} max={1.8} step={0.01} onChange={(v) => setShapeLook(sk, { scale: v })} onReset={() => setShapeLook(sk, { scale: undefined })} />
               <Slider label="Rotation" onPickTile={() => pickFrom('rotation', (p) => setShapeLook(sk, { rotate: lookOf(p).rotate || undefined }))} scope={sameShape} value={R.rotate} def={0} min={-180} max={180} step={1} digits={0} onChange={(v) => setShapeLook(sk, { rotate: v })} onReset={() => setShapeLook(sk, { rotate: undefined })} />
+              <div className="flex flex-wrap items-center gap-4 text-[11px] text-[#D0E4D8]">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer" title={`Mirror left to right (${sameShape})`}>
+                  <input type="checkbox" checked={R.flipX} onChange={(e) => setShapeLook(sk, { flipX: e.target.checked || undefined })} />
+                  Mirror on x axis
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer" title={`Mirror top to bottom (${sameShape})`}>
+                  <input type="checkbox" checked={R.flipY} onChange={(e) => setShapeLook(sk, { flipY: e.target.checked || undefined })} />
+                  Mirror on y axis
+                </label>
+              </div>
               {effCount > 1 && (
                 <Slider label="Rotation offset per shape" onPickTile={() => pickFrom('rotation offset', (p) => setShapeLook(sk, { rotateStep: lookOf(p).rotateStep || undefined }))} scope={`${sameShape} (each next shape turns this much more)`} value={R.rotateStep} def={0} min={-90} max={90} step={1} digits={0} onChange={(v) => setShapeLook(sk, { rotateStep: v })} onReset={() => setShapeLook(sk, { rotateStep: undefined })} />
               )}
