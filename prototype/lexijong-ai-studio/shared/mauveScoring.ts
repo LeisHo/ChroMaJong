@@ -139,6 +139,8 @@ function propertyValue(t: ScoredTile, prop: 'color' | 'count' | 'shape'): string
 
 /** Everything the pattern bonuses depend on, so they can be computed without tile objects. */
 export interface PatternSummary {
+  /** Kinds of every set, special triples included: "all 1-/2-match sets" must be exact, so one special triple among them breaks it. */
+  allKinds?: string[];
   /** Kind of every scored standard set (special triples are left out: they only count in the special tiers and in color). */
   kinds: MauveSetKind[];
   /** How many different special (Clover/Moon/Sun) Pure Triples are among the sets (0-3). */
@@ -158,11 +160,12 @@ export function patternBonusesFromSummary(
 
   const bonuses: Array<{ label: string; points: number }> = [];
   const kinds = sum.kinds;
+  const exact = sum.allKinds ?? kinds;
 
-  if (kinds.length > 0) {
-    if (allOneMatch !== 0 && kinds.every((k) => k === 'set_1same')) bonuses.push({ label: 'All 1-match sets', points: allOneMatch });
-    if (kinds.every((k) => k === 'set_2same')) bonuses.push({ label: 'All 2-match sets', points: allTwoMatch });
-    if (kinds.every((k) => k === 'set_0same')) bonuses.push({ label: 'All all-different sets', points: S.allAllDifferent });
+  if (exact.length > 0) {
+    if (allOneMatch !== 0 && exact.every((k) => k === 'set_1same')) bonuses.push({ label: 'All 1-match sets', points: allOneMatch });
+    if (exact.every((k) => k === 'set_2same')) bonuses.push({ label: 'All 2-match sets', points: allTwoMatch });
+    if (exact.every((k) => k === 'set_0same')) bonuses.push({ label: 'All all-different sets', points: S.allAllDifferent });
   }
 
   const pureCount = kinds.filter((k) => k === 'pure_triple').length;
@@ -220,7 +223,7 @@ export function computeMauvePatternBonuses(
     shape: new Set(stdTiles.map((t) => propertyValue(t, 'shape'))).size,
   };
   const out = patternBonusesFromSummary(
-    { kinds: stdSets.map((s) => s.setKind), specialTripleKinds: specialKinds.size, distinct },
+    { kinds: stdSets.map((s) => s.setKind), allKinds: sets.map((s) => s.setKind), specialTripleKinds: specialKinds.size, distinct },
     Boolean(ruleConfig?.allDifferentCountsPoints)
   );
   const extra = MAUVE_SCORING.extraBonuses;

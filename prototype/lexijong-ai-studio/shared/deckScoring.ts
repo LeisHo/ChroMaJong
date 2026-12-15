@@ -133,6 +133,8 @@ export function kindLabel(kind: string): string {
 export interface PatternSum {
   /** Kinds of the standard sets only: special triples are left out. */
   kinds: string[];
+  /** Kinds of every set incl. special triples: the "all N-match sets" bonuses need every set to be exactly that kind. */
+  allKinds?: string[];
   specialTripleKinds: number;
   distinct: Record<string, number>;
 }
@@ -146,8 +148,9 @@ export function patternBonusesGeneric(
   const out: Array<{ label: string; points: number }> = [];
   const kinds = sum.kinds;
   const ov = allDiffOn ? S.allDiffOverrides : {};
+  const exactKinds = sum.allKinds ?? kinds;
   for (const [k, pts] of Object.entries(S.allKind)) {
-    if (kinds.length > 0 && kinds.every((x) => x === k) && (k !== 'set_0same' || allDiffOn)) {
+    if (exactKinds.length > 0 && exactKinds.every((x) => x === k) && (k !== 'set_0same' || allDiffOn)) {
       if ((ov[k] ?? pts) !== 0) out.push({ label: `All ${kindLabel(k)} sets`, points: ov[k] ?? pts });
     }
   }

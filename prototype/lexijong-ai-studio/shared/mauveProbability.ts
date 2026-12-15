@@ -341,7 +341,7 @@ export function defaultSlot(size = 3): SlotRule {
   return {
     size,
     kinds: ['pure_triple', 'set_2same', 'set_1same'],
-    specials: 'allow',
+    specials: 'exclude',
     props: { color: defaultPropRule(), count: defaultPropRule(), shape: defaultPropRule(), fill: defaultPropRule() },
     sequence: false,
     sharedCounts: [],
@@ -968,7 +968,7 @@ function scoreKinds(kinds: MauveSetKind[], idxGroups: number[][], allDiff: boole
   for (const p of PROPS) {
     distinct[p] = new Set(idxGroups.flat().filter((i) => tileHas(TYPES[i], p)).map((i) => propVal(TYPES[i], p))).size;
   }
-  const bonuses = patternBonusesGeneric({ kinds: stdKinds, specialTripleKinds: specialKinds.size, distinct }, allDiff, S, PROPS);
+  const bonuses = patternBonusesGeneric({ kinds: stdKinds, allKinds: kinds, specialTripleKinds: specialKinds.size, distinct }, allDiff, S, PROPS);
   const setPoints =
     kinds.reduce((s, k) => s + (S.setBasePoints[k] ?? 0), 0) + specialTriples * S.specialTripleBaseExtra;
   return {
