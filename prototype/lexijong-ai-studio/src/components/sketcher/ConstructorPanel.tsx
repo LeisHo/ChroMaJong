@@ -816,7 +816,7 @@ function StudyCard({
             {spec.sharedAll && !spec.uniform && (
               <div className="rounded-lg bg-[#0C2A1D] border border-white/10 p-2.5 space-y-1.5 text-[11px] text-[#D0E4D8]">
                 <div className="font-semibold text-[#DCEBE2]">One rule for every group</div>
-                <div className="text-[#8DB8A2]">Written for {slotSize(spec.shared ?? spec.slots[0])}-tile groups and adapted to each size (a set kind becomes "same in N properties" for a pair).</div>
+                <div className="text-[#8DB8A2]">Written for {slotSize(spec.shared ?? spec.slots[0])}-tile groups and adapted to each size. A pair is always 2 identical tiles.</div>
                 {Array.from(new Set(spec.slots.slice(0, m).map((x) => slotSize(x)))).map((z) => {
                   const cnt = spec.slots.slice(0, m).filter((x) => slotSize(x) === z).length;
                   const ad = adaptSlotToSize(spec.shared ?? spec.slots[0], z);
@@ -826,7 +826,10 @@ function StudyCard({
                       <span className="w-40">
                         Extra for {z}-tile groups ({cnt}x)
                       </span>
-                      {z >= 2 && (
+                      {z === 2 && (
+                        <span className="text-[#8DB8A2]">always 2 identical tiles; the set rule does not apply, but the tiles count in whole-hand conditions</span>
+                      )}
+                      {z >= 3 && (
                         <label className="inline-flex items-center gap-1 cursor-pointer">
                           <input
                             type="checkbox"

@@ -372,9 +372,16 @@ export function adaptSlotToSize(rule: SlotRule, size: number): { rule: SlotRule;
     } else if (size === 1) {
       out.sharedCounts = [];
       if (counts.length) dropped.push('"same in N properties" (a single tile has nothing to match)');
+    } else if (size === 2) {
+      out.sharedCounts = []; // a pair is always identical and skips the set rules
+      out.sequence = false;
     } else out.sharedCounts = counts;
   }
-  if (size <= 2) {
+  if (size === 2) {
+    for (const p of PROPS) if (out.props[p] && out.props[p].rel !== 'any') out.props[p] = { ...out.props[p], rel: 'any' };
+    out.sharedCounts = [];
+    out.sequence = false;
+  } else if (size <= 2) {
     for (const p of PROPS) {
       if (out.props[p] && out.props[p].rel === 'mixed') {
         out.props[p] = { ...out.props[p], rel: 'any' };
@@ -515,6 +522,19 @@ export function groupMatchesSlot(g: GroupType, slot: SlotRule): boolean {
 export function generateGroups(slot: SlotRule, deck: DeckSpec): GroupType[] {
   const size = slotSize(slot);
   if (size === 3) return setGroups().filter((g) => groupFitsDeck(g, deck) && groupMatchesSlot(g, slot));
+  // A pair is always two identical tiles. The set-level rules (how many properties match, mixed, sequence) do not apply to it;
+  // only which tiles may be used (values, specials) does. Its tiles still count in whole-hand conditions.
+  if (size === 2) {
+    const pairs: GroupType[] = [];
+    for (let i = 0; i < TYPES.length; i++) {
+      if (copiesOf(i, deck) < 2) continue;
+      if (slot.specials === 'exclude' && TYPES[i].special) continue;
+      if (slot.specials === 'only' && !TYPES[i].special) continue;
+      if (PROPS.some((p) => { const vals = propRule(slot, p).values; return vals.length > 0 && !vals.includes(propVal(TYPES[i], p)); })) continue;
+      pairs.push(makeGroup([i, i]));
+    }
+    return pairs;
+  }
   // Candidate tile types first (values / specials filters), then multisets of `size` of them.
   const cand: number[] = [];
   for (let i = 0; i < TYPES.length; i++) {

@@ -25,7 +25,7 @@ export function calcKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean,
  * independent of the study itself: deleting the hand type keeps its result, and adding the same one again
  * brings it back instantly.
  */
-const KEY = 'mauvejaune.sketcher.results.v3';
+const KEY = 'mauvejaune.sketcher.results.v4';
 const MAX_ENTRIES = 80;
 const MAX_CHARS = 3_000_000;
 
