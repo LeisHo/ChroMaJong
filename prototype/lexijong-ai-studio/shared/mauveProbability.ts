@@ -278,8 +278,6 @@ export interface SlotRule {
   props: Record<PropName, PropRule>;
   /** Numbers must run in sequence (1-2-3, 3-4-5, ...). Needs the Number property. */
   sequence?: boolean;
-  /** Every tile's shape is made only of straight lines ('straight') or only of curves ('curved'). */
-  family?: 'straight' | 'curved';
   /**
    * Allowed numbers of properties that are the same across the whole group (0-3). Empty = any.
    * For a pair: 3 = identical pair, 2 = share two properties, and so on.
@@ -304,6 +302,8 @@ export interface HandRule {
   propsMin?: number;
   /** Special Pure Triples (Clover, Moon, Sun) may replace any group and are ignored by the whole-hand conditions. */
   specialsFree?: boolean;
+  /** Every shape in the hand is made only of straight lines ('straight') or only of curves ('curved'). */
+  family?: 'straight' | 'curved';
 }
 
 export interface ConstructorSpec {
@@ -511,7 +511,6 @@ export function tileInFamily(ti: number, family: 'straight' | 'curved' | undefin
 }
 
 export function groupMatchesSlot(g: GroupType, slot: SlotRule): boolean {
-  if (slot.family && g.tiles.some((ti) => !tileInFamily(ti, slot.family))) return false;
   if (g.size === 3 && g.kind && g.kind !== ('custom' as MauveSetKind) && !slot.kinds.includes(g.kind)) return false;
   if (slot.specials === 'exclude' && g.anySpecial) return false;
   if (slot.specials === 'only' && !g.allSpecial) return false;
@@ -537,7 +536,6 @@ export function generateGroups(slot: SlotRule, deck: DeckSpec): GroupType[] {
     const pairs: GroupType[] = [];
     for (let i = 0; i < TYPES.length; i++) {
       if (copiesOf(i, deck) < 2) continue;
-      if (!tileInFamily(i, slot.family)) continue;
       if (slot.specials === 'exclude' && TYPES[i].special) continue;
       if (slot.specials === 'only' && !TYPES[i].special) continue;
       if (PROPS.some((p) => { const vals = propRule(slot, p).values; return vals.length > 0 && !vals.includes(propVal(TYPES[i], p)); })) continue;
@@ -549,7 +547,6 @@ export function generateGroups(slot: SlotRule, deck: DeckSpec): GroupType[] {
   const cand: number[] = [];
   for (let i = 0; i < TYPES.length; i++) {
     if (copiesOf(i, deck) < 1) continue;
-    if (!tileInFamily(i, slot.family)) continue;
     if (slot.sequence && TYPES[i].special) continue;
     if (slot.specials === 'exclude' && TYPES[i].special) continue;
     if (slot.specials === 'only' && !TYPES[i].special) continue;
@@ -879,6 +876,7 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolea
   if (a.pureMin < b.pureMin || a.pureMax > b.pureMax || a.specialTriplesMin < b.specialTriplesMin) return false;
   if (b.distinctSets && !a.distinctSets) return false;
   if (!!a.specialsFree !== !!b.specialsFree) return false;
+  if ((a.family ?? '') !== (b.family ?? '')) return false;
   const implies = (x: HandRule, y: HandRule) => {
     const cx = handConds(x), cy = handConds(y);
     if (cy.need <= 0) return true;
@@ -1026,6 +1024,9 @@ function handOk(vIn: number[], groups: GroupType[], spec: ConstructorSpec): bool
     v = [...vIn];
     for (const g of groups) if (isSpecialTriple(g)) for (const t of g.tiles) v[t]--;
   }
+  if (h.family) {
+    for (let i = 0; i < TYPES.length; i++) if (v[i] > 0 && !tileInFamily(i, h.family)) return false;
+  }
   let checked = 0;
   let passed = 0;
   for (const p of PROPS) {
@@ -1101,7 +1102,8 @@ export function runConstructor(
     spec.hand.pureMin <= 0 &&
     spec.hand.pureMax >= m &&
     spec.hand.specialTriplesMin <= 0 &&
-    !spec.hand.distinctSets;
+    !spec.hand.distinctSets &&
+    !spec.hand.family;
   const listFor = (depth: number) => (spec.uniform ? lists[0] : lists[depth]);
   const maxMult = Math.max(1, ...caps);
   const ways1 = TY.map((_t, i) =>

@@ -283,7 +283,6 @@ function SlotSummary({ rule, index, uniform, numSets }: { rule: SlotRule; index:
             ? `${rule.sharedCounts.join(' or ')} of 3 properties the same`
             : 'any tiles'}
         {rule.sequence ? ' · in sequence' : ''}
-        {rule.family === 'straight' ? ' · only straight lines' : rule.family === 'curved' ? ' · only curves' : ''}
         {rule.specials === 'exclude' ? ' · no specials' : rule.specials === 'only' ? ' · specials only' : ''}
         <br />
         {PROPS.map((p) => `${PROP_LABEL[p]}: ${relText(pr(rule, p))}`).join(' · ')}
@@ -380,17 +379,6 @@ export function SlotEditor({ rule, onChange, allDiff, hideSize }: { rule: SlotRu
           In sequence (1-2-3)
         </label>
       )}
-      <div className="flex flex-wrap items-center gap-3 text-[11px]">
-        <span className="w-16 text-[#8DB8A2]">Lines</span>
-        <label className="inline-flex items-center gap-1 cursor-pointer" title="Every shape in the group is made only of straight lines">
-          <input type="checkbox" checked={rule.family === 'straight'} onChange={(e) => onChange({ ...rule, family: e.target.checked ? 'straight' : undefined })} />
-          Only straight lines
-        </label>
-        <label className="inline-flex items-center gap-1 cursor-pointer" title="Every shape in the group is made only of curves (circle, clover, moon, heart, swirl, squiggle, semicircle, dog, dot, sphere, quarter / half / 3/4 circle)">
-          <input type="checkbox" checked={rule.family === 'curved'} onChange={(e) => onChange({ ...rule, family: e.target.checked ? 'curved' : undefined })} />
-          Only curves
-        </label>
-      </div>
       {PROPS.map((p) => (
         <div key={p} className="flex flex-wrap items-center gap-1">
           <span className="text-[11px] text-[#8DB8A2] w-16">{PROP_LABEL[p]}</span>
@@ -947,6 +935,16 @@ function StudyCard({
                     ))}
                   </div>
                 ))}
+                <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#DCEBE2]">
+                  <label className="inline-flex items-center gap-1 cursor-pointer" title="Every shape in the hand is made only of straight lines">
+                    <input type="checkbox" checked={spec.hand.family === 'straight'} onChange={(e) => setSpec({ hand: { ...spec.hand, family: e.target.checked ? 'straight' : undefined } })} />
+                    Only straight lines
+                  </label>
+                  <label className="inline-flex items-center gap-1 cursor-pointer" title="Every shape in the hand is made only of curves (circle, clover, moon, heart, swirl, squiggle, semicircle, dog, dot, sphere, quarter / half / 3/4 circle)">
+                    <input type="checkbox" checked={spec.hand.family === 'curved'} onChange={(e) => setSpec({ hand: { ...spec.hand, family: e.target.checked ? 'curved' : undefined } })} />
+                    Only curves
+                  </label>
+                </div>
                 <label className="flex items-center gap-1.5 text-[11px] text-[#DCEBE2]" title="Clover, Moon and Sun Pure Triples may replace any group, in any number, and are ignored by the conditions above">
                   <input type="checkbox" checked={Boolean(spec.hand.specialsFree)} onChange={(e) => setSpec({ hand: { ...spec.hand, specialsFree: e.target.checked } })} />
                   Special Pure Triples don't count
@@ -1053,7 +1051,7 @@ function StudyCard({
             {slots.map((r, i) => (
               <SlotSummary key={i} rule={r} index={i} uniform={spec.uniform} numSets={m} />
             ))}
-            {m > 1 && (PROPS.some((p) => spec.hand.props[p] !== 'any') || spec.hand.pureMin > 0 || spec.hand.pureMax < m || spec.hand.specialTriplesMin > 0 || spec.hand.distinctSets || spec.hand.specialsFree) ? (
+            {m > 1 && (PROPS.some((p) => spec.hand.props[p] !== 'any') || spec.hand.pureMin > 0 || spec.hand.pureMax < m || spec.hand.specialTriplesMin > 0 || spec.hand.distinctSets || spec.hand.specialsFree || spec.hand.family) ? (
               <div className="rounded-xl bg-[#0C2A1D] border border-white/10 p-2 text-[11px] text-[#BCD6C6] space-y-0.5">
                 <div className="text-[10px] uppercase tracking-wide text-[#C48A3F] font-semibold">Whole hand</div>
                 {PROPS.filter((p) => spec.hand.props[p] !== 'any').map((p, i) => (
@@ -1068,6 +1066,7 @@ function StudyCard({
                 )}
                 {spec.hand.specialTriplesMin > 0 && <div>Special triples: at least {spec.hand.specialTriplesMin}</div>}
                 {spec.hand.distinctSets && <div>No set repeated</div>}
+                {spec.hand.family && <div>Only {spec.hand.family === 'straight' ? 'straight lines' : 'curves'}: every shape in the hand</div>}
                 {spec.hand.specialsFree && <div>Special Pure Triples may replace any group and are ignored</div>}
               </div>
             ) : null}
