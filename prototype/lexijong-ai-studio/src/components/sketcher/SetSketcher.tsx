@@ -1101,16 +1101,20 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
             </label>
             <label className="inline-flex items-center gap-1.5">
               Deal
-              <select
+              <input
+                type="number"
+                min={1}
+                max={60}
+                step={1}
                 value={dealSize}
-                onChange={(e) => setDealSize(Number(e.target.value))}
-                className="bg-[#12392A] border border-white/15 rounded-lg px-2 py-1"
-              >
-                <option value={12}>12 tiles</option>
-                <option value={11}>11 tiles</option>
-                <option value={9}>9 tiles</option>
-                <option value={8}>8 tiles</option>
-              </select>
+                onChange={(e) => {
+                  const n = Math.round(Number(e.target.value));
+                  if (e.target.value !== '' && n >= 1 && n <= 60) setDealSize(n);
+                }}
+                aria-label="Deal size"
+                className="w-16 bg-[#12392A] border border-white/15 rounded-lg px-2 py-1 tabular-nums"
+              />
+              tiles
             </label>
             <label className="inline-flex items-center gap-1.5 cursor-pointer">
               <input type="checkbox" checked={allDiff} onChange={(e) => setAllDiff(e.target.checked)} />

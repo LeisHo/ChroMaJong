@@ -12,6 +12,10 @@ export interface ShapeLook {
   dy?: number;
   scale?: number;
   spacing?: number;
+  /** Rotation of every shape, in degrees. */
+  rotate?: number;
+  /** Extra rotation added for each next shape of a numbered tile, in degrees. */
+  rotateStep?: number;
 }
 export interface FillLook {
   /** Multiplier of the outline (outlined tiles) or the edge line (hatched tiles). 1 = as now. */
@@ -21,14 +25,40 @@ export interface FillLook {
   /** Multiplier of the distance between hatch lines. */
   hatchPitch?: number;
 }
-export interface TileLook {
-  colors: Record<string, string>;
+export interface BorderLook {
   /** Multiplier of the tile border thickness (1 = as now, 0 = none). */
+  mul?: number;
+  /** A color, or 'self' = the color of the tile itself. Blank = the usual border color. */
+  color?: string;
+}
+export interface TileLook {
+  /** Base colors by color value. A key starting with "sp:" is for special tiles of that color only. */
+  colors: Record<string, string>;
+  /** Border by fill ("filled", "outlined", "hatched"; special tiles: "sp:" + fill, or "sp:none" without a fill). */
+  borders?: Record<string, BorderLook>;
+  /** Older single border settings (before borders were kept per fill). Used where a fill has none of its own. */
   borderMul?: number;
   borderColor?: string;
+  /** shape|number (special tiles: sp:shape|number) */
   shapes: Record<string, ShapeLook>;
+  /** shape|number|fill (special tiles: sp:shape|number|fill) */
   fills: Record<string, FillLook>;
 }
+
+/** The parts of a tile the look depends on. */
+export interface LookTile {
+  shape: string;
+  count: number;
+  fill: string;
+  color?: string;
+  special?: string;
+  specialFill?: string;
+}
+/** Fill name used in keys: for a special tile its own fill, or "none". */
+export const fillName = (t: LookTile): string => (t.special ? t.specialFill ?? 'none' : t.fill);
+/** Shape and number used in keys: a special tile is its symbol, once. */
+const shapeOf = (t: LookTile): string => t.special ?? t.shape;
+const countOf = (t: LookTile): number => (t.special ? 1 : t.count);
 
 const KEY = 'mauvejaune.tilelook.v1';
 const EMPTY: TileLook = { colors: {}, shapes: {}, fills: {} };
@@ -39,7 +69,7 @@ function read(): TileLook {
     const raw = localStorage.getItem(KEY);
     if (!raw) return EMPTY;
     const p = JSON.parse(raw) as Partial<TileLook>;
-    return { colors: p.colors ?? {}, borderMul: p.borderMul, borderColor: p.borderColor, shapes: p.shapes ?? {}, fills: p.fills ?? {} };
+    return { colors: p.colors ?? {}, borders: p.borders, borderMul: p.borderMul, borderColor: p.borderColor, shapes: p.shapes ?? {}, fills: p.fills ?? {} };
   } catch {
     return EMPTY;
   }
@@ -79,20 +109,24 @@ const clean = <T extends object>(o: T): T | undefined => {
   return Object.keys(out).length ? out : undefined;
 };
 
-export const shapeKey = (shape: string, count: number) => `${shape}|${count}`;
-export const fillKey = (shape: string, count: number, fill: string) => `${shape}|${count}|${fill}`;
+const sp = (special: boolean) => (special ? 'sp:' : '');
+export const shapeKey = (shape: string, count: number, special = false) => `${sp(special)}${shape}|${count}`;
+export const fillKey = (shape: string, count: number, fill: string, special = false) => `${sp(special)}${shape}|${count}|${fill}`;
+export const borderKey = (fill: string, special = false) => `${sp(special)}${fill}`;
+export const colorKey = (color: string, special = false) => `${sp(special)}${color}`;
 
-export function setColorLook(color: string, hex: string | undefined): void {
+export function setColorLook(key: string, hex: string | undefined): void {
   const colors = { ...current.colors };
-  if (hex === undefined) delete colors[color];
-  else colors[color] = hex;
+  if (hex === undefined) delete colors[key];
+  else colors[key] = hex;
   commit({ ...current, colors });
 }
-export function setBorderLook(patch: { borderMul?: number | null; borderColor?: string | null }): void {
-  const next = { ...current };
-  if (patch.borderMul !== undefined) next.borderMul = patch.borderMul === null ? undefined : patch.borderMul;
-  if (patch.borderColor !== undefined) next.borderColor = patch.borderColor === null ? undefined : patch.borderColor;
-  commit(next);
+export function setBorderEntry(key: string, patch: BorderLook): void {
+  const merged = clean({ ...current.borders?.[key], ...patch });
+  const borders = { ...current.borders };
+  if (merged) borders[key] = merged;
+  else delete borders[key];
+  commit({ ...current, borders });
 }
 export function setShapeLook(key: string, patch: ShapeLook): void {
   const merged = clean({ ...current.shapes[key], ...patch });
@@ -112,39 +146,70 @@ export function resetTileLook(): void {
   commit(EMPTY);
 }
 export const isDefaultLook = (l: TileLook): boolean =>
-  Object.keys(l.colors).length === 0 && l.borderMul === undefined && l.borderColor === undefined && Object.keys(l.shapes).length === 0 && Object.keys(l.fills).length === 0;
+  Object.keys(l.colors).length === 0 &&
+  Object.keys(l.borders ?? {}).length === 0 &&
+  l.borderMul === undefined &&
+  l.borderColor === undefined &&
+  Object.keys(l.shapes).length === 0 &&
+  Object.keys(l.fills).length === 0;
 
-/** What applies to one tile. */
+/** What applies to one tile. A special tile uses its own settings and, where it has none, the ones of regular tiles. */
 export interface ResolvedLook {
   dx: number;
   dy: number;
   scale: number;
   spacing: number;
+  rotate: number;
+  rotateStep: number;
   outline: number;
   hatchW: number;
   hatchPitch: number;
 }
-export const DEFAULT_RESOLVED: ResolvedLook = { dx: 0, dy: 0, scale: 1, spacing: 1, outline: 1, hatchW: 1, hatchPitch: 1 };
-export function resolveLook(look: TileLook, shape: string, count: number, fill: string): ResolvedLook {
-  const s = look.shapes[shapeKey(shape, count)] ?? {};
-  const f = look.fills[fillKey(shape, count, fill)] ?? {};
+export const DEFAULT_RESOLVED: ResolvedLook = { dx: 0, dy: 0, scale: 1, spacing: 1, rotate: 0, rotateStep: 0, outline: 1, hatchW: 1, hatchPitch: 1 };
+export function resolveLook(look: TileLook, t: LookTile): ResolvedLook {
+  const isSp = Boolean(t.special);
+  const fn = fillName(t);
+  const sh = shapeOf(t);
+  const n = countOf(t);
+  const sOwn = isSp ? look.shapes[shapeKey(sh, n, true)] : undefined;
+  const sReg = look.shapes[shapeKey(sh, n)];
+  const fOwn = isSp ? look.fills[fillKey(sh, n, fn, true)] : undefined;
+  const fReg = look.fills[fillKey(sh, n, fn)];
   return {
-    dx: s.dx ?? 0,
-    dy: s.dy ?? 0,
-    scale: s.scale ?? 1,
-    spacing: s.spacing ?? 1,
-    outline: f.outline ?? 1,
-    hatchW: f.hatchW ?? 1,
-    hatchPitch: f.hatchPitch ?? 1,
+    dx: sOwn?.dx ?? sReg?.dx ?? 0,
+    dy: sOwn?.dy ?? sReg?.dy ?? 0,
+    scale: sOwn?.scale ?? sReg?.scale ?? 1,
+    spacing: sOwn?.spacing ?? sReg?.spacing ?? 1,
+    rotate: sOwn?.rotate ?? sReg?.rotate ?? 0,
+    rotateStep: sOwn?.rotateStep ?? sReg?.rotateStep ?? 0,
+    outline: fOwn?.outline ?? fReg?.outline ?? 1,
+    hatchW: fOwn?.hatchW ?? fReg?.hatchW ?? 1,
+    hatchPitch: fOwn?.hatchPitch ?? fReg?.hatchPitch ?? 1,
   };
 }
+export function resolveBorder(look: TileLook, t: LookTile): { mul: number | undefined; color: string | undefined } {
+  const fn = fillName(t);
+  const own = t.special ? look.borders?.[borderKey(fn, true)] : undefined;
+  const reg = look.borders?.[borderKey(fn)];
+  return { mul: own?.mul ?? reg?.mul ?? look.borderMul, color: own?.color ?? reg?.color ?? look.borderColor };
+}
+/** Base color chosen for this tile's color (special tiles: their own, else the regular one). */
+export function resolveColor(look: TileLook, color: string, special: boolean): string | undefined {
+  return (special ? look.colors[colorKey(color, true)] : undefined) ?? look.colors[color];
+}
 /** Does anything in the look touch this tile (so it must be drawn by the sketcher's own renderer)? */
-export function lookTouches(look: TileLook, color: string, shape: string, count: number, fill: string): boolean {
+export function lookTouches(look: TileLook, t: LookTile & { color: string }): boolean {
+  const isSp = Boolean(t.special);
+  const fn = fillName(t);
+  const sh = shapeOf(t);
+  const n = countOf(t);
+  const b = resolveBorder(look, t);
   return (
-    look.colors[color] !== undefined ||
-    look.borderMul !== undefined ||
-    look.borderColor !== undefined ||
-    look.shapes[shapeKey(shape, count)] !== undefined ||
-    look.fills[fillKey(shape, count, fill)] !== undefined
+    resolveColor(look, t.color, isSp) !== undefined ||
+    b.mul !== undefined ||
+    b.color !== undefined ||
+    look.shapes[shapeKey(sh, n)] !== undefined ||
+    look.fills[fillKey(sh, n, fn)] !== undefined ||
+    (isSp && (look.shapes[shapeKey(sh, n, true)] !== undefined || look.fills[fillKey(sh, n, fn, true)] !== undefined))
   );
 }

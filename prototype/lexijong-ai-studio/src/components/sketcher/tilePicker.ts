@@ -4,9 +4,9 @@ import type { ModelTile } from '../../../shared/deckConfig.ts';
 /** What a click on a deck tile hands over while the tile look panel is waiting for one (its eye dropper). */
 export interface PickedTile {
   tile: ModelTile;
-  /** The tile's border as drawn now. */
-  borderColor: string;
-  borderMul: number;
+  /** The tile's border settings as applied now (undefined = the usual). */
+  borderColor: string | undefined;
+  borderMul: number | undefined;
 }
 
 let handler: ((p: PickedTile) => void) | null = null;

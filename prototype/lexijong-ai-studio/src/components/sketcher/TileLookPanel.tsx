@@ -6,9 +6,14 @@ import {
   fillKey,
   getTileLook,
   resolveLook,
+  resolveBorder,
+  resolveColor,
+  borderKey,
+  colorKey,
+  fillName,
   isDefaultLook,
   resetTileLook,
-  setBorderLook,
+  setBorderEntry,
   setColorLook,
   setFillLook,
   setShapeLook,
@@ -25,7 +30,7 @@ type EyeDropperCtor = new () => { open: () => Promise<{ sRGBHex: string }> };
 const eyeDropper = (): EyeDropperCtor | undefined => (typeof window === 'undefined' ? undefined : (window as unknown as { EyeDropper?: EyeDropperCtor }).EyeDropper);
 
 /** A color picker with the browser's eye dropper (where it exists): pick any color on the screen. */
-function ColorField({ label, value, onChange, onReset, isSet, onPickTile }: { label: string; value: string; onChange: (hex: string) => void; onReset: () => void; isSet: boolean; onPickTile?: () => void }) {
+function ColorField({ label, value, onChange, onReset, isSet, onPickTile, selfColor }: { label: string; value: string; onChange: (hex: string) => void; onReset: () => void; isSet: boolean; onPickTile?: () => void; selfColor?: { on: boolean; set: (on: boolean) => void } }) {
   const ED = eyeDropper();
   const pick = async () => {
     try {
@@ -38,17 +43,21 @@ function ColorField({ label, value, onChange, onReset, isSet, onPickTile }: { la
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <span className="w-36 text-[#BCD6C6]">{label}</span>
-      <input type="color" value={value.length === 7 ? value : '#000000'} onChange={(e) => onChange(e.target.value)} aria-label={label} className="w-9 h-7 p-0 bg-transparent border border-white/20 rounded cursor-pointer" />
-      <span className="font-mono text-[11px] tabular-nums w-16">{value}</span>
-      {ED ? (
+      <label className="flex items-center gap-1 text-[11px]" title="Use the color of the tile itself">
+        <input type="checkbox" checked={selfColor?.on ?? false} onChange={(e) => selfColor?.set(e.target.checked)} className={selfColor ? '' : 'hidden'} aria-label={`Self color for ${label}`} />
+        {selfColor ? 'Self Color' : ''}
+      </label>
+      <input type="color" value={value.length === 7 ? value : '#000000'} onChange={(e) => onChange(e.target.value)} aria-label={label} disabled={selfColor?.on} className="w-9 h-7 p-0 bg-transparent border border-white/20 rounded cursor-pointer disabled:opacity-30" />
+      <span className="font-mono text-[11px] tabular-nums w-16">{selfColor?.on ? 'self' : value}</span>
+      {ED && !selfColor?.on ? (
         <button type="button" onClick={pick} title="Eye dropper: pick a color from anywhere on the screen" aria-label={`Eye dropper for ${label}`} className="p-1.5 rounded-lg border border-white/15 hover:bg-white/10">
           <Pipette className="w-3.5 h-3.5" />
         </button>
-      ) : (
+      ) : selfColor?.on ? null : (
         <span className="text-[10px] text-white/40" title="This browser has no eye dropper (Chrome and Edge do)">no eye dropper here</span>
       )}
       {onPickTile && <TilePickButton label={label} onClick={onPickTile} />}
-      {isSet && (
+      {isSet && !selfColor?.on && (
         <button type="button" onClick={onReset} className="underline text-[#8DB8A2] hover:text-white">
           default
         </button>
@@ -92,7 +101,7 @@ function Slider({ label, scope, value, def, min, max, step, onChange, onReset, o
   );
 }
 
-const hexOf = (c: string): string => getTileLook().colors[c] ?? COLOR_HEX[c] ?? c;
+const hexOf = (c: string, special: boolean): string => resolveColor(getTileLook(), c, special) ?? COLOR_HEX[c] ?? c;
 const chip = (on: boolean) => `px-2 py-1 rounded-lg border text-xs ${on ? 'border-[#C48A3F] bg-[#C48A3F]/20' : 'border-white/15 hover:border-white/30'}`;
 
 export function TileLookPanel() {
@@ -104,6 +113,7 @@ export function TileLookPanel() {
   const [fill, setFill] = useState('hatched');
   const [color, setColor] = useState('blue');
   const [count, setCount] = useState(1);
+  const [asSpecial, setAsSpecial] = useState(false);
   const isDeckColor = ALL_COLORS.includes(color);
   const picking = useTilePicking();
   const [pickLabel, setPickLabel] = useState('');
@@ -119,23 +129,28 @@ export function TileLookPanel() {
     return () => window.removeEventListener('keydown', onKey);
   }, [picking]);
   useEffect(() => () => stopTilePick(), []);
-  const lookOf = (p: PickedTile) => resolveLook(getTileLook(), p.tile.shape, p.tile.count, p.tile.fill);
+  const lookOf = (p: PickedTile) => resolveLook(getTileLook(), p.tile);
   const ED = eyeDropper();
 
-  const effCount = count;
+  const effCount = asSpecial ? 1 : count;
+  const effFill = asSpecial ? fill : fill === 'none' ? 'hatched' : fill;
   const tile: ModelTile = {
-    key: `look_${color}_${count}_${shape}_${fill}`,
-    props: { color, count: String(effCount), shape, fill },
+    key: `look_${asSpecial ? 'sp_' : ''}${color}_${effCount}_${shape}_${effFill}`,
+    props: { color, count: String(effCount), shape, fill: asSpecial ? 'outlined' : effFill },
     color,
     count: effCount,
     shape,
-    fill,
+    fill: asSpecial || effFill === 'none' ? 'outlined' : effFill,
+    ...(asSpecial ? { special: shape, specialFill: effFill === 'none' ? undefined : effFill } : {}),
     triple: true,
-    label: `${effCount} ${color} ${fill} ${SYMBOL_LABEL[shape] ?? shape}`,
+    label: `${effCount} ${color} ${effFill} ${SYMBOL_LABEL[shape] ?? shape}`,
     shortCode: '',
   };
-  const sk = shapeKey(shape, effCount);
-  const fk = fillKey(shape, effCount, fill);
+  const fn = fillName(tile);
+  const sk = shapeKey(shape, effCount, asSpecial);
+  const fk = fillKey(shape, effCount, fn, asSpecial);
+  const bk = borderKey(fn, asSpecial);
+  const ck = colorKey(color, asSpecial);
   const pickCustomColor = async () => {
     try {
       setColor((await new ED!().open()).sRGBHex);
@@ -143,13 +158,20 @@ export function TileLookPanel() {
       /* cancelled */
     }
   };
-  const S = look.shapes[sk] ?? {};
-  const F = look.fills[fk] ?? {};
+  const R = resolveLook(look, tile);
+  const B = resolveBorder(look, tile);
   const shapeName = (SYMBOL_LABEL[shape] ?? shape[0].toUpperCase() + shape.slice(1)).toLowerCase();
-  const sameShape = `every tile with ${effCount === 1 ? 'a single' : effCount} ${shapeName}${effCount === 1 ? '' : 's'}, any color or fill`;
-  const sameFill = `${effCount === 1 ? 'single' : effCount} ${shapeName}${effCount === 1 ? '' : 's'} with ${fill === 'filled' ? 'a solid fill' : fill === 'outlined' ? 'an outline' : 'hatching'}`;
-  const baseHex = look.colors[color] ?? COLOR_HEX[color] ?? '#2563EB';
-  const borderHex = look.borderColor ?? '#FFFFFF';
+  const who = asSpecial ? 'special tiles only: ' : '';
+  const sameShape = `${who}every tile with ${effCount === 1 ? 'a single' : effCount} ${shapeName}${effCount === 1 ? '' : 's'}, any color or fill`;
+  const fillWords = effFill === 'filled' ? 'a solid fill' : effFill === 'outlined' ? 'an outline' : effFill === 'none' ? 'no fill' : 'hatching';
+  const sameFill = `${who}${effCount === 1 ? 'single' : effCount} ${shapeName}${effCount === 1 ? '' : 's'} with ${fillWords}`;
+  const sameBorder = `${who}all tiles with ${fillWords}`;
+  const baseHex = resolveColor(look, color, asSpecial) ?? COLOR_HEX[color] ?? '#2563EB';
+  const baseSet = look.colors[ck] !== undefined;
+  const borderSelf = B.color === 'self';
+  const borderHex = borderSelf ? '#FFFFFF' : B.color ?? '#FFFFFF';
+  const fillOptions = asSpecial ? ['none', ...BASE_VALUES.fill] : BASE_VALUES.fill;
+  const fillLabel = (f: string) => (f === 'none' ? 'No fill' : FILL_LABEL[f]);
 
   return (
     <div className="rounded-xl bg-[#0F3324] border border-white/10 p-2.5 mb-3">
@@ -176,7 +198,13 @@ export function TileLookPanel() {
       {open && (
         <div className="mt-3 grid gap-4 lg:grid-cols-[minmax(0,320px)_1fr]">
           <div className="space-y-2.5">
-            <div className="text-[11px] text-[#8DB8A2]">Pick a tile to edit</div>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-[11px] text-[#8DB8A2]">Pick a tile to edit</span>
+              <label className="flex items-center gap-1.5 text-xs" title="Settings made for a special tile are never used by regular tiles. A special tile uses the regular settings where it has none of its own.">
+                <input type="checkbox" checked={asSpecial} onChange={(e) => setAsSpecial(e.target.checked)} aria-label="Special tile" />
+                Special tile
+              </label>
+            </div>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Shape">
               {REGULAR.map((id) => (
                 <button key={id} type="button" aria-label={id} aria-pressed={shape === id} onClick={() => setShape(id)} className={`p-0.5 rounded-lg ${shape === id ? 'ring-2 ring-[#C48A3F]' : 'hover:bg-white/10'}`}>
@@ -191,9 +219,9 @@ export function TileLookPanel() {
               ))}
             </div>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Fill">
-              {BASE_VALUES.fill.map((f) => (
-                <button key={f} type="button" aria-pressed={fill === f} onClick={() => setFill(f)} className={chip(fill === f)}>
-                  {FILL_LABEL[f]}
+              {fillOptions.map((f) => (
+                <button key={f} type="button" aria-pressed={effFill === f} onClick={() => setFill(f)} className={chip(effFill === f)}>
+                  {fillLabel(f)}
                 </button>
               ))}
             </div>
@@ -208,7 +236,7 @@ export function TileLookPanel() {
                 </button>
               )}
             </div>
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Number of shapes">
+            <div className={`flex flex-wrap gap-1.5 ${asSpecial ? 'hidden' : ''}`} role="group" aria-label="Number of shapes">
               {Array.from({ length: MAX_NUMBER }, (_x, i) => i + 1).map((n) => (
                 <button key={n} type="button" aria-pressed={count === n} onClick={() => setCount(n)} className={`${chip(count === n)} w-7 tabular-nums`}>
                   {n}
@@ -224,8 +252,8 @@ export function TileLookPanel() {
               <div className="flex flex-col gap-1 text-[10px] text-[#8DB8A2]">
                 <span>live preview</span>
                 <div className="flex gap-1">
-                  {BASE_VALUES.fill.map((f) => (
-                    <SketchTile key={f} tile={{ ...tile, fill: f, key: `${tile.key}_${f}`, props: { ...tile.props, fill: f } }} size="sm" />
+                  {fillOptions.map((f) => (
+                    <SketchTile key={f} tile={{ ...tile, ...(asSpecial ? { specialFill: f === 'none' ? undefined : f } : { fill: f, props: { ...tile.props, fill: f } }), key: `${tile.key}_${f}` }} size="sm" />
                   ))}
                 </div>
               </div>
@@ -235,20 +263,24 @@ export function TileLookPanel() {
           <div className="space-y-3">
             <div className="space-y-1.5">
               <div className="text-[11px] font-semibold text-[#D0E4D8]">Shape and placement</div>
-              <Slider label="Shift left / right" onPickTile={() => pickFrom('shift left / right', (p) => setShapeLook(sk, { dx: lookOf(p).dx || undefined }))} scope={sameShape} value={S.dx ?? 0} def={0} min={-14} max={14} step={0.1} digits={1} onChange={(v) => setShapeLook(sk, { dx: v })} onReset={() => setShapeLook(sk, { dx: undefined })} />
-              <Slider label="Shift up / down" onPickTile={() => pickFrom('shift up / down', (p) => setShapeLook(sk, { dy: lookOf(p).dy || undefined }))} scope={sameShape} value={S.dy ?? 0} def={0} min={-14} max={14} step={0.1} digits={1} onChange={(v) => setShapeLook(sk, { dy: v })} onReset={() => setShapeLook(sk, { dy: undefined })} />
-              <Slider label="Size of the shape" onPickTile={() => pickFrom('size of the shape', (p) => setShapeLook(sk, { scale: lookOf(p).scale === 1 ? undefined : lookOf(p).scale }))} scope={sameShape} value={S.scale ?? 1} def={1} min={0.4} max={1.8} step={0.01} onChange={(v) => setShapeLook(sk, { scale: v })} onReset={() => setShapeLook(sk, { scale: undefined })} />
+              <Slider label="Shift left / right" onPickTile={() => pickFrom('shift left / right', (p) => setShapeLook(sk, { dx: lookOf(p).dx || undefined }))} scope={sameShape} value={R.dx} def={0} min={-14} max={14} step={0.1} digits={1} onChange={(v) => setShapeLook(sk, { dx: v })} onReset={() => setShapeLook(sk, { dx: undefined })} />
+              <Slider label="Shift up / down" onPickTile={() => pickFrom('shift up / down', (p) => setShapeLook(sk, { dy: lookOf(p).dy || undefined }))} scope={sameShape} value={R.dy} def={0} min={-14} max={14} step={0.1} digits={1} onChange={(v) => setShapeLook(sk, { dy: v })} onReset={() => setShapeLook(sk, { dy: undefined })} />
+              <Slider label="Size of the shape" onPickTile={() => pickFrom('size of the shape', (p) => setShapeLook(sk, { scale: lookOf(p).scale === 1 ? undefined : lookOf(p).scale }))} scope={sameShape} value={R.scale} def={1} min={0.4} max={1.8} step={0.01} onChange={(v) => setShapeLook(sk, { scale: v })} onReset={() => setShapeLook(sk, { scale: undefined })} />
+              <Slider label="Rotation" onPickTile={() => pickFrom('rotation', (p) => setShapeLook(sk, { rotate: lookOf(p).rotate || undefined }))} scope={sameShape} value={R.rotate} def={0} min={-180} max={180} step={1} digits={0} onChange={(v) => setShapeLook(sk, { rotate: v })} onReset={() => setShapeLook(sk, { rotate: undefined })} />
               {effCount > 1 && (
-                <Slider label="Spacing between shapes" onPickTile={() => pickFrom('spacing between shapes', (p) => setShapeLook(sk, { spacing: lookOf(p).spacing === 1 ? undefined : lookOf(p).spacing }))} scope={sameShape} value={S.spacing ?? 1} def={1} min={0.4} max={1.8} step={0.01} onChange={(v) => setShapeLook(sk, { spacing: v })} onReset={() => setShapeLook(sk, { spacing: undefined })} />
+                <Slider label="Rotation offset per shape" onPickTile={() => pickFrom('rotation offset', (p) => setShapeLook(sk, { rotateStep: lookOf(p).rotateStep || undefined }))} scope={`${sameShape} (each next shape turns this much more)`} value={R.rotateStep} def={0} min={-90} max={90} step={1} digits={0} onChange={(v) => setShapeLook(sk, { rotateStep: v })} onReset={() => setShapeLook(sk, { rotateStep: undefined })} />
+              )}
+              {effCount > 1 && (
+                <Slider label="Spacing between shapes" onPickTile={() => pickFrom('spacing between shapes', (p) => setShapeLook(sk, { spacing: lookOf(p).spacing === 1 ? undefined : lookOf(p).spacing }))} scope={sameShape} value={R.spacing} def={1} min={0.4} max={1.8} step={0.01} onChange={(v) => setShapeLook(sk, { spacing: v })} onReset={() => setShapeLook(sk, { spacing: undefined })} />
               )}
             </div>
             <div className="space-y-1.5">
               <div className="text-[11px] font-semibold text-[#D0E4D8]">Outline and hatch</div>
               <Slider
-                label={fill === 'hatched' ? 'Edge line thickness' : 'Outline thickness'}
+                label={effFill === 'hatched' ? 'Edge line thickness' : 'Outline thickness'}
                 onPickTile={() => pickFrom('outline thickness', (p) => setFillLook(fk, { outline: lookOf(p).outline === 1 ? undefined : lookOf(p).outline }))}
-                scope={fill === 'filled' ? 'a solid fill has no outline' : sameFill}
-                value={F.outline ?? 1}
+                scope={effFill === 'filled' || effFill === 'none' ? `${effFill === 'none' ? 'no fill' : 'a solid fill'} has no outline` : sameFill}
+                value={R.outline}
                 def={1}
                 min={0}
                 max={3}
@@ -256,22 +288,38 @@ export function TileLookPanel() {
                 onChange={(v) => setFillLook(fk, { outline: v })}
                 onReset={() => setFillLook(fk, { outline: undefined })}
               />
-              {fill === 'hatched' && (
+              {effFill === 'hatched' && (
                 <>
-                  <Slider label="Hatch line thickness" onPickTile={() => pickFrom('hatch line thickness', (p) => setFillLook(fk, { hatchW: lookOf(p).hatchW === 1 ? undefined : lookOf(p).hatchW }))} scope={sameFill} value={F.hatchW ?? 1} def={1} min={0.2} max={3} step={0.05} onChange={(v) => setFillLook(fk, { hatchW: v })} onReset={() => setFillLook(fk, { hatchW: undefined })} />
-                  <Slider label="Hatch line spacing" onPickTile={() => pickFrom('hatch line spacing', (p) => setFillLook(fk, { hatchPitch: lookOf(p).hatchPitch === 1 ? undefined : lookOf(p).hatchPitch }))} scope={sameFill} value={F.hatchPitch ?? 1} def={1} min={0.4} max={3} step={0.05} onChange={(v) => setFillLook(fk, { hatchPitch: v })} onReset={() => setFillLook(fk, { hatchPitch: undefined })} />
+                  <Slider label="Hatch line thickness" onPickTile={() => pickFrom('hatch line thickness', (p) => setFillLook(fk, { hatchW: lookOf(p).hatchW === 1 ? undefined : lookOf(p).hatchW }))} scope={sameFill} value={R.hatchW} def={1} min={0.2} max={3} step={0.05} onChange={(v) => setFillLook(fk, { hatchW: v })} onReset={() => setFillLook(fk, { hatchW: undefined })} />
+                  <Slider label="Hatch line spacing" onPickTile={() => pickFrom('hatch line spacing', (p) => setFillLook(fk, { hatchPitch: lookOf(p).hatchPitch === 1 ? undefined : lookOf(p).hatchPitch }))} scope={sameFill} value={R.hatchPitch} def={1} min={0.4} max={3} step={0.05} onChange={(v) => setFillLook(fk, { hatchPitch: v })} onReset={() => setFillLook(fk, { hatchPitch: undefined })} />
                 </>
               )}
             </div>
             <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold text-[#D0E4D8]">Colors and border (the same for every tile)</div>
+              <div className="text-[11px] font-semibold text-[#D0E4D8]">Colors and border (border is set per fill)</div>
               {isDeckColor ? (
-                <ColorField label={`Base color: ${color}`} value={baseHex} isSet={look.colors[color] !== undefined} onChange={(h) => setColorLook(color, h)} onReset={() => setColorLook(color, undefined)} onPickTile={() => pickFrom('base color', (p) => setColorLook(color, hexOf(p.tile.color)))} />
+                <ColorField
+                  label={`Base color: ${color}`}
+                  value={baseHex}
+                  isSet={baseSet}
+                  selfColor={{ on: !baseSet, set: (on) => setColorLook(ck, on ? undefined : baseHex) }}
+                  onChange={(h) => setColorLook(ck, h)}
+                  onReset={() => setColorLook(ck, undefined)}
+                  onPickTile={() => pickFrom('base color', (p) => setColorLook(ck, hexOf(p.tile.color, Boolean(p.tile.special))))}
+                />
               ) : (
                 <div className="text-[11px] text-[#8DB8A2]">This color is only for trying a tile out; its shape, size and fill settings still carry over to the deck tiles. Pick a deck color to change its base color.</div>
               )}
-              <Slider label="Border thickness" onPickTile={() => pickFrom('border thickness', (p) => setBorderLook({ borderMul: p.borderMul === 1 ? null : p.borderMul }))} scope="all tiles (0 = no border)" value={look.borderMul ?? 1} def={1} min={0} max={4} step={0.1} digits={1} onChange={(v) => setBorderLook({ borderMul: v })} onReset={() => setBorderLook({ borderMul: null })} />
-              <ColorField label="Border color" onPickTile={() => pickFrom('border color', (p) => setBorderLook({ borderColor: p.borderColor === '#FFFFFF' ? null : p.borderColor }))} value={borderHex} isSet={look.borderColor !== undefined} onChange={(h) => setBorderLook({ borderColor: h })} onReset={() => setBorderLook({ borderColor: null })} />
+              <Slider label="Border thickness" onPickTile={() => pickFrom('border thickness', (p) => setBorderEntry(bk, { mul: p.borderMul }))} scope={`${sameBorder} (0 = no border)`} value={B.mul ?? 1} def={1} min={0} max={4} step={0.1} digits={1} onChange={(v) => setBorderEntry(bk, { mul: v })} onReset={() => setBorderEntry(bk, { mul: undefined })} />
+              <ColorField
+                label="Border color"
+                onPickTile={() => pickFrom('border color', (p) => setBorderEntry(bk, { color: p.borderColor }))}
+                value={borderHex}
+                isSet={B.color !== undefined}
+                selfColor={{ on: borderSelf, set: (on) => setBorderEntry(bk, { color: on ? 'self' : '#FFFFFF' }) }}
+                onChange={(h) => setBorderEntry(bk, { color: h })}
+                onReset={() => setBorderEntry(bk, { color: undefined })}
+              />
             </div>
           </div>
         </div>

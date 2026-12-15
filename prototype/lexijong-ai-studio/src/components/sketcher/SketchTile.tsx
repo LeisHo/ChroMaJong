@@ -4,16 +4,17 @@ import type { GlyphSlot } from '../MauveTileView.tsx';
 import { COLOR_HEX, type ModelTile } from '../../../shared/deckConfig.ts';
 import { useTileStyle } from '../../utils/tileStyle.tsx';
 import { handleTilePick } from './tilePicker.ts';
-import { DEFAULT_RESOLVED, getTileLook, lookTouches, resolveLook, subscribeTileLook, useTileLook, type ResolvedLook } from './tileLook.ts';
+import { DEFAULT_RESOLVED, getTileLook, lookTouches, resolveBorder, resolveColor, resolveLook, subscribeTileLook, useTileLook, type ResolvedLook } from './tileLook.ts';
 
 /** Per-tile visual tweaks (shift, scale, spacing, outline and hatch) for the tile being drawn. */
 const LookCtx = createContext<ResolvedLook>(DEFAULT_RESOLVED);
 
 /** Moves, scales and spreads the shape slots of a tile by its look. */
-function adjustSlots<T extends { cx: number; cy: number; r: number }>(slots: T[], L: ResolvedLook): T[] {
-  if (L.dx === 0 && L.dy === 0 && L.scale === 1 && L.spacing === 1) return slots;
-  return slots.map((s) => ({ ...s, cx: 24 + (s.cx - 24) * L.spacing + L.dx, cy: 32 + (s.cy - 32) * L.spacing + L.dy, r: s.r * L.scale }));
+function adjustSlots<T extends { cx: number; cy: number; r: number }>(slots: T[], L: ResolvedLook): Array<T & { rot: number }> {
+  return slots.map((s, i) => ({ ...s, cx: 24 + (s.cx - 24) * L.spacing + L.dx, cy: 32 + (s.cy - 32) * L.spacing + L.dy, r: s.r * L.scale, rot: L.rotate + i * L.rotateStep }));
 }
+/** Turns a drawn shape around its own center. */
+const rotG = (sl: { cx: number; cy: number; rot?: number }) => (sl.rot ? `rotate(${sl.rot} ${sl.cx} ${sl.cy})` : undefined);
 
 const CREAM = '#FFFDF8';
 const COLOR_FILL: Record<string, string> = { ...COLOR_HEX };
@@ -556,10 +557,10 @@ const VIEWBOX = '-1.53 -2.04 51.06 68.08';
 
 export function SketchGlyph({ tile }: { tile: ModelTile }) {
   const look = useTileLook();
-  const L = resolveLook(look, tile.shape, tile.count, tile.fill);
+  const L = resolveLook(look, tile);
   return (
     <LookCtx.Provider value={L}>
-      <SketchGlyphInner tile={tile} touched={lookTouches(look, tile.color, tile.shape, tile.count, tile.fill)} />
+      <SketchGlyphInner tile={tile} touched={lookTouches(look, tile)} />
     </LookCtx.Provider>
   );
 }
@@ -569,14 +570,16 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
   const hatchId = useId().replace(/:/g, '');
   const styleB = useTileStyle() === 'b';
   const outlineB = styleB && !tile.special && tile.fill === 'outlined';
-  const bg = COLOR_FILL[tile.color] ?? tile.color;
+  const bg = (tile.special ? getTileLook().colors[`sp:${tile.color}`] : undefined) ?? COLOR_FILL[tile.color] ?? tile.color;
   if (tile.special && (tile.specialFill === 'outlined' || tile.specialFill === 'hatched')) {
     // A special with an outline or hatch fill: the symbol drawn on the color of the tile.
     const sl = adjustSlots([{ cx: 24, cy: 32, r: 15 / 0.95 }], L)[0] as Slot;
     return (
       <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
         <rect x={-24} y={-24} width={96} height={112} fill={bg} />
-        <SymbolStyled symbol={tile.special} slot={sl} fillMode={tile.specialFill} color={tile.color} uid={`${hatchId}sp`} styleB={styleB} faceOverride={bg} inkOverride={tile.color === 'white' ? INK : CREAM} />
+        <g transform={rotG(sl)}>
+          <SymbolStyled symbol={tile.special} slot={sl} fillMode={tile.specialFill} color={tile.color} uid={`${hatchId}sp`} styleB={styleB} faceOverride={bg} inkOverride={tile.color === 'white' ? INK : CREAM} />
+        </g>
       </svg>
     );
   }
@@ -584,7 +587,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
     return (
       <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
         <rect x={-24} y={-24} width={96} height={112} fill={bg} />
-        <g transform={`translate(${24 + L.dx} ${32 + L.dy}) scale(${15 * L.scale})`}>
+        <g transform={`translate(${24 + L.dx} ${32 + L.dy}) rotate(${L.rotate}) scale(${15 * L.scale})`}>
           <SymbolUnit symbol={tile.special} bg={bg} ink={tile.color === 'white' ? INK : CREAM} />
         </g>
       </svg>
@@ -605,11 +608,15 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
                 <polygon points={cellPolygon(basicSlots, i)} />
               </clipPath>
               <g clipPath={`url(#${hatchId}cell${i})`}>
-                <BasicShape shape={tile.shape} slot={sl} fillMode={tile.fill} color={tile.color} clipId={`${hatchId}c${i}`} styleB />
+                <g transform={rotG(sl)}>
+                  <BasicShape shape={tile.shape} slot={sl} fillMode={tile.fill} color={tile.color} clipId={`${hatchId}c${i}`} styleB />
+                </g>
               </g>
             </g>
           ) : (
-            <BasicShape key={i} shape={tile.shape} slot={sl} fillMode={tile.fill} color={tile.color} clipId={`${hatchId}c${i}`} styleB={styleB} />
+            <g key={i} transform={rotG(sl)}>
+              <BasicShape shape={tile.shape} slot={sl} fillMode={tile.fill} color={tile.color} clipId={`${hatchId}c${i}`} styleB={styleB} />
+            </g>
           )
         )}
       </svg>
@@ -625,7 +632,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
         {faceRect}
         {slots.map((sl, i) =>
           outlineB ? (
-            <g key={i} transform={`translate(${sl.cx} ${sl.cy}) scale(${sl.r * 0.95})`}>
+            <g key={i} transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot}) scale(${sl.r * 0.95})`}>
               <SymbolUnit symbol={tile.shape} bg={bg} ink={SHAPE_WHITE} />
             </g>
           ) : styled ? (
@@ -636,11 +643,13 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
                 </clipPath>
               )}
               <g clipPath={styleB && slots.length > 1 ? `url(#${hatchId}sc${i})` : undefined}>
-                <SymbolStyled symbol={tile.shape} slot={sl} fillMode={tile.fill} color={tile.color} uid={`${hatchId}y${i}`} styleB={styleB} />
+                <g transform={rotG(sl)}>
+                  <SymbolStyled symbol={tile.shape} slot={sl} fillMode={tile.fill} color={tile.color} uid={`${hatchId}y${i}`} styleB={styleB} />
+                </g>
               </g>
             </g>
           ) : (
-            <g key={i} transform={`translate(${sl.cx} ${sl.cy}) scale(${sl.r * 0.95})`}>
+            <g key={i} transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot}) scale(${sl.r * 0.95})`}>
               <SymbolUnit symbol={tile.shape} bg={faceOf(tile.color)} ink={ink} solid />
             </g>
           )
@@ -652,7 +661,9 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
     <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
       {faceRect}
       {slots.map((s, i) => (
-        <ShapeAt key={i} shape={tile.shape} slot={s} fillMode={tile.fill} color={tile.color} hatchId={hatchId} styleB={styleB} />
+        <g key={i} transform={rotG(s)}>
+          <ShapeAt shape={tile.shape} slot={s} fillMode={tile.fill} color={tile.color} hatchId={hatchId} styleB={styleB} />
+        </g>
       ))}
     </svg>
   );
@@ -676,10 +687,13 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
   const styleB = useTileStyle() === 'b';
   const look = useTileLook();
   if (!tile) return null;
-  const touched = lookTouches(look, tile.color, tile.shape, tile.count, tile.fill);
+  const touched = lookTouches(look, tile);
+  const bord = resolveBorder(look, tile);
+  const ownHex = resolveColor(look, tile.color, Boolean(tile.special)) ?? COLOR_FILL[tile.color] ?? tile.color;
+  const defaultBorderColor = tile.special && tile.color === 'white' ? '#1C1C1C' : '#FFFFFF';
   /** While the tile look panel's eye dropper waits, a click on a tile copies from it instead of doing its usual thing. */
   const pickClick = (e: React.SyntheticEvent) => {
-    if (handleTilePick({ tile, borderColor: look.borderColor ?? (tile.special && tile.color === 'white' ? '#1C1C1C' : '#FFFFFF'), borderMul: look.borderMul ?? 1 })) {
+    if (handleTilePick({ tile, borderColor: bord.color, borderMul: bord.mul })) {
       e.preventDefault();
       e.stopPropagation();
     }
@@ -716,8 +730,8 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
   // Border thickness / color chosen in the tile look panel (thickness is a multiple of today's, 0 = none).
   const baseBorder = isSpecial ? (size === 'dict' || size === 'xs' ? 3.5 : size === 'sm' ? 4.2 : 5.6) : borderB ? (size === 'dict' || size === 'xs' ? 2.6 : size === 'sm' ? 3.15 : 4.2) : size === 'dict' || size === 'xs' ? 2 : 2.5;
   const borderStyle: React.CSSProperties | undefined =
-    look.borderMul !== undefined || look.borderColor !== undefined
-      ? { ...(look.borderMul !== undefined ? { borderWidth: `${(baseBorder * look.borderMul).toFixed(2)}px` } : {}), ...(look.borderColor && !selected ? { borderColor: look.borderColor } : {}) }
+    bord.mul !== undefined || bord.color !== undefined
+      ? { ...(bord.mul !== undefined ? { borderWidth: `${(baseBorder * bord.mul).toFixed(2)}px` } : {}), ...(bord.color && !selected ? { borderColor: bord.color === 'self' ? ownHex : bord.color } : {}) }
       : undefined;
   return (
     <Tag
