@@ -824,7 +824,14 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
     // An all-curves hand type overrides every "All ... property" type too.
     const curvesMatched = matchedHand.some((r) => r.hand?.family === 'curved');
     const isAllProp = (r: CustomHandRule) => isAll(r) && /propert/i.test(r.name ?? '');
-    const ranked = [...matchedHand].filter((r) => !(anyMatched && isAll(r)) && !(curvesMatched && isAllProp(r))).sort((a, b) => b.points - a.points);
+    // "X w/o Special Tiles" and "X + Special Tiles": a hand that qualifies for the w/o one doesn't also get the + one.
+    const baseName = (r: CustomHandRule) => (r.name ?? '').replace(/\s*(\+|w\/o|with|without|plus)\s*special\s*tiles?/i, '').trim().toLowerCase();
+    const isWithout = (r: CustomHandRule) => /(w\/o|without)\s*special/i.test(r.name ?? '');
+    const isWith = (r: CustomHandRule) => /(\+|with|plus)\s*special/i.test(r.name ?? '') && !isWithout(r);
+    const withoutBases = new Set(matchedHand.filter(isWithout).map(baseName));
+    const ranked = [...matchedHand]
+      .filter((r) => !(anyMatched && isAll(r)) && !(curvesMatched && isAllProp(r)) && !(isWith(r) && withoutBases.has(baseName(r))))
+      .sort((a, b) => b.points - a.points);
     for (const r of ranked) {
       if (paid.some((o) => handRulesConflict(o, r))) continue;
       paid.push(r);
