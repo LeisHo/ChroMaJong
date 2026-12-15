@@ -32,6 +32,8 @@ export interface ConstructorStudy {
   kind?: StudyKind;
   /** Sets mode: the point value you give this set type (blank = the game's own value). */
   points?: number;
+  /** Sets mode: who may claim a discard to complete this set type (blank = the game's own rule). Only for 3-tile sets. */
+  claim?: 'any' | 'next' | 'none';
   spec: ConstructorSpec;
 }
 

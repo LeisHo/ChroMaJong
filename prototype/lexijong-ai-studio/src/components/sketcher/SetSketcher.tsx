@@ -590,6 +590,10 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
       const r = slotFromKeys([...row.tiles].sort((a, b) => a.x - b.x).map((t) => t.key));
       if (r) wantC.push({ id: `claim:${row.id}`, name: row.name || 'Set', slot: r.slot, scope: row.claim, rowId: row.id });
     }
+    for (const c of constructors) {
+      if ((c.kind ?? 'hand') !== 'set' || !c.claim || !c.spec.slots[0] || (c.spec.slots[0].size ?? 3) !== 3) continue;
+      wantC.push({ id: `claim:con:${c.id}`, name: c.name || 'Set type', slot: c.spec.slots[0], scope: c.claim, rowId: `con:${c.id}` });
+    }
     setScoring((prev) => {
       if (JSON.stringify(prev.claimRules ?? []) !== JSON.stringify(wantC)) prev = { ...prev, claimRules: wantC };
       const cur = prev.customSetRules.filter((r) => r.rowId);

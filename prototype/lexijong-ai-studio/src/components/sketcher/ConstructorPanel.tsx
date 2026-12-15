@@ -659,6 +659,22 @@ function StudyCard({
             />
           </label>
         )}
+        {kind === 'set' && slotSize(spec.slots[0]) === 3 && (
+          <label className="inline-flex items-center gap-1 text-[11px] text-[#D0E4D8]" title="Who may claim a discard to complete this set. A winning tile can always be claimed.">
+            Claim a discard
+            <select
+              value={study.claim ?? ''}
+              onChange={(e) => onChange({ ...study, claim: (e.target.value || undefined) as 'any' | 'next' | 'none' | undefined })}
+              className="bg-[#12392A] border border-white/15 rounded px-1.5 py-0.5 text-[11px]"
+              aria-label="Who can claim this set type"
+            >
+              <option value="">Game default</option>
+              <option value="any">Everyone</option>
+              <option value="next">Next player only</option>
+              <option value="none">Nobody</option>
+            </select>
+          </label>
+        )}
         {res && !stale && fo && (
           <span className="text-xs font-mono tabular-nums text-[#C48A3F]">
             {fo.oneIn} <span className="text-[#8DB8A2]">({fo.pct})</span>

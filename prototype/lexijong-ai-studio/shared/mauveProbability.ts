@@ -669,17 +669,27 @@ const balanceKeys = (ti: number): string[] => {
   if (m.special) return ['sp:' + m.special];
   return PROPS.map((p) => p + ':' + m.props[p]);
 };
+/** Identity of an example (its groups and tiles, order ignored), so the same example is not shown twice. */
+const exampleSig = (groups: TileTypeKey[][]): string => 'ex:' + groups.map((g) => [...g].sort().join('+')).sort().join('|');
 /** Add the tiles of these examples to a value tally (used to balance colors, shapes and fills across examples). */
 export function tallyExamples(tally: Record<string, number>, examples: TileTypeKey[][][]): void {
-  for (const ex of examples) for (const g of ex) for (const k of g) {
-    const ti = TYPE_INDEX[k];
-    if (ti === undefined) continue;
-    for (const key of balanceKeys(ti)) tally[key] = (tally[key] ?? 0) + 1;
+  for (const ex of examples) {
+    const sig = exampleSig(ex);
+    tally[sig] = (tally[sig] ?? 0) + 1;
+    for (const g of ex) for (const k of g) {
+      const ti = TYPE_INDEX[k];
+      if (ti === undefined) continue;
+      for (const key of balanceKeys(ti)) tally[key] = (tally[key] ?? 0) + 1;
+    }
   }
 }
 /** Pick n hands from the pool, each time taking the one whose tile values are least shown so far (the tally is updated). */
 function balancedPick(pool: GroupType[][], n: number, tally: Record<string, number>): GroupType[][] {
-  const left = pool.map((h, i) => ({ h, i, keys: h.flatMap((g) => g.tiles.flatMap(balanceKeys)) }));
+  // The same example (any order) twice in the pool counts once; one already shown on another card is a last resort.
+  const seenSig = new Set<string>();
+  const left = pool
+    .map((h, i) => ({ h, i, keys: h.flatMap((g) => g.tiles.flatMap(balanceKeys)), sig: exampleSig(h.map((g) => g.tiles.map((ti) => TYPES[ti].key))) }))
+    .filter((x) => (seenSig.has(x.sig) ? false : (seenSig.add(x.sig), true)));
   const out: GroupType[][] = [];
   while (out.length < n && left.length > 0) {
     let best = 0;
@@ -687,7 +697,7 @@ function balancedPick(pool: GroupType[][], n: number, tally: Record<string, numb
     for (let x = 0; x < left.length; x++) {
       let sc = 0;
       for (const k of left[x].keys) sc += tally[k] ?? 0;
-      sc = sc / Math.max(1, left[x].keys.length);
+      sc = sc / Math.max(1, left[x].keys.length) + 1e6 * (tally[left[x].sig] ?? 0);
       if (sc < bestScore - 1e-9) {
         bestScore = sc;
         best = x;
@@ -695,6 +705,7 @@ function balancedPick(pool: GroupType[][], n: number, tally: Record<string, numb
     }
     const c = left.splice(best, 1)[0];
     for (const k of c.keys) tally[k] = (tally[k] ?? 0) + 1;
+    tally[c.sig] = (tally[c.sig] ?? 0) + 1;
     out.push(c.h);
   }
   return out;
