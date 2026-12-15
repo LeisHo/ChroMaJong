@@ -65,7 +65,7 @@ function ShapePicker({ value, color, onChange, plus = false, exclude = [], only 
           </div>
           {only === undefined && <div className="my-2 border-t border-white/20" />}
           <div className="grid grid-cols-6 gap-1.5">
-            {only !== 'regular' && SPECIAL_SYMBOLS.filter((s) => !exclude.includes(s.id)).map((s) => (
+            {only !== 'regular' && SPECIAL_SYMBOLS.filter((s) => !exclude.includes(s.id) && !REGULAR_SHAPES.includes(s.id)).map((s) => (
               <button key={s.id} type="button" aria-label={s.label} title={s.label} onClick={() => { onChange(s.id); setOpen(false); }} className={`p-0.5 rounded-lg ${value === s.id ? 'ring-2 ring-[#C48A3F]' : 'hover:bg-white/10'}`}>
                 {icon(s.id)}
               </button>
@@ -95,23 +95,22 @@ export function AddTilesPanel({
   const [notice, setNotice] = useState<string | null>(null);
   // When on, a symbol picked in the Shape row becomes a special tile (in the colour chosen below) instead of a shape value.
   const [asSpecial, setAsSpecial] = useState(false);
+  // Fill of a new special ('' = none: it only counts toward color patterns).
+  const [specialFill, setSpecialFill] = useState('');
   const inactive = ALL_BASE_PROPS.filter((p) => !config.props.includes(p));
 
   const addSpecial = (symbol: string = shape) => {
-    if (config.specials.some((x) => x.symbol === symbol && x.color === color)) {
+    const sf = specialFill || undefined;
+    if (config.specials.some((x) => x.symbol === symbol && x.color === color && x.fill === sf)) {
       setNotice('Already in the deck');
       return;
     }
-    onRequest({ ...config, specials: [...config.specials, { symbol, color, triple: CLASSIC_SPECIALS.includes(symbol) }] }, 'add special');
+    onRequest({ ...config, specials: [...config.specials, { symbol, color, triple: CLASSIC_SPECIALS.includes(symbol), ...(sf ? { fill: sf } : {}) }] }, 'add special');
     setNotice(null);
   };
   /** Add or remove a whole value of a property: the deck gains / loses every combination with it. */
   const setValues = (p: BaseProp, vals: string[], label: string) => onRequest({ ...config, values: { ...config.values, [p]: vals } }, label);
   const addValue = (p: BaseProp, v: string) => {
-    if (p === 'shape' && config.specials.some((x) => x.symbol === v)) {
-      setNotice('That symbol is already a special tile');
-      return;
-    }
     setNotice(null);
     setValues(p, [...valuesOf(config, p), v], `add ${p} ${v}`);
   };
@@ -234,12 +233,20 @@ export function AddTilesPanel({
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="w-14 text-[#8DB8A2]">Special</span>
-            <ShapePicker value={shape} color={COLOR_HEX[color] ? color : 'blue'} only="symbols" onChange={setShape} />
+            <ShapePicker value={shape} color={COLOR_HEX[color] ? color : 'blue'} onChange={setShape} />
             <div className="inline-flex gap-1" role="group" aria-label="Color">
               {ALL_COLORS.map((c) => (
                 <button key={c} type="button" onClick={() => setColor(c)} aria-label={c} aria-pressed={color === c} title={c[0].toUpperCase() + c.slice(1)} className={`w-7 h-7 rounded-full border-2 ${color === c ? 'border-[#C48A3F] scale-110' : c === 'white' ? 'border-white/40' : c === 'black' ? 'border-white/30' : 'border-transparent opacity-80'}`} style={{ background: COLOR_HEX[c] }} />
               ))}
             </div>
+            <select value={specialFill} onChange={(e) => setSpecialFill(e.target.value)} aria-label="Fill of the special" title="Fill of the special. With a fill it also counts toward fill patterns (needs Fill as a property); with none it only counts toward color." className={sel}>
+              <option value="">No fill</option>
+              {BASE_VALUES.fill.map((f) => (
+                <option key={f} value={f}>
+                  {FILL_LABEL[f]}
+                </option>
+              ))}
+            </select>
             <button type="button" onClick={() => addSpecial()} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#C82828] text-[#F5F0E1] font-bold">
               <Plus className="w-3.5 h-3.5" /> Add special
             </button>
@@ -260,7 +267,7 @@ export function AddTilesPanel({
                 ) : null;
               })}
               {config.specials.map((s, i) => {
-                const t = TYPES.find((x) => x.special === s.symbol && x.color === s.color) ?? TILE_META[''];
+                const t = TYPES.find((x) => x.special === s.symbol && x.color === s.color && x.specialFill === s.fill) ?? TILE_META[''];
                 return t ? (
                   <div key={`s${i}`} className="relative" title={`${SYMBOL_LABEL[s.symbol] ?? s.symbol}`}>
                     <SketchTile tile={t} size="sm" />

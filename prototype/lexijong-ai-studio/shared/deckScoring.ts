@@ -18,6 +18,15 @@ export interface CustomSetRule {
   rowId?: string;
 }
 
+/** Made from a set row: who may claim a discard to complete a set of this pattern. */
+export interface ClaimRule {
+  id: string;
+  name: string;
+  slot: SlotRule;
+  scope: 'any' | 'next' | 'none';
+  rowId: string;
+}
+
 /** Made from a hand row with typed points: a hand with groups matching every slot (each by a different group) scores `points` once. */
 export interface CustomHandRule {
   id: string;
@@ -53,6 +62,8 @@ export interface DeckScoring {
   jackpot: { enabled: boolean; label: string; points: number; winningTileMustBeSelfDrawn: boolean };
   customSetRules: CustomSetRule[];
   customHandRules?: CustomHandRule[];
+  /** Who may claim sets of a pattern (from set rows). */
+  claimRules?: ClaimRule[];
 }
 
 export function defaultScoring(): DeckScoring {
@@ -76,6 +87,7 @@ export function defaultScoring(): DeckScoring {
     jackpot: { enabled: S.jackpot.enabled, label: S.jackpot.label, points: S.jackpot.points, winningTileMustBeSelfDrawn: S.jackpot.winningTileMustBeSelfDrawn },
     customSetRules: [],
     customHandRules: [],
+    claimRules: [],
   };
 }
 
@@ -100,6 +112,7 @@ export function normalizeScoring(s: Partial<DeckScoring> | undefined): DeckScori
     jackpot: { ...d.jackpot, ...(s.jackpot ?? {}) },
     customSetRules: s.customSetRules ?? [],
     customHandRules: s.customHandRules ?? [],
+    claimRules: s.claimRules ?? [],
   };
 }
 

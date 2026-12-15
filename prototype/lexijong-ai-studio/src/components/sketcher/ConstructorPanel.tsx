@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Copy, Minus, Play, Plus } from 'lucide-react';
+import { ArrowUpDown, ChevronDown, Copy, Minus, Play, Plus } from 'lucide-react';
 import { TILE_META as TILE_META_BY_KEY, PROP_NAME, COLOR_HEX, type DeckConfig } from '../../../shared/deckConfig.ts';
 import type { DeckScoring } from '../../../shared/deckScoring.ts';
 import {
@@ -22,6 +22,7 @@ import {
   scoreTileGroups,
   slotSize,
   specTileCount,
+  tallyExamples,
   type ConstructorResult,
   type ConstructorSpec,
   type DeckSpec,
@@ -37,9 +38,15 @@ import { SketchTile as MauveTileView } from './SketchTile.tsx';
 
 type MauveSetKind = string;
 const pr = (rule: SlotRule, p: PropName): PropRule => rule.props[p] ?? defaultPropRule();
+import { calcKey, getCachedResult, pointsSig, putCachedResult } from './resultCache.ts';
 import { makeUid, type ConstructorStudy, type StudyKind } from './sketcherStore.ts';
 
 const PROP_LABEL = PROP_NAME;
+/** Values shown so far in calculated examples (all hand and set types), so new examples favor the least-shown ones. */
+const exampleTally: Record<string, number> = {};
+export function resetExampleBalance(): void {
+  for (const k of Object.keys(exampleTally)) delete exampleTally[k];
+}
 /** Set kinds for the active deck: Pure Triple, then sets sharing N-1 ... 0 properties. */
 function kindOptions(): Array<{ kind: MauveSetKind; label: string }> {
   const P = PROPS.length;
@@ -401,6 +408,9 @@ interface RunState {
   result?: ConstructorResult;
   error?: string;
   specJson?: string;
+  /** The result came from the saved results and its points table was made with other point values. */
+  /** Point values the points table was made with. */
+  resultSig?: string;
 }
 
 function StudyCard({
@@ -413,6 +423,9 @@ function StudyCard({
   onChange,
   onDelete,
   onDuplicate,
+  collapseSignal,
+  recalcCurrent,
+  onRecalcDone,
 }: {
   study: ConstructorStudy;
   deck: DeckSpec;
@@ -423,19 +436,34 @@ function StudyCard({
   onChange: (s: ConstructorStudy) => void;
   onDelete: () => void;
   onDuplicate: () => void;
+  /** Collapse all / expand all: every card follows the latest signal. */
+  collapseSignal: { n: number; open: boolean };
+  /** Recalculate all: the one type that should be recalculating now (null = none). */
+  recalcCurrent: string | null;
+  onRecalcDone: () => void;
 }) {
   const { spec } = study;
   const [open, setOpen] = useState(true);
+  useEffect(() => {
+    if (collapseSignal.n > 0) setOpen(collapseSignal.open);
+  }, [collapseSignal.n]); // eslint-disable-line react-hooks/exhaustive-deps
   const [slotTab, setSlotTab] = useState(0);
   const [run, setRun] = useState<RunState>({ status: 'idle', progress: 0 });
   const workerRef = useRef<Worker | null>(null);
   const jobRef = useRef(0);
-  const specJson = JSON.stringify({ spec, deck, allDiff, dealSize, config, scoring });
+  const specJson = calcKey(spec, deck, allDiff, dealSize, config, scoring);
+  const sigNow = pointsSig(scoring);
   const estimate = useMemo(() => estimateEnumeration(spec, deck), [specJson]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setSpec = (patch: Partial<ConstructorSpec>) => onChange({ ...study, spec: { ...spec, ...patch } });
 
-  const start = () => {
+  const start = (force = false) => {
+    const hit = force ? null : getCachedResult(specJson);
+    if (hit) {
+      workerRef.current?.terminate();
+      setRun({ status: 'done', progress: 1, result: hit.result, specJson, resultSig: hit.sig });
+      return;
+    }
     workerRef.current?.terminate();
     const w = new Worker(new URL('./constructorWorker.ts', import.meta.url), { type: 'module' });
     workerRef.current = w;
@@ -445,7 +473,9 @@ function StudyCard({
       if (e.data.jobId !== jobId) return;
       if (typeof e.data.progress === 'number') setRun((r) => ({ ...r, progress: e.data.progress }));
       if (e.data.result) {
-        setRun({ status: 'done', progress: 1, result: e.data.result, specJson });
+        tallyExamples(exampleTally, e.data.result.examples);
+        setRun({ status: 'done', progress: 1, result: e.data.result, specJson, resultSig: sigNow });
+        putCachedResult(specJson, e.data.result, sigNow);
         w.terminate();
       }
       if (e.data.error) {
@@ -453,17 +483,45 @@ function StudyCard({
         w.terminate();
       }
     };
-    w.postMessage({ jobId, spec, deck, allDiff, dealSize, config, scoring });
+    w.postMessage({ jobId, spec, deck, allDiff, dealSize, balance: { ...exampleTally }, config, scoring });
   };
 
   useEffect(() => {
+    const hit = getCachedResult(specJson);
+    if (hit) {
+      setRun({ status: 'done', progress: 1, result: hit.result, specJson, resultSig: hit.sig });
+      return;
+    }
     if (estimate <= AUTO_RUN_LIMIT) {
-      const t = setTimeout(start, 250);
+      const t = setTimeout(() => start(), 250);
       return () => clearTimeout(t);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [specJson]);
   useEffect(() => () => workerRef.current?.terminate(), []);
+
+  // Recalculate all: this card runs when it is the current one, ignoring the saved result, and reports back when done.
+  const recalcRef = useRef(false);
+  useEffect(() => {
+    if (recalcCurrent === study.id) {
+      recalcRef.current = true;
+      start(true);
+    } else if (recalcRef.current) {
+      // cancelled (or the queue moved on): stop and show the saved result again
+      recalcRef.current = false;
+      workerRef.current?.terminate();
+      const hit = getCachedResult(specJson);
+      setRun(hit ? { status: 'done', progress: 1, result: hit.result, specJson, resultSig: hit.sig } : { status: 'idle', progress: 0 });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recalcCurrent]);
+  useEffect(() => {
+    if (recalcRef.current && recalcCurrent === study.id && (run.status === 'done' || run.status === 'error') && run.specJson === specJson) {
+      recalcRef.current = false;
+      onRecalcDone();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run.status]);
 
   const stale = run.specJson !== specJson;
   const res = run.result;
@@ -551,10 +609,10 @@ function StudyCard({
             {kind === 'set' ? 'Points' : 'Points for this hand type'}
             <input
               type="number"
-              step="0.5"
+              step="1"
               value={study.points ?? ''}
               placeholder={kind !== 'set' ? '0' : String(Math.max(0, ...(spec.slots[0]?.kinds ?? []).map((k) => (scoring.setBasePoints as Record<string, number>)[k] ?? 0)))}
-              onChange={(e) => onChange({ ...study, points: e.target.value === '' ? undefined : Number(e.target.value) })}
+              onChange={(e) => onChange({ ...study, points: e.target.value === '' ? undefined : Math.round(Number(e.target.value)) })}
               className="w-16 bg-[#12392A] border border-white/15 rounded px-1.5 py-0.5 text-[11px] font-mono"
               aria-label={kind === 'set' ? 'Points for this set type' : 'Points for this hand type'}
             />
@@ -639,7 +697,23 @@ function StudyCard({
             </div>
             {kind === 'hand' && m > 1 && (
               <div className="rounded-lg bg-[#0C2A1D] border border-white/10 p-2.5 space-y-2">
-                <div className="text-[11px] font-semibold text-[#DCEBE2]">Whole hand</div>
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-[#DCEBE2]">
+                  Whole hand
+                  {PROPS.filter((p) => (spec.hand.props[p] ?? 'any') !== 'any').length > 1 && (() => {
+                    const nSet = PROPS.filter((p) => (spec.hand.props[p] ?? 'any') !== 'any').length;
+                    const cur = spec.hand.propsMin ?? (spec.hand.propsOr ? 1 : nSet);
+                    const setMin = (n: number) => setSpec({ hand: { ...spec.hand, propsOr: n === 1, propsMin: n >= nSet ? undefined : n } });
+                    return (
+                      <span className="inline-flex flex-wrap items-center gap-1 font-normal">
+                        <Chip on={cur >= nSet} onClick={() => setMin(nSet)}>All of these</Chip>
+                        <Chip on={cur === 1 && nSet > 1} onClick={() => setMin(1)}>Any one of these</Chip>
+                        {Array.from({ length: Math.max(0, nSet - 2) }, (_x, i) => i + 2).map((n) => (
+                          <Chip key={n} on={cur === n} onClick={() => setMin(n)}>Any {n} of these</Chip>
+                        ))}
+                      </span>
+                    );
+                  })()}
+                </div>
                 {PROPS.map((p) => (
                   <div key={p} className="flex flex-wrap items-center gap-1">
                     <span className="text-[11px] text-[#8DB8A2] w-16">{PROP_LABEL[p]}</span>
@@ -654,6 +728,10 @@ function StudyCard({
                     ))}
                   </div>
                 ))}
+                <label className="flex items-center gap-1.5 text-[11px] text-[#DCEBE2]" title="Clover, Moon and Sun Pure Triples may replace any group, in any number, and are ignored by the conditions above">
+                  <input type="checkbox" checked={Boolean(spec.hand.specialsFree)} onChange={(e) => setSpec({ hand: { ...spec.hand, specialsFree: e.target.checked } })} />
+                  Special Pure Triples don't count
+                </label>
                 <div className="flex flex-wrap items-center gap-2 text-[11px]">
                   {pureFixed ? (
                     <span className="basis-full text-[#B0D0BE]">
@@ -752,12 +830,12 @@ function StudyCard({
             {slots.map((r, i) => (
               <SlotSummary key={i} rule={r} index={i} uniform={spec.uniform} numSets={m} />
             ))}
-            {m > 1 && (PROPS.some((p) => spec.hand.props[p] !== 'any') || spec.hand.pureMin > 0 || spec.hand.pureMax < m || spec.hand.specialTriplesMin > 0 || spec.hand.distinctSets) ? (
+            {m > 1 && (PROPS.some((p) => spec.hand.props[p] !== 'any') || spec.hand.pureMin > 0 || spec.hand.pureMax < m || spec.hand.specialTriplesMin > 0 || spec.hand.distinctSets || spec.hand.specialsFree) ? (
               <div className="rounded-xl bg-[#0C2A1D] border border-white/10 p-2 text-[11px] text-[#BCD6C6] space-y-0.5">
                 <div className="text-[10px] uppercase tracking-wide text-[#C48A3F] font-semibold">Whole hand</div>
-                {PROPS.filter((p) => spec.hand.props[p] !== 'any').map((p) => (
+                {PROPS.filter((p) => spec.hand.props[p] !== 'any').map((p, i) => (
                   <div key={p}>
-                    {PROP_LABEL[p]}: {HAND_MODES.find((h) => h.mode === spec.hand.props[p])?.label.toLowerCase()}
+                    {i > 0 && (spec.hand.propsOr || spec.hand.propsMin !== undefined) ? 'or ' : ''}{PROP_LABEL[p]}: {HAND_MODES.find((h) => h.mode === spec.hand.props[p])?.label.toLowerCase()}
                   </div>
                 ))}
                 {(spec.hand.pureMin > 0 || spec.hand.pureMax < m) && (
@@ -767,6 +845,7 @@ function StudyCard({
                 )}
                 {spec.hand.specialTriplesMin > 0 && <div>Special triples: at least {spec.hand.specialTriplesMin}</div>}
                 {spec.hand.distinctSets && <div>No set repeated</div>}
+                {spec.hand.specialsFree && <div>Special Pure Triples may replace any group and are ignored</div>}
               </div>
             ) : null}
           </div>
@@ -788,7 +867,7 @@ function StudyCard({
                 </span>
                 <button
                   type="button"
-                  onClick={start}
+                  onClick={() => start()}
                   disabled={estimate > MAX_ENUMERATION}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#C82828] text-[#F5F0E1] font-semibold disabled:opacity-40"
                 >
@@ -820,6 +899,12 @@ function StudyCard({
                 )}
                 {kind === 'hand' && res.points && (
                   <div className="rounded-lg bg-[#0C2A1D] border border-white/10 p-2 space-y-1">
+                    {run.resultSig !== undefined && run.resultSig !== sigNow && (
+                      <div className="text-[10px] text-amber-300 flex flex-wrap items-center gap-2">
+                        points table uses earlier point values
+                        <button type="button" onClick={() => start(true)} className="underline hover:text-white">update points</button>
+                      </div>
+                    )}
                     <div className="text-[11px] text-[#DCEBE2]">
                       <span className="font-semibold">Points</span>{' '}
                       <strong className="text-emerald-300 tabular-nums">
@@ -996,6 +1081,28 @@ export function ConstructorPanel({
   const presets = PRESETS.map((p, i) => ({ ...p, i })).filter((p) => kindOfSpec(p.spec()) === kind);
   const add = (name: string, spec: ConstructorSpec) =>
     onChange([...studies, { id: makeUid('c'), name, kind: kindOfSpec(spec), spec }]);
+  const [sortDesc, setSortDesc] = useState(true);
+  const [collapseSignal, setCollapseSignal] = useState({ n: 0, open: true });
+  const [recalc, setRecalc] = useState<{ ids: string[]; i: number } | null>(null);
+  const recalcCurrent = recalc ? recalc.ids[recalc.i] ?? null : null;
+  const recalcName = shown.find((x) => x.id === recalcCurrent)?.name ?? '';
+  /** Most likely first, from the calculated (saved) results; types not calculated yet go last. Click again to flip. */
+  const sortByProbability = () => {
+    const pOf = (s: ConstructorStudy): number | null =>
+      getCachedResult(calcKey(s.spec, deck, allDiff, dealSize, config, scoring))?.result.p ?? null;
+    const mine = studies.filter((s) => (s.kind ?? kindOfSpec(s.spec)) === kind);
+    const score = new Map(mine.map((s) => [s.id, pOf(s)]));
+    const sorted = [...mine].sort((a, b) => {
+      const x = score.get(a.id), y = score.get(b.id);
+      if (x == null && y == null) return 0;
+      if (x == null) return 1;
+      if (y == null) return -1;
+      return sortDesc ? y - x : x - y;
+    });
+    let k = 0;
+    onChange(studies.map((s) => ((s.kind ?? kindOfSpec(s.spec)) === kind ? sorted[k++] : s)));
+    setSortDesc((d) => !d);
+  };
   const newBlank = () =>
     onChange([
       ...studies,
@@ -1025,6 +1132,25 @@ export function ConstructorPanel({
           <>
         <button type="button" onClick={newBlank} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs bg-[#C82828] text-[#F5F0E1] font-bold">
           <Plus className="w-3.5 h-3.5" /> New {mode === 'sets' ? 'set' : 'hand'} type
+        </button>
+        <button type="button" onClick={sortByProbability} title={sortDesc ? 'Sort by probability, most likely first (calculated types)' : 'Sort by probability, least likely first'} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/10">
+          <ArrowUpDown className="w-3.5 h-3.5" /> Sort by probability
+        </button>
+        {recalc ? (
+          <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs border border-amber-400/40 bg-amber-400/10 text-amber-200">
+            Recalculating {Math.min(recalc.i + 1, recalc.ids.length)} of {recalc.ids.length}: {recalcName}
+            <button type="button" onClick={() => setRecalc(null)} className="underline hover:text-white">Cancel</button>
+          </span>
+        ) : (
+          <button type="button" disabled={shown.length === 0} onClick={() => { resetExampleBalance(); setRecalc({ ids: shown.map((x) => x.id), i: 0 }); }} title="Recalculate every type here one after another, ignoring the saved results" className="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/10 disabled:opacity-40">
+            Recalculate all
+          </button>
+        )}
+        <button type="button" onClick={() => setCollapseSignal((c) => ({ n: c.n + 1, open: false }))} className="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/10">
+          Collapse all
+        </button>
+        <button type="button" onClick={() => setCollapseSignal((c) => ({ n: c.n + 1, open: true }))} className="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/10">
+          Expand all
         </button>
         <select
           value={presets.some((p) => p.i === presetIdx) ? presetIdx : presets[0]?.i ?? 0}
@@ -1057,6 +1183,9 @@ export function ConstructorPanel({
       {shown.map((s) => (
         <StudyCard
           key={s.id}
+          collapseSignal={collapseSignal}
+          recalcCurrent={recalcCurrent}
+          onRecalcDone={() => setRecalc((r) => (r && r.ids[r.i] === s.id ? (r.i + 1 >= r.ids.length ? null : { ...r, i: r.i + 1 }) : r))}
           study={s}
           deck={deck}
           allDiff={allDiff}

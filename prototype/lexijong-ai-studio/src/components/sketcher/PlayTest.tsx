@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { X, RotateCcw } from 'lucide-react';
 import { TILE_META, TYPES } from '../../../shared/deckConfig.ts';
-import { activeScoring, classifyTriple, copiesOf, scoreTileGroups, type DeckSpec } from '../../../shared/mauveProbability.ts';
+import { activeScoring, claimScopeFor, classifyTriple, copiesOf, scoreTileGroups, type DeckSpec } from '../../../shared/mauveProbability.ts';
 import { exploreHand, isJackpotKeys } from './handExplorer.ts';
 import { SketchTile } from './SketchTile.tsx';
 
@@ -25,7 +25,14 @@ interface WinResult {
   total: number;
   jackpot: boolean;
 }
+interface MeldOption {
+  pair: [string, string];
+  label: string;
+}
 interface Game {
+  /** Sets you claimed from discards (shown apart; your hand is no longer concealed). */
+  melds: string[][];
+  meldOptions: MeldOption[];
   wall: string[];
   hands: string[][];
   discards: Discard[];
@@ -47,13 +54,13 @@ const shuffle = <T,>(a: T[]): T[] => {
 };
 
 /** The best winning split of these tiles with its points, or null when the tiles do not win. */
-function evaluateWin(keys: string[], allDiff: boolean, selfDraw: boolean): WinResult | null {
+function evaluateWin(keys: string[], allDiff: boolean, selfDraw: boolean, concealed = true): WinResult | null {
   const S = activeScoring();
   const n = keys.length;
   if (n < 3 || n % 3 !== 0) return null;
   const extras: Array<{ label: string; points: number }> = [];
   if (S.baseWinPoints) extras.push({ label: 'Win', points: S.baseWinPoints });
-  if (S.concealed) extras.push({ label: 'Concealed', points: S.concealed });
+  if (S.concealed && concealed) extras.push({ label: 'Concealed', points: S.concealed });
   if (selfDraw && S.selfDraw) extras.push({ label: 'Self-draw', points: S.selfDraw });
   const extraTotal = extras.reduce((s, e) => s + e.points, 0);
   if (n === 12 && isJackpotKeys(keys)) {
@@ -95,6 +102,25 @@ function isSet(a: string, b: string, c: string, allDiff: boolean): boolean {
   return r;
 }
 
+/** Sets the human could claim from this discard (a pure triple by anyone, other sets by the next player only, unless a set row says otherwise). */
+function meldOptionsFor(hand: string[], key: string, from: number, allDiff: boolean): MeldOption[] {
+  const out: MeldOption[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < hand.length; i++)
+    for (let j = i + 1; j < hand.length; j++) {
+      const sig = [hand[i], hand[j]].sort().join('+');
+      if (seen.has(sig)) continue;
+      const c = classifyTriple([hand[i], hand[j], key], allDiff);
+      if (!c || (c.kind as string) === 'custom') continue;
+      const ov = claimScopeFor([hand[i], hand[j], key]);
+      const scope = ov ?? (c.kind === 'pure_triple' ? 'any' : 'next');
+      if (scope === 'none' || (scope === 'next' && from !== 3)) continue;
+      seen.add(sig);
+      out.push({ pair: [hand[i], hand[j]], label: c.label });
+    }
+  return out;
+}
+
 /** Bot choice: throw the tile whose removal leaves the most sets and almost-sets. */
 function botDiscard(hand: string[], allDiff: boolean, typeKeys: string[]): number {
   let bestI = 0;
@@ -131,18 +157,18 @@ function newGame(deck: DeckSpec, dealSize: number): Game {
   const hands = [0, 1, 2, 3].map(() => w.splice(0, per));
   const first = w.shift() ?? null;
   if (first) hands[0].push(first);
-  return { wall: w, hands, discards: [], turn: 0, phase: 'discard', drawn: first, claim: null, result: null, msg: 'Your turn: discard a tile, or declare a win.' };
+  return { melds: [], meldOptions: [], wall: w, hands, discards: [], turn: 0, phase: 'discard', drawn: first, claim: null, result: null, msg: 'Your turn: discard a tile, or declare a win.' };
 }
 
-export function PlayTest({ deck, dealSize, allDiff, deckName, onClose }: { deck: DeckSpec; dealSize: number; allDiff: boolean; deckName: string; onClose: () => void }) {
+export function PlayTest({ deck, dealSize, allDiff, deckName, why, onClose }: { deck: DeckSpec; dealSize: number; allDiff: boolean; deckName: string; why?: string; onClose: () => void }) {
   const [g, setG] = useState<Game>(() => newGame(deck, dealSize));
   const gRef = useRef(g);
   gRef.current = g;
   const typeKeys = useMemo(() => TYPES.filter((_t, i) => copiesOf(i, deck) > 0).map((t) => t.key), [deck]);
   const S = activeScoring();
 
-  const humanWin = useMemo(() => (g.phase === 'discard' && g.turn === 0 && g.hands[0].length % 3 === 0 ? evaluateWin(g.hands[0], allDiff, true) : null), [g, allDiff]);
-  const claimWin = useMemo(() => (g.phase === 'claim' && g.claim ? evaluateWin([...g.hands[0], g.claim.key], allDiff, false) : null), [g, allDiff]);
+  const humanWin = useMemo(() => (g.phase === 'discard' && g.turn === 0 && g.hands[0].length % 3 === 0 ? evaluateWin([...g.hands[0], ...g.melds.flat()], allDiff, true, g.melds.length === 0) : null), [g, allDiff]);
+  const claimWin = useMemo(() => (g.phase === 'claim' && g.claim ? evaluateWin([...g.hands[0], ...g.melds.flat(), g.claim.key], allDiff, false, g.melds.length === 0) : null), [g, allDiff]);
 
   const finish = useCallback((game: Game, winner: number, res: WinResult, from: number | null, key?: string): Game => {
     const hands = game.hands.map((h) => [...h]);
@@ -160,8 +186,9 @@ export function PlayTest({ deck, dealSize, allDiff, deckName, onClose }: { deck:
       for (let step = 1; step <= 3; step++) {
         const q = (from + step) % 4;
         if (q === 0) {
-          const w = evaluateWin([...cur.hands[0], key], allDiff, false);
-          if (w) return { ...cur, phase: 'claim', claim: { key, from }, msg: `${SEAT_NAMES[from]} discarded a tile that wins for you.` };
+          const w = evaluateWin([...cur.hands[0], ...cur.melds.flat(), key], allDiff, false, cur.melds.length === 0);
+          const opts = meldOptionsFor(cur.hands[0], key, from, allDiff);
+          if (w || opts.length > 0) return { ...cur, phase: 'claim', claim: { key, from }, meldOptions: opts, msg: w ? `${SEAT_NAMES[from]} discarded a tile that wins for you.` : `${SEAT_NAMES[from]} discarded a tile you can claim for a set.` };
         } else {
           const w = evaluateWin([...cur.hands[q], key], allDiff, false);
           if (w) {
@@ -183,7 +210,7 @@ export function PlayTest({ deck, dealSize, allDiff, deckName, onClose }: { deck:
       const tile = wall.shift() as string;
       const hands = game.hands.map((h) => [...h]);
       hands[p].push(tile);
-      const cur: Game = { ...game, wall, hands, turn: p, phase: 'discard', drawn: p === 0 ? tile : null, claim: null, msg: p === 0 ? 'Your turn: discard a tile, or declare a win.' : `${SEAT_NAMES[p]} is thinking…` };
+      const cur: Game = { ...game, wall, hands, turn: p, phase: 'discard', drawn: p === 0 ? tile : null, claim: null, meldOptions: [], msg: p === 0 ? 'Your turn: discard a tile, or declare a win.' : `${SEAT_NAMES[p]} is thinking…` };
       if (p !== 0) {
         const w = evaluateWin(hands[p], allDiff, true);
         if (w) return finish(cur, p, w, null);
@@ -220,11 +247,28 @@ export function PlayTest({ deck, dealSize, allDiff, deckName, onClose }: { deck:
   const claim = () => {
     if (g.claim && claimWin) setG(finish({ ...g, discards: g.discards.slice(0, -1) }, 0, claimWin, g.claim.from, g.claim.key));
   };
+  const claimMeld = (opt: MeldOption) => {
+    if (!g.claim) return;
+    const hand = [...g.hands[0]];
+    for (const k of opt.pair) hand.splice(hand.indexOf(k), 1);
+    setG({
+      ...g,
+      hands: g.hands.map((h, x) => (x === 0 ? hand : h)),
+      melds: [...g.melds, [opt.pair[0], opt.pair[1], g.claim.key]],
+      discards: g.discards.slice(0, -1),
+      turn: 0,
+      phase: 'discard',
+      drawn: null,
+      claim: null,
+      meldOptions: [],
+      msg: `You claimed a set (${opt.label}). Discard a tile.`,
+    });
+  };
   const pass = () => {
     if (!g.claim) return;
     // The bots may still win on that discard; otherwise play goes on.
     const { key, from } = g.claim;
-    let cur: Game = { ...g, phase: 'discard', claim: null };
+    let cur: Game = { ...g, phase: 'discard', claim: null, meldOptions: [] };
     for (let step = 1; step <= 3; step++) {
       const q = (from + step) % 4;
       if (q === 0) continue;
@@ -246,7 +290,8 @@ export function PlayTest({ deck, dealSize, allDiff, deckName, onClose }: { deck:
 
   const jackpotAvail = S.jackpot.enabled && TYPES.some((t) => t.special === 'clover') && TYPES.some((t) => t.special === 'moon') && TYPES.some((t) => t.special === 'sun');
   const notes = [
-    'Only winning claims on discards (no pongs or chows), no lock-in.',
+    why ? `Light test game: the full game table can't play this deck (${why}).` : '',
+    'You can claim sets and wins from discards (bots only win), no lock-in.',
     jackpotAvail ? '' : 'No jackpot in this deck (needs 3 properties with 3 values each, plus Clover, Moon and Sun).',
     S.customSetRules.length > 0 ? `${S.customSetRules.length} custom set rule${S.customSetRules.length === 1 ? '' : 's'} in play.` : '',
   ].filter(Boolean);
@@ -303,12 +348,19 @@ export function PlayTest({ deck, dealSize, allDiff, deckName, onClose }: { deck:
                   Win on this tile for <strong className="tabular-nums">{claimWin.total}</strong> pts
                 </>
               ) : (
-                'Completes your hand'
+                'Claim it for a set'
               )}
             </div>
-            <button type="button" onClick={claim} className="px-3 py-1.5 rounded-lg text-xs bg-emerald-500 text-black font-bold">
-              Win
-            </button>
+            {claimWin && (
+              <button type="button" onClick={claim} className="px-3 py-1.5 rounded-lg text-xs bg-emerald-500 text-black font-bold">
+                Win
+              </button>
+            )}
+            {g.meldOptions.map((o, i) => (
+              <button key={i} type="button" onClick={() => claimMeld(o)} className="px-3 py-1.5 rounded-lg text-xs bg-[#C48A3F] text-black font-bold">
+                Claim {o.label}
+              </button>
+            ))}
             <button type="button" onClick={pass} className="px-3 py-1.5 rounded-lg text-xs border border-white/20">
               Pass
             </button>
@@ -316,6 +368,17 @@ export function PlayTest({ deck, dealSize, allDiff, deckName, onClose }: { deck:
         )}
 
         <div className="rounded-xl border border-[#C48A3F]/50 bg-[#0F3324] p-3">
+          {g.melds.length > 0 && (
+            <div className="flex flex-wrap gap-3 mb-2">
+              {g.melds.map((m, mi) => (
+                <div key={mi} className="flex gap-0.5 opacity-90">
+                  {m.map((k, ti) => (
+                    <SketchTile key={ti} tile={TILE_META[k]} size="xs" />
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
           <div className="flex flex-wrap items-end gap-1.5">
             {sortedIdx.map((i) => (
               <SketchTile key={`${i}${hand[i]}`} tile={TILE_META[hand[i]]} size="sm" onClick={g.phase === 'discard' && g.turn === 0 ? () => discard(i) : undefined} />

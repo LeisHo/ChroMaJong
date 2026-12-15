@@ -8,6 +8,7 @@ import { MAUVE_SCORING } from '../../../shared/mauveScoring.ts';
 import { TYPES, valuesOf } from '../../../shared/deckConfig.ts';
 import type { BaseProp, DeckConfig, ModelTile } from '../../../shared/deckConfig.ts';
 import type { DeckScoring } from '../../../shared/deckScoring.ts';
+import { claimScopeFor, copiesOf, customRuleBonuses } from '../../../shared/mauveProbability.ts';
 import type { DeckSpec } from '../../../shared/mauveProbability.ts';
 
 /**
@@ -42,19 +43,23 @@ function slotAssignment(cfg: DeckConfig): Record<string, Slot> | null {
   return out;
 }
 
-export function whyNotPlayable(cfg: DeckConfig, deck: DeckSpec, dealSize: number): string | null {
+export function whyNotPlayable(cfg: DeckConfig, deck: DeckSpec, dealSize: number, scoring?: DeckScoring): string | null {
   if (cfg.props.length !== 3) return 'needs exactly 3 properties';
-  for (const p of cfg.props) if (valuesOf(cfg, p as BaseProp).length !== 3) return 'each property needs exactly 3 values';
+  for (const p of cfg.props) if (valuesOf(cfg, p as BaseProp).length > 3) return 'a property has more than 3 values';
   if ((cfg.extra ?? []).length > 0) return 'single extra tiles';
-  if (cfg.specials.length !== 3) return 'needs exactly 3 specials';
+  if (cfg.specials.length > 3) return 'more than 3 specials';
   if (dealSize !== 12 && dealSize !== 9) return 'deal size must be 12 or 9';
-  if (deck.perTile && Object.keys(deck.perTile).length > 0) return 'per-tile copy overrides';
+  if (scoring && scoring.customSetRules.some((r) => r.makesSet)) return 'set rows that make new kinds of sets';
+  if (!slotAssignment(cfg)) return 'unsupported properties';
+  const total = Object.values(buildMaps(cfg, deck).copies).reduce((a, b) => a + b, 0);
+  if (total < 60) return 'too few tiles for 4 players (needs 60 or more)';
   return null;
 }
 
 type Skinned = Pick<ModelTile, 'key'>;
 
-function buildSkin(cfg: DeckConfig): TileSkin {
+/** Game tile -> deck tile (null when the deck has no such tile). */
+function buildMaps(cfg: DeckConfig, deck: DeckSpec) {
   const slots = slotAssignment(cfg)!;
   const byGame = new Map<string, ModelTile>();
   for (const m of TYPES) {
@@ -65,17 +70,29 @@ function buildSkin(cfg: DeckConfig): TileSkin {
   }
   const specials = GAME_SPECIALS.map((_g, i) => {
     const d = cfg.specials[i];
-    return TYPES.find((m) => m.special === d.symbol && m.color === d.color);
+    return d ? TYPES.find((m) => m.special === d.symbol && m.color === d.color && m.specialFill === d.fill) : undefined;
   });
+  const modelOf = (tile: { special?: string; color: string; count: number; shape: string }): ModelTile | undefined => {
+    if (tile.special) return specials[GAME_SPECIALS.indexOf(tile.special)];
+    return byGame.get(`${GAME_COLORS.indexOf(tile.color)}_${tile.count - 1}_${GAME_SHAPES.indexOf(tile.shape)}`);
+  };
+  const copies: Record<string, number> = {};
+  for (const c of GAME_COLORS) for (let n = 1; n <= 3; n++) for (const sh of GAME_SHAPES) {
+    const m = modelOf({ color: c, count: n, shape: sh });
+    copies[`${c}_${n}_${sh}`] = m ? copiesOf(TYPES.indexOf(m), deck) : 0;
+  }
+  GAME_SPECIALS.forEach((g, i) => {
+    const m = specials[i];
+    const key = g === 'clover' ? 'red_1_clover' : g === 'moon' ? 'blue_1_moon' : 'yellow_1_sun';
+    copies[key] = m ? copiesOf(TYPES.indexOf(m), deck) : 0;
+  });
+  return { modelOf, copies };
+}
+
+function buildSkin(modelOf: ReturnType<typeof buildMaps>['modelOf']): TileSkin {
   const cache = new Map<string, ReturnType<TileSkin>>();
   return (tile) => {
-    let m: ModelTile | undefined;
-    if (tile.special) m = specials[GAME_SPECIALS.indexOf(tile.special)];
-    else {
-      const c = GAME_COLORS.indexOf(tile.color);
-      const s = GAME_SHAPES.indexOf(tile.shape);
-      m = byGame.get(`${c}_${tile.count - 1}_${s}`);
-    }
+    const m = modelOf(tile);
     if (!m) return null;
     const k = m.key;
     if (!cache.has(k)) cache.set(k, <SketchGlyph tile={m} />);
@@ -84,7 +101,7 @@ function buildSkin(cfg: DeckConfig): TileSkin {
 }
 
 /** Put the deck's scoring into the game's table for the duration of the test, then restore it. */
-function applyScoring(s: DeckScoring, deck: DeckSpec): () => void {
+function applyScoring(s: DeckScoring, deck: DeckSpec, maps: ReturnType<typeof buildMaps>): () => void {
   const M = MAUVE_SCORING as unknown as Record<string, unknown>;
   const keys = [
     'copiesPerTile', 'baseWinPoints', 'specialTripleBaseExtra', 'concealed', 'selfDraw', 'lockedWin',
@@ -108,8 +125,20 @@ function applyScoring(s: DeckScoring, deck: DeckSpec): () => void {
   M.pureAndSpecialTiersStack = s.pureAndSpecialTiersStack;
   M.setBasePoints = { ...(MAUVE_SCORING.setBasePoints as Record<string, number>), pure_triple: s.setBasePoints.pure_triple ?? 0, set_2same: s.setBasePoints.set_2same ?? 0, set_1same: s.setBasePoints.set_1same ?? 0, set_0same: s.setBasePoints.set_0same ?? 0 };
   M.jackpot = { ...(MAUVE_SCORING.jackpot as object), enabled: s.jackpot.enabled, points: s.jackpot.points, winningTileMustBeSelfDrawn: s.jackpot.winningTileMustBeSelfDrawn };
+  M.testDeckCopies = maps.copies;
+  M.claimOverride = (s.claimRules ?? []).length > 0
+    ? (tiles: Array<{ special?: string; color: string; count: number; shape: string }>) => claimScopeFor(tiles.map((t) => maps.modelOf(t)?.key ?? ''))
+    : null;
+  const hasCustom = s.customSetRules.length > 0 || (s.customHandRules ?? []).length > 0;
+  M.extraBonuses = hasCustom
+    ? (sets: Array<{ tiles: Array<{ special?: string; color: string; count: number; shape: string }> }>) =>
+        customRuleBonuses(sets.map((st) => st.tiles.map((t) => maps.modelOf(t)?.key ?? '')))
+    : null;
   return () => {
     for (const k of keys) M[k] = saved[k];
+    M.testDeckCopies = null;
+    M.claimOverride = null;
+    M.extraBonuses = null;
   };
 }
 
@@ -117,33 +146,33 @@ export function PlayGame({
   cfg, deck, dealSize, scoring, allDiff, onClose,
 }: { cfg: DeckConfig; deck: DeckSpec; dealSize: number; scoring: DeckScoring; allDiff: boolean; onClose: () => void }) {
   const game = useLocalMauveGame();
-  const skin = useMemo(() => buildSkin(cfg), [cfg]);
+  const maps = useMemo(() => buildMaps(cfg, deck), [cfg, deck]);
+  const skin = useMemo(() => buildSkin(maps.modelOf), [maps]);
   const [muted, setMuted] = useState(true);
   const startedRef = useRef(false);
-  const restoreRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    if (startedRef.current) return;
-    startedRef.current = true;
-    restoreRef.current = applyScoring(scoring, deck);
-    game.startLocalMauveGame({
-      playMode: 'solo',
-      presetId: dealSize === 9 ? 'quick_9' : 'standard_12',
-      minWinPoints: scoring.minWinPoints,
-      specialCopiesPerTile: deck.specialCopies,
-      allDifferentNextPlayerOnly: true,
-      allDifferentCountsPoints: allDiff,
-      playerNames: ['You', '', '', ''],
-      showRulesOnScreen: false,
-      helperEnabledByIndex: [false, false, false, false],
-      centerDiscardPool: true,
-      centerDiscardSorted: false,
-      colorCodeDiscardsByPlayer: false,
-    });
-    return () => {
-      restoreRef.current?.();
-      restoreRef.current = null;
-    };
+    // Strict mode runs effects twice (set up, clean up, set up): the deck's scoring must be in place after the last
+    // set-up, and the game must start only once.
+    const restore = applyScoring(scoring, deck, maps);
+    if (!startedRef.current) {
+      startedRef.current = true;
+      game.startLocalMauveGame({
+        playMode: 'solo',
+        presetId: dealSize === 9 ? 'quick_9' : 'standard_12',
+        minWinPoints: scoring.minWinPoints,
+        specialCopiesPerTile: deck.specialCopies,
+        allDifferentNextPlayerOnly: true,
+        allDifferentCountsPoints: allDiff,
+        playerNames: ['You', '', '', ''],
+        showRulesOnScreen: false,
+        helperEnabledByIndex: [true, false, false, false],
+        centerDiscardPool: true,
+        centerDiscardSorted: false,
+        colorCodeDiscardsByPlayer: false,
+      });
+    }
+    return restore;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

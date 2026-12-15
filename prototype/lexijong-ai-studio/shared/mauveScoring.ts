@@ -20,6 +20,12 @@ type ScoredTile = Pick<MauveTile, 'color' | 'count' | 'shape' | 'special' | 'key
 export const MAUVE_SCORING = {
   /** Copies of each standard tile type (27 types). */
   copiesPerTile: 4,
+  /** Set only while a sketcher deck is test-played: copies of each game tile key (missing key = 0). */
+  testDeckCopies: null as Record<string, number> | null,
+  /** Set only while a sketcher deck is test-played: who may claim a discard for a set of these 3 tiles. */
+  claimOverride: null as null | ((tiles: ScoredTile[]) => 'any' | 'next' | 'none' | undefined),
+  /** Set only while a sketcher deck is test-played: extra bonuses (custom rules) for a scored hand. */
+  extraBonuses: null as null | ((sets: Array<{ tiles: ScoredTile[] }>) => Array<{ label: string; points: number }>),
   /** Copies of each special tile (Red Clover, Blue Moon, Yellow Sun). Brief: 4 (undecided). */
   specialCopiesDefault: 4,
   specialCopiesOptions: [0, 2, 3, 4, 5, 6, 8],
@@ -211,10 +217,12 @@ export function computeMauvePatternBonuses(
     count: new Set(stdTiles.map((t) => propertyValue(t, 'count'))).size,
     shape: new Set(stdTiles.map((t) => propertyValue(t, 'shape'))).size,
   };
-  return patternBonusesFromSummary(
+  const out = patternBonusesFromSummary(
     { kinds: stdSets.map((s) => s.setKind), specialTripleKinds: specialKinds.size, distinct },
     Boolean(ruleConfig?.allDifferentCountsPoints)
   );
+  const extra = MAUVE_SCORING.extraBonuses;
+  return extra ? [...out, ...extra(sets)] : out;
 }
 
 export function scoreMauveSetHand(

@@ -8,7 +8,7 @@
  */
 import type { TileTypeKey } from './mauveTypes.ts';
 import { TYPES, TYPE_INDEX, PROPS, VALUE_OPTIONS, applyConfig, DEFAULT_CONFIG, CLASSIC_SPECIALS, type DeckConfig, type ModelTile } from './deckConfig.ts';
-import { defaultScoring, patternBonusesGeneric, type CustomSetRule, type DeckScoring } from './deckScoring.ts';
+import { defaultScoring, patternBonusesGeneric, type CustomHandRule, type CustomSetRule, type DeckScoring } from './deckScoring.ts';
 
 export { TYPES, TYPE_INDEX, PROPS, VALUE_OPTIONS };
 type MauveSetKind = string;
@@ -197,6 +197,10 @@ export interface SetType {
   rel: Record<PropName, 'same' | 'diff'>;
 }
 
+/** Does this tile take part in patterns of property p? Specials: color, and fill when they were given one. */
+function tileHas(t: TileTypeMeta, p: PropName): boolean {
+  return !t.special || p === 'color' || (p === 'fill' && !!t.specialFill);
+}
 function propVal(t: TileTypeMeta, p: PropName): string {
   return t.props[p] ?? '';
 }
@@ -292,6 +296,12 @@ export interface HandRule {
   specialTriplesMin: number;
   /** Every group in the hand must be different. */
   distinctSets: boolean;
+  /** true: the property conditions are alternatives (any one is enough). false/absent: all must hold. */
+  propsOr?: boolean;
+  /** At least this many of the property conditions must hold (overrides propsOr; absent = all of them). */
+  propsMin?: number;
+  /** Special Pure Triples (Clover, Moon, Sun) may replace any group and are ignored by the whole-hand conditions. */
+  specialsFree?: boolean;
 }
 
 export interface ConstructorSpec {
@@ -563,7 +573,62 @@ export interface HandPoints {
  * and the hand patterns (all 1-match, single color, ...) are measured over those sets.
  * Pass `allDiff` to treat all-different triples as sets.
  */
-export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false): HandPoints {
+const balanceKeys = (ti: number): string[] => {
+  const m = TYPES[ti];
+  if (m.special) return ['sp:' + m.special];
+  return PROPS.map((p) => p + ':' + m.props[p]);
+};
+/** Add the tiles of these examples to a value tally (used to balance colors, shapes and fills across examples). */
+export function tallyExamples(tally: Record<string, number>, examples: TileTypeKey[][][]): void {
+  for (const ex of examples) for (const g of ex) for (const k of g) {
+    const ti = TYPE_INDEX[k];
+    if (ti === undefined) continue;
+    for (const key of balanceKeys(ti)) tally[key] = (tally[key] ?? 0) + 1;
+  }
+}
+/** Pick n hands from the pool, each time taking the one whose tile values are least shown so far (the tally is updated). */
+function balancedPick(pool: GroupType[][], n: number, tally: Record<string, number>): GroupType[][] {
+  const left = pool.map((h, i) => ({ h, i, keys: h.flatMap((g) => g.tiles.flatMap(balanceKeys)) }));
+  const out: GroupType[][] = [];
+  while (out.length < n && left.length > 0) {
+    let best = 0;
+    let bestScore = Infinity;
+    for (let x = 0; x < left.length; x++) {
+      let sc = 0;
+      for (const k of left[x].keys) sc += tally[k] ?? 0;
+      sc = sc / Math.max(1, left[x].keys.length);
+      if (sc < bestScore - 1e-9) {
+        bestScore = sc;
+        best = x;
+      }
+    }
+    const c = left.splice(best, 1)[0];
+    for (const k of c.keys) tally[k] = (tally[k] ?? 0) + 1;
+    out.push(c.h);
+  }
+  return out;
+}
+
+/** Who may claim a discard for a set of these tiles, from the set rows' claim settings (undefined = game default). */
+export function claimScopeFor(keys: TileTypeKey[]): 'any' | 'next' | 'none' | undefined {
+  const rules = ACTIVE_SCORING.claimRules;
+  if (!rules || rules.length === 0 || keys.length !== 3) return undefined;
+  const ix = keys.map((k) => TYPE_INDEX[k]);
+  if (ix.some((i) => i === undefined)) return undefined;
+  const g = makeGroup(ix);
+  return rules.find((r) => slotSize(r.slot) === 3 && groupMatchesSlot(g, r.slot))?.scope;
+}
+
+/** Only the points from custom set and hand rules (rows and types) for a hand of groups. */
+export function customRuleBonuses(groups: TileTypeKey[][]): Array<{ label: string; points: number }> {
+  const all = scoreTileGroups(groups, false);
+  const baseLabels = new Set<string>();
+  const base = scoreTileGroups(groups, false, true);
+  for (const b of base.bonuses) baseLabels.add(b.label + '|' + b.points);
+  return all.bonuses.filter((b) => !baseLabels.has(b.label + '|' + b.points));
+}
+
+export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCustom = false): HandPoints {
   const kinds: MauveSetKind[] = [];
   const idxGroups: number[][] = [];
   let custom = 0;
@@ -573,8 +638,11 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false): HandP
     if (ix.length === 0 || ix.some((i) => i === undefined)) continue;
     const gt = makeGroup(ix);
     if (gt.cust) custom += gt.cust;
-    for (const r of ACTIVE_SCORING.customSetRules) {
-      if (r.points && slotSize(r.slot) === gt.size && groupMatchesSlot(gt, r.slot)) customLabels.push({ label: r.name || 'Custom rule', points: r.points });
+    const hits = noCustom ? [] : ACTIVE_SCORING.customSetRules.filter((r) => r.points && slotSize(r.slot) === gt.size && groupMatchesSlot(gt, r.slot));
+    for (const r of hits) {
+      // A stricter set rule (its sets are a subset of another's) replaces the looser one.
+      if (hits.some((o) => o !== r && setRuleReplaces(o, r))) continue;
+      customLabels.push({ label: r.name || 'Custom rule', points: r.points });
     }
     if (g.length !== 3) continue;
     const kind = setKindOf(gt);
@@ -585,7 +653,8 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false): HandP
   }
   const base = scoreKinds(kinds, idxGroups, allDiff);
   // Hand rules: every slot of the rule needs its own matching group in the hand.
-  for (const hr of ACTIVE_SCORING.customHandRules ?? []) {
+  const matchedHand: CustomHandRule[] = [];
+  for (const hr of noCustom ? [] : ACTIVE_SCORING.customHandRules ?? []) {
     if (!hr.points || hr.slots.length === 0) continue;
     const gts = groups.map((g) => g.map((k) => TYPE_INDEX[k])).filter((ix) => ix.length > 0 && ix.every((i) => i !== undefined)).map((ix) => makeGroup(ix));
     const used = new Set<number>();
@@ -600,19 +669,113 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false): HandP
       }
       return false;
     };
-    let ok = fit(0);
+    let ok: boolean;
+    if (hr.conId && hr.hand?.specialsFree) {
+      // Special triples stand in for any group: the other groups must each match a different slot.
+      const nonSp = gts.filter((g) => !isSpecialTriple(g));
+      const usedSlots = new Set<number>();
+      const place = (gi: number): boolean => {
+        if (gi === nonSp.length) return true;
+        for (let si = 0; si < hr.slots.length; si++) {
+          if (usedSlots.has(si) || nonSp[gi].size !== slotSize(hr.slots[si]) || !groupMatchesSlot(nonSp[gi], hr.slots[si])) continue;
+          usedSlots.add(si);
+          if (place(gi + 1)) return true;
+          usedSlots.delete(si);
+        }
+        return false;
+      };
+      ok = gts.length === hr.slots.length && place(0);
+    } else ok = fit(0);
     if (ok && hr.conId) {
       const v = new Array<number>(TYPES.length).fill(0);
       for (const g of gts) for (const t of g.tiles) v[t]++;
-      ok = gts.length === hr.slots.length && !!hr.hand && handOk(v, gts, { numSets: hr.slots.length, uniform: false, slots: hr.slots, hand: hr.hand });
+      ok = ok && gts.length === hr.slots.length && !!hr.hand && handOk(v, gts, { numSets: hr.slots.length, uniform: false, slots: hr.slots, hand: hr.hand });
     }
-    if (ok) {
-      customLabels.push({ label: hr.name || 'Hand rule', points: hr.points });
-      custom += hr.points;
-    }
+    if (ok) matchedHand.push(hr);
+  }
+  // Hand types: only the highest-scoring one that the hand fits is paid.
+  if (matchedHand.length > 0) {
+    const top = matchedHand.reduce((a, b) => (b.points > a.points ? b : a));
+    customLabels.push({ label: top.name || 'Hand rule', points: top.points });
+    custom += top.points;
   }
   if (customLabels.length === 0) return base;
   return { ...base, bonuses: [...base.bonuses, ...customLabels], total: base.total + custom };
+}
+
+const replCache = new Map<string, boolean>();
+/** Set rule `hi` matches only sets that `lo` also matches, and fewer of them: hi replaces lo. */
+function setRuleReplaces(hi: CustomSetRule, lo: CustomSetRule): boolean {
+  if (slotSize(hi.slot) !== 3 || slotSize(lo.slot) !== 3) return false;
+  const key = TYPES.length + '|' + JSON.stringify(hi.slot) + '|' + JSON.stringify(lo.slot);
+  let v = replCache.get(key);
+  if (v === undefined) {
+    let hiN = 0, loN = 0, sub = true;
+    for (const g of setGroups()) {
+      const h = groupMatchesSlot(g, hi.slot), l = groupMatchesSlot(g, lo.slot);
+      if (h) hiN++;
+      if (l) loN++;
+      if (h && !l) { sub = false; break; }
+    }
+    v = sub && hiN > 0 && hiN < loN;
+    if (replCache.size > 500) replCache.clear();
+    replCache.set(key, v);
+  }
+  return v;
+}
+
+function handConds(h: HandRule): { props: PropName[]; need: number } {
+  const props = (Object.keys(h.props) as PropName[]).filter((p) => h.props[p] !== 'any');
+  const need = h.propsMin !== undefined ? Math.min(h.propsMin, props.length) : h.propsOr ? 1 : props.length;
+  return { props, need };
+}
+/** Slot `a` matches only groups that slot `b` also matches. eq: and the other way round too. */
+function slotCompare(a: SlotRule, b: SlotRule): { sub: boolean; eq: boolean } {
+  if (slotSize(a) !== slotSize(b)) return { sub: false, eq: false };
+  if (JSON.stringify(a) === JSON.stringify(b)) return { sub: true, eq: true };
+  if (slotSize(a) !== 3) return { sub: false, eq: false };
+  const key = TYPES.length + '|S|' + JSON.stringify(a) + '|' + JSON.stringify(b);
+  let v = slotCache.get(key);
+  if (!v) {
+    let sub = true, eq = true;
+    for (const g of setGroups()) {
+      const x = groupMatchesSlot(g, a), y = groupMatchesSlot(g, b);
+      if (x && !y) sub = false;
+      if (x !== y) eq = false;
+      if (!sub) break;
+    }
+    v = { sub, eq: sub && eq };
+    if (slotCache.size > 500) slotCache.clear();
+    slotCache.set(key, v);
+  }
+  return v;
+}
+const slotCache = new Map<string, { sub: boolean; eq: boolean }>();
+
+/** Hand rule `hi` is a stricter version of `lo` (same number of groups; each group rule and the whole-hand conditions of hi imply lo's): it replaces lo instead of adding to it. */
+export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolean {
+  if (!hi.conId || !lo.conId || !hi.hand || !lo.hand) return false;
+  const a = hi.hand, b = lo.hand;
+  if (hi.slots.length !== lo.slots.length) return false;
+  let slotsEq = true;
+  for (let i = 0; i < hi.slots.length; i++) {
+    const c = slotCompare(hi.slots[i], lo.slots[i]);
+    if (!c.sub) return false;
+    if (!c.eq) slotsEq = false;
+  }
+  if (a.pureMin < b.pureMin || a.pureMax > b.pureMax || a.specialTriplesMin < b.specialTriplesMin) return false;
+  if (b.distinctSets && !a.distinctSets) return false;
+  if (!!a.specialsFree !== !!b.specialsFree) return false;
+  const implies = (x: HandRule, y: HandRule) => {
+    const cx = handConds(x), cy = handConds(y);
+    if (cy.need <= 0) return true;
+    if (cy.props.some((p) => !cx.props.includes(p) || x.props[p] !== y.props[p])) return false;
+    return cx.need - (cx.props.length - cy.props.length) >= cy.need;
+  };
+  if (!implies(a, b)) return false;
+  const extrasEqual = a.pureMin === b.pureMin && a.pureMax === b.pureMax && a.specialTriplesMin === b.specialTriplesMin && !!a.distinctSets === !!b.distinctSets;
+  // Same hand type twice: no replacing.
+  return !(slotsEq && implies(b, a) && extrasEqual);
 }
 
 /** The first custom rule that turns this group of 3 into a set of its own kind. */
@@ -644,7 +807,7 @@ function scoreKinds(kinds: MauveSetKind[], idxGroups: number[][], allDiff: boole
   // Special tiles only count toward color patterns; every other property ignores them.
   const distinct: Record<string, number> = {};
   for (const p of PROPS) {
-    distinct[p] = new Set(idxGroups.flat().filter((i) => p === 'color' || !TYPES[i].special).map((i) => propVal(TYPES[i], p))).size;
+    distinct[p] = new Set(idxGroups.flat().filter((i) => tileHas(TYPES[i], p)).map((i) => propVal(TYPES[i], p))).size;
   }
   const bonuses = patternBonusesGeneric({ kinds: stdKinds, specialTripleKinds: specialKinds.size, distinct }, allDiff, S, PROPS);
   const setPoints =
@@ -732,21 +895,50 @@ export function estimateEnumeration(spec: ConstructorSpec, deck: DeckSpec): numb
 
 function slotLists(spec: ConstructorSpec, deck: DeckSpec): GroupType[][] {
   const slots = spec.uniform ? [spec.slots[0]] : spec.slots.slice(0, spec.numSets);
-  return slots.map((slot) => generateGroups(slot, deck));
+  return slots.map((slot) => {
+    const list = generateGroups(slot, deck);
+    if (!spec.hand.specialsFree || slotSize(slot) !== 3) return list;
+    const have = new Set(list.map((g) => g.key));
+    const extra = setGroups().filter((g) => g.kind === 'pure_triple' && g.anySpecial && !have.has(g.key) && groupFitsDeck(g, deck));
+    return [...list, ...extra];
+  });
 }
 
-function handOk(v: number[], groups: GroupType[], spec: ConstructorSpec): boolean {
+const isSpecialTriple = (g: GroupType) => g.kind === 'pure_triple' && g.anySpecial;
+
+function handOk(vIn: number[], groups: GroupType[], spec: ConstructorSpec): boolean {
   const h = spec.hand;
+  let v = vIn;
+  if (h.specialsFree) {
+    v = [...vIn];
+    for (const g of groups) if (isSpecialTriple(g)) for (const t of g.tiles) v[t]--;
+  }
+  let checked = 0;
+  let passed = 0;
   for (const p of PROPS) {
     const mode = h.props[p] ?? 'any';
     if (mode === 'any') continue;
     const vals = new Set<string>();
-    for (let i = 0; i < TYPES.length; i++) if (v[i] && (p === 'color' || !TYPES[i].special)) vals.add(propVal(TYPES[i], p));
+    // A special tile only has a color. For any other property it counts as two extra values ("none"),
+    // so a special triple never fits a hand that must be one value of it, and only helps "3 or more values".
+    // (With "Special Pure Triples don't count" on, the special triples were already taken out of v.)
+    for (let i = 0; i < TYPES.length; i++) {
+      if (!v[i]) continue;
+      if (tileHas(TYPES[i], p)) vals.add(propVal(TYPES[i], p));
+      else {
+        vals.add('\u2205a');
+        vals.add('\u2205b'); // never "one value": a special has no shape / number / fill to share
+      }
+    }
     const n = vals.size;
-    if (mode === 'single' && n !== 1) return false;
-    if (mode === 'two' && n !== 2) return false;
-    if (mode === 'three' && n < 3) return false;
-    if (mode === 'not_single' && n === 1) return false;
+    const ok =
+      mode === 'single' ? n === 1 : mode === 'two' ? n === 2 : mode === 'three' ? n >= 3 : mode === 'not_single' ? n !== 1 : true;
+    checked++;
+    if (ok) passed++;
+  }
+  if (checked > 0) {
+    const need = h.propsMin !== undefined ? Math.min(h.propsMin, checked) : h.propsOr ? 1 : checked;
+    if (passed < need) return false;
   }
   let pure = 0;
   const specialKinds = new Set<number>();
@@ -772,7 +964,7 @@ export function runConstructor(
   spec: ConstructorSpec,
   deck: DeckSpec,
   onProgress?: (f: number) => void,
-  opts: { maxExamples?: number; allDiff?: boolean; dealSize?: number } = {}
+  opts: { maxExamples?: number; allDiff?: boolean; dealSize?: number; balance?: Record<string, number> } = {}
 ): ConstructorResult {
   const TY = TYPES;
   const NT = TY.length;
@@ -814,6 +1006,18 @@ export function runConstructor(
   let exampleStride = 1;
   let bestVariety = -1;
   let bestDiverse: GroupType[] | null = null;
+  // Examples with special sets (the hand type allows specials) and, when specials are free, ones where a special
+  // triple breaks the rules it would have to follow if specials counted.
+  const slotsArr = spec.uniform ? [spec.slots[0]] : spec.slots.slice(0, m);
+  const allowSpecials = Boolean(spec.hand.specialsFree) || slotsArr.some((sl) => slotSize(sl) === 3 && sl.specials !== 'exclude');
+  const specNoFree: ConstructorSpec = { ...spec, hand: { ...spec.hand, specialsFree: false } };
+  const specialRaw: GroupType[][] = [];
+  let specialStride = 1;
+  let specialSeen = 0;
+  let bestSpecialVariety = -1;
+  let bestSpecial: GroupType[] | null = null;
+  let bestContraVariety = -1;
+  let bestContra: GroupType[] | null = null;
   const varietyOf = (): number => {
     // Specials only count against an example (they would look like part of the rule) unless the rule needs them.
     let types = 0;
@@ -866,7 +1070,7 @@ export function runConstructor(
       let seen = 0;
       let n = 0;
       for (let i = 0; i < NT; i++) {
-        if (!v3[i] || (p !== 'color' && TY[i].special)) continue;
+        if (!v3[i] || !tileHas(TY[i], p)) continue;
         const bit = 1 << VAL_ID[p][i];
         if (!(seen & bit)) {
           seen |= bit;
@@ -950,6 +1154,28 @@ export function runConstructor(
       bestVariety = variety;
       bestDiverse = [...chosen];
     }
+    if (allowSpecials && chosen.some((g) => g.anySpecial)) {
+      if (variety > bestSpecialVariety) {
+        bestSpecialVariety = variety;
+        bestSpecial = [...chosen];
+      }
+      if (spec.hand.specialsFree && variety > bestContraVariety) {
+        const contra =
+          chosen.some((g) => isSpecialTriple(g) && !slotsArr.some((sl) => groupMatchesSlot(g, sl))) ||
+          (!handRuleIsDefault && !handOk(v, chosen, specNoFree));
+        if (contra) {
+          bestContraVariety = variety;
+          bestContra = [...chosen];
+        }
+      }
+      if (specialSeen++ % specialStride === 0) {
+        specialRaw.push([...chosen]);
+        if (specialRaw.length >= 24) {
+          for (let i = specialRaw.length - 1; i >= 0; i -= 2) specialRaw.splice(i, 1);
+          specialStride *= 2;
+        }
+      }
+    }
     const pts = pointsOfChosen();
     let pp = pointsMap.get(pts);
     if (!pp) {
@@ -964,7 +1190,7 @@ export function runConstructor(
     }
     if (combos % exampleStride === 0) {
       examplesRaw.push([...chosen]);
-      if (examplesRaw.length >= maxExamples * 4) {
+      if (examplesRaw.length >= maxExamples * 24) {
         // keep every other one so examples stay spread across the whole result
         for (let i = examplesRaw.length - 1; i >= 0; i -= 2) examplesRaw.splice(i, 1);
         exampleStride *= 2;
@@ -1007,8 +1233,22 @@ export function runConstructor(
   const ways = waysBig + BigInt(partial);
   const total = binom(deckSize(deck), tileCount);
 
-  const pick = examplesRaw.filter((_e, i) => i % Math.max(1, Math.floor(examplesRaw.length / maxExamples)) === 0);
-  const examples: TileTypeKey[][][] = pick
+  const tally: Record<string, number> = { ...(opts.balance ?? {}) };
+  const pick = balancedPick(examplesRaw, maxExamples, tally);
+  // When specials are allowed, at least 3 of the listed examples hold a special set: interleave them with the plain ones.
+  const plain = pick.filter((g) => !g.some((x) => x.anySpecial));
+  const spread = balancedPick(specialRaw, 3, tally);
+  const mixed: GroupType[][] = [];
+  if (spread.length > 0) {
+    const rest = pick.filter((g) => g.some((x) => x.anySpecial) && !spread.includes(g));
+    for (let i = 0; i < Math.max(plain.length, spread.length); i++) {
+      if (i < plain.length) mixed.push(plain[i]);
+      if (i < spread.length) mixed.push(spread[i]);
+    }
+    mixed.push(...rest);
+  }
+  const finalPick = spread.length > 0 ? mixed : pick;
+  const examples: TileTypeKey[][][] = finalPick
     .slice(0, maxExamples)
     .map((gs) => gs.map((g) => g.tiles.map((ti) => TY[ti].key)));
 
@@ -1056,7 +1296,10 @@ export function runConstructor(
     inDealAtLeastOne,
     setTypesPerSlot: lists.map((l) => l.length),
     examples,
-    diverseExample: bestDiverse ? (bestDiverse as GroupType[]).map((g) => g.tiles.map((ti) => TY[ti].key)) : undefined,
+    diverseExample: (() => {
+      const main = (spec.hand.specialsFree ? bestContra ?? bestSpecial : bestSpecial) ?? bestDiverse;
+      return main ? (main as GroupType[]).map((g) => g.tiles.map((ti) => TY[ti].key)) : undefined;
+    })(),
     byKindPattern: [...patterns.entries()]
       .map(([label, x]) => ({ label, combos: x.combos, p: ratio(x.big + BigInt(x.partial), total) }))
       .sort((a, b) => b.p - a.p),

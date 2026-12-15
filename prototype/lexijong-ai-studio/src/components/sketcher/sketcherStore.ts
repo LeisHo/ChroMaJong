@@ -21,6 +21,8 @@ export interface StudyRow {
   handSize?: number;
   /** Set rows: the point value you give this set (blank = the game's own value). */
   points?: number;
+  /** Set rows: who may claim a discard to make this set (blank = the game's own rule). */
+  claim?: 'any' | 'next' | 'none';
   tiles: Array<{ uid: string; key: TileTypeKey; x: number }>;
 }
 

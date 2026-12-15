@@ -55,6 +55,9 @@ export const SPECIAL_SYMBOLS: Array<{ id: string; label: string; classic: boolea
   { id: 'clover', label: '4-Leaf Clover', classic: true },
   { id: 'moon', label: 'Moon', classic: true },
   { id: 'sun', label: 'Sun', classic: true },
+  { id: 'circle', label: 'Circle', classic: false },
+  { id: 'triangle', label: 'Triangle', classic: false },
+  { id: 'square', label: 'Square', classic: false },
   { id: 'star', label: 'Star', classic: false },
   { id: 'heart', label: 'Heart', classic: false },
   { id: 'swirl', label: 'Swirl', classic: false },
@@ -87,6 +90,8 @@ export interface SpecialDef {
   color: string;
   /** Can three identical copies form a Pure Triple (like the Clover, Moon and Sun)? */
   triple: boolean;
+  /** Fill of the symbol (a value of the Fill property). Set: the special also counts toward fill patterns. Blank: color only. */
+  fill?: string;
 }
 export interface ExtraTile {
   /** Value of every active property, e.g. { color: 'red', count: '4', shape: 'circle' }. */
@@ -124,6 +129,8 @@ export interface ModelTile {
   special?: string;
   /** Specials only: can form Pure Triples. */
   triple: boolean;
+  /** Specials only: the fill chosen for it (it counts toward fill patterns); undefined = color only. */
+  specialFill?: string;
   label: string;
   shortCode: string;
 }
@@ -139,10 +146,11 @@ const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 function stdKey(cfg: DeckConfig, vals: Record<string, string>): string {
   return cfg.props.map((p) => vals[p] ?? '').join('_');
 }
-function specialKey(cfg: DeckConfig, vals: Record<string, string>): string {
+function specialKey(cfg: DeckConfig, vals: Record<string, string>, specialFill?: string): string {
   let k = stdKey(cfg, vals);
   if (!cfg.props.includes('color')) k += `_${vals.color}`;
   if (!cfg.props.includes('shape')) k += `_${vals.shape}`;
+  if (specialFill && !cfg.props.includes('fill')) k += `_${specialFill}`;
   return k;
 }
 
@@ -150,7 +158,9 @@ export function buildTypes(cfg: DeckConfig): ModelTile[] {
   const out: ModelTile[] = [];
   const seen = new Set<string>();
   const add = (vals: Record<string, string>, special?: SpecialDef) => {
-    const key = special ? specialKey(cfg, vals) : stdKey(cfg, vals);
+    let key = special ? specialKey(cfg, vals, special.fill) : stdKey(cfg, vals);
+    // A special that looks like a regular tile (e.g. a circle special when circle is also a shape value) keeps its own key.
+    if (special && seen.has(key)) key += '_sp';
     if (seen.has(key)) return;
     seen.add(key);
     const countN = Number(vals.count ?? 1);
@@ -158,7 +168,7 @@ export function buildTypes(cfg: DeckConfig): ModelTile[] {
     const shape = vals.shape ?? 'circle';
     const color = vals.color ?? 'red';
     let label: string;
-    if (special) label = `${cap(color)} ${SYMBOL_LABEL[special.symbol] ?? special.symbol}`;
+    if (special) label = `${cap(color)} ${SYMBOL_LABEL[special.symbol] ?? special.symbol}${special.fill ? ` (${(FILL_LABEL[special.fill] ?? special.fill).toLowerCase()})` : ''}`;
     else {
       const parts: string[] = [];
       if (cfg.props.includes('fill')) parts.push(FILL_LABEL[fill] ?? fill);
@@ -175,6 +185,7 @@ export function buildTypes(cfg: DeckConfig): ModelTile[] {
       shape,
       fill,
       special: special?.symbol,
+      specialFill: special?.fill,
       triple: special ? special.triple : true,
       label,
       shortCode: special ? `${color[0].toUpperCase()}${special.symbol.slice(0, 3).toUpperCase()}` : `${countN}${color[0].toUpperCase()}${shape[0].toUpperCase()}`,
@@ -200,7 +211,7 @@ export function buildTypes(cfg: DeckConfig): ModelTile[] {
     if (ok) add(vals);
   }
   for (const s of cfg.specials) {
-    add({ color: s.color, count: '1', shape: s.symbol, fill: 'outlined' }, s);
+    add({ color: s.color, count: '1', shape: s.symbol, fill: s.fill ?? 'outlined' }, s);
   }
   return out;
 }
@@ -224,7 +235,7 @@ export function applyConfig(cfg: DeckConfig): void {
   for (const k of Object.keys(VALUE_OPTIONS)) delete VALUE_OPTIONS[k];
   for (const p of cfg.props) {
     const have = new Set<string>(valuesOf(cfg, p as BaseProp));
-    for (const t of list) if (!t.special || p === 'color') have.add(t.props[p] ?? '');
+    for (const t of list) if (!t.special || p === 'color' || (p === 'fill' && t.specialFill)) have.add(t.props[p] ?? '');
     have.delete('');
     const vals = orderValues(p as BaseProp, [...have].filter((v) => !(p === 'shape' && cfg.specials.some((x) => x.symbol === v) && !valuesOf(cfg, 'shape').includes(v))));
     VALUE_OPTIONS[p] = vals.map((v) => ({ value: v, label: p === 'fill' ? FILL_LABEL[v] ?? v : p === 'shape' ? SYMBOL_LABEL[v] ?? cap(v) : cap(v) }));

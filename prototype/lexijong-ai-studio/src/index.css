@@ -91,3 +91,7 @@
 .mauve-new-tile {
   animation: mauve-new-tile-in 220ms ease-out;
 }
+
+/* Tile look eye dropper: waiting for a click on a tile. */
+body.tile-picking .mahjong-tile-face, body.tile-picking [aria-label] .mahjong-tile-face { cursor: crosshair !important; }
+body.tile-picking { cursor: crosshair; }

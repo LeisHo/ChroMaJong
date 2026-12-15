@@ -15,9 +15,9 @@ function Num({ label, value, onChange, step = 1 }: { label: string; value: numbe
       <span className="text-[#B0D0BE]">{label}</span>
       <input
         type="number"
-        step={step}
+        step={1}
         value={Number.isFinite(value) ? value : 0}
-        onChange={(e) => onChange(Number(e.target.value) || 0)}
+        onChange={(e) => onChange(Math.round(Number(e.target.value)) || 0)}
         className={inp}
       />
     </label>
@@ -64,7 +64,7 @@ export function RulesPanel({
         </button>
         <h2 className="font-semibold text-sm mr-2">4 · Rules and scoring</h2>
         {!collapsed && (
-          <button type="button" onClick={() => onScoring({ ...defaultScoring(), customSetRules: scoring.customSetRules, customHandRules: scoring.customHandRules })} className="ml-auto px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:border-white/30">
+          <button type="button" onClick={() => onScoring({ ...defaultScoring(), customSetRules: scoring.customSetRules, customHandRules: scoring.customHandRules, claimRules: scoring.claimRules })} className="ml-auto px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:border-white/30">
             Reset to game values
           </button>
         )}
@@ -129,9 +129,9 @@ export function RulesPanel({
             <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Special tiles</div>
             <div className="flex flex-wrap gap-2">
               {config.specials.map((s, i) => {
-                const t = TYPES.find((x) => x.special === s.symbol && x.color === s.color);
+                const t = TYPES.find((x) => x.special === s.symbol && x.color === s.color && x.specialFill === s.fill);
                 return (
-                  <label key={`${s.symbol}${s.color}`} className="inline-flex items-center gap-2 text-xs rounded-lg bg-[#12392A]/60 px-2 py-1 cursor-pointer">
+                  <label key={`${s.symbol}${s.color}${s.fill ?? ""}`} className="inline-flex items-center gap-2 text-xs rounded-lg bg-[#12392A]/60 px-2 py-1 cursor-pointer">
                     <SketchTile tile={t} size="dict" />
                     <input
                       type="checkbox"
@@ -175,7 +175,7 @@ export function RulesPanel({
                   )}
                   <label className="inline-flex items-center gap-1 text-xs">
                     +
-                    <input type="number" value={r.points} readOnly={Boolean(r.rowId)} onChange={(e) => updateRule(r.id, { points: Number(e.target.value) || 0 })} className={inp} aria-label="Points" />
+                    <input type="number" value={r.points} readOnly={Boolean(r.rowId)} onChange={(e) => updateRule(r.id, { points: Math.round(Number(e.target.value)) || 0 })} className={inp} aria-label="Points" />
                     pts per matching group
                   </label>
                   <button type="button" disabled={Boolean(r.rowId)} onClick={() => patch({ customSetRules: scoring.customSetRules.filter((x) => x.id !== r.id) })} title={r.rowId ? 'Remove the points on the set row or set type to delete this rule' : 'Delete rule'} className="ml-auto p-1 rounded hover:bg-red-500/20 text-red-300 disabled:opacity-30">
@@ -186,7 +186,7 @@ export function RulesPanel({
               </div>
             ))}
             {(scoring.customHandRules ?? []).length > 0 && (
-              <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2] pt-1">Hand rules (from hand rows and hand types)</div>
+              <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2] pt-1">Hand rules (from hand rows and hand types) · only the highest-scoring matching hand type pays</div>
             )}
             {(scoring.customHandRules ?? []).map((r) => (
               <div key={r.id} className="rounded-xl bg-[#0F3324] border border-white/10 p-2.5 flex flex-wrap items-center gap-2 text-xs">

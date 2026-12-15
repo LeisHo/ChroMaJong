@@ -1,11 +1,30 @@
-import { useId, type ReactNode } from 'react';
+import { createContext, useContext, useId, type ReactNode } from 'react';
 import { MauveTileGlyph, MauveTileView, getGlyphSlots } from '../MauveTileView.tsx';
 import type { GlyphSlot } from '../MauveTileView.tsx';
 import { COLOR_HEX, type ModelTile } from '../../../shared/deckConfig.ts';
 import { useTileStyle } from '../../utils/tileStyle.tsx';
+import { handleTilePick } from './tilePicker.ts';
+import { DEFAULT_RESOLVED, getTileLook, lookTouches, resolveLook, subscribeTileLook, useTileLook, type ResolvedLook } from './tileLook.ts';
+
+/** Per-tile visual tweaks (shift, scale, spacing, outline and hatch) for the tile being drawn. */
+const LookCtx = createContext<ResolvedLook>(DEFAULT_RESOLVED);
+
+/** Moves, scales and spreads the shape slots of a tile by its look. */
+function adjustSlots<T extends { cx: number; cy: number; r: number }>(slots: T[], L: ResolvedLook): T[] {
+  if (L.dx === 0 && L.dy === 0 && L.scale === 1 && L.spacing === 1) return slots;
+  return slots.map((s) => ({ ...s, cx: 24 + (s.cx - 24) * L.spacing + L.dx, cy: 32 + (s.cy - 32) * L.spacing + L.dy, r: s.r * L.scale }));
+}
 
 const CREAM = '#FFFDF8';
-const COLOR_FILL: Record<string, string> = COLOR_HEX;
+const COLOR_FILL: Record<string, string> = { ...COLOR_HEX };
+// Base colors chosen in the tile look panel replace the deck colors for every tile of that color. Registered before any
+// tile subscribes, so the colors are in place when the tiles redraw.
+const applyColorLook = () => {
+  for (const k of Object.keys(COLOR_FILL)) delete COLOR_FILL[k];
+  Object.assign(COLOR_FILL, COLOR_HEX, getTileLook().colors);
+};
+applyColorLook();
+subscribeTileLook(applyColorLook);
 /** White tiles get a dark face with white shapes; white specials get a dark symbol; every other color keeps the cream face. */
 const WHITE_FACE = '#26302B';
 const INK = '#1C1C1C';
@@ -111,14 +130,23 @@ function SymbolUnit(props: { symbol: string; bg: string; ink?: string; mode?: Mo
 function SymbolShape({ symbol, bg, ink = CREAM, mode = PLAIN, solid = false }: { symbol: string; bg: string; ink?: string; mode?: Mode; solid?: boolean }): ReactNode {
   const f = fillProps(mode, ink);
   switch (symbol) {
-    case 'clover':
+    case 'clover': {
+      // The game's own Clover (same leaves, hub and stem as MauveTileView), drawn in the tile's 16.5-unit space.
+      const K = 16.5;
+      const g = fillProps(scaleMode(mode, K), ink);
+      const hub = -2.2;
+      const leaf = `M 0 ${hub} C -6.8 ${hub - 4.8}, -8.4 ${hub - 13.6}, -2.6 ${hub - 14.4} C -0.8 ${hub - 14.7}, 0 ${hub - 12.6}, 0 ${hub - 11.2} C 0 ${hub - 12.6}, 0.8 ${hub - 14.7}, 2.6 ${hub - 14.4} C 8.4 ${hub - 13.6}, 6.8 ${hub - 4.8}, 0 ${hub} Z`;
+      const sw = mode.kind === 'plain' ? 2.7 : mode.kind === 'grow' ? 2.7 + 2 * mode.s * K : Math.max(0, 2.7 - 2 * mode.s * K);
       return (
-        <g {...f}>
-          {[[0, -0.45], [0.45, 0], [0, 0.45], [-0.45, 0]].map(([x, y], i) => (
-            <circle key={i} cx={x} cy={y} r={0.4} />
+        <g transform={`scale(${1 / K})`}>
+          {[45, 135, 225, 315].map((deg) => (
+            <path key={deg} d={leaf} transform={`rotate(${deg} 0 ${hub})`} {...g} />
           ))}
+          <circle cx={0} cy={hub} r={2.2} {...g} />
+          {sw > 0 && <path d={`M 0 ${hub + 1.5} Q -0.5 11 3.4 16.2`} fill="none" stroke={ink} strokeWidth={sw} strokeLinecap="round" />}
         </g>
       );
+    }
     case 'moon':
       return <path d="M0.3 -0.95 A1 1 0 1 0 0.3 0.95 A0.78 0.78 0 1 1 0.3 -0.95 Z" {...f} />;
     case 'sun':
@@ -171,6 +199,12 @@ function SymbolShape({ symbol, bg, ink = CREAM, mode = PLAIN, solid = false }: {
           <path d="M-0.62 -0.02 L-0.96 -0.42" stroke={ink} strokeWidth={lineWidth(0.2, mode, 1.2)} strokeLinecap="round" fill="none" />
         </g>
       );
+    case 'circle':
+      return <circle r={0.775} {...f} />;
+    case 'triangle':
+      return <polygon points="0,-0.9 0.85,0.6 -0.85,0.6" {...f} />;
+    case 'square':
+      return <rect x={-0.69} y={-0.69} width={1.38} height={1.38} {...f} />;
     case 'hexagon':
       return <polygon points={polygon(6, 0)} {...f} />;
     case 'pentagon':
@@ -251,14 +285,15 @@ function slotsFor(n: number): Slot[] {
 /** Hatch lines cover the whole shape: diagonals y = -x + c, evenly spaced in tile units whatever the shape size. */
 const HATCH_PITCH = 6 * 1.15; // spacing between hatch lines (+15%)
 const HATCH_WIDTH = 3.6 * 0.75; // hatch lines are 25% thinner (the edge line keeps its width)
-function hatchLines(r: number): number[] {
-  const step = (HATCH_PITCH * Math.SQRT2) / r;
+function hatchLines(r: number, pitchMul = 1): number[] {
+  const step = (HATCH_PITCH * pitchMul * Math.SQRT2) / r;
   const out: number[] = [];
   for (let c = -2.1; c <= 2.1; c += step) out.push(c);
   return out;
 }
 
 function ShapeAt({ shape, slot, fillMode, color, hatchId, styleB = false }: { shape: string; slot: Slot; fillMode: string; color: string; hatchId: string; styleB?: boolean }) {
+  const L = useContext(LookCtx);
   const face = faceOf(color);
   const stroke = COLOR_FILL[color] ?? color;
   const fill = COLOR_FILL[color] ?? color;
@@ -268,8 +303,8 @@ function ShapeAt({ shape, slot, fillMode, color, hatchId, styleB = false }: { sh
     return <rect x={-0.82} y={-0.82} width={1.64} height={1.64} {...props} />;
   };
   // Outline: 2x thicker border (interior stays white). Border of hatched shapes keeps the normal width.
-  const sw = BORDER_WIDTH / slot.r;
-  const swOutlineTile = 5.85;
+  const sw = (BORDER_WIDTH * L.outline) / slot.r;
+  const swOutlineTile = 5.85 * L.outline;
   const kIn = Math.max(0.3, 1 - swOutlineTile / 2 / (0.85 * slot.r));
   const swOutline = swOutlineTile / (slot.r * kIn);
   if (styleB && fillMode === 'outlined') {
@@ -305,8 +340,8 @@ function ShapeAt({ shape, slot, fillMode, color, hatchId, styleB = false }: { sh
           {body({ fill: face })}
           <clipPath id={`${hatchId}${Math.round(slot.cx * 10)}${Math.round(slot.cy * 10)}`}>{body({})}</clipPath>
           <g clipPath={`url(#${hatchId}${Math.round(slot.cx * 10)}${Math.round(slot.cy * 10)})`}>
-            {hatchLines(slot.r).map((c, i) => (
-              <path key={i} d={`M-2 ${c + 2} L2 ${c - 2}`} stroke={stroke} strokeWidth={HATCH_WIDTH / slot.r} fill="none" />
+            {hatchLines(slot.r, L.hatchPitch).map((c, i) => (
+              <path key={i} d={`M-2 ${c + 2} L2 ${c - 2}`} stroke={stroke} strokeWidth={(HATCH_WIDTH * L.hatchW) / slot.r} fill="none" />
             ))}
           </g>
           {body({ fill: 'none', stroke, strokeWidth: sw })}
@@ -341,6 +376,7 @@ const BORDER_WIDTH = 3.25 * 1.15 * 1.1; // hatch edge line, 25% thicker than bef
  * inside the outer edge, so thicker lines never grow the shape.
  */
 function BasicShape({ shape, slot, fillMode, color, clipId, styleB = false }: { shape: string; slot: GlyphSlot; fillMode: string; color: string; clipId: string; styleB?: boolean }) {
+  const L = useContext(LookCtx);
   const stroke = COLOR_FILL[color] ?? color; // exactly the solid-fill color
   const face = faceOf(color);
   const { cx, cy, r, angle } = slot;
@@ -369,9 +405,9 @@ function BasicShape({ shape, slot, fillMode, color, clipId, styleB = false }: { 
     return <>{rings}</>;
   }
   if (fillMode === 'outlined') {
-    return geom(OUTLINE_WIDTH / 2, { fill: face, stroke, strokeWidth: OUTLINE_WIDTH });
+    return geom((OUTLINE_WIDTH * L.outline) / 2, { fill: face, stroke, strokeWidth: OUTLINE_WIDTH * L.outline });
   }
-  const step = HATCH_PITCH * Math.SQRT2;
+  const step = HATCH_PITCH * L.hatchPitch * Math.SQRT2;
   const lines: number[] = [];
   for (let c = -40; c <= 40; c += step) lines.push(c);
   return (
@@ -380,10 +416,10 @@ function BasicShape({ shape, slot, fillMode, color, clipId, styleB = false }: { 
       <clipPath id={clipId}>{geom(0, {})}</clipPath>
       <g clipPath={`url(#${clipId})`}>
         {lines.map((c, i) => (
-          <path key={i} d={`M${cx - 30} ${cy + c + 30} L${cx + 30} ${cy + c - 30}`} stroke={stroke} strokeWidth={HATCH_WIDTH} fill="none" />
+          <path key={i} d={`M${cx - 30} ${cy + c + 30} L${cx + 30} ${cy + c - 30}`} stroke={stroke} strokeWidth={HATCH_WIDTH * L.hatchW} fill="none" />
         ))}
       </g>
-      {geom(BORDER_WIDTH / 2, { fill: 'none', stroke, strokeWidth: BORDER_WIDTH })}
+      {geom((BORDER_WIDTH * L.outline) / 2, { fill: 'none', stroke, strokeWidth: BORDER_WIDTH * L.outline })}
     </>
   );
 }
@@ -393,11 +429,12 @@ function BasicShape({ shape, slot, fillMode, color, clipId, styleB = false }: { 
  * space; thicknesses are given in tile units and divided by the unit scale. Offsets are true round offsets: the
  * symbol is stroked with round joins (outward) or masked by itself (inward), never approximated with filters.
  */
-function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB }: { symbol: string; slot: Slot; fillMode: string; color: string; uid: string; styleB: boolean }) {
+function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, faceOverride, inkOverride }: { symbol: string; slot: Slot; fillMode: string; color: string; uid: string; styleB: boolean; faceOverride?: string; inkOverride?: string }) {
+  const L = useContext(LookCtx);
   const scale = slot.r * 0.95;
   const u = 1 / scale;
-  const ink = COLOR_FILL[color] ?? color;
-  const face = faceOf(color);
+  const ink = inkOverride ?? COLOR_FILL[color] ?? color;
+  const face = faceOverride ?? faceOf(color);
   const isLine = LINE_TYPE.includes(symbol);
   // The large square's hatch edge line is 5% thinner than the others'.
   const edgeScale = symbol === 'square_large' ? 0.95 : 1;
@@ -431,7 +468,7 @@ function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB }: { symbol: 
     body = (
       <>
         {sym(ink)}
-        {deepMask(`${uid}d`, OUTLINE_WIDTH)}
+        {deepMask(`${uid}d`, OUTLINE_WIDTH * L.outline)}
         <g mask={`url(#${uid}d)`}>
           <rect x={-4} y={-4} width={8} height={8} fill={face} />
         </g>
@@ -466,17 +503,17 @@ function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB }: { symbol: 
     );
   } else {
     // A hatch: diagonal lines inside the silhouette plus an edge line of BORDER_WIDTH.
-    const step = HATCH_PITCH * Math.SQRT2 * u;
+    const step = HATCH_PITCH * L.hatchPitch * Math.SQRT2 * u;
     const lines: number[] = [];
     for (let c = -3; c <= 3; c += step) lines.push(c);
     body = (
       <>
         {sym(ink)}
-        {deepMask(`${uid}d`, BORDER_WIDTH * edgeScale)}
+        {deepMask(`${uid}d`, BORDER_WIDTH * L.outline * edgeScale)}
         <g mask={`url(#${uid}d)`}>
           <rect x={-4} y={-4} width={8} height={8} fill={face} />
           {lines.map((c, i) => (
-            <path key={i} d={`M-4 ${c + 4} L4 ${c - 4}`} stroke={ink} strokeWidth={HATCH_WIDTH * u} fill="none" />
+            <path key={i} d={`M-4 ${c + 4} L4 ${c - 4}`} stroke={ink} strokeWidth={HATCH_WIDTH * L.hatchW * u} fill="none" />
           ))}
         </g>
       </>
@@ -518,15 +555,36 @@ function cellPolygon(slots: Array<{ cx: number; cy: number }>, i: number): strin
 const VIEWBOX = '-1.53 -2.04 51.06 68.08';
 
 export function SketchGlyph({ tile }: { tile: ModelTile }) {
+  const look = useTileLook();
+  const L = resolveLook(look, tile.shape, tile.count, tile.fill);
+  return (
+    <LookCtx.Provider value={L}>
+      <SketchGlyphInner tile={tile} touched={lookTouches(look, tile.color, tile.shape, tile.count, tile.fill)} />
+    </LookCtx.Provider>
+  );
+}
+
+function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean }) {
+  const L = useContext(LookCtx);
   const hatchId = useId().replace(/:/g, '');
   const styleB = useTileStyle() === 'b';
   const outlineB = styleB && !tile.special && tile.fill === 'outlined';
   const bg = COLOR_FILL[tile.color] ?? tile.color;
+  if (tile.special && (tile.specialFill === 'outlined' || tile.specialFill === 'hatched')) {
+    // A special with an outline or hatch fill: the symbol drawn on the color of the tile.
+    const sl = adjustSlots([{ cx: 24, cy: 32, r: 15 / 0.95 }], L)[0] as Slot;
+    return (
+      <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
+        <rect x={-24} y={-24} width={96} height={112} fill={bg} />
+        <SymbolStyled symbol={tile.special} slot={sl} fillMode={tile.specialFill} color={tile.color} uid={`${hatchId}sp`} styleB={styleB} faceOverride={bg} inkOverride={tile.color === 'white' ? INK : CREAM} />
+      </svg>
+    );
+  }
   if (tile.special) {
     return (
       <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
         <rect x={-24} y={-24} width={96} height={112} fill={bg} />
-        <g transform={`translate(24 32) scale(15)`}>
+        <g transform={`translate(${24 + L.dx} ${32 + L.dy}) scale(${15 * L.scale})`}>
           <SymbolUnit symbol={tile.special} bg={bg} ink={tile.color === 'white' ? INK : CREAM} />
         </g>
       </svg>
@@ -535,8 +593,8 @@ export function SketchGlyph({ tile }: { tile: ModelTile }) {
   const faceRect = outlineB
     ? <rect x={-24} y={-24} width={96} height={112} fill={tile.color === 'white' ? WHITE_FACE : bg} />
     : tile.color === 'white' ? <rect x={-24} y={-24} width={96} height={112} fill={WHITE_FACE} /> : null;
-  if (tile.count >= 1 && tile.count <= 3 && ['circle', 'triangle', 'square'].includes(tile.shape) && (tile.fill !== 'filled' || !CLASSIC_COLORS.includes(tile.color))) {
-    const basicSlots = getGlyphSlots(tile.count as 1 | 2 | 3, tile.shape as never);
+  if (tile.count >= 1 && tile.count <= 3 && ['circle', 'triangle', 'square'].includes(tile.shape) && (tile.fill !== 'filled' || !CLASSIC_COLORS.includes(tile.color) || touched)) {
+    const basicSlots = adjustSlots(getGlyphSlots(tile.count as 1 | 2 | 3, tile.shape as never), L);
     return (
       <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
         {faceRect}
@@ -557,7 +615,7 @@ export function SketchGlyph({ tile }: { tile: ModelTile }) {
       </svg>
     );
   }
-  const slots = slotsFor(Math.max(1, tile.count));
+  const slots = adjustSlots(slotsFor(Math.max(1, tile.count)), L);
   if (!['circle', 'triangle', 'square'].includes(tile.shape)) {
     // A symbol used as a regular shape. Solid: tile color. Outline / hatch follow the tile style (A / B).
     const ink = COLOR_FILL[tile.color] ?? tile.color;
@@ -616,11 +674,21 @@ export interface SketchTileProps {
 /** A tile of the sketcher's active deck. Standard tiles look like the game's; the extra symbols, numbers above 3 and fill styles are drawn here. */
 export function SketchTile({ tile, size = 'md', selected = false, highlighted = false, title, onClick, className = '' }: SketchTileProps) {
   const styleB = useTileStyle() === 'b';
+  const look = useTileLook();
   if (!tile) return null;
+  const touched = lookTouches(look, tile.color, tile.shape, tile.count, tile.fill);
+  /** While the tile look panel's eye dropper waits, a click on a tile copies from it instead of doing its usual thing. */
+  const pickClick = (e: React.SyntheticEvent) => {
+    if (handleTilePick({ tile, borderColor: look.borderColor ?? (tile.special && tile.color === 'white' ? '#1C1C1C' : '#FFFFFF'), borderMul: look.borderMul ?? 1 })) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
   const basic = !tile.special && BASIC_SHAPES.includes(tile.shape) && tile.count >= 1 && tile.count <= 3;
-  const classic = tile.special !== undefined && CLASSIC_SPECIAL.includes(tile.special);
-  if (CLASSIC_COLORS.includes(tile.color) && ((basic && tile.fill !== 'outlined' && tile.fill !== 'hatched') || (classic && CLASSIC_SPECIAL.includes(tile.shape)))) {
+  const classic = tile.special !== undefined && CLASSIC_SPECIAL.includes(tile.special) && (!tile.specialFill || tile.specialFill === 'filled');
+  if (!touched && CLASSIC_COLORS.includes(tile.color) && ((basic && tile.fill !== 'outlined' && tile.fill !== 'hatched') || (classic && CLASSIC_SPECIAL.includes(tile.shape)))) {
     return (
+      <span className="contents" onClickCapture={pickClick}>
       <MauveTileView
         tile={{ key: tile.key, color: tile.color as never, count: tile.count as never, shape: tile.shape as never, special: tile.special as never }}
         size={size}
@@ -630,6 +698,7 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
         onClick={onClick}
         className={className}
       />
+      </span>
     );
   }
   const isSpecial = Boolean(tile.special);
@@ -644,12 +713,20 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
     : `mahjong-tile-face ${isSpecial && tile.color === 'white' ? 'border-[#1C1C1C]' : 'border-[#FFFFFF]'} ${highlighted ? 'ring-2 ring-[#C48A3F]' : ''}`;
   const Tag = onClick ? 'button' : 'div';
   const hatchedBasic = false;
+  // Border thickness / color chosen in the tile look panel (thickness is a multiple of today's, 0 = none).
+  const baseBorder = isSpecial ? (size === 'dict' || size === 'xs' ? 3.5 : size === 'sm' ? 4.2 : 5.6) : borderB ? (size === 'dict' || size === 'xs' ? 2.6 : size === 'sm' ? 3.15 : 4.2) : size === 'dict' || size === 'xs' ? 2 : 2.5;
+  const borderStyle: React.CSSProperties | undefined =
+    look.borderMul !== undefined || look.borderColor !== undefined
+      ? { ...(look.borderMul !== undefined ? { borderWidth: `${(baseBorder * look.borderMul).toFixed(2)}px` } : {}), ...(look.borderColor && !selected ? { borderColor: look.borderColor } : {}) }
+      : undefined;
   return (
     <Tag
       type={onClick ? 'button' : undefined}
+      onClickCapture={pickClick}
       onClick={onClick}
       title={title ?? tile.label}
       aria-label={tile.label}
+      style={borderStyle}
       className={`relative select-none overflow-hidden inline-flex items-center justify-center ${border} ${SIZE_CLASSES[size]} ${surface} ${onClick ? 'cursor-pointer hover:-translate-y-1 transition-transform duration-150' : ''} ${className}`}
     >
       {hatchedBasic ? (

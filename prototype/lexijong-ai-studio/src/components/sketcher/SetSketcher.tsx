@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import {
   ArrowLeft,
   ChevronDown,
+  ArrowUpDown,
   Copy as CopyIcon,
   Download,
   FolderOpen,
@@ -38,10 +39,11 @@ import {
 } from '../../../shared/mauveProbability.ts';
 import type { MauveSetKind, TileTypeKey } from '../../../shared/mauveTypes.ts';
 import type { SlotRule } from '../../../shared/mauveProbability.ts';
-import type { CustomSetRule, CustomHandRule } from '../../../shared/deckScoring.ts';
+import type { ClaimRule, CustomSetRule, CustomHandRule } from '../../../shared/deckScoring.ts';
 import { SketchTile as MauveTileView } from './SketchTile.tsx';
 import { ConstructorPanel } from './ConstructorPanel.tsx';
 import { AddTilesPanel } from './AddTilesPanel.tsx';
+import { TileLookPanel } from './TileLookPanel.tsx';
 import { RulesPanel } from './RulesPanel.tsx';
 import { PlayTest } from './PlayTest.tsx';
 import { PlayGame, whyNotPlayable } from './PlayGame.tsx';
@@ -580,7 +582,14 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
         hand: c.spec.hand,
       }));
     const wantH = [...uniq(rows.map(handRuleFromRow).filter((r): r is CustomHandRule => r !== null), (r) => JSON.stringify(r.slots)), ...fromTypes];
+    const wantC: ClaimRule[] = [];
+    for (const row of rows) {
+      if (row.kind !== 'set' || !row.claim || row.tiles.length !== 3) continue;
+      const r = slotFromKeys([...row.tiles].sort((a, b) => a.x - b.x).map((t) => t.key));
+      if (r) wantC.push({ id: `claim:${row.id}`, name: row.name || 'Set', slot: r.slot, scope: row.claim, rowId: row.id });
+    }
     setScoring((prev) => {
+      if (JSON.stringify(prev.claimRules ?? []) !== JSON.stringify(wantC)) prev = { ...prev, claimRules: wantC };
       const cur = prev.customSetRules.filter((r) => r.rowId);
       const curH = (prev.customHandRules ?? []).filter((r) => r.rowId || r.conId);
       if (JSON.stringify(cur) === JSON.stringify(want) && JSON.stringify(curH) === JSON.stringify(wantH)) return prev;
@@ -857,6 +866,26 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
         return { ...r, tiles: assembleTiles(tiles, g2), handSize: Math.max(cap, tiles.length) };
       })
     );
+  const [rowSortDesc, setRowSortDesc] = useState(true);
+  /** Order this mode's rows by how likely they are to be drawn (most likely first; empty rows last). Click again to flip. */
+  const sortRowsByProbability = () => {
+    const kindOf = (r: StudyRow): StudyKind => r.kind ?? 'hand';
+    const want: StudyKind = mode === 'sets' ? 'set' : 'hand';
+    setRows((prev) => {
+      const mine = prev.filter((r) => kindOf(r) === want);
+      const score = new Map(mine.map((r) => [r.id, r.tiles.length === 0 ? null : analyzeRow(r, deck, dealSize, allDiff).exact?.p ?? null]));
+      const sorted = [...mine].sort((a, b) => {
+        const x = score.get(a.id), y = score.get(b.id);
+        if (x == null && y == null) return 0;
+        if (x == null) return 1;
+        if (y == null) return -1;
+        return rowSortDesc ? y - x : x - y;
+      });
+      let k = 0;
+      return prev.map((r) => (kindOf(r) === want ? sorted[k++] : r));
+    });
+    setRowSortDesc((d) => !d);
+  };
   const moveRow = (id: string, toIndex: number) =>
     setRows((prev) => {
       const from = prev.findIndex((r) => r.id === id);
@@ -1297,6 +1326,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
           </div>
           {!collapsed.f1 && (
             <>
+          <TileLookPanel />
           <AddTilesPanel config={config} collapsed={collapsedTiles} onToggleCollapsed={() => setCollapsedTiles((c) => !c)} onRequest={requestConfig} />
           {matrix.on ? (
             <div className="overflow-x-auto rounded-xl bg-[#0C2A1D] border border-white/5 p-2">
@@ -1384,6 +1414,20 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs bg-[#C82828] text-[#F5F0E1] font-bold"
             >
               <Plus className="w-3.5 h-3.5" /> Add {mode === 'sets' ? 'set' : 'hand'} row
+            </button>
+            <button
+              type="button"
+              onClick={sortRowsByProbability}
+              title={rowSortDesc ? 'Sort rows by probability, most likely first' : 'Sort rows by probability, least likely first'}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/10"
+            >
+              <ArrowUpDown className="w-3.5 h-3.5" /> Sort by probability
+            </button>
+            <button type="button" onClick={() => setCollapsedRows(new Set(rows.map((r) => r.id)))} className="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/10">
+              Collapse all
+            </button>
+            <button type="button" onClick={() => setCollapsedRows(new Set())} className="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/10">
+              Expand all
             </button>
               </>
             )}
@@ -1642,10 +1686,10 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                       <span>{kind === 'set' ? 'Points for this set:' : 'Points for this hand:'}</span>
                       <input
                         type="number"
-                        step="0.5"
+                        step="1"
                         value={row.points ?? ''}
                         placeholder={kind === 'set' ? String(autoPts) : '0'}
-                        onChange={(e) => patchRow(row.id, { points: e.target.value === '' ? undefined : Number(e.target.value) })}
+                        onChange={(e) => patchRow(row.id, { points: e.target.value === '' ? undefined : Math.round(Number(e.target.value)) })}
                         className="w-20 bg-[#12392A] border border-white/15 rounded px-1.5 py-0.5 text-[11px] font-mono"
                         aria-label={kind === 'set' ? 'Points for this set' : 'Points for this hand'}
                       />
@@ -1657,6 +1701,24 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                           remove rule
                         </button>
                       )}
+                    </div>
+                  )}
+
+                  {kind === 'set' && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-[#D0E4D8]" onClick={(e) => e.stopPropagation()}>
+                      <span>Claim a discard for this set:</span>
+                      <select
+                        value={row.claim ?? ''}
+                        onChange={(e) => patchRow(row.id, { claim: (e.target.value || undefined) as 'any' | 'next' | 'none' | undefined })}
+                        className="bg-[#12392A] border border-white/15 rounded px-1.5 py-0.5 text-[11px]"
+                        aria-label="Who can claim this set"
+                      >
+                        <option value="">Game default</option>
+                        <option value="any">Everyone</option>
+                        <option value="next">Next player only</option>
+                        <option value="none">Nobody</option>
+                      </select>
+                      {row.claim && <span className="text-[#8DB8A2]">applies in test play</span>}
                     </div>
                   )}
 
@@ -1854,9 +1916,12 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
         </div>
       )}
 
-      {playing && (whyNotPlayable(config, deck, dealSize) === null
-        ? <PlayGame cfg={config} deck={deck} dealSize={dealSize} scoring={scoring} allDiff={allDiff} onClose={() => setPlaying(false)} />
-        : <PlayTest deck={deck} dealSize={dealSize} allDiff={allDiff} deckName={activeVariant?.name ?? 'Deck'} onClose={() => setPlaying(false)} />)}
+      {playing && (() => {
+        const why = whyNotPlayable(config, deck, dealSize, scoring);
+        return why === null
+          ? <PlayGame cfg={config} deck={deck} dealSize={dealSize} scoring={scoring} allDiff={allDiff} onClose={() => setPlaying(false)} />
+          : <PlayTest deck={deck} dealSize={dealSize} allDiff={allDiff} deckName={activeVariant?.name ?? 'Deck'} why={why} onClose={() => setPlaying(false)} />;
+      })()}
 
       {/* Drag ghost */}
       {drag && drag.moved && (

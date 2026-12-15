@@ -143,28 +143,36 @@ export const SET_RULES: Record<MauveSetKind, SetRuleInfo> = {
   pure_triple: {
     kind: 'pure_triple',
     label: 'Pure Triple',
-    points: MAUVE_SCORING.setBasePoints.pure_triple,
+    get points() {
+      return MAUVE_SCORING.setBasePoints.pure_triple;
+    },
     claimScope: 'any_pong',
     description: '3 identical tiles. Any player may claim a discard for it (Pong).',
   },
   set_2same: {
     kind: 'set_2same',
     label: '2-Match',
-    points: MAUVE_SCORING.setBasePoints.set_2same,
+    get points() {
+      return MAUVE_SCORING.setBasePoints.set_2same;
+    },
     claimScope: 'next_only',
     description: '2 properties the same, 1 property all different. Next player only.',
   },
   set_1same: {
     kind: 'set_1same',
     label: '1-Match',
-    points: MAUVE_SCORING.setBasePoints.set_1same,
+    get points() {
+      return MAUVE_SCORING.setBasePoints.set_1same;
+    },
     claimScope: 'next_only',
     description: '1 property the same, 2 properties all different. Next player only.',
   },
   set_0same: {
     kind: 'set_0same',
     label: 'All Different',
-    points: MAUVE_SCORING.setBasePoints.set_0same,
+    get points() {
+      return MAUVE_SCORING.setBasePoints.set_0same;
+    },
     claimScope: 'next_only',
     description: 'Color, number and shape all different. Optional set kind (off by default).',
   },
@@ -599,7 +607,8 @@ export function createMauveDeck(
 
   let seq = 1;
   for (const meta of ALL_MAUVE_TILE_TYPES) {
-    const copies = meta.special ? cfg.specialCopiesPerTile : cfg.copiesPerTile;
+    const override = MAUVE_SCORING.testDeckCopies;
+    const copies = override ? (override[meta.key] ?? 0) : meta.special ? cfg.specialCopiesPerTile : cfg.copiesPerTile;
     initialCounts[meta.key] = copies;
     for (let c = 0; c < copies; c++) {
       deck.push({
@@ -821,6 +830,10 @@ export function findValidMauveMeldsForDiscard(
       if (rule.kind === 'set_0same' && ruleConfig && ruleConfig.allDifferentNextPlayerOnly === false) {
         effectiveScope = 'any_all_diff';
       }
+      const ov = MAUVE_SCORING.claimOverride?.([a, b, discardTile]);
+      if (ov === 'none') continue;
+      if (ov === 'any') effectiveScope = 'any_pong';
+      else if (ov === 'next') effectiveScope = 'next_only';
       if (effectiveScope === 'next_only' && !isNextClockwise) continue;
 
       const pairSig = [a.key, b.key].sort().join('+');
