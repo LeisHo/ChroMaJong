@@ -606,7 +606,11 @@ function StudyCard({
 
   const updateSlot = (i: number, r: SlotRule) => {
     const next = [...spec.slots];
-    next[i] = r;
+    if (spec.bySize && !spec.uniform) {
+      // Every group of the same size gets this rule.
+      const was = slotSize(next[i]);
+      for (let j = 0; j < Math.min(next.length, m); j++) if (slotSize(next[j]) === was) next[j] = JSON.parse(JSON.stringify(r));
+    } else next[i] = r;
     setSpec({ slots: next });
   };
 
@@ -735,13 +739,39 @@ function StudyCard({
                 >
                   Per group
                 </Chip>
+                {!spec.uniform && (
+                  <Chip
+                    on={!!spec.bySize}
+                    onClick={() => {
+                      if (spec.bySize) return setSpec({ bySize: false });
+                      // Each size takes the rule of its first group.
+                      const next = [...spec.slots];
+                      for (let j = 0; j < Math.min(next.length, m); j++) {
+                        const first = next.findIndex((x, k) => k < m && slotSize(x) === slotSize(next[j]));
+                        if (first !== j) next[j] = JSON.parse(JSON.stringify(next[first]));
+                      }
+                      setSpec({ bySize: true, slots: next });
+                    }}
+                  >
+                    Same for each size
+                  </Chip>
+                )}
               </div>
             )}
-            {!spec.uniform && (
+            {!spec.uniform && !spec.bySize && (
               <div className="flex flex-wrap gap-1">
                 {Array.from({ length: m }, (_, i) => (
                   <Chip key={i} on={slotTab === i} onClick={() => setSlotTab(i)}>
                     Group {i + 1} ({slotSize(spec.slots[i])})
+                  </Chip>
+                ))}
+              </div>
+            )}
+            {!spec.uniform && spec.bySize && (
+              <div className="flex flex-wrap gap-1">
+                {Array.from(new Set(spec.slots.slice(0, m).map((x) => slotSize(x)))).map((z) => (
+                  <Chip key={z} on={slotSize(spec.slots[Math.min(slotTab, m - 1)]) === z} onClick={() => setSlotTab(spec.slots.slice(0, m).findIndex((x) => slotSize(x) === z))}>
+                    {spec.slots.slice(0, m).filter((x) => slotSize(x) === z).length} x {z}-tile groups
                   </Chip>
                 ))}
               </div>

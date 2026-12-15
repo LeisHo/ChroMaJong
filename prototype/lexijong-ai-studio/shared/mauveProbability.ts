@@ -311,6 +311,8 @@ export interface ConstructorSpec {
   uniform: boolean;
   slots: SlotRule[];
   hand: HandRule;
+  /** Editor only (the counting ignores it): groups of the same size share one rule, edited together. */
+  bySize?: boolean;
 }
 
 export function slotSize(slot: SlotRule | undefined): number {
