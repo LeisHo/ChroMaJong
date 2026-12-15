@@ -69,6 +69,8 @@ const HAND_MODES: Array<{ mode: HandPropMode; label: string }> = [
 ];
 
 const AUTO_RUN_LIMIT = 400_000;
+/** Recalculate all skips types needing more group combinations than this. */
+const RECALC_LIMIT = 300_000_000;
 
 // ---------------------------------------------------------------------------
 // Presets (Leis's examples and the brief's patterns)
@@ -455,6 +457,7 @@ function StudyCard({
   const [run, setRun] = useState<RunState>({ status: 'idle', progress: 0 });
   const workerRef = useRef<Worker | null>(null);
   const jobRef = useRef(0);
+  const recalcRef = useRef(false);
   const specJson = calcKey(spec, deck, allDiff, dealSize, config, scoring);
   const sigNow = pointsSig(scoring);
   const estimate = useMemo(() => estimateEnumeration(spec, deck), [specJson]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -463,7 +466,18 @@ function StudyCard({
   const rederive = (sp: ConstructorSpec): ConstructorSpec => (sp.sharedAll && !sp.uniform ? { ...sp, slots: deriveSharedSlots(sp) } : sp);
   const setSpec = (patch: Partial<ConstructorSpec>) => onChange({ ...study, spec: rederive({ ...spec, ...patch }) });
 
+  const tooManyTiles = specTileCount(spec) > dealSize;
   const start = (force = false) => {
+    if (tooManyTiles) {
+      workerRef.current?.terminate();
+      setRun({ status: 'error', progress: 0, error: `Impossible: the groups need ${specTileCount(spec)} tiles but the deal is ${dealSize}.`, specJson });
+      return;
+    }
+    if (force && recalcRef.current && estimate > RECALC_LIMIT) {
+      workerRef.current?.terminate();
+      setRun({ status: 'error', progress: 0, error: `Skipped: about ${estimate.toExponential(1)} combinations is too many. Run it by hand if you want it.`, specJson });
+      return;
+    }
     const hit = force ? null : getCachedResult(specJson);
     if (hit) {
       workerRef.current?.terminate();
@@ -498,7 +512,7 @@ function StudyCard({
       setRun({ status: 'done', progress: 1, result: hit.result, specJson, resultSig: hit.sig });
       return;
     }
-    if (estimate <= AUTO_RUN_LIMIT) {
+    if (tooManyTiles || estimate <= AUTO_RUN_LIMIT) {
       const t = setTimeout(() => start(), 250);
       return () => clearTimeout(t);
     }
@@ -507,7 +521,6 @@ function StudyCard({
   useEffect(() => () => workerRef.current?.terminate(), []);
 
   // Recalculate all: this card runs when it is the current one, ignoring the saved result, and reports back when done.
-  const recalcRef = useRef(false);
   useEffect(() => {
     if (recalcCurrent === study.id) {
       recalcRef.current = true;
