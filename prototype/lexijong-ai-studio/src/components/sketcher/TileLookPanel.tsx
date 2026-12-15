@@ -177,6 +177,7 @@ export function TileLookPanel() {
   const sameBorder = `${who}all tiles with ${fillWords}`;
   const baseHex = resolveColor(look, color, asSpecial) ?? COLOR_HEX[color] ?? '#2563EB';
   const baseSet = look.colors[ck] !== undefined;
+  const ownHexPanel = baseHex;
   const borderSelf = B.color === 'self';
   const borderHex = borderSelf ? '#FFFFFF' : B.color ?? '#FFFFFF';
   const rot3: Rot3 = look.rot3d?.[shape] ?? DEFAULT_ROT3[shape] ?? [0, 0, 0];
@@ -434,6 +435,23 @@ export function TileLookPanel() {
                 onChange={(h) => setBorderEntry(bk, { color: h })}
                 onReset={() => setBorderEntry(bk, { color: undefined })}
               />
+              <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title={sameBorder}>
+                <input type="checkbox" checked={B.sub} onChange={(e) => setBorderEntry(bk, { sub: e.target.checked || undefined })} />
+                Add a subborder (a thinner border inside the main border)
+              </label>
+              {B.sub && (
+                <>
+                  <Slider label="Subborder thickness" scope={sameBorder} value={B.subMul ?? 1} def={1} min={0.2} max={4} step={0.1} digits={1} onChange={(v) => setBorderEntry(bk, { subMul: v })} onReset={() => setBorderEntry(bk, { subMul: undefined })} />
+                  <ColorField
+                    label="Subborder color"
+                    value={B.subColor === 'self' ? ownHexPanel : B.subColor ?? '#E9C98F'}
+                    isSet={B.subColor !== undefined}
+                    selfColor={{ on: B.subColor === 'self', set: (on) => setBorderEntry(bk, { subColor: on ? 'self' : '#E9C98F' }) }}
+                    onChange={(h) => setBorderEntry(bk, { subColor: h })}
+                    onReset={() => setBorderEntry(bk, { subColor: undefined })}
+                  />
+                </>
+              )}
             </div>
           </div>
         </div>

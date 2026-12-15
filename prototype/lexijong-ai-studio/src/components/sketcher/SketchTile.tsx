@@ -965,6 +965,13 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
       style={borderStyle}
       className={`relative select-none overflow-hidden inline-flex items-center justify-center ${border} ${SIZE_CLASSES[size]} ${surface} ${onClick ? 'cursor-pointer hover:-translate-y-1 transition-transform duration-150' : ''} ${className}`}
     >
+      {bord.sub && (
+        <span
+          aria-hidden="true"
+          className="absolute inset-0 pointer-events-none rounded-[inherit]"
+          style={{ boxShadow: `inset 0 0 0 ${(Math.max(1, baseBorder * 0.4) * (bord.subMul ?? 1)).toFixed(2)}px ${bord.subColor === 'self' ? ownHex : bord.subColor ?? '#E9C98F'}` }}
+        />
+      )}
       {hatchedBasic ? (
         <MauveTileGlyph color={tile.color as never} count={tile.count as never} form="hatch" shape={tile.shape as never} />
       ) : (

@@ -37,6 +37,11 @@ export interface BorderLook {
   mul?: number;
   /** A color, or 'self' = the color of the tile itself. Blank = the usual border color. */
   color?: string;
+  /** A thinner second border inside the main one (off by default). */
+  sub?: boolean;
+  /** Multiplier of the subborder thickness (1 = a bit under half the main border). */
+  subMul?: number;
+  subColor?: string;
 }
 export interface TileLook {
   /** Base colors by color value. A key starting with "sp:" is for special tiles of that color only. */
@@ -300,11 +305,17 @@ export function resolveLook(look: TileLook, t: LookTile): ResolvedLook {
     lineColor: fOwn?.lineColor ?? fReg?.lineColor,
   };
 }
-export function resolveBorder(look: TileLook, t: LookTile): { mul: number | undefined; color: string | undefined } {
+export function resolveBorder(look: TileLook, t: LookTile): { mul: number | undefined; color: string | undefined; sub: boolean; subMul: number | undefined; subColor: string | undefined } {
   const fn = fillName(t);
   const own = t.special ? look.borders?.[borderKey(fn, true)] : undefined;
   const reg = look.borders?.[borderKey(fn)];
-  return { mul: own?.mul ?? reg?.mul ?? look.borderMul, color: own?.color ?? reg?.color ?? look.borderColor };
+  return {
+    mul: own?.mul ?? reg?.mul ?? look.borderMul,
+    color: own?.color ?? reg?.color ?? look.borderColor,
+    sub: Boolean(own?.sub ?? reg?.sub),
+    subMul: own?.subMul ?? reg?.subMul,
+    subColor: own?.subColor ?? reg?.subColor,
+  };
 }
 /** Base color chosen for this tile's color (special tiles: their own, else the regular one). */
 export function resolveColor(look: TileLook, color: string, special: boolean): string | undefined {
@@ -321,6 +332,7 @@ export function lookTouches(look: TileLook, t: LookTile & { color: string }): bo
     resolveColor(look, t.color, isSp) !== undefined ||
     b.mul !== undefined ||
     b.color !== undefined ||
+    b.sub ||
     look.shapes[shapeKey(sh, n)] !== undefined ||
     fillEntry(look, sh, n, fn, false) !== undefined ||
     (isSp && (look.shapes[shapeKey(sh, n, true)] !== undefined || look.fills[fillKey(sh, n, fn, true)] !== undefined))
