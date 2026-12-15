@@ -53,11 +53,12 @@ const isLocalHost = typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$
 /** Which endpoint is in use: this server's, or (on localhost with no token here) the deployed site's. */
 let base: string | null = null;
 
-async function rawCall(url: string, method: 'GET' | 'PUT', body?: SavesBundle): Promise<{ status: number; json: { configured?: boolean; bundle?: SavesBundle | null; error?: string } | null }> {
+type Reply = { status: number; json: { configured?: boolean; bundle?: SavesBundle | null; error?: string } | null };
+async function rawCallWith(url: string, method: 'GET' | 'PUT', pass: string, body?: SavesBundle): Promise<Reply> {
   try {
     const r = await fetch(url, {
       method,
-      headers: { 'Content-Type': 'application/json', 'x-saves-passcode': readMeta().passcode ?? DEV_PANEL_SAVE_SECRET },
+      headers: { 'Content-Type': 'application/json', 'x-saves-passcode': pass },
       body: body ? JSON.stringify(body) : undefined,
     });
     const ct = r.headers.get('content-type') ?? '';
@@ -65,6 +66,21 @@ async function rawCall(url: string, method: 'GET' | 'PUT', body?: SavesBundle): 
   } catch {
     return { status: 0, json: null };
   }
+}
+async function rawCall(url: string, method: 'GET' | 'PUT', body?: SavesBundle): Promise<Reply> {
+  const stored = readMeta().passcode;
+  const first = await rawCallWith(url, method, stored || DEV_PANEL_SAVE_SECRET, body);
+  // An old typed passcode must not lock sync out: fall back to the built-in secret and forget the stale one.
+  if (first.status === 401 && stored && stored !== DEV_PANEL_SAVE_SECRET) {
+    const again = await rawCallWith(url, method, DEV_PANEL_SAVE_SECRET, body);
+    if (again.status !== 401) {
+      const m = readMeta();
+      delete m.passcode;
+      writeMeta(m);
+    }
+    return again;
+  }
+  return first;
 }
 
 async function call(method: 'GET' | 'PUT', body?: SavesBundle): Promise<{ status: number; json: { configured?: boolean; bundle?: SavesBundle | null; error?: string } | null }> {
@@ -141,11 +157,29 @@ export function startSync(): void {
     orig.call(this, k, v);
     if (changed) {
       writeMeta({ ...readMeta(), dirty: true });
-      if (state.kind === 'ok') {
-        clearTimeout(timer);
-        timer = setTimeout(() => void pushNow(), 4000);
-      }
+      scheduleSync();
     }
   };
   void initSync();
+  // Safety net: if an edit landed while sync was busy, offline or locked out, try again until it is through.
+  setInterval(() => {
+    if (!readMeta().dirty || state.kind === 'conflict' || (state.kind === 'ok' && state.busy)) return;
+    if (state.kind === 'ok') void pushNow();
+    else if (state.kind !== 'checking') void initSync();
+  }, 30000);
+  window.addEventListener('online', () => void initSync());
+  window.addEventListener('pagehide', () => {
+    if (readMeta().dirty && state.kind === 'ok') void pushNow();
+  });
+}
+
+/** Upload a few seconds after the latest change (whatever state sync is in, except a conflict that waits for a choice). */
+function scheduleSync(): void {
+  if (state.kind === 'conflict') return;
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    if (state.kind === 'ok') void pushNow();
+    else if (state.kind !== 'checking') void initSync();
+    // while still checking, initSync itself uploads whatever is dirty when it finishes
+  }, 4000);
 }
