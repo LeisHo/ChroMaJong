@@ -551,7 +551,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   const [mode, setMode] = useState<'sets' | 'hands'>(initial.mode ?? 'hands');
   const [explore, setExplore] = useState<{ rowId: string; view: 'sets' | 'arr'; i: number } | null>(null);
   const originalsRef = useRef<Record<string, StudyRow['tiles']>>({});
-  const [collapsed, setCollapsed] = useState<{ f1: boolean; f2: boolean; f3: boolean }>({ f1: false, f2: false, f3: false });
+  const [collapsed, setCollapsed] = useState<{ f1: boolean; f2: boolean; f3: boolean }>({ f1: true, f2: true, f3: true });
   const [collapsedRows, setCollapsedRows] = useState<Set<string>>(new Set());
   const toggleRowCollapsed = (id: string) =>
     setCollapsedRows((prev) => {
