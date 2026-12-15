@@ -144,9 +144,17 @@ const PARTS_3D: Record<string, string> = {
   'sphere:2': `M${-SPH.x} ${SPH.y} A${SPH.b} ${SPH.b} 0 0 0 ${SPH.x} ${SPH.y} A${SPH.R} ${SPH.R} 0 0 1 ${-SPH.x} ${SPH.y} Z`,
 };
 
-function SymbolUnit(props: { symbol: string; bg: string; ink?: string; mode?: Mode; solid?: boolean }): ReactNode {
+/** Add a signed offset (symbol units; + grows, - shrinks) to a mode. */
+const offsetMode = (m: Mode, d: number): Mode => {
+  if (!d) return m;
+  const cur = m.kind === 'plain' ? 0 : m.kind === 'grow' ? m.s : -m.s;
+  const t = cur + d;
+  return Math.abs(t) < 1e-9 ? PLAIN : t > 0 ? { kind: 'grow', s: t } : { kind: 'inner', s: -t };
+};
+function SymbolUnit({ wt = 0, ...props }: { symbol: string; bg: string; ink?: string; mode?: Mode; solid?: boolean; wt?: number }): ReactNode {
   const orig = ORIGINAL_SYMBOLS.includes(props.symbol);
-  const inner = <SymbolShape {...props} mode={orig ? props.mode : scaleMode(props.mode ?? PLAIN, 1 / 1.25)} />;
+  const withW = wt ? offsetMode(props.mode ?? PLAIN, wt) : props.mode;
+  const inner = <SymbolShape {...props} mode={orig ? withW : scaleMode(withW ?? PLAIN, 1 / 1.25)} />;
   return orig ? inner : <g transform="scale(1.25)">{inner}</g>;
 }
 
@@ -351,10 +359,15 @@ function ShapeAt({ shape, slot, fillMode, color, hatchId, styleB = false }: { sh
   const face = L.shapeColor ?? faceOf(color);
   const stroke = L.lineColor ?? COLOR_FILL[color] ?? color;
   const fill = L.shapeColor ?? COLOR_FILL[color] ?? color;
+  const ww = (L.weight ?? 0) / slot.r; // weight: offset of the outline (tile units -> shape units)
   const body = (props: Record<string, unknown>) => {
-    if (shape === 'circle') return <circle r={0.92} {...props} />;
-    if (shape === 'triangle') return <polygon points="0,-1 0.9,0.55 -0.9,0.55" {...props} />;
-    return <rect x={-0.82} y={-0.82} width={1.64} height={1.64} {...props} />;
+    if (shape === 'circle') return <circle r={Math.max(0.05, 0.92 + ww)} {...props} />;
+    if (shape === 'triangle') {
+      const g = Math.max(0.05, 1 + 2 * ww);
+      return <polygon points={`0,${-g} ${0.9 * g},${0.55 * g} ${-0.9 * g},${0.55 * g}`} {...props} />;
+    }
+    const h = Math.max(0.05, 0.82 + ww);
+    return <rect x={-h} y={-h} width={h * 2} height={h * 2} {...props} />;
   };
   // Outline: 2x thicker border (interior stays white). Border of hatched shapes keeps the normal width.
   const sw = (BORDER_WIDTH * L.outline) / slot.r;
@@ -444,7 +457,9 @@ function BasicShape({ shape, slot, fillMode, color, clipId, styleB = false }: { 
   const stroke = L.lineColor ?? COLOR_FILL[color] ?? color; // exactly the solid-fill color
   const face = L.shapeColor ?? faceOf(color);
   const { cx, cy, r, angle } = slot;
-  const geom = (inset: number, props: Record<string, unknown>) => {
+  const wgt = L.weight ?? 0;
+  const geom = (inset0: number, props: Record<string, unknown>) => {
+    const inset = inset0 - wgt; // weight = offset of the outline, out (+) or in (-)
     if (shape === 'circle') return <circle cx={cx} cy={cy} r={Math.max(0.5, r + 1.6 - inset)} {...props} />;
     if (shape === 'square') {
       const half = Math.max(0.5, r * 0.9 + 1.6 - inset);
@@ -458,7 +473,7 @@ function BasicShape({ shape, slot, fillMode, color, clipId, styleB = false }: { 
   if (styleB && fillMode === 'outlined') return geom(0, { fill: L.shapeColor ?? SHAPE_WHITE });
   if (styleB && fillMode === 'hatched') {
     // Concentric copies of the shape outline: outward until past the tile edges, inward until nothing is left.
-    const size = (inset: number) => (shape === 'circle' ? r + 1.6 - inset : shape === 'square' ? r * 0.9 + 1.6 - inset : (r + 3.2 - 2 * inset) / 2);
+    const size = (inset0: number, inset = inset0 - wgt) => (shape === 'circle' ? r + 1.6 - inset : shape === 'square' ? r * 0.9 + 1.6 - inset : (r + 3.2 - 2 * inset) / 2);
     const rings: ReactNode[] = [];
     for (let k = -10; k < 40; k++) {
       if ((k < 0 && !L.hatchOut) || (k > 0 && !L.hatchIn)) continue;
@@ -604,12 +619,9 @@ function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, faceOverride
   const edgeScale = (symbol === 'square_large' ? 0.95 : 1) * edgeMul;
   // A line is too thin to have an outline or hatching of its own, so outlined / hatched lines are drawn thicker (by LINE_GROW on each side).
   const LINE_GROW = isLine && fillMode !== 'filled' ? (symbol === 'swirl' ? 0.09 : 0.3) : 0;
-  const widen = (m: Mode): Mode => {
-    if (!LINE_GROW) return m;
-    if (m.kind === 'plain') return { kind: 'grow', s: LINE_GROW };
-    if (m.kind === 'grow') return { kind: 'grow', s: m.s + LINE_GROW };
-    return m.s <= LINE_GROW ? { kind: 'grow', s: LINE_GROW - m.s } : { kind: 'inner', s: m.s - LINE_GROW };
-  };
+  // The shape's weight is an offset of its own outline: everything below (edge line, rings, hatch boundary) follows it.
+  const wtU = (L.weight ?? 0) * u;
+  const widen = (m: Mode): Mode => offsetMode(m, LINE_GROW + wtU);
   const sym = (inkColor: string, mode: Mode = PLAIN) => <SymbolUnit symbol={symbol} bg={face} ink={inkColor} mode={widen(mode)} />;
   /** Paint bands of depth into the symbol (depth 0 = its edge), deepest first for filled symbols, shallowest first for line symbols. */
   const innerBands = (bands: Array<{ lo: number; hi: number; c: string }>) => {
@@ -640,8 +652,8 @@ function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, faceOverride
     const w = OUTLINE_WIDTH * L.outline * edgeMul * u;
     body = (
       <>
-        <SymbolUnit symbol={symbol} bg={face} ink={ink} mode={{ kind: 'grow', s: LINE_GROW + w }} />
-        <SymbolUnit symbol={symbol} bg={face} ink={face} mode={{ kind: 'grow', s: LINE_GROW }} />
+        <SymbolUnit symbol={symbol} bg={face} ink={ink} mode={offsetMode({ kind: 'grow', s: LINE_GROW + w }, wtU)} />
+        <SymbolUnit symbol={symbol} bg={face} ink={face} mode={offsetMode({ kind: 'grow', s: LINE_GROW }, wtU)} />
       </>
     );
   } else if (fillMode === 'outlined') {
@@ -817,7 +829,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
         <rect x={-24} y={-24} width={96} height={112} fill={spOutB ? (tile.color === 'white' ? WHITE_FACE : bg) : faceOf(tile.color)} />
         {spOutB ? (
           <g transform={`translate(${sl.cx} ${sl.cy}) rotate(${(sl as { rot?: number }).rot ?? 0}) scale(${sl.r * 0.95})`}>
-            <SymbolUnit symbol={tile.special} bg={bg} ink={L.shapeColor ?? SHAPE_WHITE} />
+            <SymbolUnit symbol={tile.special} bg={bg} ink={L.shapeColor ?? SHAPE_WHITE} wt={(L.weight ?? 0) / (sl.r * 0.95)} />
           </g>
         ) : (
           <g transform={rotG(sl)}>
@@ -836,7 +848,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
       <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
         <rect x={-24} y={-24} width={96} height={112} fill={spFace} />
         <g transform={`translate(${24 + L.dx} ${32 + L.dy}) rotate(${L.rotate}) scale(${15 * L.scale * (L.flipX ? -1 : 1)} ${15 * L.scale * (L.flipY ? -1 : 1)})`}>
-          <SymbolUnit symbol={tile.special} bg={spFace} ink={spInk} mode={tile.specialFill === 'filled' && LINE_TYPE.includes(tile.special) ? { kind: 'grow', s: tile.special === 'swirl' ? 0.09 : 0.3 } : undefined} />
+          <SymbolUnit symbol={tile.special} bg={spFace} ink={spInk} wt={(L.weight ?? 0) / (15 * L.scale)} mode={tile.specialFill === 'filled' && LINE_TYPE.includes(tile.special) ? { kind: 'grow', s: tile.special === 'swirl' ? 0.09 : 0.3 } : undefined} />
         </g>
       </svg>
     );
@@ -881,7 +893,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
         {slots.map((sl, i) =>
           outlineB ? (
             <g key={i} transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot}) scale(${sl.r * 0.95 * ((sl as { fx?: number }).fx ?? 1)} ${sl.r * 0.95 * ((sl as { fy?: number }).fy ?? 1)})`}>
-              <SymbolUnit symbol={tile.shape} bg={bg} ink={L.shapeColor ?? SHAPE_WHITE} />
+              <SymbolUnit symbol={tile.shape} bg={bg} ink={L.shapeColor ?? SHAPE_WHITE} wt={(L.weight ?? 0) / (sl.r * 0.95)} />
             </g>
           ) : styled ? (
             <g key={i}>
@@ -898,7 +910,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
             </g>
           ) : (
             <g key={i} transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot}) scale(${sl.r * 0.95 * ((sl as { fx?: number }).fx ?? 1)} ${sl.r * 0.95 * ((sl as { fy?: number }).fy ?? 1)})`}>
-              <SymbolUnit symbol={tile.shape} bg={faceOf(tile.color)} ink={ink} solid mode={LINE_TYPE.includes(tile.shape) ? { kind: 'grow', s: tile.shape === 'swirl' ? 0.09 : 0.3 } : undefined} />
+              <SymbolUnit symbol={tile.shape} bg={faceOf(tile.color)} ink={ink} solid wt={(L.weight ?? 0) / (sl.r * 0.95)} mode={LINE_TYPE.includes(tile.shape) ? { kind: 'grow', s: tile.shape === 'swirl' ? 0.09 : 0.3 } : undefined} />
             </g>
           )
         )}

@@ -11,6 +11,8 @@ export interface ShapeLook {
   dx?: number;
   dy?: number;
   scale?: number;
+  /** Weight of the shape: a true offset of its outline (tile units), out (+) or in (-), not a scale. */
+  weight?: number;
   spacing?: number;
   /** Rotation of every shape, in degrees. */
   rotate?: number;
@@ -272,6 +274,7 @@ export interface ResolvedLook {
   dx: number;
   dy: number;
   scale: number;
+  weight: number;
   spacing: number;
   rotate: number;
   rotateStep: number;
@@ -287,7 +290,7 @@ export interface ResolvedLook {
   hatchIn: boolean;
   hatchOut: boolean;
 }
-export const DEFAULT_RESOLVED: ResolvedLook = { dx: 0, dy: 0, scale: 1, spacing: 1, rotate: 0, rotateStep: 0, flipX: false, flipY: false, outline: 1, hatchW: 1, hatchPitch: 1, hatchIn: true, hatchOut: true };
+export const DEFAULT_RESOLVED: ResolvedLook = { dx: 0, dy: 0, scale: 1, weight: 0, spacing: 1, rotate: 0, rotateStep: 0, flipX: false, flipY: false, outline: 1, hatchW: 1, hatchPitch: 1, hatchIn: true, hatchOut: true };
 /** Fill settings (edge line, hatch) of a shape: its own count's entry, else the nearest other count's, so one setting reaches 1, 2 and 3 shapes alike. */
 function fillEntry(look: TileLook, sh: string, n: number, fn: string, special: boolean): FillLook | undefined {
   const own = look.fills[fillKey(sh, n, fn, special)];
@@ -311,6 +314,7 @@ export function resolveLook(look: TileLook, t: LookTile): ResolvedLook {
     dx: sOwn?.dx ?? sReg?.dx ?? 0,
     dy: sOwn?.dy ?? sReg?.dy ?? 0,
     scale: sOwn?.scale ?? sReg?.scale ?? 1,
+    weight: sOwn?.weight ?? sReg?.weight ?? 0,
     spacing: sOwn?.spacing ?? sReg?.spacing ?? 1,
     rotate: sOwn?.rotate ?? sReg?.rotate ?? 0,
     rotateStep: sOwn?.rotateStep ?? sReg?.rotateStep ?? 0,
