@@ -440,7 +440,7 @@ function performMauveDiscard(
     return;
   }
 
-  const claimDuration = hasHumanClaimer ? 11000 : 750;
+  const claimDuration = hasHumanClaimer ? Math.round((room.state.clock?.claimSeconds ?? 15) * 1000) : 750;
   room.state.phase = 'CLAIM_WINDOW';
   room.state.pendingDiscard = {
     tile: discarded,

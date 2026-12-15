@@ -468,7 +468,7 @@ export function useLocalMauveGame() {
         nextClockwisePlayerId: nextClockwisePlayer.id,
         turnNumber: cur.turnNumber,
         passedPlayerIds: passedIds,
-        claimExpiresAt: Date.now() + 12000,
+        claimExpiresAt: Date.now() + Math.round((cur.clock?.claimSeconds ?? 15) * 1000),
         fromSlot: idx,
         fromNew: active.newTileId === tileId,
       };

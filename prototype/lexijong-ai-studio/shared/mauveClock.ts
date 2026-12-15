@@ -5,13 +5,14 @@
  *  - turnSeconds: how long they have to discard once they hold the new tile. On timeout the newly drawn
  *    tile is discarded (or the last tile after a claim; a locked hand discards its only legal tile).
  *  - pauseMs: pause after a discard before anyone may draw. Applies whether or not the clock is on.
- * The 12 s claim window is separate: no player clock runs during it, and the next clock starts after it.
+ * claimSeconds: how long other players have to claim a discard (default 15 s). The claim window is separate: no player clock runs during it, and the next clock starts after it.
  */
 export interface MauveClockConfig {
   enabled: boolean;
   turnSeconds: number;
   drawSeconds: number;
   pauseMs: number;
+  claimSeconds: number;
 }
 
 export const DEFAULT_MAUVE_CLOCK: MauveClockConfig = {
@@ -19,6 +20,7 @@ export const DEFAULT_MAUVE_CLOCK: MauveClockConfig = {
   turnSeconds: 20,
   drawSeconds: 10,
   pauseMs: 1500,
+  claimSeconds: 15,
 };
 
 export function normalizeClock(c?: Partial<MauveClockConfig> | null): MauveClockConfig {
@@ -30,6 +32,7 @@ export function normalizeClock(c?: Partial<MauveClockConfig> | null): MauveClock
     turnSeconds: num(c?.turnSeconds, 1, 600, d.turnSeconds),
     drawSeconds: num(c?.drawSeconds, 1, 600, d.drawSeconds),
     pauseMs: num(c?.pauseMs, 0, 30000, d.pauseMs),
+    claimSeconds: num(c?.claimSeconds, 1, 120, d.claimSeconds),
   };
 }
 

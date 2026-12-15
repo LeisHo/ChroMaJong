@@ -64,6 +64,7 @@
             { key: 'ClockEnabled', label: 'Turn clock on', type: 'checkbox', value: true },
             { key: 'TurnSeconds', label: 'Turn limit (s):', type: 'slider', value: 20, min: 1, max: 120, step: 1 },
             { key: 'DrawSeconds', label: 'Draw limit (s):', type: 'slider', value: 10, min: 1, max: 60, step: 1 },
+            { key: 'ClaimSeconds', label: 'Claim time (s):', type: 'slider', value: 15, min: 1, max: 60, step: 1 },
             { key: 'PauseMs', label: 'Discard pause (ms):', type: 'slider', value: 1500, min: 0, max: 5000, step: 100 },
         ],
         Display: [

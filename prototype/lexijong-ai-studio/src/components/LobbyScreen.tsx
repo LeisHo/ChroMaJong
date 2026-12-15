@@ -219,6 +219,15 @@ function ClockSettings({
         </>
       )}
       <NumInput
+        label="Claim time: how long others have to claim a discard"
+        value={clock.claimSeconds}
+        min={1}
+        max={120}
+        suffix="s"
+        disabled={disabled}
+        onChange={(n) => onChange({ claimSeconds: n })}
+      />
+      <NumInput
         label="Pause after a discard before the next draw"
         value={Math.round(clock.pauseMs) / 1000}
         min={0}
@@ -347,6 +356,7 @@ export function LobbyScreen({
       ...(d.TurnSeconds !== undefined ? { turnSeconds: d.TurnSeconds } : {}),
       ...(d.DrawSeconds !== undefined ? { drawSeconds: d.DrawSeconds } : {}),
       ...(d.PauseMs !== undefined ? { pauseMs: d.PauseMs } : {}),
+      ...(d.ClaimSeconds !== undefined ? { claimSeconds: d.ClaimSeconds } : {}),
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [devDefKey]);
@@ -370,6 +380,7 @@ export function LobbyScreen({
     if (L.TurnSeconds && d.TurnSeconds !== undefined && mauveClock.turnSeconds !== d.TurnSeconds) fix.turnSeconds = d.TurnSeconds;
     if (L.DrawSeconds && d.DrawSeconds !== undefined && mauveClock.drawSeconds !== d.DrawSeconds) fix.drawSeconds = d.DrawSeconds;
     if (L.PauseMs && d.PauseMs !== undefined && mauveClock.pauseMs !== d.PauseMs) fix.pauseMs = d.PauseMs;
+    if (L.ClaimSeconds && d.ClaimSeconds !== undefined && mauveClock.claimSeconds !== d.ClaimSeconds) fix.claimSeconds = d.ClaimSeconds;
     if (Object.keys(fix).length) setMauveClock((c) => ({ ...c, ...fix }));
   }, [dev, playerCount, botFill, mauvePreset, minWinPoints, specialCopies, allDifferentNextPlayerOnly, allDifferentCountsPoints, mauveShowGuide, centerDiscardPool, mauveCenterSorted, colorCodeDiscardsByPlayer, mauveClock]);
 

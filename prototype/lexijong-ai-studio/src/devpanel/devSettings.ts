@@ -100,6 +100,7 @@ export interface DevGame {
     TurnSeconds: number;
     DrawSeconds: number;
     PauseMs: number;
+    ClaimSeconds: number;
     ShowGuide: boolean;
     CenterDiscardPool: boolean;
     CenterSorted: boolean;
@@ -121,6 +122,7 @@ const GAME_KEYS: Array<[keyof DevGame['def'], 'sliderGs' | 'selectGs' | 'chkGs']
   ['TurnSeconds', 'sliderGs'],
   ['DrawSeconds', 'sliderGs'],
   ['PauseMs', 'sliderGs'],
+  ['ClaimSeconds', 'sliderGs'],
   ['ShowGuide', 'chkGs'],
   ['CenterDiscardPool', 'chkGs'],
   ['CenterSorted', 'chkGs'],
