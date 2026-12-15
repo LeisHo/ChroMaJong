@@ -355,6 +355,10 @@ export function MauveRulesModal({
                 (All Different follows the table toggle).
               </li>
               <li>
+                <strong className="text-[#F5F0E1]">Winning tile:</strong> Any player can claim a discard that
+                completes their winning hand, whatever type of set it finishes.
+              </li>
+              <li>
                 <strong className="text-[#F5F0E1]">4th tile:</strong> Self-draw the 4th identical tile of a
                 Pure Triple you hold and add it for +{MAUVE_SCORING.kongBonus}. You then draw a replacement tile.
               </li>

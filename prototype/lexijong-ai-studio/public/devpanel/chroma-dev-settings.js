@@ -2,7 +2,7 @@
 // window.chromaDevSetup() from inside ensureDevPanelBuilt(), after its built-in groups exist.
 //
 // Groups:
-//   UI          (built-in, mandatory) - Colors, Sizes and Font subgroups for the app's look
+//   App Look    (our own group, separate from the built-in UI group) - Colors, Sizes and Text types for the app
 //   Game Setup  the default value of every game setting in the lobby, each with a "Lock" checkbox:
 //               locked = players always get the dev default and cannot change it
 //
@@ -176,9 +176,11 @@
     }
 
     function buildUi() {
-        var uiTitle = document.querySelector('#desktopTabContent > .dev-section > .dev-section-title[data-sid="UI"]');
-        if (!uiTitle) { console.warn('chroma dev settings: built-in UI group not found'); return; }
-        var uiContent = uiTitle.nextElementSibling;
+        // The built-in "UI" group is the dev panel's own and stays as the template has it. The app's own look
+        // (colors, sizes, text types) is a separate group of its own.
+        var appSec = createDevGroupElement('App Look', 'desktop');
+        document.getElementById('desktopTabContent').appendChild(appSec);
+        var uiContent = appSec.querySelector(':scope > .dev-section-content');
         addControls([
             { id: 'colorUiBackground', type: 'color', label: 'Page background:', value: '#0C2A1D' },
             { id: 'colorUiPanel', type: 'color', label: 'Panels:', value: '#12392A' },

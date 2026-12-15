@@ -1741,6 +1741,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                         <option value="none">Nobody</option>
                       </select>
                       {row.claim && <span className="text-[#8DB8A2]">applies in test play</span>}
+                      <span className="text-[#8DB8A2]">A winning tile can always be claimed, whatever the set.</span>
                     </div>
                   )}
 
