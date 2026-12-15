@@ -1009,7 +1009,7 @@ function groupShort(g: GroupType): string {
   return g.size === 1 ? 'Single' : g.size === 2 ? 'Pair' : `${g.size}-group`;
 }
 
-export const MAX_ENUMERATION = 25_000_000;
+export const MAX_ENUMERATION = 50_000_000;
 
 /** Small integer id for every value of every property, for fast distinct-value counting. */
 function valIds(): Record<string, number[]> {
