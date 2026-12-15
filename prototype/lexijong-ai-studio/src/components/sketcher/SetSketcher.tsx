@@ -829,6 +829,20 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
       return n;
     });
   };
+  /** Add example from a type's card: a new unfinished example named after the type, sized like the type. */
+  const startExampleFor = (label: string, kind: StudyKind, size: number) => {
+    const id = makeUid('row');
+    setMode(kind === 'set' ? 'sets' : 'hands');
+    setRows((prev) => [...prev, { id, name: `${label} example`, kind, unfinished: true, tiles: [], ...(kind === 'hand' ? { handSize: size } : {}) }]);
+    setActiveRowId(id);
+    setPickerRowId(id);
+    setCollapsed((c) => ({ ...c, f2: false }));
+    setCollapsedRows((prev) => {
+      const n = new Set(prev);
+      n.delete(id);
+      return n;
+    });
+  };
   // An unfinished example becomes finished once it holds all its tiles.
   useEffect(() => {
     if (!rows.some((r) => r.unfinished && r.tiles.length >= (r.handSize ?? (r.kind === 'set' ? 3 : dealSize)))) return;
@@ -1971,7 +1985,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
         </section>
 
         {/* Feature 3: constructor */}
-        <ConstructorPanel collapsed={collapsed.f3} onToggleCollapsed={() => setCollapsed((c) => ({ ...c, f3: !c.f3 }))} deck={deck} allDiff={allDiff} dealSize={dealSize} mode={mode} studies={constructors} onChange={setConstructors} config={config} scoring={scoring} onScoring={setScoring} onAddExample={addExampleRow} />
+        <ConstructorPanel collapsed={collapsed.f3} onToggleCollapsed={() => setCollapsed((c) => ({ ...c, f3: !c.f3 }))} deck={deck} allDiff={allDiff} dealSize={dealSize} mode={mode} studies={constructors} onChange={setConstructors} config={config} scoring={scoring} onScoring={setScoring} onAddExample={addExampleRow} onStartExample={startExampleFor} />
 
         <RulesPanel scoring={scoring} config={config} collapsed={collapsedF4} onToggleCollapsed={() => setCollapsedF4((c) => !c)} onScoring={setScoring} onConfig={(c) => applyConfigHere(c)} />
       </main>

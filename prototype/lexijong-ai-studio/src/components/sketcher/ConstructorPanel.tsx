@@ -435,7 +435,9 @@ function StudyCard({
   collapseSignal,
   recalcCurrent,
   onRecalcDone,
+  onStartExample,
 }: {
+  onStartExample?: (label: string, kind: StudyKind, size: number) => void;
   onApplyToAll?: (patch: Partial<ConstructorStudy>) => void;
   study: ConstructorStudy;
   deck: DeckSpec;
@@ -569,6 +571,19 @@ function StudyCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run.result, deck]);
   const kind: StudyKind = study.kind ?? 'hand';
+  const startExampleBtn = onStartExample ? (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onStartExample(study.name || (kind === 'set' ? 'Set type' : 'Hand type'), kind, specTileCount(study.spec));
+      }}
+      title="Start your own example of this type: a new empty example opens in the Examples section, where you click tiles to fill it in"
+      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] normal-case tracking-normal border border-[#C48A3F]/60 text-[#E9C98F] hover:bg-white/10 font-semibold"
+    >
+      <Plus className="w-3 h-3" /> Add example
+    </button>
+  ) : null;
   const m = spec.uniform ? spec.numSets : Math.min(spec.numSets, spec.slots.length);
   const fo = res ? formatOdds(res.p) : null;
   const slots = spec.uniform ? [spec.slots[0]] : spec.slots.slice(0, m);
@@ -721,6 +736,7 @@ function StudyCard({
             {fo.oneIn} <span className="text-[#8DB8A2]">({fo.pct})</span>
           </span>
         )}
+        {startExampleBtn}
         <button type="button" onClick={onDuplicate} title="Duplicate" className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border border-white/10 hover:bg-white/10">
           <Copy className="w-3.5 h-3.5" /> Duplicate
         </button>
@@ -1283,7 +1299,9 @@ export function ConstructorPanel({
   scoring,
   onScoring,
   onAddExample,
+  onStartExample,
 }: {
+  onStartExample?: (label: string, kind: StudyKind, size: number) => void;
   config: DeckConfig;
   scoring: DeckScoring;
   onScoring: (s: DeckScoring) => void;
@@ -1422,6 +1440,7 @@ export function ConstructorPanel({
           recalcCurrent={recalcCurrent}
           onRecalcDone={() => setRecalc((r) => (r && r.ids[r.i] === s.id ? (r.i + 1 >= r.ids.length ? null : { ...r, i: r.i + 1 }) : r))}
           study={s}
+          onStartExample={onStartExample}
           deck={deck}
           allDiff={allDiff}
           dealSize={dealSize}

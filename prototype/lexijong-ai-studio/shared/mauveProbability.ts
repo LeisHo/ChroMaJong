@@ -803,14 +803,47 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
     }
     if (ok) matchedHand.push(hr);
   }
-  // Hand types: only the highest-scoring one that the hand fits is paid.
+  // Hand types stack unless their rules contradict each other (1 property vs 2 properties vs triples vs quads).
+  // Highest first: each type is paid unless it conflicts with one already paid.
   if (matchedHand.length > 0) {
-    const top = matchedHand.reduce((a, b) => (b.points > a.points ? b : a));
-    customLabels.push({ label: top.name || 'Hand rule', points: top.points });
-    custom += top.points;
+    const paid: CustomHandRule[] = [];
+    for (const r of [...matchedHand].sort((a, b) => b.points - a.points)) {
+      if (paid.some((o) => handRulesConflict(o, r))) continue;
+      paid.push(r);
+      customLabels.push({ label: r.name || 'Hand rule', points: r.points });
+      custom += r.points;
+    }
   }
   if (customLabels.length === 0) return base;
   return { ...base, bonuses: [...base.bonuses, ...customLabels], total: base.total + custom };
+}
+
+/** How many properties each group must share (3 = Pure Triple, 2, 1), when a rule fixes it the same for every group; the group size of its groups. */
+function handRuleLevels(r: CustomHandRule): { sets: number | undefined; size: string; props: number } {
+  let sets: number | undefined;
+  let mixed = false;
+  const sizes = new Set<number>();
+  for (const sl of r.slots) {
+    sizes.add(slotSize(sl));
+    if (slotSize(sl) < 3) continue; // a pair says nothing about set levels
+    let c: number | undefined;
+    if (sl.sharedCounts && sl.sharedCounts.length === 1) c = sl.sharedCounts[0];
+    else if (sl.kinds.length === 1) c = kindCount(sl.kinds[0]);
+    if (c === undefined) { mixed = true; continue; }
+    if (sets === undefined) sets = c;
+    else if (sets !== c) mixed = true;
+  }
+  const props = r.hand ? PROPS.filter((p) => (r.hand!.props[p] ?? 'any') === 'single').length : 0;
+  return { sets: mixed ? undefined : sets, size: [...sizes].filter((n) => n >= 3).sort().join(','), props };
+}
+/** Two hand types contradict each other when they need different set levels (1 / 2 properties, triples), different group sizes (triples vs quads), or a different number of whole-hand single-value properties. */
+function handRulesConflict(a: CustomHandRule, b: CustomHandRule): boolean {
+  const x = handRuleLevels(a);
+  const y = handRuleLevels(b);
+  if (x.sets !== undefined && y.sets !== undefined && x.sets !== y.sets) return true;
+  if (x.size && y.size && x.size !== y.size) return true;
+  if (x.props > 0 && y.props > 0 && x.props !== y.props) return true;
+  return false;
 }
 
 const replCache = new Map<string, boolean>();
