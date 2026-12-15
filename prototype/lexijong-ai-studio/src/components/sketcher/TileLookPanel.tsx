@@ -456,7 +456,7 @@ export function TileLookPanel() {
               </label>
               {B.sub && (
                 <>
-                  <Slider label="Subborder thickness" scope={sameBorder} value={B.subMul ?? 1} def={1} min={0.2} max={4} step={0.1} digits={1} onChange={(v) => setBorderEntry(bk, { subMul: v })} onReset={() => setBorderEntry(bk, { subMul: undefined })} />
+                  <Slider label="Subborder thickness" scope={sameBorder} value={B.subMul ?? 1} def={1} min={0.2} max={12} step={0.1} digits={1} onChange={(v) => setBorderEntry(bk, { subMul: v })} onReset={() => setBorderEntry(bk, { subMul: undefined })} />
                   <ColorField
                     label="Subborder color"
                     value={B.subColor === 'self' ? ownHexPanel : B.subColor ?? '#E9C98F'}
