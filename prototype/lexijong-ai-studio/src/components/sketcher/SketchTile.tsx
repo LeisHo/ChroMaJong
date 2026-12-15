@@ -4,7 +4,7 @@ import type { GlyphSlot } from '../MauveTileView.tsx';
 import { COLOR_HEX, type ModelTile } from '../../../shared/deckConfig.ts';
 import { useTileStyle } from '../../utils/tileStyle.tsx';
 import { handleTilePick } from './tilePicker.ts';
-import { DEFAULT_RESOLVED, getTileLook, lookTouches, resolveBorder, resolveColor, resolveLook, subscribeTileLook, useTileLook, type ResolvedLook } from './tileLook.ts';
+import { DEFAULT_RESOLVED, shades3d, getTileLook, lookTouches, resolveBorder, resolveColor, resolveLook, subscribeTileLook, useTileLook, type ResolvedLook } from './tileLook.ts';
 
 /** Per-tile visual tweaks (shift, scale, spacing, outline and hatch) for the tile being drawn. */
 const LookCtx = createContext<ResolvedLook>(DEFAULT_RESOLVED);
@@ -122,6 +122,23 @@ function Seg({ x0, y0, x1, y1, base, mode, ink }: { x0: number; y0: number; x1: 
   );
 }
 
+/**
+ * The three flat parts of the 3D shapes (index 0 = lightest, 1 = middle, 2 = darkest). The light comes from the top right.
+ * Sphere parts are drawn upright and turned 45 degrees when drawn, so the light bands run from top right to bottom left.
+ */
+const SPH = { x: 0.73, y: 0.26, R: 0.775, b: 1.25 };
+const PARTS_3D: Record<string, string> = {
+  'cube:0': 'M0 -0.8 L0.69 -0.4 L0 0 L-0.69 -0.4 Z',
+  'cube:1': 'M0.69 -0.4 L0.69 0.4 L0 0.8 L0 0 Z',
+  'cube:2': 'M-0.69 -0.4 L0 0 L0 0.8 L-0.69 0.4 Z',
+  'pyramid:0': 'M0.05 0.22 L0 -0.8 L0.78 0.6 Z',
+  'pyramid:1': 'M0.05 0.22 L0.78 0.6 L-0.78 0.6 Z',
+  'pyramid:2': 'M0.05 0.22 L-0.78 0.6 L0 -0.8 Z',
+  'sphere:0': `M${-SPH.x} ${-SPH.y} A${SPH.R} ${SPH.R} 0 0 1 ${SPH.x} ${-SPH.y} A${SPH.b} ${SPH.b} 0 0 1 ${-SPH.x} ${-SPH.y} Z`,
+  'sphere:1': `M${-SPH.x} ${-SPH.y} A${SPH.b} ${SPH.b} 0 0 0 ${SPH.x} ${-SPH.y} A${SPH.R} ${SPH.R} 0 0 1 ${SPH.x} ${SPH.y} A${SPH.b} ${SPH.b} 0 0 1 ${-SPH.x} ${SPH.y} A${SPH.R} ${SPH.R} 0 0 1 ${-SPH.x} ${-SPH.y} Z`,
+  'sphere:2': `M${-SPH.x} ${SPH.y} A${SPH.b} ${SPH.b} 0 0 0 ${SPH.x} ${SPH.y} A${SPH.R} ${SPH.R} 0 0 1 ${-SPH.x} ${SPH.y} Z`,
+};
+
 function SymbolUnit(props: { symbol: string; bg: string; ink?: string; mode?: Mode; solid?: boolean }): ReactNode {
   const orig = ORIGINAL_SYMBOLS.includes(props.symbol);
   const inner = <SymbolShape {...props} mode={orig ? props.mode : scaleMode(props.mode ?? PLAIN, 1 / 1.25)} />;
@@ -169,6 +186,11 @@ function SymbolShape({ symbol, bg, ink = CREAM, mode = PLAIN, solid = false }: {
     case 'circle_small':
       // Half the size of the regular circle (the regular circle is 0.775 in these units).
       return <circle r={0.42625} {...f} />;
+    case 'circle_quarter':
+      // A quarter of the regular circle (same radius, 0.775), pivot at the circle's centre.
+      return <path d="M0 0 L0 -0.775 A0.775 0.775 0 0 1 0.775 0 Z" transform="translate(-0.3875 0.3875)" {...f} />;
+    case 'circle_three_quarter':
+      return <path d="M0 0 L0.775 0 A0.775 0.775 0 1 1 0 -0.775 Z" {...f} />;
     case 'square_large': {
       // The regular square (half-side 0.69 here) made 15% bigger.
       const h = 0.69 * 1.15 * (solid ? 1.1 : 1); // solid fill: another 10% bigger
@@ -230,8 +252,27 @@ function SymbolShape({ symbol, bg, ink = CREAM, mode = PLAIN, solid = false }: {
       return <Seg x0={-0.9} y0={0.9} x1={0.9} y1={-0.9} base={0.408 * 1.05} mode={mode} ink={ink} />;
     case 'line_d2':
       return <Seg x0={-0.9} y0={-0.9} x1={0.9} y1={0.9} base={0.408 * 1.05} mode={mode} ink={ink} />;
-    default:
+    case 'cube':
+    case 'sphere':
+    case 'pyramid':
+      // Icon form: the three parts in three strengths of one ink.
+      return (
+        <g>
+          {[1, 0.7, 0.45].map((o, i) => (
+            <g key={i} opacity={o}>
+              <SymbolShape symbol={`${symbol}:${i}`} bg={bg} ink={ink} mode={mode} />
+            </g>
+          ))}
+        </g>
+      );
+    default: {
+      const part = PARTS_3D[symbol];
+      if (part) {
+        const pf = mode.kind === 'plain' ? ({ fill: ink, stroke: ink, strokeWidth: 0.03, strokeLinejoin: 'round' } as const) : f;
+        return <path d={part} transform={symbol.startsWith('sphere') ? 'rotate(45)' : undefined} {...pf} />;
+      }
       return <circle r={0.8} {...f} />;
+    }
   }
 }
 
@@ -430,7 +471,7 @@ function BasicShape({ shape, slot, fillMode, color, clipId, styleB = false }: { 
  * space; thicknesses are given in tile units and divided by the unit scale. Offsets are true round offsets: the
  * symbol is stroked with round joins (outward) or masked by itself (inward), never approximated with filters.
  */
-function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, faceOverride, inkOverride }: { symbol: string; slot: Slot; fillMode: string; color: string; uid: string; styleB: boolean; faceOverride?: string; inkOverride?: string }) {
+function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, faceOverride, inkOverride, edgeMul = 1 }: { symbol: string; slot: Slot; fillMode: string; color: string; uid: string; styleB: boolean; faceOverride?: string; inkOverride?: string; edgeMul?: number }) {
   const L = useContext(LookCtx);
   const scale = slot.r * 0.95;
   const u = 1 / scale;
@@ -438,8 +479,16 @@ function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, faceOverride
   const face = faceOverride ?? faceOf(color);
   const isLine = LINE_TYPE.includes(symbol);
   // The large square's hatch edge line is 5% thinner than the others'.
-  const edgeScale = symbol === 'square_large' ? 0.95 : 1;
-  const sym = (inkColor: string, mode: Mode = PLAIN) => <SymbolUnit symbol={symbol} bg={face} ink={inkColor} mode={mode} />;
+  const edgeScale = (symbol === 'square_large' ? 0.95 : 1) * edgeMul;
+  // A line is too thin to have an outline or hatching of its own, so outlined / hatched lines are drawn thicker (by LINE_GROW on each side).
+  const LINE_GROW = isLine && fillMode !== 'filled' ? (symbol === 'swirl' ? 0.09 : 0.3) : 0;
+  const widen = (m: Mode): Mode => {
+    if (!LINE_GROW) return m;
+    if (m.kind === 'plain') return { kind: 'grow', s: LINE_GROW };
+    if (m.kind === 'grow') return { kind: 'grow', s: m.s + LINE_GROW };
+    return m.s <= LINE_GROW ? { kind: 'grow', s: LINE_GROW - m.s } : { kind: 'inner', s: m.s - LINE_GROW };
+  };
+  const sym = (inkColor: string, mode: Mode = PLAIN) => <SymbolUnit symbol={symbol} bg={face} ink={inkColor} mode={widen(mode)} />;
   /** Paint bands of depth into the symbol (depth 0 = its edge), deepest first for filled symbols, shallowest first for line symbols. */
   const innerBands = (bands: Array<{ lo: number; hi: number; c: string }>) => {
     const list = isLine ? bands : [...bands].reverse();
@@ -469,7 +518,7 @@ function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, faceOverride
     body = (
       <>
         {sym(ink)}
-        {deepMask(`${uid}d`, OUTLINE_WIDTH * L.outline)}
+        {deepMask(`${uid}d`, OUTLINE_WIDTH * L.outline * edgeMul)}
         <g mask={`url(#${uid}d)`}>
           <rect x={-4} y={-4} width={8} height={8} fill={face} />
         </g>
@@ -571,6 +620,35 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
   const styleB = useTileStyle() === 'b';
   const outlineB = styleB && !tile.special && tile.fill === 'outlined';
   const bg = (tile.special ? getTileLook().colors[`sp:${tile.color}`] : undefined) ?? COLOR_FILL[tile.color] ?? tile.color;
+  const id3 = tile.special ?? tile.shape;
+  if (THREE_D.includes(id3)) {
+    // A 3D shape: three flat parts, each in its own shade of the tile color (light from the top right).
+    const fm = tile.special ? tile.specialFill ?? 'filled' : tile.fill;
+    const base = (tile.special ? getTileLook().colors[`sp:${tile.color}`] : undefined) ?? getTileLook().colors[tile.color] ?? COLOR_FILL[tile.color] ?? tile.color;
+    const cols = shades3d(base, getTileLook());
+    const face3 = faceOf(tile.color);
+    const sl3 = adjustSlots(tile.special ? [{ cx: 24, cy: 32, r: 15 / 0.95 }] : slotsFor(Math.max(1, tile.count)), L);
+    return (
+      <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
+        {tile.color === 'white' && <rect x={-24} y={-24} width={96} height={112} fill={WHITE_FACE} />}
+        {sl3.map((sl, i) =>
+          fm === 'outlined' || fm === 'hatched' ? (
+            <g key={i} transform={rotG(sl)}>
+              {[0, 1, 2].map((p) => (
+                <SymbolStyled key={p} symbol={`${id3}:${p}`} slot={sl as Slot} fillMode={fm} color={tile.color} uid={`${hatchId}d${i}${p}`} styleB={styleB} faceOverride={face3} inkOverride={cols[p]} edgeMul={0.4} />
+              ))}
+            </g>
+          ) : (
+            <g key={i} transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot}) scale(${sl.r * 0.95})`}>
+              {[0, 1, 2].map((p) => (
+                <SymbolUnit key={p} symbol={`${id3}:${p}`} bg={face3} ink={cols[p]} solid />
+              ))}
+            </g>
+          )
+        )}
+      </svg>
+    );
+  }
   if (tile.special && (tile.specialFill === 'outlined' || tile.specialFill === 'hatched')) {
     // A special with an outline or hatch fill: the symbol drawn on the color of the tile.
     const sl = adjustSlots([{ cx: 24, cy: 32, r: 15 / 0.95 }], L)[0] as Slot;
@@ -670,6 +748,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
 }
 
 const CLASSIC_SPECIAL = ['clover', 'moon', 'sun'];
+const THREE_D = ['cube', 'sphere', 'pyramid'];
 const BASIC_SHAPES = ['circle', 'triangle', 'square'];
 
 export interface SketchTileProps {

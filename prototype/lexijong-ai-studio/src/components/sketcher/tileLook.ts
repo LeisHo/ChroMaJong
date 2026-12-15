@@ -39,6 +39,8 @@ export interface TileLook {
   /** Older single border settings (before borders were kept per fill). Used where a fill has none of its own. */
   borderMul?: number;
   borderColor?: string;
+  /** Colors of the three parts of the 3D shapes: lightest (top right), middle, darkest (bottom left). Blank = shaded from the tile's own color. */
+  shade3d?: Array<string | undefined>;
   /** shape|number (special tiles: sp:shape|number) */
   shapes: Record<string, ShapeLook>;
   /** shape|number|fill (special tiles: sp:shape|number|fill) */
@@ -69,7 +71,7 @@ function read(): TileLook {
     const raw = localStorage.getItem(KEY);
     if (!raw) return EMPTY;
     const p = JSON.parse(raw) as Partial<TileLook>;
-    return { colors: p.colors ?? {}, borders: p.borders, borderMul: p.borderMul, borderColor: p.borderColor, shapes: p.shapes ?? {}, fills: p.fills ?? {} };
+    return { colors: p.colors ?? {}, shade3d: p.shade3d, borders: p.borders, borderMul: p.borderMul, borderColor: p.borderColor, shapes: p.shapes ?? {}, fills: p.fills ?? {} };
   } catch {
     return EMPTY;
   }
@@ -128,6 +130,28 @@ export function setBorderEntry(key: string, patch: BorderLook): void {
   else delete borders[key];
   commit({ ...current, borders });
 }
+export function setShade3d(i: number, hex: string | undefined): void {
+  const arr = [...(current.shade3d ?? [undefined, undefined, undefined])];
+  arr[i] = hex;
+  commit({ ...current, shade3d: arr.every((x) => x === undefined) ? undefined : arr });
+}
+const hexRgb = (h: string): [number, number, number] | null => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(h.trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+const mixHex = (a: string, b: string, t: number): string => {
+  const x = hexRgb(a);
+  const y = hexRgb(b);
+  if (!x || !y) return a;
+  return '#' + [0, 1, 2].map((k) => Math.round(x[k] + (y[k] - x[k]) * t).toString(16).padStart(2, '0')).join('');
+};
+/** Colors of the three parts of a 3D shape: lightest, middle, darkest. Chosen colors win; the rest are shaded from the tile color. */
+export function shades3d(base: string, look: TileLook): [string, string, string] {
+  const o = look.shade3d ?? [];
+  return [o[0] ?? mixHex(base, '#FFFFFF', 0.4), o[1] ?? base, o[2] ?? mixHex(base, '#000000', 0.35)];
+}
 export function setShapeLook(key: string, patch: ShapeLook): void {
   const merged = clean({ ...current.shapes[key], ...patch });
   const shapes = { ...current.shapes };
@@ -146,6 +170,7 @@ export function resetTileLook(): void {
   commit(EMPTY);
 }
 export const isDefaultLook = (l: TileLook): boolean =>
+  !(l.shade3d ?? []).some((x) => x !== undefined) &&
   Object.keys(l.colors).length === 0 &&
   Object.keys(l.borders ?? {}).length === 0 &&
   l.borderMul === undefined &&

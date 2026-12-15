@@ -14,6 +14,8 @@ import {
   isDefaultLook,
   resetTileLook,
   setBorderEntry,
+  setShade3d,
+  shades3d,
   setColorLook,
   setFillLook,
   setShapeLook,
@@ -295,6 +297,28 @@ export function TileLookPanel() {
                 </>
               )}
             </div>
+            {['cube', 'sphere', 'pyramid'].includes(shape) && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold text-[#D0E4D8]">3D shading (light from the top right)</div>
+                <div className="relative h-5 w-72 max-w-full rounded-md border border-white/20" style={{ background: `linear-gradient(to right, ${shades3d(baseHex, look).join(', ')})` }} aria-label="Gradient of the three shades">
+                  {[0, 50, 100].map((pos, i) => (
+                    <span key={pos} className="absolute top-full -mt-1 w-2.5 h-2.5 rounded-full border-2 border-white -translate-x-1/2" style={{ left: `${pos}%`, background: shades3d(baseHex, look)[i] }} />
+                  ))}
+                </div>
+                {['Lightest (top right)', 'Middle', 'Darkest (bottom left)'].map((name, i) => (
+                  <ColorField
+                    key={name}
+                    label={name}
+                    value={shades3d(baseHex, look)[i]}
+                    isSet={look.shade3d?.[i] !== undefined}
+                    onChange={(h) => setShade3d(i, h)}
+                    onReset={() => setShade3d(i, undefined)}
+                    onPickTile={() => pickFrom(name.toLowerCase(), (p) => setShade3d(i, shades3d(hexOf(p.tile.color, Boolean(p.tile.special)), getTileLook())[i]))}
+                  />
+                ))}
+                <div className="text-[10px] text-[#8DB8A2]">Colors left on default are shaded from each tile's own color. A color you set is used on every tile.</div>
+              </div>
+            )}
             <div className="space-y-1.5">
               <div className="text-[11px] font-semibold text-[#D0E4D8]">Colors and border (border is set per fill)</div>
               {isDeckColor ? (
