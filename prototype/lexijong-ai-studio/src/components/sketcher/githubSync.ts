@@ -46,9 +46,14 @@ export const useSyncState = (): SyncState =>
     () => state
   );
 
-async function call(method: 'GET' | 'PUT', body?: SavesBundle): Promise<{ status: number; json: { configured?: boolean; bundle?: SavesBundle | null; error?: string } | null }> {
+const REMOTE = 'https://chromajong.vercel.app/api/saves';
+const isLocalHost = typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname);
+/** Which endpoint is in use: this server's, or (on localhost with no token here) the deployed site's. */
+let base: string | null = null;
+
+async function rawCall(url: string, method: 'GET' | 'PUT', body?: SavesBundle): Promise<{ status: number; json: { configured?: boolean; bundle?: SavesBundle | null; error?: string } | null }> {
   try {
-    const r = await fetch('/api/saves', {
+    const r = await fetch(url, {
       method,
       headers: { 'Content-Type': 'application/json', 'x-saves-passcode': readMeta().passcode ?? '' },
       body: body ? JSON.stringify(body) : undefined,
@@ -58,6 +63,24 @@ async function call(method: 'GET' | 'PUT', body?: SavesBundle): Promise<{ status
   } catch {
     return { status: 0, json: null };
   }
+}
+
+async function call(method: 'GET' | 'PUT', body?: SavesBundle): Promise<{ status: number; json: { configured?: boolean; bundle?: SavesBundle | null; error?: string } | null }> {
+  if (base) return rawCall(base, method, body);
+  const local = await rawCall('/api/saves', method, body);
+  if (local.status === 401 || (local.status === 200 && local.json?.configured)) {
+    base = '/api/saves';
+    return local;
+  }
+  if (isLocalHost) {
+    // No token on this machine: go through the deployed site, which has it.
+    const remote = await rawCall(REMOTE, method, body);
+    if (remote.status === 401 || (remote.status === 200 && remote.json?.configured)) {
+      base = REMOTE;
+      return remote;
+    }
+  }
+  return local;
 }
 
 export function setPasscode(p: string): void {

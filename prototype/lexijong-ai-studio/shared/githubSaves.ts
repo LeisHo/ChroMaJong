@@ -17,12 +17,18 @@ interface Env {
 }
 
 export async function handleSaves(method: string, passcode: string | undefined, body: unknown, env: Env): Promise<SavesReply> {
-  const token = env.GITHUB_TOKEN;
+  const pick = (names: string[], re: RegExp): string | undefined => {
+    for (const n of names) if (env[n]) return env[n];
+    const k = Object.keys(env).find((x) => re.test(x) && env[x]);
+    return k ? env[k] : undefined;
+  };
+  const token = pick(['GITHUB_TOKEN', 'GH_TOKEN', 'GITHUB_PAT', 'GITHUB_ACCESS_TOKEN', 'GITHUB_SAVE_TOKEN', 'GITHUB_SAVES_TOKEN'], /^GITHUB.*TOKEN$/i);
+  const savePass = pick(['SAVES_PASSCODE', 'SAVE_PASSCODE', 'SAVES_SECRET', 'SAVE_SECRET', 'DEV_PANEL_SAVE_SECRET', 'DEV_SAVE_SECRET', 'DEV_PANEL_SECRET'], /SAVE.*(SECRET|PASS)|(SECRET|PASS).*SAVE/i);
   const repo = env.GITHUB_REPO || 'LeisHo/ChroMaJong';
   const branch = env.GITHUB_SAVES_BRANCH || 'saves';
   const path = env.GITHUB_SAVES_PATH || 'saves/saves.json';
   if (!token) return { status: 200, body: { configured: false } };
-  if (env.SAVES_PASSCODE && passcode !== env.SAVES_PASSCODE) return { status: 401, body: { configured: true, error: 'passcode' } };
+  if (savePass && passcode !== savePass) return { status: 401, body: { configured: true, error: 'passcode' } };
   const api = `https://api.github.com/repos/${repo}`;
   const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'chromajong-saves', 'X-GitHub-Api-Version': '2022-11-28' };
   const gh = (url: string, init?: RequestInit) => fetch(url, { ...init, headers: { ...headers, ...(init?.headers as Record<string, string> | undefined) } });

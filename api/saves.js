@@ -5,13 +5,28 @@
 // Same logic as prototype/lexijong-ai-studio/shared/githubSaves.ts (used by the local dev server); keep the two in step.
 module.exports = async function handler(req, res) {
   const env = process.env;
+  const origin = req.headers.origin || '';
+  // The local dev app (localhost) may use this deployment to reach the saves; the passcode still protects them.
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, PUT, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-saves-passcode');
+  }
+  if (req.method === 'OPTIONS') return res.status(204).end();
   const send = (status, body) => res.status(status).json(body);
-  const token = env.GITHUB_TOKEN;
+  const pick = (names, re) => {
+    for (const n of names) if (env[n]) return env[n];
+    const k = re && Object.keys(env).find((x) => re.test(x) && env[x]);
+    return k ? env[k] : undefined;
+  };
+  const token = pick(['GITHUB_TOKEN', 'GH_TOKEN', 'GITHUB_PAT', 'GITHUB_ACCESS_TOKEN', 'GITHUB_SAVE_TOKEN', 'GITHUB_SAVES_TOKEN'], /^GITHUB.*TOKEN$/i);
+  const passcode = pick(['SAVES_PASSCODE', 'SAVE_PASSCODE', 'SAVES_SECRET', 'SAVE_SECRET', 'DEV_PANEL_SAVE_SECRET', 'DEV_SAVE_SECRET', 'DEV_PANEL_SECRET'], /SAVE.*(SECRET|PASS)|(SECRET|PASS).*SAVE/i);
   const repo = env.GITHUB_REPO || 'LeisHo/ChroMaJong';
   const branch = env.GITHUB_SAVES_BRANCH || 'saves';
   const path = env.GITHUB_SAVES_PATH || 'saves/saves.json';
   if (!token) return send(200, { configured: false });
-  if (env.SAVES_PASSCODE && req.headers['x-saves-passcode'] !== env.SAVES_PASSCODE) return send(401, { configured: true, error: 'passcode' });
+  if (passcode && req.headers['x-saves-passcode'] !== passcode) return send(401, { configured: true, error: 'passcode' });
   const api = `https://api.github.com/repos/${repo}`;
   const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'chromajong-saves', 'X-GitHub-Api-Version': '2022-11-28' };
   const gh = (url, init) => fetch(url, { ...init, headers: { ...headers, ...((init && init.headers) || {}) } });
