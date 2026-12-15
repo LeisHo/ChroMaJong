@@ -843,6 +843,10 @@ function handRulesConflict(a: CustomHandRule, b: CustomHandRule): boolean {
   if (x.sets !== undefined && y.sets !== undefined && x.sets !== y.sets) return true;
   if (x.size && y.size && x.size !== y.size) return true;
   if (x.props > 0 && y.props > 0 && x.props !== y.props) return true;
+  // An all-curves / all-straights hand already fixes the shape, so it can't stack with a one-shape whole-hand type.
+  const fam = (r: CustomHandRule) => Boolean(r.hand?.family);
+  const shapeSingle = (r: CustomHandRule) => (r.hand?.props.shape ?? 'any') === 'single';
+  if ((fam(a) && shapeSingle(b)) || (fam(b) && shapeSingle(a))) return true;
   return false;
 }
 
