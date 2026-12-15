@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Cloud } from 'lucide-react';
-import { initSync, pullRemote, pushNow, setPasscode, useSyncState } from './githubSync.ts';
+import { hasLocalBackup, initSync, pullRemote, pushNow, restoreLocalBackup, setPasscode, useSyncState } from './githubSync.ts';
 
 /** Small button (bottom-left) that shows whether saves are kept in GitHub, with the choices when something needs deciding. */
 export function SyncStatus() {
@@ -33,6 +33,12 @@ export function SyncStatus() {
                 <button type="button" className={btn} onClick={() => void pushNow()}>This browser's copy (replaces GitHub's)</button>
               </div>
             </>
+          )}
+          {hasLocalBackup() && (st.kind === 'ok' || st.kind === 'conflict') && (
+            <div className="flex flex-wrap items-center gap-1.5 text-[#E9C98F]">
+              <span>The browser copy that GitHub's replaced is still stored here.</span>
+              <button type="button" className={btn} onClick={() => restoreLocalBackup()}>Restore previous browser copy</button>
+            </div>
           )}
           {st.kind === 'ok' && (
             <>

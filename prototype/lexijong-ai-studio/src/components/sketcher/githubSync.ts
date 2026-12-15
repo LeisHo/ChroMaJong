@@ -121,7 +121,36 @@ export async function pushNow(): Promise<void> {
   set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null, error: r.json?.error ?? (r.status === 413 ? 'save is too big for the server (4.5 MB)' : `could not save to GitHub (status ${r.status})`) });
 }
 
+/** The browser's own copy, kept just before GitHub's copy replaces it (one backup, outside the synced keys). */
+const BACKUP_KEY = 'chromajong.syncbackup';
+export const hasLocalBackup = (): boolean => {
+  try {
+    return localStorage.getItem(BACKUP_KEY) !== null;
+  } catch {
+    return false;
+  }
+};
+/** Puts back the browser copy that was replaced by GitHub's, and uploads it (GitHub keeps its own older copy in the branch history). */
+export function restoreLocalBackup(): boolean {
+  try {
+    const raw = localStorage.getItem(BACKUP_KEY);
+    if (!raw) return false;
+    const b = JSON.parse(raw) as SavesBundle;
+    applySaves(b);
+    writeMeta({ ...readMeta(), dirty: true });
+    window.location.reload();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function pullRemote(b: SavesBundle): void {
+  try {
+    localStorage.setItem(BACKUP_KEY, JSON.stringify(collectSaves()));
+  } catch {
+    /* no room for a backup: the pull goes on */
+  }
   applySaves(b);
   writeMeta({ ...readMeta(), synced: b.exportedAt, dirty: false });
   window.location.reload();
