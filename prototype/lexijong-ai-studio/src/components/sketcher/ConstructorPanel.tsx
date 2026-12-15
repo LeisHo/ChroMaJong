@@ -465,6 +465,10 @@ function StudyCard({
   const workerRef = useRef<Worker | null>(null);
   const jobRef = useRef(0);
   const recalcRef = useRef(false);
+  // Hands with 4-tile groups (kong-like, draw a tile after exposing) may need more tiles than the deal: the deal grows to fit.
+  const hasQuad = spec.uniform ? slotSize(spec.slots[0]) >= 4 : spec.slots.slice(0, spec.numSets).some((x) => slotSize(x) >= 4);
+  const dealSizeBase = dealSize;
+  dealSize = hasQuad ? Math.max(dealSizeBase, specTileCount(spec)) : dealSizeBase;
   const specJson = calcKey(spec, deck, allDiff, dealSize, config, scoring);
   const sigNow = pointsSig(scoring);
   const estimate = useMemo(() => estimateEnumeration(spec, deck), [specJson]); // eslint-disable-line react-hooks/exhaustive-deps
