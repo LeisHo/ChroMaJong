@@ -54,6 +54,13 @@ export interface TileLook {
   solid3d?: Record<string, boolean>;
   /** 3D shapes (by shape id) whose outline mode draws only the outer outline, none between the parts. */
   outer3d?: Record<string, boolean>;
+  /** 3D outline mode: also draw the outlines of the parts between them. */
+  inner3d?: Record<string, boolean>;
+  /** 3D hatch mode: offset lines inside (default on, stored as false when off) and outside (default off) the shape. */
+  hatchIn3d?: Record<string, boolean>;
+  hatchOut3d?: Record<string, boolean>;
+  /** 3D outline mode: fill the parts with their three shades (otherwise the inside is plain white). */
+  shaded3d?: Record<string, boolean>;
   /** shape|number (special tiles: sp:shape|number) */
   shapes: Record<string, ShapeLook>;
   /** shape|number|fill (special tiles: sp:shape|number|fill) */
@@ -162,6 +169,30 @@ export function setOuter3d(id: string, on: boolean): void {
   else outer3d[id] = false;
   commit({ ...current, outer3d: Object.keys(outer3d).length ? outer3d : undefined });
 }
+export function setInner3d(id: string, on: boolean): void {
+  const m = { ...current.inner3d };
+  if (on) m[id] = true;
+  else delete m[id];
+  commit({ ...current, inner3d: Object.keys(m).length ? m : undefined });
+}
+export function setShaded3d(id: string, on: boolean): void {
+  const m = { ...current.shaded3d };
+  if (on) m[id] = true;
+  else delete m[id];
+  commit({ ...current, shaded3d: Object.keys(m).length ? m : undefined });
+}
+export function setHatchIn3d(id: string, on: boolean): void {
+  const m = { ...current.hatchIn3d };
+  if (on) delete m[id];
+  else m[id] = false;
+  commit({ ...current, hatchIn3d: Object.keys(m).length ? m : undefined });
+}
+export function setHatchOut3d(id: string, on: boolean): void {
+  const m = { ...current.hatchOut3d };
+  if (on) m[id] = true;
+  else delete m[id];
+  commit({ ...current, hatchOut3d: Object.keys(m).length ? m : undefined });
+}
 export function setShade3d(i: number, hex: string | undefined): void {
   const arr = [...(current.shade3d ?? [undefined, undefined, undefined])];
   arr[i] = hex;
@@ -205,6 +236,10 @@ export const isDefaultLook = (l: TileLook): boolean =>
   Object.keys(l.rot3d ?? {}).length === 0 &&
   Object.keys(l.solid3d ?? {}).length === 0 &&
   Object.keys(l.outer3d ?? {}).length === 0 &&
+  Object.keys(l.inner3d ?? {}).length === 0 &&
+  Object.keys(l.hatchIn3d ?? {}).length === 0 &&
+  Object.keys(l.hatchOut3d ?? {}).length === 0 &&
+  Object.keys(l.shaded3d ?? {}).length === 0 &&
   !(l.shade3d ?? []).some((x) => x !== undefined) &&
   Object.keys(l.colors).length === 0 &&
   Object.keys(l.borders ?? {}).length === 0 &&

@@ -487,7 +487,7 @@ function BasicShape({ shape, slot, fillMode, color, clipId, styleB = false }: { 
  * symbol is stroked with round joins (outward) or masked by itself (inward), never approximated with filters.
  */
 /** An outlined 3D shape with only its outer outline: the parts are painted solid inside a mask of the whole shape shrunk by the edge width. */
-function Outer3D({ sl, parts, cols, face, ink, uid, depth }: { sl: { cx: number; cy: number; r: number; rot?: number; fx?: number; fy?: number }; parts: Array<{ sym: string; shade: number }>; cols: string[]; face: string; ink: string; uid: string; depth: number }) {
+function Outer3D({ sl, parts, cols, face, ink, uid, depth, shaded }: { sl: { cx: number; cy: number; r: number; rot?: number; fx?: number; fy?: number }; parts: Array<{ sym: string; shade: number }>; cols: string[]; face: string; ink: string; uid: string; depth: number; shaded: boolean }) {
   const scale = sl.r * 0.95;
   return (
     <g transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot ?? 0}) scale(${scale * (sl.fx ?? 1)} ${scale * (sl.fy ?? 1)})`}>
@@ -500,41 +500,86 @@ function Outer3D({ sl, parts, cols, face, ink, uid, depth }: { sl: { cx: number;
       <mask id={`${uid}m`} maskUnits="userSpaceOnUse" x={-4} y={-4} width={8} height={8}>
         <g filter={`url(#${uid}f)`}>{parts.map((p, i) => <SymbolUnit key={i} symbol={p.sym} bg="#fff" ink="#fff" solid />)}</g>
       </mask>
-      <g mask={`url(#${uid}m)`}>{parts.map((p, i) => <SymbolUnit key={i} symbol={p.sym} bg={face} ink={cols[p.shade]} solid />)}</g>
+      <g mask={`url(#${uid}m)`}>{parts.map((p, i) => <SymbolUnit key={i} symbol={p.sym} bg={face} ink={shaded ? cols[p.shade] : face} solid />)}</g>
     </g>
   );
 }
 
-/** A hatched 3D shape: white face, and concentric offsets of the whole shape's outer boundary; each ring is colored by the part it passes through. */
-function Hatch3D({ sl, parts, cols, uid, edgeMul, wMul, pMul }: { sl: { cx: number; cy: number; r: number; rot?: number; fx?: number; fy?: number }; parts: Array<{ sym: string; shade: number }>; cols: string[]; uid: string; edgeMul: number; wMul: number; pMul: number }) {
+/** Outer boundary edges of the visible parts of a 3D shape (an edge shared by two parts is inside the shape, not on its boundary). */
+function boundaryEdges(parts: Array<{ sym: string }>): { all: Array<[number, number, number, number]>; per: Array<Array<[number, number, number, number]>> } {
+  const key = (a: number[], b: number[]) => {
+    const p = a.map((v) => v.toFixed(3)).join(',');
+    const q = b.map((v) => v.toFixed(3)).join(',');
+    return p < q ? `${p}|${q}` : `${q}|${p}`;
+  };
+  const edgesOf = parts.map((pt) => {
+    if (!pt.sym.startsWith('poly:')) return [] as Array<[number[], number[]]>;
+    const pts = pt.sym.slice(5).split(' ').map((c) => c.split(',').map(Number));
+    return pts.map((a, i) => [a, pts[(i + 1) % pts.length]] as [number[], number[]]);
+  });
+  const count = new Map<string, number>();
+  for (const es of edgesOf) for (const [a, b] of es) count.set(key(a, b), (count.get(key(a, b)) ?? 0) + 1);
+  const per = edgesOf.map((es) => es.filter(([a, b]) => count.get(key(a, b)) === 1).map(([a, b]) => [a[0], a[1], b[0], b[1]] as [number, number, number, number]));
+  return { all: per.flat(), per };
+}
+
+/**
+ * A hatched 3D shape: white face and concentric offsets of the whole shape's outer boundary (true round offsets), inside and/or outside.
+ * Inside, a ring takes the color of the part it passes through; outside, the color of the part whose boundary it follows.
+ */
+function Hatch3D({ sl, parts, cols, uid, edgeMul, wMul, pMul, inside, outside }: { sl: { cx: number; cy: number; r: number; rot?: number; fx?: number; fy?: number }; parts: Array<{ sym: string; shade: number }>; cols: string[]; uid: string; edgeMul: number; wMul: number; pMul: number; inside: boolean; outside: boolean }) {
   const scale = sl.r * 0.95;
-  const rings: Array<{ r0: number; r1: number }> = [];
-  for (let k = 0; k < 12; k++) {
+  const sphere = parts.some((p) => p.sym.startsWith('sphere'));
+  const { all, per } = boundaryEdges(parts);
+  const R = 0.775;
+  // Rings as distance bands from the boundary, in symbol units: inside (positive) and outside.
+  const inBands: Array<{ d0: number; d1: number }> = [];
+  for (let k = 0; inside && k < 14; k++) {
     const rs = ringSpec(k, edgeMul, wMul, pMul);
     if (rs.edge / scale > 0.95) break;
-    rings.push({ r0: rs.edge / scale, r1: (rs.edge + rs.width) / scale });
+    inBands.push({ d0: rs.edge / scale, d1: (rs.edge + rs.width) / scale });
   }
-  const union = (c: string, key: string | number) => parts.map((p, i) => <SymbolUnit key={`${key}${i}`} symbol={p.sym} bg={c} ink={c} solid />);
-  const rad = (v: number) => Math.max(0, v);
+  const outBands: Array<{ d0: number; d1: number }> = [];
+  for (let k = -1; outside && k >= -3; k--) {
+    const rs = ringSpec(k, edgeMul, wMul, pMul);
+    const hi = -rs.edge / scale;
+    outBands.push({ d0: Math.max(0, hi - rs.width / scale), d1: hi });
+  }
+  const strokes = (edges: Array<[number, number, number, number]>, d: number, c: string, keyp: string) =>
+    sphere ? <circle key={keyp} r={R} fill="none" stroke={c} strokeWidth={2 * d} /> : edges.map((e, i) => <line key={`${keyp}${i}`} x1={e[0]} y1={e[1]} x2={e[2]} y2={e[3]} stroke={c} strokeWidth={2 * d} strokeLinecap="round" />);
+  const region = (c: string, k: string) => parts.map((p, i) => <SymbolUnit key={`${k}${i}`} symbol={p.sym} bg={c} ink={c} solid />);
+  const box = { maskUnits: 'userSpaceOnUse' as const, x: -4, y: -4, width: 8, height: 8 };
   return (
     <g transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot ?? 0}) scale(${scale * (sl.fx ?? 1)} ${scale * (sl.fy ?? 1)})`}>
       <defs>
-        {rings.flatMap((r, k) => [
-          <filter key={`a${k}`} id={`${uid}a${k}`} x="-0.3" y="-0.3" width="1.6" height="1.6"><feMorphology operator="erode" radius={rad(r.r0)} /></filter>,
-          <filter key={`b${k}`} id={`${uid}b${k}`} x="-0.3" y="-0.3" width="1.6" height="1.6"><feMorphology operator="erode" radius={rad(r.r1)} /></filter>,
-        ])}
-        {rings.map((_r, k) => (
-          <mask key={k} id={`${uid}m${k}`} maskUnits="userSpaceOnUse" x={-4} y={-4} width={8} height={8}>
-            <g filter={k === 0 ? undefined : `url(#${uid}a${k})`}>{union('#fff', `w${k}`)}</g>
-            <g filter={`url(#${uid}b${k})`}>{union('#000', `k${k}`)}</g>
+        {inBands.map((b, k) => (
+          <mask key={`i${k}`} id={`${uid}i${k}`} {...box}>
+            {strokes(all, b.d1, '#fff', 'w')}
+            {b.d0 > 0 && strokes(all, b.d0, '#000', 'k')}
           </mask>
         ))}
+        {outBands.flatMap((b, k) =>
+          (sphere ? [all] : per).map((edges, pi) => (
+            <mask key={`o${k}_${pi}`} id={`${uid}o${k}_${pi}`} {...box}>
+              {strokes(edges, b.d1, '#fff', 'w')}
+              {b.d0 > 0 && strokes(all, b.d0, '#000', 'k')}
+              {region('#000', 'u')}
+            </mask>
+          ))
+        )}
       </defs>
-      {rings.map((_r, k) => (
-        <g key={k} mask={`url(#${uid}m${k})`}>
+      {inBands.map((_b, k) => (
+        <g key={`i${k}`} mask={`url(#${uid}i${k})`}>
           {parts.map((p, i) => <SymbolUnit key={i} symbol={p.sym} bg="#fff" ink={cols[p.shade]} solid />)}
         </g>
       ))}
+      {outBands.flatMap((_b, k) =>
+        (sphere ? [all] : per).map((_e, pi) => (
+          <g key={`o${k}_${pi}`} mask={`url(#${uid}o${k}_${pi})`}>
+            <rect x={-4} y={-4} width={8} height={8} fill={cols[sphere ? 1 : parts[pi].shade]} />
+          </g>
+        ))
+      )}
     </g>
   );
 }
@@ -705,14 +750,14 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
       <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
         {tile.color === 'white' && <rect x={-24} y={-24} width={96} height={112} fill={WHITE_FACE} />}
         {sl3.map((sl, i) =>
-          fm === 'outlined' && getTileLook().outer3d?.[id3] !== false ? (
-            <Outer3D key={i} sl={sl} parts={parts} cols={cols} face={face3} ink={base} uid={`${hatchId}o${i}`} depth={OUTLINE_WIDTH * L.outline * 0.4} />
+          fm === 'outlined' && !getTileLook().inner3d?.[id3] ? (
+            <Outer3D key={i} sl={sl} parts={parts} cols={cols} face={face3} ink={base} uid={`${hatchId}o${i}`} depth={OUTLINE_WIDTH * L.outline * 0.4} shaded={Boolean(getTileLook().shaded3d?.[id3])} />
           ) : fm === 'hatched' ? (
-            <Hatch3D key={i} sl={sl} parts={parts} cols={cols} uid={`${hatchId}h${i}`} edgeMul={L.outline * 0.4} wMul={L.hatchW} pMul={L.hatchPitch} />
+            <Hatch3D key={i} sl={sl} parts={parts} cols={cols} uid={`${hatchId}h${i}`} edgeMul={L.outline * 0.4} wMul={L.hatchW * 0.5} pMul={L.hatchPitch * 0.5} inside={getTileLook().hatchIn3d?.[id3] !== false} outside={Boolean(getTileLook().hatchOut3d?.[id3])} />
           ) : fm === 'outlined' ? (
             <g key={i} transform={rotG(sl)}>
               {parts.map((part, p) => (
-                <SymbolStyled key={p} symbol={part.sym} slot={sl as Slot} fillMode={fm} color={tile.color} uid={`${hatchId}d${i}${p}`} styleB={styleB} faceOverride={fm === 'outlined' ? cols[part.shade] : face3} inkOverride={fm === 'outlined' ? base : cols[part.shade]} edgeMul={0.4} noOutward />
+                <SymbolStyled key={p} symbol={part.sym} slot={sl as Slot} fillMode={fm} color={tile.color} uid={`${hatchId}d${i}${p}`} styleB={styleB} faceOverride={fm === 'outlined' && getTileLook().shaded3d?.[id3] ? cols[part.shade] : face3} inkOverride={fm === 'outlined' ? base : cols[part.shade]} edgeMul={0.4} noOutward />
               ))}
             </g>
           ) : (
@@ -728,12 +773,16 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
   }
   if (tile.special && (tile.specialFill === 'outlined' || tile.specialFill === 'hatched')) {
     // A special with an outline or hatch fill: the symbol drawn on the color of the tile.
+    // Hatched: like a regular hatched tile (face, colored lines). Outline: the tile's color with a white symbol.
+    const hatchSp = tile.specialFill === 'hatched';
+    const spBg = hatchSp ? faceOf(tile.color) : bg;
+    const spLine = L.lineColor ?? (hatchSp ? (tile.color === 'white' ? SHAPE_WHITE : COLOR_FILL[tile.color] ?? tile.color) : tile.color === 'white' ? INK : CREAM);
     const sl = adjustSlots([{ cx: 24, cy: 32, r: 15 / 0.95 }], L)[0] as Slot;
     return (
       <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
-        <rect x={-24} y={-24} width={96} height={112} fill={bg} />
+        <rect x={-24} y={-24} width={96} height={112} fill={spBg} />
         <g transform={rotG(sl)}>
-          <SymbolStyled symbol={tile.special} slot={sl} fillMode={tile.specialFill} color={tile.color} uid={`${hatchId}sp`} styleB={styleB} faceOverride={bg} inkOverride={L.lineColor ?? (tile.color === 'white' ? INK : CREAM)} />
+          <SymbolStyled symbol={tile.special} slot={sl} fillMode={tile.specialFill} color={tile.color} uid={`${hatchId}sp`} styleB={styleB} faceOverride={spBg} inkOverride={spLine} />
         </g>
       </svg>
     );

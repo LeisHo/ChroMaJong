@@ -16,7 +16,7 @@ import {
   setBorderEntry,
   setShade3d,
   setSolid3d,
-  setOuter3d,
+  setInner3d, setShaded3d, setHatchIn3d, setHatchOut3d,
   setRot3d,
   shades3d,
   setColorLook,
@@ -354,8 +354,20 @@ export function TileLookPanel() {
                   Always show the solid shape (the fill look), whatever the tile's fill
                 </label>
                 <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer">
-                  <input type="checkbox" checked={look.outer3d?.[shape] !== false} onChange={(e) => setOuter3d(shape, e.target.checked)} />
-                  Outline mode: only the outer outline (none between the parts), parts in their own colors
+                  <input type="checkbox" checked={look.hatchIn3d?.[shape] !== false} onChange={(e) => setHatchIn3d(shape, e.target.checked)} />
+                  Hatch mode: offset lines inside the shape
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer">
+                  <input type="checkbox" checked={Boolean(look.hatchOut3d?.[shape])} onChange={(e) => setHatchOut3d(shape, e.target.checked)} />
+                  Hatch mode: offset lines outside the shape
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer">
+                  <input type="checkbox" checked={Boolean(look.inner3d?.[shape])} onChange={(e) => setInner3d(shape, e.target.checked)} />
+                  Outline mode: also show the inner lines (the outlines of the parts)
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer">
+                  <input type="checkbox" checked={Boolean(look.shaded3d?.[shape])} onChange={(e) => setShaded3d(shape, e.target.checked)} />
+                  Outline mode: show the whole shaded shape (the parts in their own colors)
                 </label>
                 {['Lightest (top right)', 'Middle', 'Darkest (bottom left)'].map((name, i) => (
                   <ColorField
