@@ -84,9 +84,6 @@ function ExampleBreakdown({ groups, allDiff }: { groups: string[][]; allDiff: bo
   const hp = scoreTileGroups(groups, allDiff);
   return (
     <div className="rounded-lg bg-[#0C2A1D] border border-white/10 px-2 py-1 text-[11px] text-[#BCD6C6] space-y-0.5">
-      <div>
-        Set points: <strong className="text-emerald-300 tabular-nums">{hp.setPoints}</strong> pts
-      </div>
       {hp.bonuses.map((b, i) => (
         <div key={i}>
           {b.label}: <strong className="text-emerald-300 tabular-nums">{b.points >= 0 ? '+' : ''}{b.points}</strong>
@@ -592,8 +589,16 @@ function StudyCard({
       }
       return true;
     };
-    const examples = (r.examples ?? []).filter((e) => ok(e as string[][]));
-    const diverse = ok(r.diverseExample as string[][] | undefined) ? r.diverseExample : examples[0] as typeof r.diverseExample;
+    let examples = (r.examples ?? []).filter((e) => ok(e as string[][]));
+    // A hand that also qualifies for a higher-scoring hand type is paid under that one, so it isn't an example of this type.
+    let diverseIn = r.diverseExample;
+    if ((study.kind ?? 'hand') === 'hand' && study.points) {
+      const mine = (e: string[][]) => (scoreTileGroups(e, allDiff).paidTypes ?? []).includes(study.id);
+      const kept = examples.filter((e) => mine(e as string[][]));
+      if (kept.length > 0 || examples.length === 0) examples = kept;
+      if (diverseIn && !mine(diverseIn as string[][])) diverseIn = undefined;
+    }
+    const diverse = diverseIn && ok(diverseIn as string[][]) ? diverseIn : examples[0] as typeof r.diverseExample;
     return { ...r, examples, diverseExample: diverse };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run.result, deck]);

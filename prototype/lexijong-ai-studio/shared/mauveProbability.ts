@@ -665,6 +665,8 @@ export interface HandPoints {
   bonuses: Array<{ label: string; points: number }>;
   /** Set points + pattern bonuses (no base win, concealed, self-draw or lock). */
   total: number;
+  /** Ids of the hand types (from the type cards) that were actually paid. */
+  paidTypes?: string[];
 }
 
 /**
@@ -780,7 +782,9 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
       return false;
     };
     let ok: boolean;
-    if (hr.conId && hr.hand?.specialsFree) {
+    // "All 1-/2-match sets" are exact: a special (pure) triple among the sets breaks them, so it can't be waved through as free.
+    const lvl = handRuleLevels(hr).sets;
+    if (hr.conId && hr.hand?.specialsFree && !(lvl !== undefined && lvl !== 3)) {
       // Special triples stand in for any group: the other groups must each match a different slot.
       const nonSp = gts.filter((g) => !isSpecialTriple(g));
       const usedSlots = new Set<number>();
@@ -805,11 +809,13 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
   }
   // Hand types stack unless their rules contradict each other (1 property vs 2 properties vs triples vs quads).
   // Highest first: each type is paid unless it conflicts with one already paid.
+  const paidTypes: string[] = [];
   if (matchedHand.length > 0) {
     const paid: CustomHandRule[] = [];
     for (const r of [...matchedHand].sort((a, b) => b.points - a.points)) {
       if (paid.some((o) => handRulesConflict(o, r))) continue;
       paid.push(r);
+      if (r.conId) paidTypes.push(r.conId);
       customLabels.push({ label: r.name || 'Hand rule', points: r.points });
       custom += r.points;
     }
@@ -818,8 +824,8 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
   if (!noCustom) {
     const raw = base.setPoints + custom;
     const max = ACTIVE_SCORING.maxPoints ?? 0;
-    if (max > 0 && raw > max) return { ...base, bonuses: [...customLabels, { label: `Capped at ${max}`, points: max - raw }], total: max };
-    return { ...base, bonuses: customLabels, total: raw };
+    if (max > 0 && raw > max) return { ...base, bonuses: [...customLabels, { label: `Capped at ${max}`, points: max - raw }], total: max, paidTypes };
+    return { ...base, bonuses: customLabels, total: raw, paidTypes };
   }
   if (customLabels.length === 0) return base;
   return { ...base, bonuses: [...base.bonuses, ...customLabels], total: base.total + custom };
