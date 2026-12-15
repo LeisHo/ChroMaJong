@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MauveTableArena } from '../MauveTableArena.tsx';
+import { MauveRulesModal, MauveTileBagModal } from '../MauveModals.tsx';
+import { computeUnseenMauveCounts } from '../../../shared/mauveEngine.ts';
+import { DEFAULT_MAUVE_CLOCK } from '../../../shared/mauveClock.ts';
 import { TileSkinContext } from '../tileSkin.ts';
 import type { TileSkin } from '../tileSkin.ts';
 import { SketchGlyph } from './SketchTile.tsx';
@@ -149,6 +152,8 @@ export function PlayGame({
   const maps = useMemo(() => buildMaps(cfg, deck), [cfg, deck]);
   const skin = useMemo(() => buildSkin(maps.modelOf), [maps]);
   const [muted, setMuted] = useState(true);
+  const [tilesOpen, setTilesOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
   const startedRef = useRef(false);
 
   useEffect(() => {
@@ -165,11 +170,12 @@ export function PlayGame({
         allDifferentNextPlayerOnly: true,
         allDifferentCountsPoints: allDiff,
         playerNames: ['You', '', '', ''],
-        showRulesOnScreen: false,
+        showRulesOnScreen: true,
         helperEnabledByIndex: [true, false, false, false],
         centerDiscardPool: true,
         centerDiscardSorted: false,
-        colorCodeDiscardsByPlayer: false,
+        colorCodeDiscardsByPlayer: true,
+        clock: DEFAULT_MAUVE_CLOCK,
       });
     }
     return restore;
@@ -203,9 +209,17 @@ export function PlayGame({
           onReorderHand={(ids, br) => game.reorderHand(viewer, ids, br)}
           onNextRound={() => game.nextRound()}
           onLeave={leave}
-          onOpenTiles={() => undefined}
-          onOpenRules={() => undefined}
+          onOpenTiles={() => setTilesOpen(true)}
+          onOpenRules={() => setRulesOpen(true)}
         />
+        <MauveTileBagModal
+          open={tilesOpen}
+          onClose={() => setTilesOpen(false)}
+          initialCounts={game.state.initialTileCounts}
+          unseenCounts={computeUnseenMauveCounts(game.state, viewer)}
+          wallCount={game.state.wallCount}
+        />
+        <MauveRulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} ruleConfig={game.state.ruleConfig} />
       </TileSkinContext.Provider>
     </div>
   );
