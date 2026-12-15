@@ -309,6 +309,8 @@ export interface HandRule {
    * prop 'any' = any single property will do (the same one for all those sets). Other properties are ignored.
    */
   rainbow?: { prop: PropName | 'any'; min: number };
+  /** At least this many identical sets (same tiles, groups of 3 or more) in the hand. */
+  repeatSets?: number;
 }
 
 export interface ConstructorSpec {
@@ -972,6 +974,7 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolea
   if (!!a.specialsFree !== !!b.specialsFree) return false;
   if ((a.family ?? '') !== (b.family ?? '')) return false;
   if (JSON.stringify(a.rainbow ?? null) !== JSON.stringify(b.rainbow ?? null)) return false;
+  if ((a.repeatSets ?? 0) !== (b.repeatSets ?? 0)) return false;
   const implies = (x: HandRule, y: HandRule) => {
     const cx = handConds(x), cy = handConds(y);
     if (cy.need <= 0) return true;
@@ -1196,6 +1199,17 @@ function handOk(vIn: number[], groups: GroupType[], spec: ConstructorSpec): bool
   if (pure < h.pureMin || pure > h.pureMax) return false;
   if (specialKinds.size < h.specialTriplesMin) return false;
   if (h.distinctSets && new Set(groups.map((g) => g.key)).size !== groups.length) return false;
+  if (h.repeatSets && h.repeatSets > 1) {
+    const cnt = new Map<string, number>();
+    let best = 0;
+    for (const g of groups) {
+      if (g.size < 3) continue;
+      const n = (cnt.get(g.key) ?? 0) + 1;
+      cnt.set(g.key, n);
+      if (n > best) best = n;
+    }
+    if (best < h.repeatSets) return false;
+  }
   if (h.rainbow && h.rainbow.min > 0) {
     const props = h.rainbow.prop === 'any' ? PROPS : [h.rainbow.prop];
     let okAny = false;
@@ -1249,6 +1263,7 @@ export function runConstructor(
     spec.hand.specialTriplesMin <= 0 &&
     !spec.hand.distinctSets &&
     !spec.hand.rainbow &&
+    !(spec.hand.repeatSets && spec.hand.repeatSets > 1) &&
     !spec.hand.family;
   const listFor = (depth: number) => (spec.uniform ? lists[0] : lists[depth]);
   const maxMult = Math.max(1, ...caps);
