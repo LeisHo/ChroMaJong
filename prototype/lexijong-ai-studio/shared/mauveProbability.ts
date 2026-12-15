@@ -828,9 +828,9 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
     const isAny = (r: CustomHandRule) => /^\s*any\b/i.test(r.name ?? '');
     const isAll = (r: CustomHandRule) => /^\s*all\b/i.test(r.name ?? '');
     const anyMatched = matchedHand.some(isAny);
-    // An all-curves hand type overrides every "All ... property" type too.
+    // An all-curves hand type already fixes the shape, so it replaces "All ... property" types that restrict shape. Types on color / fill still stack.
     const curvesMatched = matchedHand.some((r) => r.hand?.family === 'curved');
-    const isAllProp = (r: CustomHandRule) => isAll(r) && /propert/i.test(r.name ?? '');
+    const isAllProp = (r: CustomHandRule) => isAll(r) && /propert/i.test(r.name ?? '') && (r.hand?.props.shape ?? 'any') !== 'any';
     // "X w/o Special Tiles" and "X + Special Tiles": a hand that qualifies for the w/o one doesn't also get the + one.
     const baseName = (r: CustomHandRule) => (r.name ?? '').replace(/\s*(\+|w\/o|with|without|plus)\s*special\s*tiles?/i, '').trim().toLowerCase();
     const isWithout = (r: CustomHandRule) => /(w\/o|without)\s*special/i.test(r.name ?? '');
@@ -902,7 +902,7 @@ function handRulesConflict(a: CustomHandRule, b: CustomHandRule): boolean {
   const wholeSingle = (r: CustomHandRule) => (['shape', 'fill', 'color'] as const).some((p) => (r.hand?.props[p] ?? 'any') === 'single');
   if ((allPure(a) && wholeSingle(b)) || (allPure(b) && wholeSingle(a))) return true;
   const fam = (r: CustomHandRule) => Boolean(r.hand?.family);
-  const shapeSingle = (r: CustomHandRule) => (r.hand?.props.shape ?? 'any') === 'single';
+  const shapeSingle = (r: CustomHandRule) => (r.hand?.props.shape ?? 'any') !== 'any';
   if ((fam(a) && shapeSingle(b)) || (fam(b) && shapeSingle(a))) return true;
   return false;
 }
