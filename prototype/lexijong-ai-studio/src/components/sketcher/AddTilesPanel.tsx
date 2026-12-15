@@ -280,6 +280,14 @@ export function AddTilesPanel({
                     <button type="button" onClick={() => removeSpecial(i)} title="Remove from the deck" className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-black/70 hover:bg-red-600 inline-flex items-center justify-center">
                       <X className="w-3 h-3" />
                     </button>
+                    <label className="mt-1 flex items-center gap-1 text-[10px] text-[#D0E4D8] cursor-pointer" title="In whole-hand fill conditions (all filled, all outlined, all hatched...) this special fits whatever the fill is. Not used where specials are excluded or not counted.">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(s.fillWild)}
+                        onChange={(e) => onRequest({ ...config, specials: config.specials.map((x, k) => (k === i ? { ...x, fillWild: e.target.checked || undefined } : x)) }, 'set special scoring')}
+                      />
+                      Scored as all fills
+                    </label>
                   </div>
                 ) : null;
               })}
