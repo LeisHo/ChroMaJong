@@ -31,6 +31,8 @@ interface MauveTileViewProps {
   onClick?: () => void;
   disabled?: boolean;
   className?: string;
+  /** Which group of tiles this is (dev panel size sliders): oppHand, oppExposed, playerHand, playerExposed, discard, latest, drawn. */
+  role?: string;
 }
 
 const SIZE_CLASSES: Record<NonNullable<MauveTileViewProps['size']>, string> = {
@@ -567,6 +569,7 @@ export function MauveTileView({
   onClick,
   disabled = false,
   className = '',
+  role,
 }: MauveTileViewProps) {
   const skin = useContext(TileSkinContext);
   const skinGlyph = skin ? skin(tile) : null;
@@ -638,6 +641,7 @@ export function MauveTileView({
       title={title ?? fullLabel}
       aria-label={fullLabel}
       data-tsize={size}
+      data-trole={role}
       aria-pressed={onClick ? selected : undefined}
       className={`relative select-none overflow-hidden inline-flex items-center justify-center ${borderWidthClass} ${SIZE_CLASSES[size]} ${surfaceClass} ${outlineBgClass} ${interactiveClass} ${ringClass} ${className}`}
     >
@@ -724,7 +728,7 @@ export function MauveMissingTileHint({
   );
 }
 
-export function MauveTileBack({ size = 'xs' }: { size?: 'xs' | 'sm' | 'md' }) {
+export function MauveTileBack({ size = 'xs', role }: { size?: 'xs' | 'sm' | 'md'; role?: string }) {
   const dim =
     size === 'xs'
       ? 'w-3.5 h-5 rounded-[3px]'
@@ -734,6 +738,7 @@ export function MauveTileBack({ size = 'xs' }: { size?: 'xs' | 'sm' | 'md' }) {
   return (
     <div
       data-tback={size}
+      data-trole={role}
       className={`${dim} mauve-tile-back border border-[#6E8FD6]/20 inline-block shrink-0`}
       aria-hidden="true"
     />

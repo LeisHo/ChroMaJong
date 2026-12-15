@@ -251,7 +251,7 @@ function MauveOpponentSeat({
             data-slot={`${player.id}:${i}`}
             className={breakSet.has(i) ? 'ml-2.5' : ''}
           >
-            <MauveTileBack size="sm" />
+            <MauveTileBack size="sm" role="oppHand" />
           </motion.div>
         ))}
         {hasNewTile && (
@@ -263,7 +263,7 @@ function MauveOpponentSeat({
             data-slot={`${player.id}:new`}
             className="ml-3 mauve-new-tile"
           >
-            <MauveTileBack size="md" />
+            <MauveTileBack size="md" role="oppHand" />
           </motion.div>
         )}
       </div>
@@ -280,7 +280,7 @@ function MauveOpponentSeat({
             className="flex items-center gap-0.5 p-0.5 h-10 rounded-md bg-emerald-950/65 border border-emerald-400/25"
           >
             {sortTilesAscending(meld.tiles).map((t) => (
-              <MauveTileView key={t.id} tile={t} size="ex" locked showCode={false} />
+              <MauveTileView key={t.id} tile={t} size="ex" role="oppExposed" locked showCode={false} />
             ))}
           </div>
         ))}
@@ -316,6 +316,7 @@ function MauveOpponentSeat({
                   <MauveTileView
                     tile={tile}
                     size={isTableLatest ? 'xs' : 'dict'}
+                    role={isTableLatest ? 'latest' : 'discard'}
                     showCode={false}
                     playerColorIndex={colorCodeDiscardsByPlayer ? player.seatIndex : undefined}
                     highlighted={isTableLatest || (isSeatLatest && !colorCodeDiscardsByPlayer)}
@@ -1762,6 +1763,7 @@ export function MauveTableArena({
                       <MauveTileView
                         tile={featuredRecord.tile}
                         size="xl"
+                        role="latest"
                         playerColorIndex={
                           state.colorCodeDiscardsByPlayer ? featuredRecord.seatIndex : undefined
                         }
@@ -1776,12 +1778,6 @@ export function MauveTableArena({
 
             <div className="shrink-0 w-20 flex flex-col items-center justify-center">
               <div className="text-xs font-bold tabular-nums text-[#BCD6C6] text-center leading-snug">
-                <div>
-                  Discarded{' '}
-                  <span className="text-[#F5F0E1]">
-                    {state.discardHistory.length + (state.pendingDiscard ? 1 : 0)}
-                  </span>
-                </div>
                 <div>
                   Left <span className="text-[#F5F0E1]">{state.wallCount}</span>
                 </div>
@@ -1838,6 +1834,7 @@ export function MauveTableArena({
                         key={tile.id}
                         tile={tile}
                         size={isTableLatest ? 'xs' : 'dict'}
+                    role={isTableLatest ? 'latest' : 'discard'}
                         showCode={false}
                         playerColorIndex={state.colorCodeDiscardsByPlayer ? viewer.seatIndex : undefined}
                         highlighted={
@@ -2038,7 +2035,7 @@ export function MauveTableArena({
                   className="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-emerald-950/65 border border-emerald-400/30"
                 >
                   {sortTilesAscending(meld.tiles).map((t) => (
-                    <MauveTileView key={t.id} tile={t} size="xs" locked showCode={false} />
+                    <MauveTileView key={t.id} tile={t} size="xs" role="playerExposed" locked showCode={false} />
                   ))}
                   <span className="text-[11px] font-mono text-emerald-300 ml-1">+{meld.points}pt</span>
                 </div>
@@ -2109,6 +2106,7 @@ export function MauveTableArena({
                                   <MauveTileView
                                     tile={tile}
                                     size="rack"
+                                    role="playerHand"
                                     selected={isSelected}
                                     locked={grp.isComplete && !isSelected}
                                     pairHint={!grp.isComplete && !isSelected}
@@ -2169,6 +2167,7 @@ export function MauveTableArena({
                         <MauveTileView
                           tile={tile}
                           size="rack"
+                          role="playerHand"
                           selected={isSelected}
                           highlighted={isClaimSuggested && !isSelected}
                           className="cursor-grab active:cursor-grabbing"
@@ -2203,6 +2202,7 @@ export function MauveTableArena({
                         <MauveTileView
                           tile={newTile}
                           size="rack"
+                          role="drawn"
                           selected={isSelected}
                           className="cursor-pointer"
                         />
@@ -2219,7 +2219,7 @@ export function MauveTableArena({
                         aria-hidden
                         className="invisible pointer-events-none shrink-0 ml-6 sm:ml-12 mr-1 scale-110"
                       >
-                        <MauveTileView tile={viewer.concealedHand[0]} size="rack" showCode={false} />
+                        <MauveTileView tile={viewer.concealedHand[0]} size="rack" role="drawn" showCode={false} />
                       </div>
                     );
                   }

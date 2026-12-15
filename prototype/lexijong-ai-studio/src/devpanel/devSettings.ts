@@ -210,6 +210,11 @@ export function applyUiOverrides(): void {
   if (Number.isFinite(scale) && scale !== 100) css.push(`html{font-size:${(16 * scale) / 100}px}`);
   const tile = Number(vals.sliderUiTileScale);
   if (Number.isFinite(tile) && tile !== 100) css.push(`[data-tsize]{zoom:${tile / 100}}`);
+  const baseTile = Number.isFinite(tile) && tile > 0 ? tile : 100;
+  for (const [k, role] of [['OppHand', 'oppHand'], ['OppExposed', 'oppExposed'], ['PlayerHand', 'playerHand'], ['PlayerExposed', 'playerExposed'], ['Discard', 'discard'], ['Latest', 'latest'], ['Drawn', 'drawn']]) {
+    const r = Number(vals['sliderUiTile' + k]);
+    if (Number.isFinite(r) && r > 0 && r !== 100) css.push(`[data-trole="${role}"]{zoom:${((baseTile * r) / 10000).toFixed(4)}}`);
+  }
   const round = Number(vals.sliderUiRadius);
   if (Number.isFinite(round) && round !== 100) {
     css.push(`:root{${Object.entries(RADII).map(([k, r]) => `--radius-${k}:${((r * round) / 100).toFixed(3)}rem`).join(';')}}`);

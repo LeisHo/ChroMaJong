@@ -192,6 +192,13 @@
         addControls([
             { id: 'sliderUiScale', type: 'slider', label: 'UI size (%):', value: 100, min: 60, max: 160, step: 1 },
             { id: 'sliderUiTileScale', type: 'slider', label: 'Table tile size (%):', value: 100, min: 60, max: 160, step: 1 },
+            { id: 'sliderUiTileOppHand', type: 'slider', label: 'Opponent hand tiles size (%):', value: 100, min: 40, max: 250, step: 1 },
+            { id: 'sliderUiTileOppExposed', type: 'slider', label: 'Opponent exposed sets size (%):', value: 100, min: 40, max: 250, step: 1 },
+            { id: 'sliderUiTilePlayerHand', type: 'slider', label: 'Your hand tiles size (%):', value: 100, min: 40, max: 250, step: 1 },
+            { id: 'sliderUiTilePlayerExposed', type: 'slider', label: 'Your exposed sets size (%):', value: 100, min: 40, max: 250, step: 1 },
+            { id: 'sliderUiTileDiscard', type: 'slider', label: 'Discarded tiles size (%):', value: 100, min: 40, max: 250, step: 1 },
+            { id: 'sliderUiTileLatest', type: 'slider', label: 'Most recent discard size (%):', value: 100, min: 40, max: 250, step: 1 },
+            { id: 'sliderUiTileDrawn', type: 'slider', label: 'Drawn tile size (%):', value: 100, min: 40, max: 250, step: 1 },
             { id: 'sliderUiRadius', type: 'slider', label: 'Corner roundness (%):', value: 100, min: 0, max: 250, step: 5 },
         ], addSubgroup(uiContent, 'Sizes'), 'UI_SIZES');
         buildTextTypes(uiContent);

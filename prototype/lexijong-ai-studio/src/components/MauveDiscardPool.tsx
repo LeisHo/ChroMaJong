@@ -78,6 +78,7 @@ export function MauveDiscardPool({
                   <MauveTileView
                     tile={rec.tile}
                     size="sm"
+                    role="discard"
                     showCode={false}
                     playerColorIndex={colorCode ? rec.seatIndex : undefined}
                     title={`${TILE_META_BY_KEY[rec.tile.key].label} — ${rec.playerName} (#${rec.seq})`}
