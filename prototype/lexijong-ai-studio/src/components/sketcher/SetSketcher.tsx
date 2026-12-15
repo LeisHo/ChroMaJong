@@ -616,6 +616,8 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
     });
   }, [rows, constructors, scoring.customSetRules, scoring.customHandRules]);
   const [activeRowId, setActiveRowId] = useState<string | null>(initial.rows[0]?.id ?? null);
+  /** The example whose tile picker (opened by Add example or a click on an empty slot) is open. */
+  const [pickerRowId, setPickerRowId] = useState<string | null>(null);
   const [studies, setStudies] = useState<SavedStudy[]>(() => loadStudies());
   const [studyName, setStudyName] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
@@ -807,6 +809,39 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
     setRows((prev) => [...prev, { id, name: `${kind === 'set' ? 'Set' : 'Hand'} ${prev.filter((r) => r.kind === kind).length + 1}`, kind, tiles: [] }]);
     setActiveRowId(id);
   };
+  /** Add example: a new row that stays "unfinished" until it holds all its tiles; empty slots and deck tiles both add to it. */
+  const addExample = () => {
+    const id = makeUid('row');
+    const kind: StudyKind = mode === 'sets' ? 'set' : 'hand';
+    setRows((prev) => [...prev, { id, name: `Example ${prev.length + 1}`, kind, unfinished: true, tiles: [] }]);
+    setActiveRowId(id);
+    setPickerRowId(id);
+    setCollapsedRows((prev) => {
+      const n = new Set(prev);
+      n.delete(id);
+      return n;
+    });
+  };
+  // An unfinished example becomes finished once it holds all its tiles.
+  useEffect(() => {
+    if (!rows.some((r) => r.unfinished && r.tiles.length >= (r.handSize ?? (r.kind === 'set' ? 3 : dealSize)))) return;
+    setRows((prev) => prev.map((r) => (r.unfinished && r.tiles.length >= (r.handSize ?? (r.kind === 'set' ? 3 : dealSize)) ? { ...r, unfinished: undefined } : r)));
+    setPickerRowId((id) => (id && rows.find((r) => r.id === id && r.tiles.length >= (r.handSize ?? (r.kind === 'set' ? 3 : dealSize))) ? null : id));
+  }, [rows, dealSize]);
+  // The tile picker closes on a click anywhere else (the example stays unfinished and can be resumed by clicking it).
+  useEffect(() => {
+    if (!pickerRowId) return;
+    const close = (e: PointerEvent) => {
+      if (!(e.target as HTMLElement).closest?.('[data-row-picker], [data-ghost-slot], [data-dropzone]')) setPickerRowId(null);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setPickerRowId(null);
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('keydown', esc);
+    return () => {
+      window.removeEventListener('pointerdown', close);
+      window.removeEventListener('keydown', esc);
+    };
+  }, [pickerRowId]);
   const revertRow = (id: string) => {
     const orig = originalsRef.current[id];
     if (orig) patchRow(id, { tiles: orig });
@@ -1447,6 +1482,14 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
             </button>
             <button
               type="button"
+              onClick={addExample}
+              title="Start an example: click an empty slot to pick a tile, or click tiles in the deck. Leave it half done and click it later to continue."
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs border border-[#C48A3F]/60 text-[#E9C98F] hover:bg-white/10 font-semibold"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add example
+            </button>
+            <button
+              type="button"
               onClick={sortRowsByProbability}
               title={rowSortDesc ? 'Sort rows by probability, most likely first' : 'Sort rows by probability, least likely first'}
               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/10"
@@ -1571,6 +1614,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                       <span className="text-[#8DB8A2]">({nTiles} placed)</span>
                     </span>}
                     {isActive && <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#C82828] text-[#F5F0E1] font-semibold">active</span>}
+                    {row.unfinished && <span className="text-[10px] px-1.5 py-0.5 rounded border border-dashed border-[#C48A3F] text-[#E9C98F] font-semibold" title="Click this example to keep building it">Unfinished: {nTiles} of {target}</span>}
                     <div className="ml-auto flex items-center gap-1">
                       {kind === 'hand' && !rowCollapsed && (
                         <>
@@ -1657,7 +1701,10 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                       {Array.from({ length: ghostCount }, (_, gi) => (
                         <div
                           key={`ghost${gi}`}
-                          className="absolute top-1 rounded-[9px] border-2 border-dashed border-white/15 pointer-events-none flex items-center justify-center text-[10px] text-white/20"
+                          data-ghost-slot
+                          onClick={(e) => { e.stopPropagation(); setActiveRowId(row.id); setPickerRowId(row.id); }}
+                          title="Click to pick a tile for this slot"
+                          className="absolute top-1 rounded-[9px] border-2 border-dashed border-white/15 hover:border-[#C48A3F] hover:text-[#C48A3F] cursor-pointer flex items-center justify-center text-[10px] text-white/20"
                           style={{ left: lastX + (CELL_W + GAP) * (gi + 1) + 4, width: CELL_W, height: CELL_H }}
                         >
                           {nTiles + gi + 1}
@@ -1710,6 +1757,19 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                       })}
                     </div>
                   </div>
+
+                  {pickerRowId === row.id && ghostCount > 0 && (
+                    <div data-row-picker className="mt-1.5 rounded-lg border border-[#C48A3F]/50 bg-[#0A2418] p-2" onClick={(e) => e.stopPropagation()}>
+                      <div className="text-[10px] text-[#8DB8A2] mb-1">Click a tile to add it as tile {nTiles + 1} of {target}. Click anywhere else to leave the example unfinished.</div>
+                      <div className="flex flex-wrap gap-1">
+                        {ALL_MAUVE_TILE_TYPES.filter((t) => defaultCopiesOf(TYPE_INDEX[t.key], deck) > 0).map((t) => (
+                          <button key={t.key} type="button" onClick={() => addToRow(row.id, t.key)} title={t.label} className="rounded-md hover:ring-2 hover:ring-[#C48A3F]">
+                            <MauveTileView tile={TILE_META_BY_KEY[t.key]} size="dict" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {(
                     <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-[#D0E4D8]" onClick={(e) => e.stopPropagation()}>

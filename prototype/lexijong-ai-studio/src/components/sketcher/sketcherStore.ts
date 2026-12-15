@@ -26,6 +26,8 @@ export interface StudyRow {
   /** Set rows of 4+: draw a tile after exposing it / may expose it on your own turn (unchecked by default). */
   drawExtra?: boolean;
   exposeOnTurn?: boolean;
+  /** An example started with Add example that does not hold all its tiles yet. */
+  unfinished?: boolean;
   tiles: Array<{ uid: string; key: TileTypeKey; x: number }>;
 }
 
