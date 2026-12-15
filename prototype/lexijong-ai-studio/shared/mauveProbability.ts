@@ -744,17 +744,21 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
   const kinds: MauveSetKind[] = [];
   const idxGroups: number[][] = [];
   let custom = 0;
+  let quadCust = 0;
+  const quadLabels: Array<{ label: string; points: number }> = [];
   const customLabels: Array<{ label: string; points: number }> = [];
   for (const g of groups) {
     const ix = g.map((k) => TYPE_INDEX[k]);
     if (ix.length === 0 || ix.some((i) => i === undefined)) continue;
     const gt = makeGroup(ix);
     if (gt.cust) custom += gt.cust;
+    if (gt.cust && gt.size >= 4) quadCust += gt.cust;
     const hits = noCustom ? [] : ACTIVE_SCORING.customSetRules.filter((r) => r.points && slotSize(r.slot) === gt.size && groupMatchesSlot(gt, r.slot));
     for (const r of hits) {
       // A stricter set rule (its sets are a subset of another's) replaces the looser one.
       if (hits.some((o) => o !== r && setRuleReplaces(o, r))) continue;
       customLabels.push({ label: r.name || 'Custom rule', points: r.points });
+      if (gt.size >= 4) quadLabels.push(customLabels[customLabels.length - 1]);
     }
     if (g.length !== 3) continue;
     const kind = setKindOf(gt);
@@ -810,15 +814,27 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
   // Hand types stack unless their rules contradict each other (1 property vs 2 properties vs triples vs quads).
   // Highest first: each type is paid unless it conflicts with one already paid.
   const paidTypes: string[] = [];
+  let quadPaid = false;
   if (matchedHand.length > 0) {
     const paid: CustomHandRule[] = [];
-    for (const r of [...matchedHand].sort((a, b) => b.points - a.points)) {
+    // A hand type named "Any ..." always replaces the ones named "All ...": they don't stack.
+    const isAny = (r: CustomHandRule) => /^\s*any\b/i.test(r.name ?? '');
+    const isAll = (r: CustomHandRule) => /^\s*all\b/i.test(r.name ?? '');
+    const anyMatched = matchedHand.some(isAny);
+    const ranked = [...matchedHand].filter((r) => !(anyMatched && isAll(r))).sort((a, b) => b.points - a.points);
+    for (const r of ranked) {
       if (paid.some((o) => handRulesConflict(o, r))) continue;
       paid.push(r);
       if (r.conId) paidTypes.push(r.conId);
+      if (handRuleLevels(r).size.split(',').includes('4')) quadPaid = true;
       customLabels.push({ label: r.name || 'Hand rule', points: r.points });
       custom += r.points;
     }
+  }
+  // A quad hand type is just a quad hand: it doesn't also pay the points of the quad set types.
+  if (quadPaid) {
+    custom -= quadCust;
+    for (const l of quadLabels) { const i = customLabels.indexOf(l); if (i >= 0) customLabels.splice(i, 1); }
   }
   // The built-in hand patterns (all pure, single color, ...) are not used here: only the deck's own hand types score.
   if (!noCustom) {
