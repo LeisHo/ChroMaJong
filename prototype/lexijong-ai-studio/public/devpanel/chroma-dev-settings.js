@@ -117,6 +117,8 @@
             { group: 'Sub title', key: 'PageSub' }, { group: 'Tertiary title', key: 'PageTertiary' }, { group: 'Other text', key: 'PageOther' } ] },
         { group: 'Sub header', key: 'SubHeader', family: 'sub', subs: [
             { group: 'Sub title', key: 'SubSub' }, { group: 'Tertiary title', key: 'SubTertiary' }, { group: 'Other text', key: 'SubOther' } ] },
+        { group: 'Sub sub header', key: 'SubSubHeader', family: 'ssh', subs: [
+            { group: 'Sub title', key: 'SubSubSub' }, { group: 'Tertiary title', key: 'SubSubTertiary' }, { group: 'Other text', key: 'SubSubOther' } ] },
         { group: 'Body text', key: 'Body', family: 'body' },
         { group: 'Buttons', key: 'Buttons', family: 'buttons' },
         { group: 'Labels', key: 'Labels', family: 'labels' },
@@ -135,6 +137,8 @@
                 { id: 'sliderUiSize' + t.key, type: 'slider', label: 'Size (px, 0 = as designed):', value: 0, min: 0, max: 96, step: 1 },
                 { id: 'sliderUiWeight' + t.key, type: 'slider', label: 'Weight (0 = as designed):', value: 0, min: 0, max: 900, step: 100 },
                 { id: 'sliderUiSpacing' + t.key, type: 'slider', label: 'Letter spacing (px, -2 = as designed):', value: -2, min: -2, max: 12, step: 0.1 },
+                { id: 'chkUiItalic' + t.key, type: 'checkbox', label: 'Italic', value: false },
+                { id: 'chkUiCaps' + t.key, type: 'checkbox', label: 'Capitalize', value: false },
             ];
         }
         // The family's members, for the Apply button.

@@ -1078,15 +1078,15 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
           </button>
           <h1 className="text-xl font-semibold">Set sketcher</h1>
           <span className="text-xs text-[#8DB8A2]">
-            <strong className="text-[#C48A3F] text-sm tabular-nums">{N} tiles in the deck</strong> · {ALL_MAUVE_TILE_TYPES.length} types
+            <strong data-tx="page-sub" className="text-[#C48A3F] text-sm tabular-nums">{N} tiles in the deck</strong> · <span data-tx="page-tert">{ALL_MAUVE_TILE_TYPES.length} types</span>
             {overrideCount > 0 && (
-              <>
+              <span data-tx="page-oth">
                 {' '}
                 · {overrideCount} tile {overrideCount === 1 ? 'type' : 'types'} edited{' '}
                 <button type="button" onClick={resetCopies} className="underline hover:text-white">
                   reset
                 </button>
-              </>
+              </span>
             )}
           </span>
           <div className="ml-auto flex flex-wrap items-center gap-2 text-xs">
@@ -1244,7 +1244,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
               <ChevronDown className={`w-4 h-4 transition-transform ${collapsed.f1 ? '-rotate-90' : ''}`} />
             </button>
             <h2 className="font-semibold text-sm mr-2">1 · All tiles</h2>
-            <span className="text-xs px-2 py-1 rounded-lg bg-[#C82828]/15 text-[#C48A3F] font-semibold tabular-nums" title="Total tiles in the deck">
+            <span data-tx="sub-sub" className="text-xs px-2 py-1 rounded-lg bg-[#C82828]/15 text-[#C48A3F] font-semibold tabular-nums" title="Total tiles in the deck">
               Deck total: {N}
             </span>
             {!collapsed.f1 && (
@@ -1422,7 +1422,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
               <ChevronDown className={`w-4 h-4 transition-transform ${collapsed.f2 ? '-rotate-90' : ''}`} />
             </button>
             <h2 className="font-semibold text-sm mr-2">2 · {mode === 'sets' ? 'Sets' : 'Hands'}</h2>
-            {collapsed.f2 && <span className="text-[11px] text-[#7FAA94]">{visibleRows.length} {visibleRows.length === 1 ? 'row' : 'rows'}</span>}
+            {collapsed.f2 && <span data-tx="sub-sub" className="text-[11px] text-[#7FAA94]">{visibleRows.length} {visibleRows.length === 1 ? 'row' : 'rows'}</span>}
             {!collapsed.f2 && (
               <>
             <button

@@ -173,18 +173,23 @@ const RADII: Record<string, number> = { sm: 0.25, md: 0.375, lg: 0.5, xl: 0.75, 
  * kind of text it restyles.
  */
 const TEXT_TYPES: Array<{ key: string; sel: string }> = [
-  { key: 'Body', sel: 'html body :is(p, li, td, th, dd)' },
+  // Body: any text in the panels that is not a header, label, button or small print (low specificity, so the others win).
+  { key: 'Body', sel: 'html body :is(p, li, td, th, dd, div, span):not(button *, label *, h1 *, h2 *, h3 *, [data-tx], [data-tx] *, [data-tsize] *, svg *, :has([data-tx]))' },
   { key: 'Labels', sel: 'html body label' },
   { key: 'Buttons', sel: 'html body button' },
-  { key: 'SmallPrint', sel: 'html body :is([class~="text-[9px]"], [class~="text-[10px]"], [class~="text-[11px]"])' },
+  { key: 'SmallPrint', sel: 'html body :is([class~="text-[9px]"], [class~="text-[10px]"], [class~="text-[11px]"]):not([data-tx])' },
   { key: 'PageHeader', sel: 'html body h1:not(.font-display)' },
-  { key: 'PageOther', sel: 'html body h1 ~ p' },
-  { key: 'PageSub', sel: 'html body h1 + p' },
-  { key: 'PageTertiary', sel: 'html body p:has(+ h1)' },
+  { key: 'PageOther', sel: 'html body :is(h1 ~ p, [data-tx="page-oth"])' },
+  { key: 'PageSub', sel: 'html body :is(h1 + p, [data-tx="page-sub"])' },
+  { key: 'PageTertiary', sel: 'html body :is(p:has(+ h1), [data-tx="page-tert"])' },
   { key: 'SubHeader', sel: 'html body :is(h2, h3)' },
-  { key: 'SubOther', sel: 'html body :is(h2, h3) ~ p' },
-  { key: 'SubSub', sel: 'html body :is(h2, h3) + p' },
-  { key: 'SubTertiary', sel: 'html body p:has(+ h2, + h3)' },
+  { key: 'SubOther', sel: 'html body :is(h2 ~ p, h3 ~ p, [data-tx="sub-oth"])' },
+  { key: 'SubSub', sel: 'html body :is(h2 + p, h3 + p, [data-tx="sub-sub"])' },
+  { key: 'SubTertiary', sel: 'html body :is(p:has(+ h2, + h3), [data-tx="sub-tert"])' },
+  { key: 'SubSubHeader', sel: 'html body [data-tx="ssh"]' },
+  { key: 'SubSubSub', sel: 'html body [data-tx="ssh-sub"]' },
+  { key: 'SubSubTertiary', sel: 'html body [data-tx="ssh-tert"]' },
+  { key: 'SubSubOther', sel: 'html body [data-tx="ssh-oth"]' },
   { key: 'GameTitle', sel: 'html body :is(span.font-display, .mm-title)' },
 ];
 
@@ -219,6 +224,8 @@ export function applyUiOverrides(): void {
     if (Number.isFinite(weight) && weight > 0) decl.push(`font-weight:${weight} !important`);
     const ls = Number(vals['sliderUiSpacing' + t.key]);
     if (Number.isFinite(ls) && ls > -2) decl.push(`letter-spacing:${ls}px !important`);
+    if (vals['chkUiItalic' + t.key] === true) decl.push('font-style:italic !important');
+    if (vals['chkUiCaps' + t.key] === true) decl.push('text-transform:capitalize !important');
     if (decl.length) css.push(`${t.sel}{${decl.join(';')}}`);
   }
   if (css.length === 0 && !styleEl) return;

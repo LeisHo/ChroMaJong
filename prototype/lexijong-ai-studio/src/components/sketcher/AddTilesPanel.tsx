@@ -136,10 +136,10 @@ export function AddTilesPanel({
         <button type="button" onClick={onToggleCollapsed} className="p-1 rounded hover:bg-white/10" aria-expanded={!collapsed} aria-label="Collapse or expand the tile editor">
           <ChevronDown className={`w-4 h-4 transition-transform ${collapsed ? '-rotate-90' : ''}`} />
         </button>
-        <span className="text-xs font-semibold">Deck tiles</span>
-        <span className="text-[11px] text-[#8DB8A2] tabular-nums">{TYPES.length} types</span>
+        <span data-tx="ssh" className="text-xs font-semibold">Deck tiles</span>
+        <span data-tx="ssh-sub" className="text-[11px] text-[#8DB8A2] tabular-nums">{TYPES.length} types</span>
         {collapsed && (
-          <span className="text-[11px] text-[#8DB8A2]">{config.props.map((p) => PROP_NAME[p]).join(' · ')}</span>
+          <span data-tx="ssh-tert" className="text-[11px] text-[#8DB8A2]">{config.props.map((p) => PROP_NAME[p]).join(' · ')}</span>
         )}
       </div>
       {!collapsed && (

@@ -187,9 +187,9 @@ export function TileLookPanel() {
         <button type="button" onClick={() => setOpen((o) => !o)} className="p-1 rounded hover:bg-white/10" aria-expanded={open} aria-label="Collapse or expand the tile look panel">
           <ChevronDown className={`w-4 h-4 transition-transform ${open ? '' : '-rotate-90'}`} />
         </button>
-        <span className="text-xs font-semibold">Tile look</span>
-        <span className="text-[11px] text-[#C48A3F]" title="Edits are saved into the tile style that is picked (bottom-right button)">editing: {styleName}</span>
-        <span className="text-[11px] text-[#8DB8A2]">{isDefaultLook(look) ? 'size, spacing, outline, hatch, colors and border' : 'custom look in use'}</span>
+        <span data-tx="ssh" className="text-xs font-semibold">Tile look</span>
+        <span data-tx="ssh-sub" className="text-[11px] text-[#C48A3F]" title="Edits are saved into the tile style that is picked (bottom-right button)">editing: {styleName}</span>
+        <span data-tx="ssh-tert" className="text-[11px] text-[#8DB8A2]">{isDefaultLook(look) ? 'size, spacing, outline, hatch, colors and border' : 'custom look in use'}</span>
         {!isDefaultLook(look) && (
           <button type="button" onClick={resetTileLook} className="ml-auto px-2.5 py-1 rounded-lg text-[11px] border border-white/15 hover:border-white/30">
             Reset everything
@@ -270,7 +270,7 @@ export function TileLookPanel() {
 
           <div className="space-y-3">
             <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold text-[#D0E4D8]">Shape and placement</div>
+              <div data-tx="ssh" className="text-[11px] font-semibold text-[#D0E4D8]">Shape and placement</div>
               <Slider label="Shift left / right" onPickTile={() => pickFrom('shift left / right', (p) => setShapeLook(sk, { dx: lookOf(p).dx || undefined }))} scope={sameShape} value={R.dx} def={0} min={-14} max={14} step={0.1} digits={1} onChange={(v) => setShapeLook(sk, { dx: v })} onReset={() => setShapeLook(sk, { dx: undefined })} />
               <Slider label="Shift up / down" onPickTile={() => pickFrom('shift up / down', (p) => setShapeLook(sk, { dy: lookOf(p).dy || undefined }))} scope={sameShape} value={R.dy} def={0} min={-14} max={14} step={0.1} digits={1} onChange={(v) => setShapeLook(sk, { dy: v })} onReset={() => setShapeLook(sk, { dy: undefined })} />
               <Slider label="Size of the shape" onPickTile={() => pickFrom('size of the shape', (p) => setShapeLook(sk, { scale: lookOf(p).scale === 1 ? undefined : lookOf(p).scale }))} scope={sameShape} value={R.scale} def={1} min={0.4} max={1.8} step={0.01} onChange={(v) => setShapeLook(sk, { scale: v })} onReset={() => setShapeLook(sk, { scale: undefined })} />
@@ -283,7 +283,7 @@ export function TileLookPanel() {
               )}
             </div>
             <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold text-[#D0E4D8]">Fill and line colors ({styleName || (styleB ? 'Style B' : 'Style A')})</div>
+              <div data-tx="ssh" className="text-[11px] font-semibold text-[#D0E4D8]">Fill and line colors ({styleName || (styleB ? 'Style B' : 'Style A')})</div>
               {!(styleB && effFill === 'hatched' && !asSpecial) && effFill !== 'none' && (
                 <ColorField
                   label={asSpecial ? 'Symbol color (solid)' : effFill === 'filled' ? 'Shape color' : 'Shape color (behind lines)'}
@@ -307,7 +307,7 @@ export function TileLookPanel() {
               {effFill === 'outlined' && styleB && <div className="text-[10px] text-[#8DB8A2]">Style B outlined tiles have no outline line; only the shape color applies.</div>}
             </div>
             <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold text-[#D0E4D8]">Outline and hatch</div>
+              <div data-tx="ssh" className="text-[11px] font-semibold text-[#D0E4D8]">Outline and hatch</div>
               {!(styleB && effFill === 'outlined') && (
               <Slider
                 label={effFill === 'hatched' ? 'Edge line thickness' : 'Outline thickness'}
@@ -331,7 +331,7 @@ export function TileLookPanel() {
             </div>
             {['cube', 'sphere', 'pyramid'].includes(shape) && (
               <div className="space-y-1.5">
-                <div className="text-[11px] font-semibold text-[#D0E4D8]">3D shading (light from the top right)</div>
+                <div data-tx="ssh" className="text-[11px] font-semibold text-[#D0E4D8]">3D shading (light from the top right)</div>
                 <div className="relative h-5 w-72 max-w-full rounded-md border border-white/20" style={{ background: `linear-gradient(to right, ${shades3d(baseHex, look).join(', ')})` }} aria-label="Gradient of the three shades">
                   {[0, 50, 100].map((pos, i) => (
                     <span key={pos} className="absolute top-full -mt-1 w-2.5 h-2.5 rounded-full border-2 border-white -translate-x-1/2" style={{ left: `${pos}%`, background: shades3d(baseHex, look)[i] }} />
@@ -378,7 +378,7 @@ export function TileLookPanel() {
               </div>
             )}
             <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold text-[#D0E4D8]">Colors and border (border is set per fill)</div>
+              <div data-tx="ssh" className="text-[11px] font-semibold text-[#D0E4D8]">Colors and border (border is set per fill)</div>
               {isDeckColor ? (
                 <ColorField
                   label={`Base color: ${color}`}

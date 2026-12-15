@@ -18,7 +18,7 @@ export function TileStylePanel() {
       {open && (
         <div className="mb-1.5 w-72 rounded-xl border border-white/20 bg-[#0F3324] p-3 shadow-2xl space-y-2.5 text-xs" role="dialog" aria-label="Tile styles">
           <div className="flex items-center">
-            <span className="font-semibold">Tile style</span>
+            <span data-tx="ssh" className="font-semibold">Tile style</span>
             <button type="button" onClick={() => setOpen(false)} aria-label="Close the tile style panel" className="ml-auto p-1 rounded hover:bg-white/10">
               <X className="w-3.5 h-3.5" />
             </button>
