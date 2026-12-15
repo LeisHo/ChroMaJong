@@ -51,7 +51,7 @@ export function whyNotPlayable(cfg: DeckConfig, deck: DeckSpec, dealSize: number
   for (const p of cfg.props) if (valuesOf(cfg, p as BaseProp).length > 3) return 'a property has more than 3 values';
   if ((cfg.extra ?? []).length > 0) return 'single extra tiles';
   if (cfg.specials.length > 3) return 'more than 3 specials';
-  if (dealSize !== 12 && dealSize !== 9) return 'deal size must be 12 or 9';
+  if (dealSize < 3) return 'deal size is too small';
   if (scoring && scoring.customSetRules.some((r) => r.makesSet)) return 'set rows that make new kinds of sets';
   if (!slotAssignment(cfg)) return 'unsupported properties';
   const total = Object.values(buildMaps(cfg, deck).copies).reduce((a, b) => a + b, 0);
@@ -164,7 +164,7 @@ export function PlayGame({
       startedRef.current = true;
       game.startLocalMauveGame({
         playMode: 'solo',
-        presetId: dealSize === 9 ? 'quick_9' : 'standard_12',
+        presetId: dealSize <= 9 ? 'quick_9' : 'standard_12',
         minWinPoints: scoring.minWinPoints,
         specialCopiesPerTile: deck.specialCopies,
         allDifferentNextPlayerOnly: true,
@@ -189,8 +189,14 @@ export function PlayGame({
 
   if (!game.state) return null;
   const viewer = game.viewerId;
+  const approx = dealSize !== 12 && dealSize !== 9;
   return (
     <div className="fixed inset-0 z-[70] overflow-auto bg-[#0f2a1c]">
+      {approx && (
+        <div className="fixed top-2 left-1/2 -translate-x-1/2 z-[80] px-3 py-1.5 rounded-lg bg-amber-400/15 border border-amber-400/40 text-[11px] text-amber-200 max-w-[90vw] text-center">
+          Test table: the game wins with {dealSize <= 9 ? '3' : '4'} sets (no pair or extra tiles), so your {dealSize}-tile deal is played as {dealSize <= 9 ? 9 : 12} tiles. Hand types that need a pair don't pay here.
+        </div>
+      )}
       <TileSkinContext.Provider value={skin}>
         <MauveTableArena
           state={game.state}
