@@ -32,7 +32,12 @@ export interface FillLook {
   /** Color of the hatch lines and the outline. Blank = the base color. */
   lineColor?: string;
   /** Hatched-border specials only: the fill inside the border ('none' = just the border). */
+  /** Style B hatch: offset lines inside / outside the edge line (both on unless stored false). */
+  hatchIn?: boolean;
+  hatchOut?: boolean;
   inner?: string;
+  /** Hatched-border specials only: scale of the hatch pattern's shape, apart from the symbol's own scale. */
+  patScale?: number;
 }
 export interface BorderLook {
   /** Multiplier of the tile border thickness (1 = as now, 0 = none). */
@@ -44,6 +49,12 @@ export interface BorderLook {
   /** Multiplier of the subborder thickness (1 = a bit under half the main border). */
   subMul?: number;
   subColor?: string;
+  /** Visual only: the border ring shows hatch lines (for fills other than the special "hatched border" fill). */
+  hatch?: boolean;
+  hatchW?: number;
+  hatchP?: number;
+  /** Scale of the hatch pattern's shape (1 = the symbol's size). */
+  hatchS?: number;
 }
 export interface TileLook {
   /** Base colors by color value. A key starting with "sp:" is for special tiles of that color only. */
@@ -272,8 +283,11 @@ export interface ResolvedLook {
   shapeColor?: string;
   lineColor?: string;
   inner?: string;
+  patScale?: number;
+  hatchIn: boolean;
+  hatchOut: boolean;
 }
-export const DEFAULT_RESOLVED: ResolvedLook = { dx: 0, dy: 0, scale: 1, spacing: 1, rotate: 0, rotateStep: 0, flipX: false, flipY: false, outline: 1, hatchW: 1, hatchPitch: 1 };
+export const DEFAULT_RESOLVED: ResolvedLook = { dx: 0, dy: 0, scale: 1, spacing: 1, rotate: 0, rotateStep: 0, flipX: false, flipY: false, outline: 1, hatchW: 1, hatchPitch: 1, hatchIn: true, hatchOut: true };
 /** Fill settings (edge line, hatch) of a shape: its own count's entry, else the nearest other count's, so one setting reaches 1, 2 and 3 shapes alike. */
 function fillEntry(look: TileLook, sh: string, n: number, fn: string, special: boolean): FillLook | undefined {
   const own = look.fills[fillKey(sh, n, fn, special)];
@@ -308,9 +322,12 @@ export function resolveLook(look: TileLook, t: LookTile): ResolvedLook {
     shapeColor: fOwn?.shapeColor ?? fReg?.shapeColor,
     lineColor: fOwn?.lineColor ?? fReg?.lineColor,
     inner: fOwn?.inner ?? fReg?.inner,
+    patScale: fOwn?.patScale ?? fReg?.patScale,
+    hatchIn: (fOwn?.hatchIn ?? fReg?.hatchIn) !== false,
+    hatchOut: (fOwn?.hatchOut ?? fReg?.hatchOut) !== false,
   };
 }
-export function resolveBorder(look: TileLook, t: LookTile): { mul: number | undefined; color: string | undefined; sub: boolean; subMul: number | undefined; subColor: string | undefined} {
+export function resolveBorder(look: TileLook, t: LookTile): { mul: number | undefined; color: string | undefined; sub: boolean; subMul: number | undefined; subColor: string | undefined; hatch: boolean; hatchW: number | undefined; hatchP: number | undefined; hatchS: number | undefined } {
   const fn = fillName(t);
   const ownShape = t.special ? look.borders?.[borderKey(fn, true, shapeOf(t))] : undefined;
   const ownOld = t.special ? look.borders?.[borderKey(fn, true)] : undefined;
@@ -322,6 +339,10 @@ export function resolveBorder(look: TileLook, t: LookTile): { mul: number | unde
     sub: Boolean(own?.sub ?? reg?.sub),
     subMul: own?.subMul ?? reg?.subMul,
     subColor: own?.subColor ?? reg?.subColor,
+    hatch: Boolean(own?.hatch ?? reg?.hatch),
+    hatchW: own?.hatchW ?? reg?.hatchW,
+    hatchP: own?.hatchP ?? reg?.hatchP,
+    hatchS: own?.hatchS ?? reg?.hatchS,
   };
 }
 /** Base color chosen for this tile's color (special tiles: their own, else the regular one). */
@@ -340,6 +361,7 @@ export function lookTouches(look: TileLook, t: LookTile & { color: string }): bo
     b.mul !== undefined ||
     b.color !== undefined ||
     b.sub ||
+    b.hatch ||
     look.shapes[shapeKey(sh, n)] !== undefined ||
     fillEntry(look, sh, n, fn, false) !== undefined ||
     (isSp && (look.shapes[shapeKey(sh, n, true)] !== undefined || look.fills[fillKey(sh, n, fn, true)] !== undefined))

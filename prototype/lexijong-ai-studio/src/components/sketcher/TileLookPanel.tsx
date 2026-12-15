@@ -307,6 +307,7 @@ export function TileLookPanel() {
                     </button>
                   ))}
                 </div>
+                <Slider label="Hatch pattern scale" scope={sameFill} value={R.patScale ?? 1} def={1} min={0.3} max={3} step={0.05} digits={2} onChange={(v) => setFillLook(fk, { patScale: v })} onReset={() => setFillLook(fk, { patScale: undefined })} />
                 {(R.inner ?? 'none') !== 'none' && <div className="text-[10px] text-[#8DB8A2]">The inside uses the settings of the {R.inner} special look (select that fill above to edit them).</div>}
               </div>
             )}
@@ -352,6 +353,14 @@ export function TileLookPanel() {
               )}
               {(effFill === 'hatched' || effFill === 'hatchborder') && (
                 <>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title="Style B: concentric offset lines inside the edge line">
+                    <input type="checkbox" checked={R.hatchIn} onChange={(e) => setFillLook(fk, { hatchIn: e.target.checked ? undefined : false })} />
+                    Hatch inside (offset lines inside the edge line)
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer ml-3" title="Style B: concentric offset lines outside the edge line">
+                    <input type="checkbox" checked={R.hatchOut} onChange={(e) => setFillLook(fk, { hatchOut: e.target.checked ? undefined : false })} />
+                    Hatch outside (offset lines outside the edge line)
+                  </label>
                   <Slider label="Hatch line thickness" onPickTile={() => pickFrom('hatch line thickness', (p) => setFillLook(fk, { hatchW: lookOf(p).hatchW === 1 ? undefined : lookOf(p).hatchW }))} scope={sameFill} value={R.hatchW} def={1} min={0.2} max={3} step={0.05} onChange={(v) => setFillLook(fk, { hatchW: v })} onReset={() => setFillLook(fk, { hatchW: undefined })} />
                   <Slider label="Hatch line spacing" onPickTile={() => pickFrom('hatch line spacing', (p) => setFillLook(fk, { hatchPitch: lookOf(p).hatchPitch === 1 ? undefined : lookOf(p).hatchPitch }))} scope={sameFill} value={R.hatchPitch} def={1} min={0.4} max={3} step={0.05} onChange={(v) => setFillLook(fk, { hatchPitch: v })} onReset={() => setFillLook(fk, { hatchPitch: undefined })} />
                 </>
@@ -450,6 +459,21 @@ export function TileLookPanel() {
                 onChange={(h) => setBorderEntry(bk, { color: h })}
                 onReset={() => setBorderEntry(bk, { color: undefined })}
               />
+              {effFill !== 'hatchborder' && (
+                <>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title={`${sameBorder}. Visual only, it does not change scoring.`}>
+                    <input type="checkbox" checked={B.hatch} onChange={(e) => setBorderEntry(bk, { hatch: e.target.checked || undefined })} />
+                    Hatched border (visual only: hatch lines in the border ring, border color)
+                  </label>
+                  {B.hatch && (
+                    <>
+                      <Slider label="Border hatch pattern scale" scope={sameBorder} value={B.hatchS ?? 1} def={1} min={0.3} max={3} step={0.05} digits={2} onChange={(v) => setBorderEntry(bk, { hatchS: v })} onReset={() => setBorderEntry(bk, { hatchS: undefined })} />
+                      <Slider label="Border hatch line thickness" scope={sameBorder} value={B.hatchW ?? 1} def={1} min={0.3} max={3} step={0.1} digits={1} onChange={(v) => setBorderEntry(bk, { hatchW: v })} onReset={() => setBorderEntry(bk, { hatchW: undefined })} />
+                      <Slider label="Border hatch line spacing" scope={sameBorder} value={B.hatchP ?? 1} def={1} min={0.3} max={3} step={0.1} digits={1} onChange={(v) => setBorderEntry(bk, { hatchP: v })} onReset={() => setBorderEntry(bk, { hatchP: undefined })} />
+                    </>
+                  )}
+                </>
+              )}
               <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title={sameBorder}>
                 <input type="checkbox" checked={B.sub} onChange={(e) => setBorderEntry(bk, { sub: e.target.checked || undefined })} />
                 Add a subborder (a thinner border inside the main border)

@@ -370,6 +370,7 @@ function ShapeAt({ shape, slot, fillMode, color, hatchId, styleB = false }: { sh
     const rings: ReactNode[] = [];
     const base = shape === 'circle' ? 0.92 : shape === 'triangle' ? 1 : 0.82;
     for (let k = -10; k < 40; k++) {
+      if ((k < 0 && !L.hatchOut) || (k > 0 && !L.hatchIn)) continue;
       const rs = ringSpec(k, L.outline, L.hatchW, L.hatchPitch);
       const off = (rs.edge + rs.width / 2) / slot.r;
       const sz = shape === 'triangle' ? base - 2 * off : base - off;
@@ -460,6 +461,7 @@ function BasicShape({ shape, slot, fillMode, color, clipId, styleB = false }: { 
     const size = (inset: number) => (shape === 'circle' ? r + 1.6 - inset : shape === 'square' ? r * 0.9 + 1.6 - inset : (r + 3.2 - 2 * inset) / 2);
     const rings: ReactNode[] = [];
     for (let k = -10; k < 40; k++) {
+      if ((k < 0 && !L.hatchOut) || (k > 0 && !L.hatchIn)) continue;
       const rs = ringSpec(k, L.outline, L.hatchW, L.hatchPitch);
       const inset = rs.edge + rs.width / 2;
       if (size(inset) <= 0.6) break;
@@ -663,7 +665,7 @@ function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, faceOverride
     const g0 = lineCore ? Math.max(-2 * u, ((edgeB - 1) * RING_EDGE_B * u) / 2) : 0;
     const gm = (v: number): Mode => (v >= 0 ? { kind: 'grow', s: v } : { kind: 'inner', s: -v });
     // (the parts of a 3D shape never overlap: their rings stay inside their own part)
-    for (let k = wide ? -18 : -5; !noOutward && k <= -1; k++) {
+    for (let k = wide ? -18 : -5; !noOutward && L.hatchOut && k <= -1; k++) {
       const rs = ringSpec(k, edgeB, L.hatchW, L.hatchPitch, centered);
       const hi = -rs.edge - (lineCore ? (RING_EDGE_B * edgeB) / 2 : 0);
       outward.push({ hi, c: ink }, { hi: hi - rs.width, c: face });
@@ -672,7 +674,7 @@ function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, faceOverride
     const inward: Array<{ lo: number; hi: number; c: string }> = [];
     if (!lineCore) {
       let prev = 0;
-      for (let k = 0; k <= 4; k++) {
+      for (let k = 0; k <= (L.hatchIn ? 4 : 0); k++) {
         const rs = ringSpec(k, edgeB, L.hatchW, L.hatchPitch, centered);
         if (rs.edge > prev) inward.push({ lo: prev, hi: rs.edge, c: face });
         inward.push({ lo: Math.max(0, rs.edge), hi: rs.edge + rs.width, c: ink });
@@ -981,15 +983,20 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
       ? { ...(bord.mul !== undefined ? { borderWidth: `${(baseBorder * bord.mul).toFixed(2)}px` } : {}), ...(bord.color && !selected ? { borderColor: bord.color === 'self' ? ownHex : bord.color } : {}) }
       : undefined;
   // Hatched border (special fill type): no real border; the outer ring of the tile (border thickness) shows the hatch lines of the shape.
-  const isHB = Boolean(tile.special) && tile.specialFill === 'hatchborder';
-  const hbL = isHB ? resolveLook(look, tile) : null;
+  const isHBFill = Boolean(tile.special) && tile.specialFill === 'hatchborder';
+  const isHB = isHBFill || bord.hatch;
+  const hbL = isHBFill ? resolveLook(look, tile) : null;
+  const hbScale = isHBFill ? hbL?.patScale ?? 1 : bord.hatchS ?? 1;
+  const hbScale0 = styleB ? 1 : hbScale; // style A: the stripes scale; style B: the shape rings scale
   const hbWidth = baseBorder * (bord.mul ?? 1);
   if (isHB) borderStyle = { ...(borderStyle ?? {}), borderWidth: 0 };
   const hbInner = hbL?.inner && hbL.inner !== 'none' ? hbL.inner : undefined;
-  const glyphTile = isHB ? { ...tile, specialFill: hbInner } : tile;
-  const hbColor = hbL?.lineColor ?? ownHex;
-  const hbStripe = 2 * (hbL?.hatchW ?? 1);
-  const hbPitch = hbStripe + 3.2 * (hbL?.hatchPitch ?? 1);
+  const glyphTile = isHBFill ? { ...tile, specialFill: hbInner } : tile;
+  const hbColor = isHBFill ? hbL?.lineColor ?? ownHex : bord.color === 'self' || !bord.color ? ownHex : bord.color;
+  const hbStripe = hbScale0 * 2 * (isHBFill ? hbL?.hatchW ?? 1 : bord.hatchW ?? 1);
+  const hbPitch = hbStripe + hbScale0 * 3.2 * (isHBFill ? hbL?.hatchPitch ?? 1 : bord.hatchP ?? 1);
+  // The pattern's shape rings: a hatched border fill uses its own look; other fills show the tile's own hatched look.
+  const ringTile = tile.special ? { ...tile, specialFill: 'hatched' } : { ...tile, fill: 'hatched', props: { ...tile.props, fill: 'hatched' } };
   return (
     <Tag
       type={onClick ? 'button' : undefined}
@@ -1025,8 +1032,8 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
           }}
         >
           {styleB && (
-            <span className="absolute inset-0 flex items-center justify-center">
-              <SketchGlyph tile={{ ...tile, specialFill: 'hatched' }} lookAs="hatchborder" wide />
+            <span className="absolute inset-0 flex items-center justify-center" style={hbScale !== 1 ? { transform: `scale(${hbScale})` } : undefined}>
+              <SketchGlyph tile={ringTile} lookAs={isHBFill ? 'hatchborder' : undefined} wide />
             </span>
           )}
         </span>
