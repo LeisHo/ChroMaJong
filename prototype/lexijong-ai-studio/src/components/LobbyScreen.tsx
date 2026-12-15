@@ -1,4 +1,5 @@
 import { DEFAULT_MAUVE_CLOCK } from '../../shared/mauveClock.ts';
+import { devGame, useDevValues } from '../devpanel/devSettings.ts';
 import type { MauveClockConfig } from '../../shared/mauveClock.ts';
 import { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Copy, Check, Plus, Trash2, Users, Bot, Play } from 'lucide-react';
@@ -322,6 +323,55 @@ export function LobbyScreen({
   const [joinCode, setJoinCode] = useState<string>(initialRoomCode);
   const [botFill, setBotFill] = useState<number>(0);
   const [copiedCode, setCopiedCode] = useState(false);
+
+  // Dev panel "Game Setup": its defaults become the lobby's starting values; a locked setting cannot be changed by players.
+  const devVals = useDevValues();
+  const dev = useMemo(() => devGame(devVals), [devVals]);
+  const devDefKey = JSON.stringify(dev.def);
+  useEffect(() => {
+    const d = dev.def;
+    if (d.PlayerCount !== undefined) setPlayerCount(d.PlayerCount);
+    if (d.BotFill !== undefined) setBotFill(d.BotFill);
+    if (d.Preset !== undefined) setMauvePreset(d.Preset);
+    if (d.MinWinPoints !== undefined) setMinWinPoints(d.MinWinPoints);
+    if (d.SpecialCopies !== undefined) setSpecialCopies(d.SpecialCopies);
+    if (d.AllDifferentNextOnly !== undefined) setAllDifferentNextPlayerOnly(d.AllDifferentNextOnly);
+    if (d.AllDifferentPoints !== undefined) setAllDifferentCountsPoints(d.AllDifferentPoints);
+    if (d.ShowGuide !== undefined) setMauveShowGuide(d.ShowGuide);
+    if (d.CenterDiscardPool !== undefined) setCenterDiscardPool(d.CenterDiscardPool);
+    if (d.CenterSorted !== undefined) setMauveCenterSorted(d.CenterSorted);
+    if (d.ColorCodeDiscards !== undefined) setColorCodeDiscardsByPlayer(d.ColorCodeDiscards);
+    setMauveClock((c) => ({
+      ...c,
+      ...(d.ClockEnabled !== undefined ? { enabled: d.ClockEnabled } : {}),
+      ...(d.TurnSeconds !== undefined ? { turnSeconds: d.TurnSeconds } : {}),
+      ...(d.DrawSeconds !== undefined ? { drawSeconds: d.DrawSeconds } : {}),
+      ...(d.PauseMs !== undefined ? { pauseMs: d.PauseMs } : {}),
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [devDefKey]);
+  // Locked settings snap back to the dev default whenever a player changes them.
+  useEffect(() => {
+    const d = dev.def;
+    const L = dev.lock;
+    if (L.PlayerCount && d.PlayerCount !== undefined && playerCount !== d.PlayerCount) setPlayerCount(d.PlayerCount);
+    if (L.BotFill && d.BotFill !== undefined && botFill !== d.BotFill) setBotFill(d.BotFill);
+    if (L.Preset && d.Preset !== undefined && mauvePreset !== d.Preset) setMauvePreset(d.Preset);
+    if (L.MinWinPoints && d.MinWinPoints !== undefined && minWinPoints !== d.MinWinPoints) setMinWinPoints(d.MinWinPoints);
+    if (L.SpecialCopies && d.SpecialCopies !== undefined && specialCopies !== d.SpecialCopies) setSpecialCopies(d.SpecialCopies);
+    if (L.AllDifferentNextOnly && d.AllDifferentNextOnly !== undefined && allDifferentNextPlayerOnly !== d.AllDifferentNextOnly) setAllDifferentNextPlayerOnly(d.AllDifferentNextOnly);
+    if (L.AllDifferentPoints && d.AllDifferentPoints !== undefined && allDifferentCountsPoints !== d.AllDifferentPoints) setAllDifferentCountsPoints(d.AllDifferentPoints);
+    if (L.ShowGuide && d.ShowGuide !== undefined && mauveShowGuide !== d.ShowGuide) setMauveShowGuide(d.ShowGuide);
+    if (L.CenterDiscardPool && d.CenterDiscardPool !== undefined && centerDiscardPool !== d.CenterDiscardPool) setCenterDiscardPool(d.CenterDiscardPool);
+    if (L.CenterSorted && d.CenterSorted !== undefined && mauveCenterSorted !== d.CenterSorted) setMauveCenterSorted(d.CenterSorted);
+    if (L.ColorCodeDiscards && d.ColorCodeDiscards !== undefined && colorCodeDiscardsByPlayer !== d.ColorCodeDiscards) setColorCodeDiscardsByPlayer(d.ColorCodeDiscards);
+    const fix: Partial<MauveClockConfig> = {};
+    if (L.ClockEnabled && d.ClockEnabled !== undefined && mauveClock.enabled !== d.ClockEnabled) fix.enabled = d.ClockEnabled;
+    if (L.TurnSeconds && d.TurnSeconds !== undefined && mauveClock.turnSeconds !== d.TurnSeconds) fix.turnSeconds = d.TurnSeconds;
+    if (L.DrawSeconds && d.DrawSeconds !== undefined && mauveClock.drawSeconds !== d.DrawSeconds) fix.drawSeconds = d.DrawSeconds;
+    if (L.PauseMs && d.PauseMs !== undefined && mauveClock.pauseMs !== d.PauseMs) fix.pauseMs = d.PauseMs;
+    if (Object.keys(fix).length) setMauveClock((c) => ({ ...c, ...fix }));
+  }, [dev, playerCount, botFill, mauvePreset, minWinPoints, specialCopies, allDifferentNextPlayerOnly, allDifferentCountsPoints, mauveShowGuide, centerDiscardPool, mauveCenterSorted, colorCodeDiscardsByPlayer, mauveClock]);
 
   const isMauve = gameEdition === 'mauve';
   const theme = LEXICON_THEMES[themeId];

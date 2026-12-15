@@ -1279,3 +1279,6 @@
        subgroup, at any depth — direct correction 2026-09-28. */
     .dev-section-group-disabled > .dev-section-content { display: none !important; }
     .dev-group-toggle-checkbox { margin-right: 4px; cursor: pointer; flex-shrink: 0; }
+
+/* ChroMaJong: keep the Tile style chip clear of the DEV button (bottom right). */
+.tile-style-fab { bottom: 56px !important; }

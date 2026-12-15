@@ -537,6 +537,8 @@ async function startServer() {
   });
 
   // Saves in a GitHub repo (see shared/githubSaves.ts). Needs GITHUB_TOKEN in .env; without it the app just reports "not configured".
+  // The dev panel's remote save lives on the deployed site (api/save-settings.js); here it just says "not configured".
+  app.all('/api/save-settings', (_req, res) => res.status(503).json({ error: 'remote save not configured' }));
   app.use('/api/saves', express.json({ limit: '25mb' }));
   app.all('/api/saves', async (req, res) => {
     const pass = req.headers['x-saves-passcode'];

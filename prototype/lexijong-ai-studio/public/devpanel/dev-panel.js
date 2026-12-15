@@ -8153,7 +8153,7 @@
                 if (current.controls && payload.controls) merged.controls = Object.assign({}, current.controls, payload.controls);
                 const r = await fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dev-Panel-Secret': secret }, body: JSON.stringify(merged) });
                 if (r.status === 401) { localStorage.removeItem(CHROMA_SECRET_KEY); flashDevHeaderSyncStatus(false, 'Wrong save secret - saved locally only'); return; }
-                if (!r.ok) continue;
+                if (!r.ok || (r.headers.get('content-type') || '').indexOf('json') < 0) continue;
                 localStorage.setItem(CHROMA_SECRET_KEY, secret);
                 flashDevHeaderSyncStatus(true, 'Saved to GitHub');
                 return;
