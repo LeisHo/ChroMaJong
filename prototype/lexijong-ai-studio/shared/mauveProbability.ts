@@ -304,6 +304,11 @@ export interface HandRule {
   specialsFree?: boolean;
   /** Every shape in the hand is made only of straight lines ('straight') or only of curves ('curved'). */
   family?: 'straight' | 'curved';
+  /**
+   * At least `min` sets of 3 are each one value of the property (all red / all blue / all yellow ...), every such set a different value.
+   * prop 'any' = any single property will do (the same one for all those sets). Other properties are ignored.
+   */
+  rainbow?: { prop: PropName | 'any'; min: number };
 }
 
 export interface ConstructorSpec {
@@ -966,6 +971,7 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolea
   if (b.distinctSets && !a.distinctSets) return false;
   if (!!a.specialsFree !== !!b.specialsFree) return false;
   if ((a.family ?? '') !== (b.family ?? '')) return false;
+  if (JSON.stringify(a.rainbow ?? null) !== JSON.stringify(b.rainbow ?? null)) return false;
   const implies = (x: HandRule, y: HandRule) => {
     const cx = handConds(x), cy = handConds(y);
     if (cy.need <= 0) return true;
@@ -1190,6 +1196,20 @@ function handOk(vIn: number[], groups: GroupType[], spec: ConstructorSpec): bool
   if (pure < h.pureMin || pure > h.pureMax) return false;
   if (specialKinds.size < h.specialTriplesMin) return false;
   if (h.distinctSets && new Set(groups.map((g) => g.key)).size !== groups.length) return false;
+  if (h.rainbow && h.rainbow.min > 0) {
+    const props = h.rainbow.prop === 'any' ? PROPS : [h.rainbow.prop];
+    let okAny = false;
+    for (const p of props) {
+      const vals = new Set<string>();
+      for (const g of groups) {
+        if (g.size !== 3 || g.anySpecial) continue;
+        const first = propVal(TYPES[g.tiles[0]], p);
+        if (g.tiles.every((t) => propVal(TYPES[t], p) === first)) vals.add(first);
+      }
+      if (vals.size >= h.rainbow.min) { okAny = true; break; }
+    }
+    if (!okAny) return false;
+  }
   return true;
 }
 
@@ -1228,6 +1248,7 @@ export function runConstructor(
     spec.hand.pureMax >= m &&
     spec.hand.specialTriplesMin <= 0 &&
     !spec.hand.distinctSets &&
+    !spec.hand.rainbow &&
     !spec.hand.family;
   const listFor = (depth: number) => (spec.uniform ? lists[0] : lists[depth]);
   const maxMult = Math.max(1, ...caps);
