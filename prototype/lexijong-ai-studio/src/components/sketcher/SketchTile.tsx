@@ -363,7 +363,7 @@ function ShapeAt({ shape, slot, fillMode, color, hatchId, styleB = false }: { sh
     const rings: ReactNode[] = [];
     const base = shape === 'circle' ? 0.92 : shape === 'triangle' ? 1 : 0.82;
     for (let k = -10; k < 40; k++) {
-      const rs = ringSpec(k);
+      const rs = ringSpec(k, L.outline, L.hatchW, L.hatchPitch);
       const off = (rs.edge + rs.width / 2) / slot.r;
       const sz = shape === 'triangle' ? base - 2 * off : base - off;
       if (sz <= 0.05) break;
@@ -407,11 +407,14 @@ const RING_EDGE_B = 5.85 * 0.9 * 1.25 * 1.15 * 1.1; // the ring on the shape's e
 const RING_PITCH_B = (5.85 * 0.9 * 0.75 + 2.4) * 1.15;
 const RING_GAP_B = RING_PITCH_B - RING_WIDTH_B;
 /** Ring k (k < 0 outside the shape, 0 on its edge, k > 0 inside): distance of its outer edge from the shape edge, and its width (tile units). */
-function ringSpec(k: number, edgeScale = 1): { edge: number; width: number } {
+function ringSpec(k: number, edgeScale = 1, wMul = 1, pMul = 1): { edge: number; width: number } {
   const edgeW = RING_EDGE_B * edgeScale;
-  if (k < 0) return { edge: k * RING_PITCH_B, width: RING_WIDTH_B };
+  const w = RING_WIDTH_B * wMul;
+  const pitch = RING_PITCH_B * pMul;
+  const gap = Math.max(0.3, pitch - w);
+  if (k < 0) return { edge: k * (w + gap), width: w };
   if (k === 0) return { edge: 0, width: edgeW };
-  return { edge: edgeW + RING_GAP_B + (k - 1) * RING_PITCH_B, width: RING_WIDTH_B };
+  return { edge: edgeW + gap + (k - 1) * (w + gap), width: w };
 }
 const SHAPE_WHITE = '#FFFFFF';
 const OUTLINE_WIDTH = 5.85;
@@ -444,7 +447,7 @@ function BasicShape({ shape, slot, fillMode, color, clipId, styleB = false }: { 
     const size = (inset: number) => (shape === 'circle' ? r + 1.6 - inset : shape === 'square' ? r * 0.9 + 1.6 - inset : (r + 3.2 - 2 * inset) / 2);
     const rings: ReactNode[] = [];
     for (let k = -10; k < 40; k++) {
-      const rs = ringSpec(k);
+      const rs = ringSpec(k, L.outline, L.hatchW, L.hatchPitch);
       const inset = rs.edge + rs.width / 2;
       if (size(inset) <= 0.6) break;
       rings.push(<g key={k}>{geom(inset, { fill: 'none', stroke, strokeWidth: rs.width })}</g>);
@@ -533,14 +536,14 @@ function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, faceOverride
     // B: concentric rings. Outside the symbol: round offsets by growing the silhouette; inside: bands of depth.
     const outward: Array<{ hi: number; c: string }> = [];
     for (let k = -5; k <= -1; k++) {
-      const rs = ringSpec(k, edgeScale);
+      const rs = ringSpec(k, edgeScale, L.hatchW, L.hatchPitch);
       const hi = -rs.edge;
       outward.push({ hi, c: ink }, { hi: hi - rs.width, c: face });
     }
     const inward: Array<{ lo: number; hi: number; c: string }> = [];
     let prev = 0;
     for (let k = 0; k <= 4; k++) {
-      const rs = ringSpec(k, edgeScale);
+      const rs = ringSpec(k, edgeScale, L.hatchW, L.hatchPitch);
       if (rs.edge > prev) inward.push({ lo: prev, hi: rs.edge, c: face });
       inward.push({ lo: rs.edge, hi: rs.edge + rs.width, c: ink });
       prev = rs.edge + rs.width;
