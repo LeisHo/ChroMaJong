@@ -17,7 +17,7 @@ function shapeName(v: string): string {
 const FILL_NAME: Record<string, string> = { filled: 'FILL', outlined: 'HOLLOW', hatched: 'HATCH' };
 const valueName = (p: string, v: string): string => (p === 'shape' ? shapeName(v) : p === 'fill' ? FILL_NAME[v] ?? v.toUpperCase() : v.toUpperCase());
 const specialName = (symbol: string): string => (symbol === 'plus' || symbol === 'cross' ? 'Cross' : symbol === 'clover' ? 'Clover' : SYMBOL_LABEL[symbol] ?? symbol);
-const fillWord = (f?: string): string => (f === 'filled' ? 'fill' : f === 'outlined' ? 'hollow' : f === 'hatched' ? 'hatch' : f ? f : '');
+const fillWord = (f?: string): string => (f === 'filled' ? 'solid' : f === 'outlined' ? 'fill' : f === 'hatched' ? 'hatch' : f ? f : '');
 
 function demo(deck: DeckGameDef, over: Partial<ModelTile> & { color?: string; shape?: string; fill?: string; count?: number }): ModelTile {
   const color = over.color ?? valuesOf(deck.cfg, 'color')[0] ?? 'red';
