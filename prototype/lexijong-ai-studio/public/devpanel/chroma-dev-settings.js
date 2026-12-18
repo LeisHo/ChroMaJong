@@ -80,7 +80,19 @@
     };
     var PREFIX = { slider: 'sliderGs', select: 'selectGs', checkbox: 'chkGs' };
 
+    // Decks saved in the Set Sketcher (this browser): the "Main deck" setting picks the one the main game uses for everyone.
+    function deckOptions() {
+        var opts = [{ value: '', text: 'Pair copy (default)' }];
+        try {
+            var st = JSON.parse(localStorage.getItem('mauvejaune.sketcher.variants.v1') || '{}');
+            (st.variants || []).forEach(function (v) { opts.push({ value: v.id, text: v.name }); });
+        } catch (e) { /* ignore */ }
+        return opts;
+    }
+
     function buildGameSetup() {
+        GAME.Rules = GAME.Rules.filter(function (g) { return g.key !== 'MainDeck'; });
+        GAME.Rules.unshift({ key: 'MainDeck', label: 'Main deck:', type: 'select', value: '', options: deckOptions() });
         var sec = createDevGroupElement('Game Setup', 'desktop');
         document.getElementById('desktopTabContent').appendChild(sec);
         var root = sec.querySelector(':scope > .dev-section-content');
@@ -208,6 +220,10 @@
             { id: 'sliderUiTileDrawn', type: 'slider', label: 'Drawn tile size (%):', value: 100, min: 40, max: 250, step: 1 },
             { id: 'sliderUiRadius', type: 'slider', label: 'Corner roundness (%):', value: 100, min: 0, max: 250, step: 5 },
         ], addSubgroup(uiContent, 'Sizes'), 'UI_SIZES');
+        addControls([
+            { id: 'chkUiShowChroma', type: 'checkbox', label: 'Show ChroMaJong tab:', value: true },
+            { id: 'chkUiShowLexi', type: 'checkbox', label: 'Show LexiJong tab:', value: true },
+        ], addSubgroup(uiContent, 'Startup page'), 'UI_STARTUP');
         buildTextTypes(uiContent);
     }
 

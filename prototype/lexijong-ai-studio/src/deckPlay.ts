@@ -33,3 +33,13 @@ export function selectedMainDeck(): DeckGameDef | null {
     return null;
   }
 }
+
+/** The main game's deck: the one set in the dev panel (Game Setup > Rules > Main deck), else the deck named "Pair copy", else the built-in game. Only the dev panel changes it. */
+export function resolveMainDeck(decks: DeckGameDef[], devVals: Record<string, string | number | boolean>): DeckGameDef | null {
+  const id = devVals.selectGsMainDeck;
+  if (typeof id === 'string' && id) {
+    const d = decks.find((x) => x.id === id);
+    if (d) return d;
+  }
+  return decks.find((d) => d.name.trim().toLowerCase() === 'pair copy') ?? null;
+}

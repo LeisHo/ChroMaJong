@@ -5,7 +5,7 @@ import { useDevValues } from './devSettings.ts';
 export interface HelperFlags {
   /** Own hand: can it still reach the minimum, and what is needed when close. */
   handCheck: boolean;
-  /** Label my exposed sets with their set type. */
+  /** Label my sets with their set type. */
   setLabels: boolean;
   /** Label opponents' exposed sets with their set type. */
   oppSetLabels: boolean;
@@ -13,10 +13,10 @@ export interface HelperFlags {
   oppWaits: boolean;
 }
 export const HELPER_KEYS: Array<{ key: keyof HelperFlags; dev: string; label: string }> = [
-  { key: 'handCheck', dev: 'HandCheck', label: 'Hand check (can I still win?)' },
-  { key: 'setLabels', dev: 'SetLabels', label: 'Label my exposed sets' },
+  { key: 'handCheck', dev: 'HandCheck', label: 'Hand check' },
+  { key: 'setLabels', dev: 'SetLabels', label: 'Label my sets' },
   { key: 'oppSetLabels', dev: 'OppSetLabels', label: 'Label opponents\u2019 sets' },
-  { key: 'oppWaits', dev: 'OppWaits', label: 'Show what opponents wait for' },
+  { key: 'oppWaits', dev: 'OppWaits', label: 'Opponent waits' },
 ];
 
 const LS = 'chromajong.helpers.v1';

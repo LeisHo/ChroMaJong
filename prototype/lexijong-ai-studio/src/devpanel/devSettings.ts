@@ -192,7 +192,7 @@ const TEXT_TYPES: Array<{ key: string; sel: string }> = [
   { key: 'SubSubSub', sel: 'html body [data-tx="ssh-sub"]' },
   { key: 'SubSubTertiary', sel: 'html body [data-tx="ssh-tert"]' },
   { key: 'SubSubOther', sel: 'html body [data-tx="ssh-oth"]' },
-  { key: 'GameTitle', sel: 'html body :is(span.font-display, .mm-title)' },
+  { key: 'GameTitle', sel: 'html body :is(span.font-display, .mm-title, [data-tx="game-title"])' },
 ];
 
 let styleEl: HTMLStyleElement | null = null;

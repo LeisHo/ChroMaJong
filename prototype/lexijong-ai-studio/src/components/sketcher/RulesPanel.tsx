@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { GameRulesList } from '../GameRulesList.tsx';
 import { ChevronDown, Plus, Trash2 } from 'lucide-react';
 import { PROP_NAME, TYPES, type DeckConfig } from '../../../shared/deckConfig.ts';
 import { defaultScoring, kindLabel, type CustomSetRule, type DeckScoring } from '../../../shared/deckScoring.ts';
@@ -128,20 +129,7 @@ export function RulesPanel({
 
           <div className="space-y-1.5">
             <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Game rules (built in, read only)</div>
-            <ul className="list-disc pl-5 space-y-0.5 text-[11px] text-[#BCD6C6]">
-              <li>Any player may claim a discard that completes the winning hand, whatever the set type.</li>
-              <li>Pure triples: any player may claim. Other sets: next player only, unless a set row or type says otherwise.</li>
-              <li>Only sets of 3 are claimed from a discard. 4-tile sets follow their own set type.</li>
-              <li>A 2-tile group is always an identical pair. A pair is only completed by the winning tile.</li>
-              <li>Pairs are ignored by set-level rules but count for whole-hand conditions.</li>
-              <li>Winning on a claimed discard: the discarder pays. Self-draw: the other players split the payment.</li>
-              <li>Hand types stack unless their rules contradict. Set-kind tiers (1-match, 2-match, triples, quads) never stack with each other.</li>
-              <li>An &quot;Any&quot; hand type replaces &quot;All&quot; ones. &quot;w/o Special Tiles&quot; replaces &quot;+ Special Tiles&quot;. A type switched off is ignored.</li>
-              <li>A hand dealt complete wins at once for the max points.</li>
-              <li>Locking in: no meld claims, only a winning draw ends it.</li>
-              <li>A claimed or drawn 4th tile follows the 4-tile set type: draw a replacement if it says so.</li>
-              <li>Points are whole numbers. Totals are clamped to Max points allowable.</li>
-            </ul>
+            <GameRulesList />
           </div>
 
 

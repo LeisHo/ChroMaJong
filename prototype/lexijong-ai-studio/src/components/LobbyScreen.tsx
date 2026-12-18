@@ -2,7 +2,7 @@ import { DEFAULT_MAUVE_CLOCK } from '../../shared/mauveClock.ts';
 import { devGame, useDevValues } from '../devpanel/devSettings.ts';
 import { HELPER_KEYS, setHelperFlag, useHelperFlags } from '../devpanel/helperSettings.ts';
 import type { MauveClockConfig } from '../../shared/mauveClock.ts';
-import { loadPlayableDecks, MAIN_DECK_KEY } from '../deckPlay.ts';
+import { loadPlayableDecks, resolveMainDeck } from '../deckPlay.ts';
 import type { DeckGameDef } from '../../shared/deckGame.ts';
 import { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Copy, Check, Plus, Trash2, Users, Bot, Play } from 'lucide-react';
@@ -20,6 +20,8 @@ import type {
 } from '../../shared/mauveTypes.ts';
 import type { ClientWsMessage, GameRoomState, LexiconThemeId, LexiconTier } from '../../shared/types.ts';
 import { MauveTileView } from './MauveTileView.tsx';
+import { GameRulesList } from './GameRulesList.tsx';
+import { DeckRulesList, HowToPlayModal } from './DeckRulesList.tsx';
 import { TileView } from './TileView.tsx';
 
 export type GameEdition = 'mauve' | 'lexijong';
@@ -197,7 +199,7 @@ function ClockSettings({
   return (
     <>
       <SettingToggle
-        label="Countdown clock (auto-draw / auto-discard on timeout)"
+        label="Countdown clock"
         checked={clock.enabled}
         disabled={disabled}
         onToggle={() => onChange({ enabled: !clock.enabled })}
@@ -205,7 +207,7 @@ function ClockSettings({
       {clock.enabled && (
         <>
           <NumInput
-            label="Turn time limit: discard after drawing (timeout discards the new tile)"
+            label="Turn time limit"
             value={clock.turnSeconds}
             min={1}
             max={600}
@@ -214,7 +216,7 @@ function ClockSettings({
             onChange={(n) => onChange({ turnSeconds: n })}
           />
           <NumInput
-            label="Draw time limit: decide to draw (timeout draws for you)"
+            label="Draw time limit"
             value={clock.drawSeconds}
             min={1}
             max={600}
@@ -225,7 +227,7 @@ function ClockSettings({
         </>
       )}
       <NumInput
-        label="Claim time: how long others have to claim a discard"
+        label="Claim time"
         value={clock.claimSeconds}
         min={1}
         max={120}
@@ -234,7 +236,7 @@ function ClockSettings({
         onChange={(n) => onChange({ claimSeconds: n })}
       />
       <NumInput
-        label="Pause after a discard before the next draw"
+        label="Pause after discard"
         value={Math.round(clock.pauseMs) / 1000}
         min={0}
         max={30}
@@ -309,7 +311,6 @@ export function LobbyScreen({
   const [minWinPoints, setMinWinPoints] = useState<number>(MAUVE_SCORING.minWinPointsDefault);
   const [maxPoints, setMaxPoints] = useState<number>(MAUVE_SCORING.maxPointsDefault);
   const [playableDecks] = useState<DeckGameDef[]>(() => loadPlayableDecks());
-  const [mainDeckId, setMainDeckId] = useState<string>(() => { try { return localStorage.getItem(MAIN_DECK_KEY) ?? ''; } catch { return ''; } });
   const [specialCopies, setSpecialCopies] = useState<number>(MAUVE_SCORING.specialCopiesDefault);
   const [allDifferentNextPlayerOnly, setAllDifferentNextPlayerOnly] = useState<boolean>(true);
   const [allDifferentCountsPoints, setAllDifferentCountsPoints] = useState<boolean>(false);
@@ -341,9 +342,11 @@ export function LobbyScreen({
   const [joinCode, setJoinCode] = useState<string>(initialRoomCode);
   const [botFill, setBotFill] = useState<number>(0);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [howToOpen, setHowToOpen] = useState(false);
 
   // Dev panel "Game Setup": its defaults become the lobby's starting values; a locked setting cannot be changed by players.
   const devVals = useDevValues();
+  const mainDeck = useMemo(() => resolveMainDeck(playableDecks, devVals), [playableDecks, devVals]);
   const helperFlags = useHelperFlags();
   const dev = useMemo(() => devGame(devVals), [devVals]);
   const devDefKey = JSON.stringify(dev.def);
@@ -394,6 +397,12 @@ export function LobbyScreen({
     if (Object.keys(fix).length) setMauveClock((c) => ({ ...c, ...fix }));
   }, [dev, playerCount, botFill, mauvePreset, minWinPoints, specialCopies, allDifferentNextPlayerOnly, allDifferentCountsPoints, mauveShowGuide, centerDiscardPool, mauveCenterSorted, colorCodeDiscardsByPlayer, mauveClock]);
 
+  const showChromaTab = devVals.chkUiShowChroma !== false;
+  const showLexiTab = devVals.chkUiShowLexi !== false;
+  useEffect(() => {
+    if (gameEdition === 'mauve' && !showChromaTab && showLexiTab) onChangeGameEdition('lexijong');
+    else if (gameEdition === 'lexijong' && !showLexiTab && showChromaTab) onChangeGameEdition('mauve');
+  }, [gameEdition, showChromaTab, showLexiTab, onChangeGameEdition]);
   const isMauve = gameEdition === 'mauve';
   const theme = LEXICON_THEMES[themeId];
   const visibleThemes = useMemo(
@@ -425,7 +434,7 @@ export function LobbyScreen({
     centerDiscardSorted: mauveCenterSorted,
     colorCodeDiscardsByPlayer,
     clock: mauveClock,
-    deck: playableDecks.find((d) => d.id === mainDeckId) ?? null,
+    deck: mainDeck,
   };
 
   const toggleSeatHelper = (idx: number) => {
@@ -449,7 +458,7 @@ export function LobbyScreen({
 
     return (
       <div className="min-h-screen mauve-table-felt flex flex-col">
-        <header className="border-b border-white/10 px-3 sm:px-8 h-14 flex items-center justify-between gap-2 sm:gap-8">
+        <header className="border-b border-white/10 px-3 sm:px-8 min-h-14 flex items-center justify-between gap-2 sm:gap-8">
           <span className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#F5F0E1] whitespace-nowrap shrink-0">
             ChroMaJong
           </span>
@@ -687,7 +696,7 @@ export function LobbyScreen({
                     }
                   />
                   <SettingToggle
-                    label="Allow All Different as a valid set"
+                    label="All-different set allowed"
                     checked={mauveOnlineState.ruleConfig.allDifferentCountsPoints}
                     disabled={!isHost}
                     onToggle={() =>
@@ -734,7 +743,7 @@ export function LobbyScreen({
                     />
                   )}
                   <SettingToggle
-                    label="Color-code discarded tiles by player"
+                    label="Color discards by player"
                     checked={mauveOnlineState.colorCodeDiscardsByPlayer}
                     disabled={!isHost}
                     onToggle={() =>
@@ -788,7 +797,7 @@ export function LobbyScreen({
 
     return (
       <div className="min-h-screen table-felt flex flex-col">
-        <header className="border-b border-white/10 px-3 sm:px-8 h-14 flex items-center justify-between gap-2 sm:gap-8">
+        <header className="border-b border-white/10 px-3 sm:px-8 min-h-14 flex items-center justify-between gap-2 sm:gap-8">
           <span className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#F5F0E1] whitespace-nowrap shrink-0">
             LexiJong
           </span>
@@ -1039,7 +1048,7 @@ export function LobbyScreen({
   return (
     <div className={`min-h-screen flex flex-col ${isMauve ? 'mauve-table-felt' : 'table-felt'}`}>
       {/* Top Bar Contract: [Brand] — [Nav Links] — [Primary CTA] */}
-      <header className="border-b border-white/10 px-3 sm:px-8 h-14 flex items-center justify-between gap-2 sm:gap-8">
+      <header className="border-b border-white/10 px-3 sm:px-8 min-h-14 flex items-center justify-between gap-2 sm:gap-8">
         <span className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#F5F0E1] whitespace-nowrap shrink-0">
           {isMauve ? 'ChroMaJong' : 'LexiJong'}
         </span>
@@ -1053,31 +1062,35 @@ export function LobbyScreen({
               Lexicons
             </button>
           )}
+        </nav>
+        <div className="flex flex-col items-stretch gap-1 shrink-0 py-1">
           <button
             type="button"
-            onClick={() => onOpenRules(gameEdition)}
-            className="hover:text-white transition-colors whitespace-nowrap shrink-0"
+            onClick={() =>
+              isMauve
+                ? onStartMauveSolo(playerCount, playerName, currentMauveFlags)
+                : onStartSolo(themeId, playerCount, playerName, currentLexiFlags)
+            }
+            className="px-3 sm:px-4 py-2 text-xs font-bold rounded-lg bg-[#C82828] hover:bg-[#DB3A3A] text-[#F5F0E1] whitespace-nowrap transition-colors"
           >
-            How to Play
+            Quick Play
           </button>
-        </nav>
-        <button
-          type="button"
-          onClick={() =>
-            isMauve
-              ? onStartMauveSolo(playerCount, playerName, currentMauveFlags)
-              : onStartSolo(themeId, playerCount, playerName, currentLexiFlags)
-          }
-          className="px-3 sm:px-4 py-2 text-xs font-bold rounded-lg bg-[#C82828] hover:bg-[#DB3A3A] text-[#F5F0E1] whitespace-nowrap shrink-0 transition-colors"
-        >
-          Quick Play
-        </button>
+          <button
+            type="button"
+            onClick={() => (isMauve ? setHowToOpen(true) : onOpenRules(gameEdition))}
+            className="px-3 sm:px-4 py-1.5 text-xs font-bold rounded-lg border border-white/15 text-[#BCD6C6] hover:text-white hover:border-white/30 whitespace-nowrap transition-colors"
+          >
+            How to play
+          </button>
+        </div>
       </header>
+      <HowToPlayModal open={howToOpen} onClose={() => setHowToOpen(false)} deck={mainDeck} />
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 py-6 sm:py-8 flex flex-col justify-center gap-5">
+      <main className="flex-1 max-w-[88rem] w-full mx-auto px-4 sm:px-8 py-6 sm:py-8 flex flex-col justify-center gap-5">
         {/* Game Edition Switcher: ChroMaJong (Default) vs Preserved LexiJong Word Game */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-black/35 border border-white/10">
+            {showChromaTab && (
             <button
               type="button"
               onClick={() => onChangeGameEdition('mauve')}
@@ -1089,6 +1102,8 @@ export function LobbyScreen({
             >
               ChroMaJong<span className="max-sm:hidden"> (Color × set)</span>
             </button>
+            )}
+            {showLexiTab && (
             <button
               type="button"
               onClick={() => onChangeGameEdition('lexijong')}
@@ -1100,107 +1115,21 @@ export function LobbyScreen({
             >
               LexiJong<span className="max-sm:hidden"> (Classic Word Edition)</span>
             </button>
+            )}
           </div>
 
-          <span className="text-xs text-[#B0D0BE]">
-            {isMauve
-              ? '30 Tile Types · Color x Number x Shape + Clover, Moon & Sun'
-              : 'Preserved edition · 10 Tiered Word Lexicons'}
-          </span>
         </div>
 
-        <div className="w-full grid lg:grid-cols-12 gap-7 items-stretch">
+        <div className="w-full grid lg:grid-cols-12 gap-5 items-stretch">
           {/* Left: Domain Showcase & Tile Mechanics */}
           {isMauve ? (
-            <div className="lg:col-span-5 flex flex-col justify-between rounded-2xl bg-[#0C2A1D]/85 border border-white/10 p-6 sm:p-7">
+            <div className="lg:col-span-4 flex flex-col rounded-2xl bg-[#0C2A1D]/85 border border-white/10 p-6 sm:p-7">
               <div className="space-y-4">
-                <p className="text-xs text-[#C48A3F] font-medium">
-                  4 Players · 120 Tiles (27 types x4 + Red Clover, Blue Moon, Yellow Sun x4)
-                </p>
-                <h1 className="text-3xl sm:text-4xl font-bold text-[#F5F0E1] leading-[1.12] text-balance">
-                  Draw, discard, and build a hand of sets.
+                <h1 data-tx="game-title" className="text-3xl sm:text-4xl font-bold text-[#F5F0E1] leading-[1.12] text-balance">
+                  Draw, discard, build sets.
                 </h1>
-                <p className="text-sm text-[#B0D0BE] leading-relaxed">
-                  Twenty-seven tile types combine <strong className="text-[#F5F0E1]">Color</strong>{' '}
-                  (Red, Blue, Yellow), <strong className="text-[#F5F0E1]">Number</strong> (1–3) and{' '}
-                  <strong className="text-[#F5F0E1]">Shape</strong> (Circle, Triangle, Square), plus
-                  3 Special Honor tiles: <strong className="text-[#F5F0E1]">Red Clover</strong>,{' '}
-                  <strong className="text-[#F5F0E1]">Blue Moon</strong>, and{' '}
-                  <strong className="text-[#F5F0E1]">Yellow Sun</strong>.
-                </p>
               </div>
-
-              <div className="mt-6 pt-5 border-t border-white/10 space-y-3.5">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-[#DCEBE2] font-medium">
-                      Special &amp; Standard Pure Triples (Pong)
-                    </span>
-                    <span className="font-mono font-bold text-[#C48A3F]">
-                      any player may Pong
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {SET_SAMPLE_KEYS.pure_triple.map((k, i) => (
-                      <MauveTileView
-                        key={i}
-                        tile={TILE_META_BY_KEY[k]}
-                        size="sm"
-                        locked
-                        claimedMark={i === 2}
-                      />
-                    ))}
-                    <span className="text-xs text-[#5F8F77] px-0.5">/</span>
-                    <MauveTileView tile={TILE_META_BY_KEY.red_1_clover} size="sm" />
-                    <MauveTileView tile={TILE_META_BY_KEY.blue_1_moon} size="sm" />
-                    <MauveTileView tile={TILE_META_BY_KEY.yellow_1_sun} size="sm" />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 pt-1">
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-[#D0E4D8]">{SET_RULES.set_0same.label}</span>
-                      <span className="font-mono font-bold text-emerald-300">
-                        {allDifferentCountsPoints ? 'On' : 'Off'}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {SET_SAMPLE_KEYS.set_0same.map((k, i) => (
-                        <MauveTileView
-                          key={i}
-                          tile={TILE_META_BY_KEY[k]}
-                          size="xs"
-                          showCode={false}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-[#D0E4D8]">{SET_RULES.set_2same.label}</span>
-                      <span className="font-mono font-bold text-[#8DB8A2]">next player</span>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {SET_SAMPLE_KEYS.set_2same.map((k, i) => (
-                        <MauveTileView
-                          key={i}
-                          tile={TILE_META_BY_KEY[k]}
-                          size="xs"
-                          showCode={false}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                <p className="text-xs text-[#8DB8A2]">
-                  Points come from hand patterns: concealed +1, self-draw +{MAUVE_SCORING.selfDraw}, locked win +{MAUVE_SCORING.lockedWin}, special triple +4, all 3
-                  special triples +16, single color +7 and more. Jackpot: the Truly Bad Hand pays{' '}
-                  {MAUVE_SCORING.jackpot.points}. Self-draw: everyone else splits the payment; claimed
-                  discard: the discarder pays it all.
-                </p>
-              </div>
+              <DeckRulesList deck={mainDeck} allDifferentCountsPoints={allDifferentCountsPoints} />
             </div>
           ) : (
             <div className="lg:col-span-5 flex flex-col justify-between rounded-2xl bg-[#09211A]/80 border border-white/10 p-6 sm:p-7">
@@ -1208,7 +1137,7 @@ export function LobbyScreen({
                 <p className="text-xs text-[#E6A735] font-medium">
                   2–6 Players · 10 Tiered Lexicons · Mahjong × Scrabble
                 </p>
-                <h1 className="text-3xl sm:text-4xl font-bold text-[#F5F0E1] leading-[1.12] text-balance">
+                <h1 data-tx="game-title" className="text-3xl sm:text-4xl font-bold text-[#F5F0E1] leading-[1.12] text-balance">
                   Draw, deduce, and claim words across the table.
                 </h1>
                 <p className="text-sm text-[#B8CEC4] leading-relaxed">
@@ -1254,7 +1183,7 @@ export function LobbyScreen({
 
           {/* Right: Table Configuration */}
           <div
-            className={`lg:col-span-7 rounded-2xl border border-white/12 p-5 sm:p-7 shadow-2xl flex flex-col justify-between space-y-5 ${
+            className={`${isMauve ? 'lg:col-span-5' : 'lg:col-span-7'} rounded-2xl border border-white/12 p-5 sm:p-7 shadow-2xl flex flex-col justify-between space-y-5 ${
               isMauve ? 'bg-[#0C2A1D]/95' : 'bg-[#0A221B]/95'
             }`}
           >
@@ -1465,43 +1394,9 @@ export function LobbyScreen({
               {!(modeTab === 'online' && onlineActionTab === 'join') &&
                 (isMauve ? (
                   <div className="space-y-3">
-                    <div className="grid grid-cols-2 gap-2">
-                      {(
-                        [
-                          {
-                            id: 'standard_12',
-                            title: '4 sets · 12 tiles',
-                            sub: 'Standard Mahjong depth',
-                          },
-                          {
-                            id: 'quick_9',
-                            title: '3 sets · 9 tiles',
-                            sub: 'Quick 3-meld table',
-                          },
-                        ] as const
-                      ).map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => setMauvePreset(opt.id)}
-                          className={`p-3 rounded-xl text-left border transition-colors ${
-                            mauvePreset === opt.id
-                              ? 'bg-[#14402F] border-[#C48A3F] text-[#F5F0E1]'
-                              : 'bg-[#0C2A1D] border-white/10 text-[#BCD6C6] hover:border-white/25'
-                          }`}
-                        >
-                          <div className="text-sm font-semibold">{opt.title}</div>
-                          <div className="text-[11px] text-[#8DB8A2] mt-0.5">{opt.sub}</div>
-                        </button>
-                      ))}
-                    </div>
-
                     <div>
                       <div className="flex items-center justify-between text-xs text-[#BCD6C6] mb-1.5">
-                        <label htmlFor="setup-min-win-points">Minimum Points to Win</label>
-                        <span className="font-mono text-[#C48A3F] font-semibold">
-                          Need {minWinPoints}+ pts
-                        </span>
+                        <label htmlFor="setup-min-win-points">Minimum points</label>
                       </div>
                       <div className="flex items-center gap-2.5">
                         <input
@@ -1521,16 +1416,12 @@ export function LobbyScreen({
                           }}
                           className="w-28 rounded-xl bg-[#0C2A1D] border border-white/15 px-3.5 py-2 text-sm font-mono font-bold text-[#C48A3F] focus:outline-none focus:border-[#C48A3F]"
                         />
-                        <span className="text-xs text-[#8DB8A2]">
-                          Blocks winning hands below this point total (default {MAUVE_SCORING.minWinPointsDefault})
-                        </span>
                       </div>
                     </div>
 
                     <div>
                       <div className="flex items-center justify-between text-xs text-[#BCD6C6] mb-1.5">
-                        <label htmlFor="setup-max-points">Max Points</label>
-                        <span className="font-mono text-[#C48A3F] font-semibold">Cap {maxPoints} pts</span>
+                        <label htmlFor="setup-max-points">Maximum points</label>
                       </div>
                       <div className="flex items-center gap-2.5">
                         <input
@@ -1547,37 +1438,12 @@ export function LobbyScreen({
                           }}
                           className="w-28 rounded-xl bg-[#0C2A1D] border border-white/15 px-3.5 py-2 text-sm font-mono font-bold text-[#C48A3F] focus:outline-none focus:border-[#C48A3F]"
                         />
-                        <span className="text-xs text-[#8DB8A2]">
-                          Any win is capped here. A hand dealt complete wins at once for exactly this (default {MAUVE_SCORING.maxPointsDefault})
-                        </span>
                       </div>
                     </div>
 
                     <div>
                       <div className="flex items-center justify-between text-xs text-[#BCD6C6] mb-1.5">
-                        <label htmlFor="setup-deck">Deck</label>
-                        <span className="font-mono text-[#C48A3F] font-semibold">{playableDecks.find((d) => d.id === mainDeckId)?.name ?? 'Built-in'}</span>
-                      </div>
-                      <select
-                        id="setup-deck"
-                        value={playableDecks.some((d) => d.id === mainDeckId) ? mainDeckId : ''}
-                        onChange={(e) => { setMainDeckId(e.target.value); try { localStorage.setItem(MAIN_DECK_KEY, e.target.value); } catch { /* ignore */ } }}
-                        className="w-full rounded-xl bg-[#0C2A1D] border border-white/15 px-3 py-2 text-sm text-[#F5F0E1] focus:outline-none focus:border-[#C48A3F]"
-                      >
-                        <option value="">Built-in deck</option>
-                        {playableDecks.map((d) => <option key={d.id} value={d.id}>{d.name} ({d.dealSize}-tile hands)</option>)}
-                      </select>
-                      <span className="text-xs text-[#8DB8A2]">
-                        A deck from the Set Sketcher: its tiles, set rules, hand types and scoring replace the built-in ones (solo and pass-and-play). Claim rules the sketcher can't build stay the game's.
-                      </span>
-                    </div>
-
-                    <div>
-                      <div className="flex items-center justify-between text-xs text-[#BCD6C6] mb-1.5">
-                        <span>Copies of each special (Clover, Moon, Sun)</span>
-                        <span className="font-mono text-[#C48A3F] font-semibold">
-                          {27 * MAUVE_SCORING.copiesPerTile + 3 * specialCopies} tiles
-                        </span>
+                        <span>Number of specials</span>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {MAUVE_SCORING.specialCopiesOptions.map((n) => (
@@ -1600,40 +1466,40 @@ export function LobbyScreen({
                     <div className="rounded-xl bg-[#0C2A1D] border border-white/10 px-3.5 py-2.5 space-y-1">
                       {modeTab !== 'pass' && (
                         <SettingToggle
-                          label={`Set highlights & pair hints for ${playerName.trim() || 'You'}`}
+                          label="Hints"
                           checked={helperBySeat[0]}
                           onToggle={() => toggleSeatHelper(0)}
                         />
                       )}
                       <SettingToggle
-                        label="Only the person after the discarder can claim to create an All Different set"
+                        label="Who can claim all-different set"
                         checked={allDifferentNextPlayerOnly}
                         onToggle={() => setAllDifferentNextPlayerOnly((v) => !v)}
                       />
                       <SettingToggle
-                        label="Allow All Different as a valid set"
+                        label="All-different set allowed"
                         checked={allDifferentCountsPoints}
                         onToggle={() => setAllDifferentCountsPoints((v) => !v)}
                       />
                       <SettingToggle
-                        label="Keep scoring guide & tile pool counts on screen"
+                        label="Scoring guide and tile counts"
                         checked={mauveShowGuide}
                         onToggle={() => setMauveShowGuide((v) => !v)}
                       />
                       <SettingToggle
-                        label="Show all discarded tiles together in center"
+                        label="Shared center discards"
                         checked={centerDiscardPool}
                         onToggle={() => setCenterDiscardPool((v) => !v)}
                       />
                       {centerDiscardPool && (
                         <SettingToggle
-                          label="Group center discards by tile type (off = chronological)"
+                          label="Group center discards by type"
                           checked={mauveCenterSorted}
                           onToggle={() => setMauveCenterSorted((v) => !v)}
                         />
                       )}
                       <SettingToggle
-                        label="Color-code discarded tiles by player"
+                        label="Color discards by player"
                         checked={colorCodeDiscardsByPlayer}
                         onToggle={() => setColorCodeDiscardsByPlayer((v) => !v)}
                       />
@@ -1732,7 +1598,7 @@ export function LobbyScreen({
                         onToggle={() => setShowLexiconOnScreen((v) => !v)}
                       />
                       <SettingToggle
-                        label="Show all discarded tiles together in center"
+                        label="Shared center discards"
                         checked={centerDiscardPool}
                         onToggle={() => setCenterDiscardPool((v) => !v)}
                       />
@@ -1744,7 +1610,7 @@ export function LobbyScreen({
                         />
                       )}
                       <SettingToggle
-                        label="Color-code discarded tiles by player"
+                        label="Color discards by player"
                         checked={colorCodeDiscardsByPlayer}
                         onToggle={() => setColorCodeDiscardsByPlayer((v) => !v)}
                       />
@@ -1845,6 +1711,13 @@ export function LobbyScreen({
               )}
             </div>
           </div>
+
+          {isMauve && (
+            <div className="lg:col-span-3 rounded-2xl bg-[#0C2A1D]/85 border border-white/10 p-5 sm:p-6">
+              <h2 className="text-sm font-bold text-[#F5F0E1] mb-3">Game rules</h2>
+              <GameRulesList className="text-xs" />
+            </div>
+          )}
         </div>
       </main>
     </div>
