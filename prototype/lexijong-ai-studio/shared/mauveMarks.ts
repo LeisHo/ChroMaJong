@@ -8,7 +8,6 @@ import {
   TILE_META_BY_KEY,
   classifyThreeTiles,
   findWinningMauvePartition,
-  getThirdSetKey,
   SET_RULES,
 } from './mauveEngine.ts';
 import { MAUVE_SCORING, computeMauvePatternBonuses } from './mauveScoring.ts';
@@ -167,27 +166,31 @@ export interface MarkOption {
   unseen: number;
 }
 
-/** Every tile that would turn this pair into a set (today: exactly one, or none). */
+/** Every tile that would turn this pair into a set. */
 export function getMarkOptions(
   a: MauveTile,
   b: MauveTile,
   unseenCounts: Record<TileTypeKey, number>,
   ruleConfig: MauveRuleConfig
 ): MarkOption[] {
-  const key = getThirdSetKey(a, b);
-  const vt = key ? virtualTile(key) : null;
-  const rule = vt ? classifyThreeTiles(a, b, vt, ruleConfig) : null;
-  if (!key || !vt || !rule) return [];
-  return [
-    {
+  // Try every tile type as the third tile: works for the standard deck and for any sketcher deck
+  // (where a pair can have several thirds, including a third identical tile).
+  const out: MarkOption[] = [];
+  for (const key of Object.keys(TILE_META_BY_KEY)) {
+    const vt = virtualTile(key);
+    const rule = vt ? classifyThreeTiles(a, b, vt, ruleConfig) : null;
+    if (!vt || !rule) continue;
+    out.push({
       key,
       label: TILE_META_BY_KEY[key].label,
       setKind: rule.kind,
-      setLabel: SET_RULES[rule.kind].label,
+      setLabel: rule.label ?? SET_RULES[rule.kind].label,
       claimScope: SET_RULES[rule.kind].claimScope,
       unseen: unseenCounts[key] ?? 0,
-    },
-  ];
+    });
+  }
+  // Most available first; an identical third (Triple) is listed before the rest on ties.
+  return out.sort((x, y) => y.unseen - x.unseen);
 }
 
 export interface MarkedPair {
