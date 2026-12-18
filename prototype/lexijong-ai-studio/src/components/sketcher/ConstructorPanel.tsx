@@ -602,16 +602,28 @@ function StudyCard({
     let examples = (r.examples ?? []).filter((e) => ok(e as string[][]));
     // A hand that also qualifies for a higher-scoring hand type is paid under that one, so it isn't an example of this type.
     let diverseIn = r.diverseExample;
-    if ((study.kind ?? 'hand') === 'hand' && study.points) {
+    let paidInstead: string[] = [];
+    // (A switched-off type is not in the scoring at all, so there is nothing to check its examples against.)
+    if ((study.kind ?? 'hand') === 'hand' && study.points && !study.off) {
       const mine = (e: string[][]) => (scoreTileGroups(e, allDiff).paidTypes ?? []).includes(study.id);
+      const raw = examples;
       const kept = examples.filter((e) => mine(e as string[][]));
+      if (!kept.length && raw.length) {
+        // Every example hand is paid under another hand type: say which, instead of showing nothing.
+        const names = new Set<string>();
+        for (const e of raw.slice(0, 8)) {
+          const hp = scoreTileGroups(e as string[][], allDiff);
+          for (const t of hp.matchedTypes ?? []) if (t.id && t.id !== study.id && (hp.paidTypes ?? []).includes(t.id)) names.add(t.name || 'another hand type');
+        }
+        paidInstead = [...names];
+      }
       examples = kept;
       if (diverseIn && !mine(diverseIn as string[][])) diverseIn = undefined;
     }
     const diverse = diverseIn && ok(diverseIn as string[][]) ? diverseIn : examples[0] as typeof r.diverseExample;
-    return { ...r, examples, diverseExample: diverse };
+    return { ...r, examples, diverseExample: diverse, paidInstead };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run.result, deck]);
+  }, [run.result, deck, study.off]);
   const kind: StudyKind = study.kind ?? 'hand';
   const startExampleBtn = (
     <button
@@ -1172,7 +1184,11 @@ function StudyCard({
               ) : (
                 run.status !== 'running' && (
                   <div className="text-xs text-[#8DB8A2]">
-                    {res && !stale && res.combos === 0 ? `Impossible: ${explainImpossible(spec, deck, dealSize)}` : '…'}
+                    {res && !stale && res.combos === 0
+                      ? `Impossible: ${explainImpossible(spec, deck, dealSize)}`
+                      : res && !stale && res.paidInstead?.length
+                        ? `No example: every hand of this type is paid under ${res.paidInstead.join(' / ')} instead.`
+                        : '…'}
                   </div>
                 )
               )}
