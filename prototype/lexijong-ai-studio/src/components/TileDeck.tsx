@@ -14,7 +14,7 @@ function shapeName(v: string): string {
   if (v === 'square_large') return 'FACE';
   return (SYMBOL_LABEL[v] ?? v.charAt(0).toUpperCase() + v.slice(1)).toUpperCase();
 }
-const FILL_NAME: Record<string, string> = { filled: 'FILL', outlined: 'HOLLOW', hatched: 'HATCH' };
+const FILL_NAME: Record<string, string> = { filled: 'SOLID', outlined: 'FILL', hatched: 'HATCH' };
 const valueName = (p: string, v: string): string => (p === 'shape' ? shapeName(v) : p === 'fill' ? FILL_NAME[v] ?? v.toUpperCase() : v.toUpperCase());
 const specialName = (symbol: string): string => (symbol === 'plus' || symbol === 'cross' ? 'Cross' : symbol === 'clover' ? 'Clover' : SYMBOL_LABEL[symbol] ?? symbol);
 const fillWord = (f?: string): string => (f === 'filled' ? 'solid' : f === 'outlined' ? 'fill' : f === 'hatched' ? 'hatch' : f ? f : '');
@@ -168,7 +168,7 @@ export function TileDeckSection({ deck, results, hand }: { deck: DeckGameDef | n
           </p>
           <div className="flex flex-wrap gap-3">
             {specials.map((t) => (
-              <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label={specialName(t.special as string)} sub={[t.color, fillWord(t.specialFill)].filter(Boolean).join(', ')} />
+              <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label={specialName(t.special as string).toUpperCase()} sub={[t.color, fillWord(t.specialFill)].filter(Boolean).join(', ').toUpperCase()} />
             ))}
           </div>
         </div>
