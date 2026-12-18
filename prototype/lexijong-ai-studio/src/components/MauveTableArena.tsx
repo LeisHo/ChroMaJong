@@ -875,6 +875,27 @@ export function MauveTableArena({
   // Default discard = the newest tile, unless the player picked another one.
   const effectiveSelectedId = selectedTileId ?? (isMyDiscardTurn ? newTile?.id ?? null : null);
 
+  // Drawn tile check: if no discard keeps the hand winnable while keeping this tile, say so (it was still winnable before the draw).
+  const keepSig = `${newTile?.id ?? ''}#${viewer.concealedHand.map((t) => t.key).sort().join(',')}#${meldsSig(viewer.exposedMelds)}#${unseenSig(unseenCounts)}`;
+  const keepWarning = useDeferred(
+    () => {
+      if (!newTile) return null;
+      const rest = viewer.concealedHand.filter((t) => t.id !== newTile.id);
+      const before = analyzeHand(rest, viewer.exposedMelds, state.ruleConfig, unseenCounts, 40);
+      if (before.status === 'impossible' || before.status === 'unknown') return null;
+      const tried = new Set<string>();
+      for (const d of rest) {
+        if (tried.has(d.key)) continue;
+        tried.add(d.key);
+        const r = analyzeHand(viewer.concealedHand.filter((t) => t.id !== d.id), viewer.exposedMelds, state.ruleConfig, unseenCounts, 40);
+        if (r.status !== 'impossible') return null;
+      }
+      return 'Keeping this tile makes your hand unwinnable';
+    },
+    keepSig,
+    aids.handCheck && isMyDiscardTurn && Boolean(newTile)
+  );
+
   // Animate each discard from the exact slot in the discarder's hand to the discard area.
   useLayoutEffect(() => {
     const src = state.pendingDiscard
@@ -2186,6 +2207,7 @@ export function MauveTableArena({
                   {t}
                 </div>
               ))}
+              {isMyDiscardTurn && keepWarning && <div className="text-[11px] font-semibold text-[#ff8a8a]">{keepWarning}</div>}
               {markWarnings.map((w) => (
                 <div key={w} className="text-[11px] font-semibold text-[#ff8a8a]">
                   {w}
