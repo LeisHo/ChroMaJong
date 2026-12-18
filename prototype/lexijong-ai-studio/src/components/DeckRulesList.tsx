@@ -291,11 +291,15 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
   const own = useStudyResults(given ? null : deck);
   const results = given ?? own;
   const studies = (deck?.studies ?? []).filter((x) => !x.off);
-  const setTypes = studies.filter((x) => x.kind === 'set');
-  const handTypes = studies.filter((x) => (x.kind ?? 'hand') === 'hand');
+  const byPts = <T extends { points?: number }>(a: T[]): T[] => [...a].sort((x, y) => (x.points ?? 0) - (y.points ?? 0));
+  const setTypes = byPts(studies.filter((x) => x.kind === 'set'));
+  const handTypes = byPts(studies.filter((x) => (x.kind ?? 'hand') === 'hand'));
   const sets = S ? S.customSetRules.filter((r) => r.points) : [];
   const hands = S ? (S.customHandRules ?? []).filter((r) => r.points) : [];
   const hasStudies = studies.length > 0;
+  const missingExclusive = !setTypes.some((st) => (st.spec?.slots?.[0]?.kinds ?? []).includes('set_0same' as never));
+  const exclusivePts = S?.setBasePoints.set_0same ?? 0;
+  const exclusiveRow = <Row name="Exclusive Set" pts={exclusivePts} upper desc="All Properties Different" />;
   return (
     <div data-tileplace={place} className="mt-6 pt-5 border-t border-white/10 space-y-5">
       {place === 'deckPanel' && <ExampleHand deck={deck} results={results} breakdown={false} plainLabels />}
@@ -304,16 +308,23 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
         <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Set types</div>
         {deck ? (
           hasStudies ? (
-            setTypes.map((st) => (
-              <div key={st.id} className="space-y-1">
-                <Row name={st.name || 'Set'} pts={st.points ?? 0} upper desc={st.description?.trim() || describeSetType(st.spec?.slots?.[0])} />
-                <SetExamples res={results[st.id]} />
-              </div>
-            ))
+            <>
+              {missingExclusive && exclusivePts <= (setTypes[0]?.points ?? 0) && exclusiveRow}
+              {setTypes.map((st) => {
+                const only0 = (st.spec?.slots?.[0]?.kinds ?? []).length === 1 && st.spec.slots[0].kinds[0] === 'set_0same';
+                return (
+                  <div key={st.id} className="space-y-1">
+                    <Row name={only0 ? 'Exclusive Set' : st.name || 'Set'} pts={st.points ?? 0} upper desc={st.description?.trim() || describeSetType(st.spec?.slots?.[0])} />
+                    <SetExamples res={results[st.id]} />
+                  </div>
+                );
+              })}
+              {missingExclusive && exclusivePts > (setTypes[0]?.points ?? 0) && exclusiveRow}
+            </>
           ) : (
             <>
-              {KINDS.filter((k) => (S?.setBasePoints[k] ?? 0) > 0).map((k) => (
-                <Row key={k} name={SET_RULES[k].label} pts={S?.setBasePoints[k]} upper />
+              {KINDS.filter((k) => k === 'set_0same' || (S?.setBasePoints[k] ?? 0) > 0).map((k) => (
+                <Row key={k} name={k === 'set_0same' ? 'Exclusive Set' : SET_RULES[k].label} pts={S?.setBasePoints[k] ?? 0} upper />
               ))}
               {sets.map((r) => (
                 <Row key={r.id} name={r.name || 'Set'} pts={r.points} upper />
@@ -321,7 +332,7 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
             </>
           )
         ) : (
-          KINDS.filter((k) => k !== 'set_0same').map((k) => <Row key={k} name={SET_RULES[k].label} upper />)
+          KINDS.map((k) => <Row key={k} name={k === 'set_0same' ? 'Exclusive Set' : SET_RULES[k].label} upper />)
         )}
       </div>
       <div className="space-y-2">
