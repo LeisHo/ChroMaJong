@@ -86,13 +86,17 @@ const groupBox = (g: string[], gi: number, size: 'dict' | 'sm') => (
   </div>
 );
 
-function HandExample({ res }: { res?: ConstructorResult }) {
+/** Hands typed in by hand in the sketcher (Add example), kept when every tile is in the deck. They come first in the example lists. */
+const validManual = (manual?: string[][][]): string[][][] => (manual ?? []).filter((h) => h.length > 0 && h.every((g) => g.length > 0 && g.every((k) => TYPE_INDEX[k] !== undefined)));
+
+function HandExample({ res, manual }: { res?: ConstructorResult; manual?: string[][][] }) {
   const [n, setN] = useState(0);
   const list = useMemo(() => {
-    if (!res) return [];
-    const all = [...(res.diverseExample ? [res.diverseExample] : []), ...(res.examples ?? [])] as string[][][];
+    const mine = validManual(manual);
+    if (!res) return mine;
+    const all = [...mine, ...(res.diverseExample ? [res.diverseExample] : []), ...(res.examples ?? [])] as string[][][];
     return all;
-  }, [res]);
+  }, [res, manual]);
   if (!list.length) return <div className="text-[11px] text-[#8DB8A2]">{res ? 'No example' : 'Finding an example...'}</div>;
   return (
     <div className={`flex flex-wrap gap-1 ${list.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={list.length > 1 ? 'Click for another example' : undefined}>
@@ -117,10 +121,11 @@ function describeSetType(slot?: { kinds?: string[]; props?: Record<string, { rel
   return '';
 }
 
-function SetExamples({ res }: { res?: ConstructorResult }) {
+function SetExamples({ res, manual }: { res?: ConstructorResult; manual?: string[][][] }) {
   const sets = useMemo(() => {
-    if (!res) return [] as string[][];
-    const all = [...(res.diverseExample ? [res.diverseExample] : []), ...(res.examples ?? [])] as string[][][];
+    const mine = validManual(manual);
+    if (!res && !mine.length) return [] as string[][];
+    const all = [...mine, ...(res?.diverseExample ? [res.diverseExample] : []), ...(res?.examples ?? [])] as string[][][];
     const seen = new Set<string>();
     const out: string[][] = [];
     for (const ex of all) for (const g of ex) {
@@ -315,7 +320,7 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
                 return (
                   <div key={st.id} className="space-y-1">
                     <Row name={only0 ? 'Exclusive Set' : st.name || 'Set'} pts={st.points ?? 0} upper desc={st.description?.trim() || describeSetType(st.spec?.slots?.[0])} />
-                    <SetExamples res={results[st.id]} />
+                    <SetExamples res={results[st.id]} manual={st.manual} />
                   </div>
                 );
               })}
@@ -343,7 +348,7 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
               <div key={st.id} className="space-y-1">
                 <Row name={st.name || 'Hand'} pts={st.points ?? 0} />
                 {st.description?.trim() && <p className="text-[11px] text-[#BCD6C6] leading-snug whitespace-pre-line">{st.description.trim()}</p>}
-                <HandExample res={results[st.id]} />
+                <HandExample res={results[st.id]} manual={st.manual} />
               </div>
             ))
           ) : hands.length ? (

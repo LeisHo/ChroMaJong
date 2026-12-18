@@ -1245,16 +1245,8 @@ function propPass(mode: HandPropMode, p: PropName, v: number[]): boolean {
   return mode === 'single' ? n === 1 : mode === 'two' ? n === 2 : mode === 'max_two' ? n <= 2 : mode === 'three' ? n >= 3 : mode === 'not_single' ? n !== 1 : true;
 }
 
-function handOk(vIn: number[], groups: GroupType[], spec: ConstructorSpec): boolean {
-  const h = spec.hand;
-  let v = vIn;
-  if (h.specialsFree) {
-    v = [...vIn];
-    for (const g of groups) if (isSpecialTriple(g)) for (const t of g.tiles) v[t]--;
-  }
-  if (h.family) {
-    for (let i = 0; i < TYPES.length; i++) if (v[i] > 0 && !tileInFamily(i, h.family)) return false;
-  }
+/** The whole-hand property conditions (one value of color / shape / ..., any N of them) hold for the tile counts `v`. */
+function wholePropsHold(v: number[], h: HandRule): boolean {
   let checked = 0;
   let passed = 0;
   for (const p of PROPS) {
@@ -1283,6 +1275,20 @@ function handOk(vIn: number[], groups: GroupType[], spec: ConstructorSpec): bool
     const need = h.propsMin !== undefined ? Math.min(h.propsMin, checked) : h.propsOr ? 1 : checked;
     if (passed < need) return false;
   }
+  return true;
+}
+
+function handOk(vIn: number[], groups: GroupType[], spec: ConstructorSpec): boolean {
+  const h = spec.hand;
+  let v = vIn;
+  if (h.specialsFree) {
+    v = [...vIn];
+    for (const g of groups) if (isSpecialTriple(g)) for (const t of g.tiles) v[t]--;
+  }
+  if (h.family) {
+    for (let i = 0; i < TYPES.length; i++) if (v[i] > 0 && !tileInFamily(i, h.family)) return false;
+  }
+  if (!wholePropsHold(v, h)) return false;
   if (h.allSpecials) {
     const have = new Set<number>();
     for (const g of groups) for (const t of g.tiles) if (TYPES[t].special) have.add(t);
@@ -1505,7 +1511,24 @@ export function runConstructor(
   let exCache: boolean | null = null;
   const exOk = (): boolean => {
     if (!ownRule) return true;
-    if (exCache === null) exCache = (scoreTileGroups(chosen.map((g) => g.tiles.map((t) => TY[t].key)), allDiff).paidTypes ?? []).includes(opts.studyId!);
+    if (exCache === null) {
+      exCache = (scoreTileGroups(chosen.map((g) => g.tiles.map((t) => TY[t].key)), allDiff).paidTypes ?? []).includes(opts.studyId!);
+      // "+ Specials" types (specials don't count): a special set shown must really break the whole-hand rule, so the example shows what the type is for.
+      const h = spec.hand;
+      if (exCache && h.specialsFree && PROPS.some((p) => (h.props[p] ?? 'any') !== 'any')) {
+        const base = new Array<number>(TYPES.length).fill(0);
+        for (const g of chosen) if (!isSpecialTriple(g)) for (const t of g.tiles) base[t]++;
+        for (const g of chosen) {
+          if (!isSpecialTriple(g)) continue;
+          const vg = [...base];
+          for (const t of g.tiles) vg[t]++;
+          if (wholePropsHold(vg, h)) {
+            exCache = false;
+            break;
+          }
+        }
+      }
+    }
     return exCache;
   };
   let variant: { accepts: (vv: number[]) => boolean } | null = null;
