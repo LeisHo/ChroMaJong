@@ -17,7 +17,7 @@ function shapeName(v: string): string {
 const FILL_NAME: Record<string, string> = { filled: 'SOLID', outlined: 'FILL', hatched: 'HATCH' };
 const valueName = (p: string, v: string): string => (p === 'shape' ? shapeName(v) : p === 'fill' ? FILL_NAME[v] ?? v.toUpperCase() : v.toUpperCase());
 const specialName = (symbol: string): string => (symbol === 'plus' || symbol === 'cross' ? 'Cross' : symbol === 'clover' ? 'Clover' : SYMBOL_LABEL[symbol] ?? symbol);
-const fillWord = (f?: string): string => (f === 'filled' ? 'solid' : f === 'outlined' ? 'fill' : f === 'hatched' ? 'hatch' : f ? f : '');
+const fillWord = (f?: string, wild?: boolean): string => (wild ? 'wild' : f === 'filled' ? 'solid' : f === 'outlined' ? 'fill' : f === 'hatched' ? 'hatch' : f === 'hatchborder' ? 'empty' : f ? f : '');
 
 function demo(deck: DeckGameDef, over: Partial<ModelTile> & { color?: string; shape?: string; fill?: string; count?: number }): ModelTile {
   const color = over.color ?? valuesOf(deck.cfg, 'color')[0] ?? 'red';
@@ -135,7 +135,7 @@ export function TileTypesBlock({ deck }: { deck: DeckGameDef | null }) {
           </p>
           <div className="flex flex-wrap gap-3">
             {info.specials.map((t) => (
-              <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label="" lines={[title(specialName(t.special as string)), title(String(t.color ?? '')), title(fillWord(t.specialFill))].filter(Boolean)} />
+              <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label="" lines={[title(specialName(t.special as string)), title(String(t.color ?? '')), title(fillWord(t.specialFill, t.fillWild))].filter(Boolean)} />
             ))}
           </div>
         </div>
@@ -242,7 +242,7 @@ export function TileDeckSection({ deck, results, hand }: { deck: DeckGameDef | n
           </p>
           <div className="flex flex-wrap gap-3">
             {specials.map((t) => (
-              <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label={specialName(t.special as string).toUpperCase()} sub={[t.color, fillWord(t.specialFill)].filter(Boolean).join(', ').toUpperCase()} />
+              <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label={specialName(t.special as string).toUpperCase()} sub={[t.color, fillWord(t.specialFill, t.fillWild)].filter(Boolean).join(', ').toUpperCase()} />
             ))}
           </div>
         </div>

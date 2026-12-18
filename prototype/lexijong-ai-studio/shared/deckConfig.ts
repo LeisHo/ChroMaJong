@@ -30,7 +30,7 @@ export const BASE_VALUES: Record<BaseProp, string[]> = {
   shape: ['circle', 'triangle', 'square'],
   fill: ['filled', 'outlined', 'hatched'],
 };
-export const FILL_LABEL: Record<string, string> = { filled: 'Filled', outlined: 'Outlined', hatched: 'Hatched', hatchborder: 'Hatched border' };
+export const FILL_LABEL: Record<string, string> = { filled: 'Filled', outlined: 'Outlined', hatched: 'Hatched', hatchborder: 'Empty' };
 export const MAX_NUMBER = 9;
 
 /** Canonical order of a property's values (color list, numbers ascending, base shapes first, fill list). */
@@ -181,7 +181,7 @@ export function buildTypes(cfg: DeckConfig): ModelTile[] {
     const shape = vals.shape ?? 'circle';
     const color = vals.color ?? 'red';
     let label: string;
-    if (special) label = `${cap(color)} ${SYMBOL_LABEL[special.symbol] ?? special.symbol}${special.fill ? ` (${(FILL_LABEL[special.fill] ?? special.fill).toLowerCase()})` : ''}`;
+    if (special) label = `${cap(color)} ${SYMBOL_LABEL[special.symbol] ?? special.symbol}${special.fillWild ? ' (wild)' : special.fill ? ` (${(FILL_LABEL[special.fill] ?? special.fill).toLowerCase()})` : ''}`;
     else {
       const parts: string[] = [];
       if (cfg.props.includes('fill')) parts.push(FILL_LABEL[fill] ?? fill);
