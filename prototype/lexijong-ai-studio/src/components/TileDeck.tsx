@@ -27,13 +27,21 @@ function demo(deck: DeckGameDef, over: Partial<ModelTile> & { color?: string; sh
   return { key: `demo_${color}_${shape}_${fill}_${count}`, props: { color, shape, fill, count: String(count) }, color, count, shape, fill, triple: false, label: '', shortCode: '', ...over } as ModelTile;
 }
 
-function Labeled({ tile, label, sub, bare = false }: { tile: ModelTile; label: string; sub?: string; bare?: boolean }) {
+function Labeled({ tile, label, sub, bare = false, lines }: { tile: ModelTile; label: string; sub?: string; bare?: boolean; lines?: string[] }) {
   return (
     <div className="flex flex-col items-center gap-1">
       <div data-tgroupb className={bare ? 'tile-shapeonly' : ''}>
         <SketchTile tile={tile} size="sm" />
       </div>
-      <div className="text-[10px] font-semibold tracking-wide text-[#F5F0E1] text-center leading-tight">{label}</div>
+      {lines ? (
+        <div className="text-[10px] font-semibold tracking-wide text-[#F5F0E1] text-center leading-tight space-y-0.5">
+          {lines.map((l, i) => (
+            <div key={i}>{l}</div>
+          ))}
+        </div>
+      ) : (
+        <div className="text-[10px] font-semibold tracking-wide text-[#F5F0E1] text-center leading-tight">{label}</div>
+      )}
       {sub && <div className="text-[10px] text-[#8DB8A2] text-center leading-tight">{sub}</div>}
     </div>
   );
@@ -103,7 +111,7 @@ export function TileTypesBlock({ deck }: { deck: DeckGameDef | null }) {
     const v = String(t.props[p] ?? '');
     return title(p === 'shape' ? shapeName(v) : p === 'fill' ? FILL_NAME[v] ?? v : v);
   };
-  const label = (t: ModelTile): string => info.props.map((p) => valueTitle(t, p)).join(', ');
+  const linesOf = (t: ModelTile): string[] => info.props.map((p) => valueTitle(t, p));
   const propNames = info.props.map((p) => (PROP_NAME[p as BaseProp] ?? p).toLowerCase()).join(', ');
   return (
     <div className="space-y-3">
@@ -115,7 +123,7 @@ export function TileTypesBlock({ deck }: { deck: DeckGameDef | null }) {
         <div className="text-xs font-semibold text-[#F5F0E1]">Standard Tiles</div>
         <div className="flex flex-wrap gap-3">
           {info.std.map((t) => (
-            <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label={label(t)} />
+            <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label={linesOf(t).join(', ')} lines={linesOf(t)} />
           ))}
         </div>
       </div>
@@ -127,7 +135,7 @@ export function TileTypesBlock({ deck }: { deck: DeckGameDef | null }) {
           </p>
           <div className="flex flex-wrap gap-3">
             {info.specials.map((t) => (
-              <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label={[title(specialName(t.special as string)), title(String(t.color ?? '')), title(fillWord(t.specialFill))].filter(Boolean).join(', ')} />
+              <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label="" lines={[title(specialName(t.special as string)), title(String(t.color ?? '')), title(fillWord(t.specialFill))].filter(Boolean)} />
             ))}
           </div>
         </div>
