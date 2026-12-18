@@ -745,7 +745,9 @@ function StudyCard({
         <input
           value={study.name}
           onChange={(e) => onChange({ ...study, name: e.target.value })}
-          className="bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-sm font-medium px-1 py-0.5 flex-1 min-w-[160px]"
+          // Hand types: the title is as wide as its text, so the description gets the rest of the row, or the next row when the title is long.
+          style={kind === 'hand' ? { width: `${Math.max(14, study.name.length + 3)}ch`, maxWidth: '100%' } : undefined}
+          className={`bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-sm font-medium px-1 py-0.5 min-w-[160px] ${kind === 'hand' ? 'flex-none' : 'flex-1'}`}
           aria-label="Study name"
         />
         {kind === 'hand' && (
@@ -754,7 +756,7 @@ function StudyCard({
             onChange={(e) => onChange({ ...study, description: e.target.value || undefined })}
             placeholder="Description (optional)"
             title="Shown with this hand type on the startup page and in How to play"
-            className="bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-[11px] text-[#D0E4D8] px-1 py-0.5 flex-[2_1_220px] min-w-[160px]"
+            className="bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-[11px] text-[#D0E4D8] px-1 py-0.5 flex-[1_1_260px] min-w-[200px]"
             aria-label="Hand type description"
           />
         )}
