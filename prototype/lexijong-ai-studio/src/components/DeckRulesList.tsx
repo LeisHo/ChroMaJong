@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { activateDeck, classifyTriple, estimateEnumeration, scoreTileGroups, type ConstructorResult } from '../../shared/mauveProbability.ts';
-import { TILE_META } from '../../shared/deckConfig.ts';
+import { TILE_META, TYPES, TYPE_INDEX, PROPS, PROP_NAME } from '../../shared/deckConfig.ts';
 import { calcKey, getCachedResult, putCachedResult } from './sketcher/resultCache.ts';
 import { SketchTile } from './sketcher/SketchTile.tsx';
 import { MAUVE_SCORING, SET_RULES } from '../../shared/mauveEngine.ts';
@@ -154,8 +154,31 @@ export function ExampleHand({ deck, results }: { deck: DeckGameDef | null; resul
   const groups = cur.groups;
   const label = (g: string[]): string => {
     if (g.length === 2) return 'Pair';
-    if (g.length === 3) return capFirst(dispName(classifyTriple(g, deck.allDiff)?.label ?? 'set'));
-    return `${g.length}-tile set`;
+    if (g.length === 4) return 'Quad';
+    if (g.length !== 3) return `${g.length}-tile set`;
+    const c = classifyTriple(g, deck.allDiff);
+    if (!c) return 'Set';
+    if (c.kind === 'pure_triple') return 'Triple';
+    if (c.kind === 'set_0same') return 'All Properties Different';
+    const ix = g.map((k) => TYPE_INDEX[k]);
+    if (ix.some((i) => i === undefined || TYPES[i].special)) return capFirst(dispName(c.label));
+    const shared = PROPS.filter((p) => new Set(ix.map((i) => TYPES[i].props[p])).size === 1).map((p) => PROP_NAME[p] ?? p);
+    if (c.kind !== ('set_1same' as typeof c.kind) && c.kind !== ('set_2same' as typeof c.kind)) return capFirst(dispName(c.label));
+    return `${shared.length} Property: ${shared.join(' / ')}`;
+  };
+  // "Whole Hand is 2 shapes and 2 colors": what the whole hand shares, for hand types with whole-hand property conditions.
+  const wholeNote = (name: string): string => {
+    const rule = (deck.scoring.customHandRules ?? []).find((r) => (r.name || 'Hand rule') === name);
+    if (!rule?.hand) return '';
+    const parts: string[] = [];
+    for (const p of PROPS) {
+      const mode = rule.hand.props[p] ?? 'any';
+      if (mode === 'any') continue;
+      const vals = new Set(groups.flat().map((k) => TYPE_INDEX[k]).filter((i) => i !== undefined && !TYPES[i].special && TYPES[i].props[p] !== undefined).map((i) => TYPES[i].props[p]));
+      if (vals.size === 0 || vals.size > 2) continue;
+      parts.push(`${vals.size} ${(PROP_NAME[p] ?? p).toLowerCase()}${vals.size === 1 ? '' : 's'}`);
+    }
+    return parts.length ? `Whole Hand is ${parts.join(' and ')}` : '';
   };
   const sizes = new Map<number, number>();
   for (const g of groups) sizes.set(g.length, (sizes.get(g.length) ?? 0) + 1);
@@ -191,7 +214,7 @@ export function ExampleHand({ deck, results }: { deck: DeckGameDef | null; resul
         </div>
         {hp.bonuses.map((b, i) => (
           <div key={i} className="flex justify-between gap-3">
-            <span>{b.label}</span>
+            <span>{b.label}{wholeNote(b.label) ? ` (${wholeNote(b.label)})` : ''}</span>
             <span className="text-emerald-300 tabular-nums">
               {b.points >= 0 ? '+' : ''}
               {b.points}
