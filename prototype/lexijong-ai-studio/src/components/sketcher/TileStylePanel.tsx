@@ -39,7 +39,7 @@ export function TileStylePanel() {
             <input value={active.name} onChange={(e) => renameTileStyle(active.id, e.target.value)} aria-label="Style name" className="w-full bg-[#12392A] border border-white/15 rounded-lg px-2 py-1.5" />
           )}
           <div className="flex items-center gap-2">
-            <span className="text-[#8DB8A2]">Outline and hatch drawn as</span>
+            <span className="text-[#8DB8A2]">Fill and hatch drawn as</span>
             {(['a', 'b'] as const).map((b) => (
               <button key={b} type="button" aria-pressed={active.base === b} onClick={() => setTileStyleBase(active.id, b)} className={`px-2.5 py-1 rounded-lg border ${active.base === b ? 'border-[#C48A3F] bg-[#C48A3F]/20' : 'border-white/15 hover:border-white/30'}`}>
                 {b.toUpperCase()}

@@ -30,7 +30,9 @@ export const BASE_VALUES: Record<BaseProp, string[]> = {
   shape: ['circle', 'triangle', 'square'],
   fill: ['filled', 'outlined', 'hatched'],
 };
-export const FILL_LABEL: Record<string, string> = { filled: 'Filled', outlined: 'Outlined', hatched: 'Hatched', hatchborder: 'Empty' };
+export const FILL_LABEL: Record<string, string> = { filled: 'Solid', outlined: 'Fill', hatched: 'Hatch', hatchborder: 'Empty' };
+/** Leis's own names for the plain shapes (fall back to the symbol label). */
+export const SHAPE_NAME: Record<string, string> = { circle_small: 'Point', square_large: 'Face', line_d1: 'Line', line_d1_long: 'Line' };
 export const MAX_NUMBER = 9;
 
 /** Canonical order of a property's values (color list, numbers ascending, base shapes first, fill list). */
@@ -187,7 +189,7 @@ export function buildTypes(cfg: DeckConfig): ModelTile[] {
       if (cfg.props.includes('fill')) parts.push(FILL_LABEL[fill] ?? fill);
       if (cfg.props.includes('count')) parts.push(String(countN));
       if (cfg.props.includes('color')) parts.push(cap(color));
-      if (cfg.props.includes('shape')) parts.push((SYMBOL_LABEL[shape] ?? cap(shape)) + (cfg.props.includes('count') && countN > 1 ? 's' : ''));
+      if (cfg.props.includes('shape')) parts.push((SHAPE_NAME[shape] ?? SYMBOL_LABEL[shape] ?? cap(shape)) + (cfg.props.includes('count') && countN > 1 ? 's' : ''));
       label = parts.join(' ');
     }
     out.push({
@@ -252,7 +254,7 @@ export function applyConfig(cfg: DeckConfig): void {
     for (const t of list) if (!t.special || p === 'color' || (p === 'fill' && t.specialFill)) have.add(t.props[p] ?? '');
     have.delete('');
     const vals = orderValues(p as BaseProp, [...have].filter((v) => !(p === 'shape' && cfg.specials.some((x) => x.symbol === v) && !valuesOf(cfg, 'shape').includes(v))));
-    VALUE_OPTIONS[p] = vals.map((v) => ({ value: v, label: p === 'fill' ? FILL_LABEL[v] ?? v : p === 'shape' ? SYMBOL_LABEL[v] ?? cap(v) : cap(v) }));
+    VALUE_OPTIONS[p] = vals.map((v) => ({ value: v, label: p === 'fill' ? FILL_LABEL[v] ?? v : p === 'shape' ? SHAPE_NAME[v] ?? SYMBOL_LABEL[v] ?? cap(v) : cap(v) }));
     if (p === 'shape') for (const s of cfg.specials) if (!VALUE_OPTIONS[p].some((o) => o.value === s.symbol)) VALUE_OPTIONS[p].push({ value: s.symbol, label: SYMBOL_LABEL[s.symbol] ?? s.symbol });
   }
 }

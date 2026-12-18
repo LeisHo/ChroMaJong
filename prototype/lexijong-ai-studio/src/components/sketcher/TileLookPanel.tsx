@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, Pipette, RotateCcw } from 'lucide-react';
-import { ALL_COLORS, BASE_VALUES, COLOR_HEX, FILL_LABEL, MAX_NUMBER, SPECIAL_SYMBOLS, SYMBOL_LABEL, type ModelTile } from '../../../shared/deckConfig.ts';
+import { ALL_COLORS, BASE_VALUES, COLOR_HEX, FILL_LABEL, MAX_NUMBER, SHAPE_NAME, SPECIAL_SYMBOLS, SYMBOL_LABEL, type ModelTile } from '../../../shared/deckConfig.ts';
 import { ShapeIcon, SketchTile, SymbolIcon } from './SketchTile.tsx';
 import {
   fillKey,
@@ -153,7 +153,7 @@ export function TileLookPanel() {
     fill: asSpecial || effFill === 'none' ? 'outlined' : effFill,
     ...(asSpecial ? { special: shape, specialFill: effFill === 'none' ? undefined : effFill } : {}),
     triple: true,
-    label: `${effCount} ${color} ${effFill} ${SYMBOL_LABEL[shape] ?? shape}`,
+    label: `${effCount} ${color} ${FILL_LABEL[effFill] ?? effFill} ${SHAPE_NAME[shape] ?? SYMBOL_LABEL[shape] ?? shape}`,
     shortCode: '',
   };
   const fn = fillName(tile);
@@ -170,10 +170,10 @@ export function TileLookPanel() {
   };
   const R = resolveLook(look, tile);
   const B = resolveBorder(look, tile);
-  const shapeName = (SYMBOL_LABEL[shape] ?? shape[0].toUpperCase() + shape.slice(1)).toLowerCase();
+  const shapeName = (SHAPE_NAME[shape] ?? SYMBOL_LABEL[shape] ?? shape[0].toUpperCase() + shape.slice(1)).toLowerCase();
   const who = asSpecial ? 'special tiles only: ' : '';
   const sameShape = `${who}every tile with ${effCount === 1 ? 'a single' : effCount} ${shapeName}${effCount === 1 ? '' : 's'}, any color or fill`;
-  const fillWords = effFill === 'filled' ? 'a solid fill' : effFill === 'outlined' ? 'an outline' : effFill === 'none' ? 'no fill' : effFill === 'hatchborder' ? 'a hatched border' : 'hatching';
+  const fillWords = effFill === 'filled' ? 'a solid fill' : effFill === 'outlined' ? 'a fill' : effFill === 'none' ? 'no fill' : effFill === 'hatchborder' ? 'an empty look (hatched border)' : 'hatching';
   const sameFill = `${who}${shapeName} tiles with ${fillWords}, with 1, 2 or 3 shapes (unless a count has its own setting)`;
   const sameBorder = `${who}all tiles with ${fillWords}`;
   const baseHex = resolveColor(look, color, asSpecial) ?? COLOR_HEX[color] ?? '#2563EB';
@@ -338,10 +338,10 @@ export function TileLookPanel() {
               {effFill === 'outlined' && styleB && <div className="text-[10px] text-[#8DB8A2]">Style B outlined tiles have no outline line; only the shape color applies.</div>}
             </div>
             <div className="space-y-1.5">
-              <div data-tx="ssh" className="text-[11px] font-semibold text-[#D0E4D8]">Outline and hatch</div>
+              <div data-tx="ssh" className="text-[11px] font-semibold text-[#D0E4D8]">Fill and hatch</div>
               {!(styleB && effFill === 'outlined') && (
               <Slider
-                label={effFill === 'hatched' || effFill === 'hatchborder' ? 'Edge line thickness' : 'Outline thickness'}
+                label={effFill === 'hatched' || effFill === 'hatchborder' ? 'Edge line thickness' : 'Fill line thickness'}
                 onPickTile={() => pickFrom('outline thickness', (p) => setFillLook(fk, { outline: lookOf(p).outline === 1 ? undefined : lookOf(p).outline }))}
                 scope={effFill === 'filled' || effFill === 'none' ? `${effFill === 'none' ? 'no fill' : 'a solid fill'} has no outline` : sameFill}
                 value={R.outline}
@@ -390,11 +390,11 @@ export function TileLookPanel() {
                 </label>
                 <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer">
                   <input type="checkbox" checked={Boolean(look.inner3d?.[shape])} onChange={(e) => setInner3d(shape, e.target.checked)} />
-                  Outline mode: also show the inner lines (the outlines of the parts)
+                  Fill mode: also show the inner lines (the outlines of the parts)
                 </label>
                 <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer">
                   <input type="checkbox" checked={Boolean(look.shaded3d?.[shape])} onChange={(e) => setShaded3d(shape, e.target.checked)} />
-                  Outline mode: show the whole shaded shape (the parts in their own colors)
+                  Fill mode: show the whole shaded shape (the parts in their own colors)
                 </label>
                 {['Lightest (top right)', 'Middle', 'Darkest (bottom left)'].map((name, i) => (
                   <ColorField

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { activateDeck, type ConstructorResult } from '../../shared/mauveProbability.ts';
-import { PROP_NAME, SYMBOL_LABEL, TILE_META, TYPES, valuesOf, type BaseProp, type ModelTile } from '../../shared/deckConfig.ts';
+import { PROP_NAME, SHAPE_NAME, SYMBOL_LABEL, TILE_META, TYPES, valuesOf, type BaseProp, type ModelTile } from '../../shared/deckConfig.ts';
 import type { DeckGameDef } from '../../shared/deckGame.ts';
 import { SketchTile } from './sketcher/SketchTile.tsx';
 import { dispName } from './DeckRulesList.tsx';
@@ -12,7 +12,7 @@ function shapeName(v: string): string {
   if (v === 'circle_small') return 'POINT';
   if (v.startsWith('line')) return 'LINE';
   if (v === 'square_large') return 'FACE';
-  return (SYMBOL_LABEL[v] ?? v.charAt(0).toUpperCase() + v.slice(1)).toUpperCase();
+  return (SHAPE_NAME[v] ?? SYMBOL_LABEL[v] ?? v.charAt(0).toUpperCase() + v.slice(1)).toUpperCase();
 }
 const FILL_NAME: Record<string, string> = { filled: 'SOLID', outlined: 'FILL', hatched: 'HATCH' };
 const valueName = (p: string, v: string): string => (p === 'shape' ? shapeName(v) : p === 'fill' ? FILL_NAME[v] ?? v.toUpperCase() : v.toUpperCase());

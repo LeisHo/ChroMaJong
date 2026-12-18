@@ -104,10 +104,24 @@ export function HandCheckStrip({ result }: { result: HelperResult | null }) {
 export function OpponentWaitLine({ result }: { result: HelperResult | null }) {
   if (!result) return null;
   const d = describeResult(result, 'Hand');
+  const needs = result.status === 'winnable' ? result.needs.slice(0, 3) : [];
   return (
     <div className="text-[10px] leading-tight px-1 pt-1">
       <span className={`font-semibold ${TONE[d.tone]}`}>{d.text}</span>
-      {d.detail && d.detail.length > 0 && <span className="text-[#BCD6C6]"> {'\u00B7'} {d.detail.slice(0, 3).join(' | ')}</span>}
+      {needs.length > 0 && (
+        <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 ml-1.5 align-middle">
+          {needs.map((n, i) => (
+            <span key={i} className="inline-flex items-center gap-0.5">
+              {n.keys.map((k, j) => (
+                <span key={j} className="inline-flex items-center gap-0.5">
+                  {j > 0 && <span className="text-[#8DB8A2]">+</span>}
+                  <MauveTileView tile={completionTile(k)} size="dict" showCode={false} />
+                </span>
+              ))}
+            </span>
+          ))}
+        </span>
+      )}
     </div>
   );
 }

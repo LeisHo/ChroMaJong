@@ -2142,7 +2142,7 @@ export function MauveTableArena({
             </div>
 
             {/* Play aids: switch on/off while playing */}
-            <div className="flex flex-col gap-1">
+            <div className={`flex flex-col gap-1 ${aids.handCheck ? 'h-[104px] overflow-y-auto' : 'min-h-[46px]'}`}>
               <HelperToggles flags={aids} />
               {devVals.chkUiGameStateCopy === true && typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode') && (
                 <div data-no-apptext className="flex items-center gap-2">
