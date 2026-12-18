@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { applySaves, parseBundle } from './savesBundle.ts';
-import { markSamePropSeeded, seedSamePropStudies } from './seedStudies.ts';
+import { markSamePropSeeded, markSpecialSetsSeeded, seedSamePropStudies, seedSpecialSets } from './seedStudies.ts';
 import {
   ArrowLeft,
   ChevronDown,
@@ -514,20 +514,23 @@ function prepareWorkspace(raw: Workspace): Workspace & { config: DeckConfig; sco
       const parked = all.filter((t) => !known(t.key));
       return {
         ...r,
+        ...(r.name === 'CLOVERS' && r.points && seedingSpecialSets(raw.constructors) ? { points: 0 } : {}),
         kind: r.kind ?? ((r.tiles.length > 3 ? 'hand' : 'set') as StudyKind),
         tiles,
         parked: parked.length ? parked : undefined,
       };
     }),
-    constructors: seedSamePropStudies((raw.constructors ?? []).map((c) => {
+    constructors: seedSpecialSets(seedSamePropStudies((raw.constructors ?? []).map((c) => {
       const kind = c.kind ?? ((c.spec.numSets > 1 ? 'hand' : 'set') as StudyKind);
       const spec = normalizeSpec(c.spec, config.props);
       // One time: the 4-tile set types that already exist get claiming, the extra draw and exposing on your turn switched on. Everything else stays unchecked.
       const four = kind === 'set' && (spec.slots[0]?.size ?? 3) === 4 && !c.migrated4;
       return { ...c, kind, spec, migrated4: true, ...(four ? { claim: c.claim ?? ('any' as const), drawExtra: true, exposeOnTurn: true } : {}) };
-    })),
+    }))),
   };
 }
+
+const seedingSpecialSets = (cs?: Array<{ name: string; kind?: string }>): boolean => typeof localStorage !== 'undefined' && !localStorage.getItem('chromajong.seeded.specialsets.v1') && !!cs?.some((c) => c.name === 'QUAD') && !cs.some((c) => c.name === 'SPECIAL TRIPLE');
 
 export function SetSketcher({ onBack }: { onBack: () => void }) {
   const store0 = useMemo(() => loadVariantStore(defaultWorkspace), []);
@@ -577,6 +580,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   const [rows, setRows] = useState<StudyRow[]>(initial.rows);
   const [constructors, setConstructors] = useState<ConstructorStudy[]>(initial.constructors);
   useEffect(() => markSamePropSeeded(constructors), [constructors]);
+  useEffect(() => markSpecialSetsSeeded(constructors), [constructors]);
   // New types made after the one-time 4-tile default stay unchecked: mark them as handled.
   useEffect(() => {
     if (constructors.some((c) => !c.migrated4)) setConstructors((p) => p.map((c) => (c.migrated4 ? c : { ...c, migrated4: true })));

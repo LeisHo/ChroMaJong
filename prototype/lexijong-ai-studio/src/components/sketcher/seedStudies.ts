@@ -36,3 +36,27 @@ export function seedSamePropStudies(list: ConstructorStudy[]): ConstructorStudy[
 export function markSamePropSeeded(list: ConstructorStudy[]): void {
   if (typeof localStorage !== 'undefined' && list.some((c) => c.name.startsWith('Across Hand: Same Property Sets'))) localStorage.setItem(FLAG, '1');
 }
+
+const FLAG_SP = 'chromajong.seeded.specialsets.v1';
+
+/**
+ * One time, in the deck that has a QUAD set type: adds "SPECIAL TRIPLE" (3 identical special tiles, 1 point) and
+ * "SPECIAL QUAD" (4 identical special tiles, 1 point). They stack with TRIPLE and QUAD, so a special quad is worth 2.
+ * The old CLOVERS row (1 point for clover triples only) is set to 0 so clovers are not paid twice.
+ */
+export function seedSpecialSets(list: ConstructorStudy[]): ConstructorStudy[] {
+  if (typeof localStorage === 'undefined' || localStorage.getItem(FLAG_SP)) return list;
+  const base = list.find((c) => c.name === 'QUAD' && c.kind === 'set');
+  if (!base || list.some((c) => c.name === 'SPECIAL TRIPLE')) return list;
+  const make = (name: string, size: number, id: string): ConstructorStudy => {
+    const spec = JSON.parse(JSON.stringify(base.spec)) as ConstructorStudy['spec'];
+    spec.slots = [{ ...spec.slots[0], size, kinds: ['pure_triple'], specials: 'only', sharedCounts: size === 4 ? spec.slots[0].sharedCounts : [] }];
+    return { id, name, kind: 'set', spec, points: 1, migrated4: true, ...(size === 4 ? { claim: base.claim, drawExtra: base.drawExtra, exposeOnTurn: base.exposeOnTurn } : {}), description: size === 4 ? 'Four identical special tiles. Adds to the Quad points.' : 'Three identical special tiles.' } as ConstructorStudy;
+  };
+  const n = list.length;
+  return [...list, make('SPECIAL TRIPLE', 3, `c_spset_a${n}`), make('SPECIAL QUAD', 4, `c_spset_b${n}`)];
+}
+
+export function markSpecialSetsSeeded(list: ConstructorStudy[]): void {
+  if (typeof localStorage !== 'undefined' && list.some((c) => c.name === 'SPECIAL TRIPLE')) localStorage.setItem(FLAG_SP, '1');
+}
