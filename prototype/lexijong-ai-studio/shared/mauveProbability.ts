@@ -999,7 +999,10 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolea
   if (a.pureMin < b.pureMin || a.pureMax > b.pureMax || a.specialTriplesMin < b.specialTriplesMin) return false;
   if (b.distinctSets && !a.distinctSets) return false;
   // Specials: a type that keeps specials out of its sets and doesn't wave them through is stricter than one that does.
-  if (!!a.specialsFree !== !!b.specialsFree && !(!a.specialsFree && b.specialsFree && hi.slots.every((sl) => sl.specials === 'exclude'))) return false;
+  // Specials, strictest first: not allowed at all (every group leaves them out) < "Specials too" (they must fit the rules like any tile)
+  // < "+ Specials" (they are free extras and ignored). A stricter type replaces a looser one; none of them stack.
+  const spMode = (r: CustomHandRule): number => (r.hand?.specialsFree ? 2 : r.slots.every((sl) => sl.specials === 'exclude') ? 0 : 1);
+  if (spMode(hi) > spMode(lo)) return false;
   if ((a.family ?? '') !== (b.family ?? '')) return false;
   if (JSON.stringify(a.rainbow ?? null) !== JSON.stringify(b.rainbow ?? null)) return false;
   if ((a.repeatSets ?? 0) !== (b.repeatSets ?? 0)) return false;
@@ -1015,7 +1018,7 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolea
     return cx.need - (cx.props.length - cy.props.length) >= cy.need;
   };
   if (!implies(a, b)) return false;
-  const extrasEqual = a.pureMin === b.pureMin && a.pureMax === b.pureMax && a.specialTriplesMin === b.specialTriplesMin && !!a.distinctSets === !!b.distinctSets && spRank(a) === spRank(b) && !!a.quadsAsTriples === !!b.quadsAsTriples;
+  const extrasEqual = a.pureMin === b.pureMin && a.pureMax === b.pureMax && a.specialTriplesMin === b.specialTriplesMin && !!a.distinctSets === !!b.distinctSets && spRank(a) === spRank(b) && !!a.quadsAsTriples === !!b.quadsAsTriples && spMode(hi) === spMode(lo);
   // Same hand type twice: no replacing.
   return !(slotsEq && implies(b, a) && extrasEqual);
 }

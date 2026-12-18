@@ -423,8 +423,8 @@ export function applyUiOverrides(): void {
   for (const [id, place, attr] of [['sliderUiTileDeckPanel', 'deckPanel', 'tgroup'], ['sliderUiTileDeckPanelB', 'deckPanel', 'tgroupb'], ['sliderUiTileHowTo', 'howTo', 'tgroup'], ['sliderUiTileHowToB', 'howTo', 'tgroupb'], ['sliderUiTileFullDeck', 'fullDeck', 'tgroup']]) {
     const r = Number.isFinite(Number(vals[id])) && Number(vals[id]) > 0 ? Number(vals[id]) : 100;
     // The startup panel's tiles start at half size (100% on this slider = that half size).
-    // B (example) tiles start at half of that again.
-    const z = (place === 'deckPanel' ? r / 200 : r / 100) / (attr === 'tgroupb' ? 2 : 1);
+    // B (example) tiles are the same size as the A tiles of their panel at 100%.
+    const z = place === 'deckPanel' ? r / 200 : r / 100;
     if (z !== 1) css.push(`[data-tileplace="${place}"] [data-${attr}]{zoom:${z.toFixed(4)}}`);
   }
   const round = Number(vals.sliderUiRadius);
