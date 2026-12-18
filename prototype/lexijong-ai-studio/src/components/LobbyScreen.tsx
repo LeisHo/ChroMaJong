@@ -1,5 +1,6 @@
 import { DEFAULT_MAUVE_CLOCK } from '../../shared/mauveClock.ts';
 import { devGame, useDevValues } from '../devpanel/devSettings.ts';
+import { HELPER_KEYS, setHelperFlag, useHelperFlags } from '../devpanel/helperSettings.ts';
 import type { MauveClockConfig } from '../../shared/mauveClock.ts';
 import { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Copy, Check, Plus, Trash2, Users, Bot, Play } from 'lucide-react';
@@ -337,6 +338,7 @@ export function LobbyScreen({
 
   // Dev panel "Game Setup": its defaults become the lobby's starting values; a locked setting cannot be changed by players.
   const devVals = useDevValues();
+  const helperFlags = useHelperFlags();
   const dev = useMemo(() => devGame(devVals), [devVals]);
   const devDefKey = JSON.stringify(dev.def);
   useEffect(() => {
@@ -1609,6 +1611,14 @@ export function LobbyScreen({
                         checked={colorCodeDiscardsByPlayer}
                         onToggle={() => setColorCodeDiscardsByPlayer((v) => !v)}
                       />
+                      {HELPER_KEYS.map((h) => (
+                        <SettingToggle
+                          key={h.key}
+                          label={h.label}
+                          checked={helperFlags[h.key]}
+                          onToggle={() => setHelperFlag(h.key, !helperFlags[h.key])}
+                        />
+                      ))}
                       <ClockSettings
                         clock={mauveClock}
                         onChange={(patch) => setMauveClock((c) => ({ ...c, ...patch }))}

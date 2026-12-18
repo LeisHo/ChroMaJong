@@ -72,6 +72,10 @@
             { key: 'CenterDiscardPool', label: 'Discards in the center', type: 'checkbox', value: true },
             { key: 'CenterSorted', label: 'Center discards sorted', type: 'checkbox', value: false },
             { key: 'ColorCodeDiscards', label: 'Color-code discards by player', type: 'checkbox', value: true },
+            { key: 'HandCheck', label: 'Hand check: can I still win?', type: 'checkbox', value: false },
+            { key: 'SetLabels', label: 'Label my exposed sets', type: 'checkbox', value: false },
+            { key: 'OppSetLabels', label: 'Label opponents\' sets', type: 'checkbox', value: false },
+            { key: 'OppWaits', label: 'Show what opponents wait for', type: 'checkbox', value: false },
         ],
     };
     var PREFIX = { slider: 'sliderGs', select: 'selectGs', checkbox: 'chkGs' };
