@@ -1205,7 +1205,7 @@ export function LobbyScreen({
           {/* Right: Table Configuration */}
           <div
             data-panel-id={isMauve ? 'setup' : undefined}
-            className={`${isMauve ? 'lg:col-span-5' : 'lg:col-span-7'} rounded-2xl border border-white/12 p-5 sm:p-7 shadow-2xl flex flex-col justify-between space-y-5 ${
+            className={`${isMauve ? 'lg:col-span-5' : 'lg:col-span-7'} rounded-2xl border border-white/12 p-5 sm:p-7 shadow-2xl flex flex-col justify-start space-y-5 ${
               isMauve ? 'bg-[#0C2A1D]/95' : 'bg-[#0A221B]/95'
             }`}
           >

@@ -1,8 +1,29 @@
-import { useMemo } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { analyzeHand, type HelperResult } from '../../shared/handHelper.ts';
 import { TILE_META_BY_KEY } from '../../shared/mauveEngine.ts';
 import type { MauveExposedMeld, MauveRuleConfig, MauveTile, TileTypeKey } from '../../shared/mauveTypes.ts';
 import { HELPER_KEYS, setHelperFlag, type HelperFlags } from '../devpanel/helperSettings.ts';
+import { MauveTileView } from './MauveTileView.tsx';
+import { completionTile } from './MauveMarkedSets.tsx';
+
+/**
+ * Run a heavy computation after the screen has had time to draw (animations stay smooth), and only when its signature
+ * changes. Until the answer for the current signature is ready this returns null.
+ */
+export function useDeferred<T>(compute: () => T, sig: string, enabled: boolean): T | null {
+  const [val, setVal] = useState<{ sig: string; v: T } | null>(null);
+  const ref = useRef(compute);
+  ref.current = compute;
+  useEffect(() => {
+    if (!enabled) return;
+    const h = setTimeout(() => setVal({ sig, v: ref.current() }), 350);
+    return () => clearTimeout(h);
+  }, [sig, enabled]);
+  return enabled && val && val.sig === sig ? val.v : null;
+}
+
+export const meldsSig = (melds: MauveExposedMeld[]): string => melds.map((m) => m.tiles.map((t) => t.key).join('+')).join('|');
+export const unseenSig = (u: Record<TileTypeKey, number>): string => Object.keys(u).sort().map((k) => `${k}:${u[k as TileTypeKey]}`).join(',');
 
 export function useHandAnalysis(
   enabled: boolean,
@@ -11,7 +32,8 @@ export function useHandAnalysis(
   rule: MauveRuleConfig,
   unseen: Record<TileTypeKey, number>
 ): HelperResult | null {
-  return useMemo(() => (enabled ? analyzeHand(concealed, melds, rule, unseen) : null), [enabled, concealed, melds, rule, unseen]);
+  const sig = `${concealed.map((t) => t.key).sort().join(',')}#${meldsSig(melds)}#${rule.minWinPoints}:${rule.targetTiles}#${enabled ? unseenSig(unseen) : ''}`;
+  return useDeferred(() => analyzeHand(concealed, melds, rule, unseen, 120), sig, enabled);
 }
 
 const name = (k: TileTypeKey) => TILE_META_BY_KEY[k]?.label ?? k;
@@ -53,11 +75,27 @@ const TONE: Record<string, string> = {
 export function HandCheckStrip({ result }: { result: HelperResult | null }) {
   if (!result) return null;
   const d = describeResult(result);
+  const needs = result.status === 'winnable' ? result.needs.slice(0, 5) : [];
   return (
-    <div className="text-[11px] leading-snug">
-      <span className={`font-semibold ${TONE[d.tone]}`}>{d.text}</span>
-      {d.detail && d.detail.length > 0 && (
-        <span className="text-[#BCD6C6]"> {'\u00B7'} need: {d.detail.join(' | ')}</span>
+    <div className="text-[11px] leading-snug space-y-1">
+      <div className={`font-semibold ${TONE[d.tone]}`}>{d.text}</div>
+      {needs.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <span className="text-[#BCD6C6]">Need:</span>
+          {needs.map((n, i) => (
+            <span key={i} className="inline-flex items-center gap-1" title={`${n.keys.map(name).join(' + ')}${n.setLabels.length ? ` \u2192 ${n.setLabels.join(', ')}` : ''}`}>
+              {n.keys.map((k, j) => (
+                <span key={j} className="inline-flex items-center gap-1">
+                  {j > 0 && <span className="text-[#8DB8A2]">+</span>}
+                  <MauveTileView tile={completionTile(k)} size="dict" showCode={false} />
+                </span>
+              ))}
+              <span className="text-[10px] text-[#8DB8A2]">
+                {n.points}pt{n.setLabels.length ? ` ${n.setLabels.join(', ')}` : ''} · {n.left} left
+              </span>
+            </span>
+          ))}
+        </div>
       )}
     </div>
   );

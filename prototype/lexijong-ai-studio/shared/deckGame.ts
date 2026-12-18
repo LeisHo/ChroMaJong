@@ -155,7 +155,28 @@ function splitTriples(keys: TileTypeKey[]): TileTypeKey[][][] {
 }
 
 /** Best winning reading of a hand: triples, plus one identical pair when the tile count needs one. */
+const evalCache = new Map<string, DeckWin | null>();
+let evalCacheFor: unknown = null;
+let evalCacheScoring: unknown = null;
 export function deckEvaluate(concealed: TileTypeKey[], opts: DeckWinOpts): DeckWin | null {
+  // The same hand is asked about many times per render (waits, hints, claims, bots): remember the answer for the active deck.
+  const scoring = ACTIVE ? activeScoring() : null;
+  if (evalCacheFor !== ACTIVE || evalCacheScoring !== scoring || evalCache.size > 3000) {
+    evalCache.clear();
+    evalCacheFor = ACTIVE;
+    evalCacheScoring = scoring;
+  }
+  const key = `${[...concealed].sort().join(',')}#${opts.selfDraw ? 1 : 0}${opts.locked ? 1 : 0}${opts.concealed ? 1 : 0}${opts.ignoreMin ? 1 : 0}#${(opts.exposed ?? []).map((g) => g.join('+')).join('|')}`;
+  if (evalCache.has(key)) {
+    const hit = evalCache.get(key) ?? null;
+    return hit ? { ...hit, groups: hit.groups.map((g) => [...g]), lines: hit.lines.map((l) => ({ ...l })) } : null;
+  }
+  const res = deckEvaluateRaw(concealed, opts);
+  evalCache.set(key, res);
+  return res ? { ...res, groups: res.groups.map((g) => [...g]), lines: res.lines.map((l) => ({ ...l })) } : null;
+}
+
+function deckEvaluateRaw(concealed: TileTypeKey[], opts: DeckWinOpts): DeckWin | null {
   const def = ACTIVE;
   if (!def) return null;
   const S = activeScoring();

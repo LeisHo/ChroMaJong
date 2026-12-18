@@ -6,7 +6,9 @@ import { handSetsLabel, type TileTypeKey } from '../../shared/mauveTypes.ts';
 import { DeckGuide } from './MauveModals.tsx';
 import { isDeckMode } from '../../shared/deckGame.ts';
 import { MAUVE_SCORING } from '../../shared/mauveScoring.ts';
-import { HandCheckStrip, describeResult, HelperToggles, OpponentWaitLine, useHandAnalysis } from './HandHelperPanel.tsx';
+import { useDevValues } from '../devpanel/devSettings.ts';
+import { activeDeckGame } from '../../shared/deckGame.ts';
+import { HandCheckStrip, describeResult, HelperToggles, OpponentWaitLine, useHandAnalysis, useDeferred, meldsSig, unseenSig } from './HandHelperPanel.tsx';
 import { analyzeHand, analyzeWithSet, explainLock, unwinnableText } from '../../shared/handHelper.ts';
 import { useHelperFlags } from '../devpanel/helperSettings.ts';
 import { MauveDiscardPool } from './MauveDiscardPool.tsx';
@@ -413,6 +415,8 @@ export function MauveTableArena({
   const viewerBreakSet = useMemo(() => new Set(viewerBreaks), [viewerBreaks]);
   const helperEnabled = state.helperByPlayer?.[viewer.id] ?? true;
   const aids = useHelperFlags();
+  const devVals = useDevValues();
+  const [stateCopied, setStateCopied] = useState('');
 
   // Order opponents clockwise starting after viewer
   const opponents = useMemo(() => {
@@ -474,18 +478,24 @@ export function MauveTableArena({
   const handCheck = useHandAnalysis(aids.handCheck, viewer.concealedHand, viewer.exposedMelds, state.ruleConfig, unseenCounts);
 
   // Opponents: use their real hand when this client has it (local game); online hands are hidden.
-  const oppResults = useMemo(() => {
-    const out: Record<string, ReturnType<typeof analyzeHand> | null> = {};
-    if (!aids.oppWaits) return out;
-    for (const p of state.players) {
-      if (p.id === viewer.id) continue;
-      out[p.id] =
-        p.concealedHand.length === p.concealedCount && p.concealedCount > 0
-          ? analyzeHand(p.concealedHand, p.exposedMelds, state.ruleConfig, computeUnseenMauveCounts(state, p.id))
-          : null;
-    }
-    return out;
-  }, [aids.oppWaits, state, viewer.id]);
+  const oppSig = aids.oppWaits
+    ? state.players
+        .filter((p) => p.id !== viewer.id)
+        .map((p) => `${p.id}:${p.concealedCount}:${p.concealedHand.map((t) => t.key).sort().join(',')}:${meldsSig(p.exposedMelds)}`)
+        .join('/') + `#${unseenSig(unseenCounts)}`
+    : '';
+  const oppResults: Record<string, ReturnType<typeof analyzeHand> | null> =
+    useDeferred(() => {
+      const out: Record<string, ReturnType<typeof analyzeHand> | null> = {};
+      for (const p of state.players) {
+        if (p.id === viewer.id) continue;
+        out[p.id] =
+          p.concealedHand.length === p.concealedCount && p.concealedCount > 0
+            ? analyzeHand(p.concealedHand, p.exposedMelds, state.ruleConfig, computeUnseenMauveCounts(state, p.id), 45)
+            : null;
+      }
+      return out;
+    }, oppSig, aids.oppWaits) ?? {};
 
   const maxMarkGroups = Math.floor(
     (state.ruleConfig.targetTiles + mauveKongCount(viewer.exposedMelds) - viewer.exposedMelds.reduce((n, m) => n + m.tiles.length, 0)) / 3
@@ -2113,6 +2123,48 @@ export function MauveTableArena({
             {/* Play aids: switch on/off while playing */}
             <div className="flex flex-col gap-1">
               <HelperToggles flags={aids} />
+              {devVals.chkUiGameStateCopy === true && typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode') && (
+                <div data-no-apptext className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const safe = (_k: string, v: unknown) => (typeof v === 'bigint' ? v.toString() : v instanceof Map ? Object.fromEntries(v) : v instanceof Set ? [...v] : typeof v === 'function' ? undefined : v);
+                      const { wall, ...rest } = state as unknown as Record<string, unknown>;
+                      const dump = {
+                        copiedAt: new Date().toISOString(),
+                        viewerId: viewer.id,
+                        deck: activeDeckGame()?.name ?? 'built-in',
+                        wallCount: Array.isArray(wall) ? wall.length : wall,
+                        state: rest,
+                        ui: { selectedTileId, markGroups, draftIds, handCheck, claimOptions, lockableIds },
+                      };
+                      let text = '';
+                      try {
+                        text = JSON.stringify(dump, safe, 1);
+                      } catch (e) {
+                        text = `Could not serialize: ${String(e)}`;
+                      }
+                      const done = (ok: boolean) => {
+                        setStateCopied(ok ? 'Copied' : 'Copy failed');
+                        setTimeout(() => setStateCopied(''), 2500);
+                      };
+                      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => done(true), () => done(false));
+                      else {
+                        const ta = document.createElement('textarea');
+                        ta.value = text;
+                        document.body.appendChild(ta);
+                        ta.select();
+                        done(document.execCommand('copy'));
+                        ta.remove();
+                      }
+                    }}
+                    className="px-2 py-0.5 rounded-full text-[10px] border border-[#5cc9ff] text-[#5cc9ff]"
+                  >
+                    Copy game state
+                  </button>
+                  {stateCopied && <span className="text-[10px] text-[#BCD6C6]">{stateCopied}</span>}
+                </div>
+              )}
               {aids.handCheck && <HandCheckStrip result={handCheck} />}
               {markWarnings.map((w) => (
                 <div key={w} className="text-[11px] font-semibold text-[#ff8a8a]">

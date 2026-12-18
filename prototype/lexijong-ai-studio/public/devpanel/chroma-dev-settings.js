@@ -559,6 +559,9 @@
             { id: 'chkUiShowLexi', type: 'checkbox', label: 'Show LexiJong tab:', value: false },
             { id: 'chkUiPanelEdit', type: 'checkbox', label: 'Panel sizing mode (drag, resize, add, delete panels):', value: false },
         ], addSubgroup(uiContent, 'Startup page'), 'UI_STARTUP');
+        addControls([
+            { id: 'chkUiGameStateCopy', type: 'checkbox', label: 'Copy game state button in the game (for bug reports):', value: false },
+        ], addSubgroup(uiContent, 'Game debug'), 'UI_DEBUG');
         buildTextTypes(uiContent);
         buildEditorToggle(TEXT_ROOT);
         // Classes added earlier: built now so the panel's restore below fills in their saved settings.

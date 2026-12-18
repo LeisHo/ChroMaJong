@@ -71,7 +71,8 @@ export function analyzeHand(
   concealed: MauveTile[],
   melds: MauveExposedMeld[],
   rule: MauveRuleConfig,
-  unseen: Record<TileTypeKey, number>
+  unseen: Record<TileTypeKey, number>,
+  timeMs: number = TIME_MS
 ): HelperResult {
   const min = rule.minWinPoints;
   const exposedCount = melds.reduce((s, m) => s + m.tiles.length, 0);
@@ -110,7 +111,7 @@ export function analyzeHand(
     for (const k of types) if (avail(k) > 0) addCounts.set(k, avail(k));
     combosOfKeys(addCounts, d, (adds) => {
       if (timedOut) return;
-      if (Date.now() - t0 > TIME_MS) {
+      if (Date.now() - t0 > timeMs) {
         timedOut = true;
         return;
       }
