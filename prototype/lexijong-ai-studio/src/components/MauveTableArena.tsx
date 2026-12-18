@@ -300,7 +300,7 @@ function MauveOpponentSeat({
           </div>
         ))}
       </div>
-      {waitResult && <OpponentWaitLine result={waitResult} />}
+      {waitResult !== undefined && <div className="h-[32px] overflow-hidden">{waitResult && <OpponentWaitLine result={waitResult} />}</div>}
 
       {/* Discards summary or individual river (fixed height) */}
       {centerDiscardPool ? (
@@ -1456,7 +1456,7 @@ export function MauveTableArena({
                 key={opp.id}
                 player={opp}
                 showSetLabels={aids.oppSetLabels}
-                waitResult={aids.oppWaits ? oppResults[opp.id] ?? null : null}
+                waitResult={aids.oppWaits ? oppResults[opp.id] ?? null : undefined}
                 centerDiscardPool={state.centerDiscardPool}
                 colorCodeDiscardsByPlayer={state.colorCodeDiscardsByPlayer}
                 latestDiscardTileId={latestDiscardTileId}

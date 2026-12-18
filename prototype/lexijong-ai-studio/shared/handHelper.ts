@@ -22,6 +22,8 @@ export interface HelperNeed {
 export interface HelperResult {
   /** win: hand is complete now. */
   status: 'win' | 'winnable' | 'impossible' | 'unknown';
+  /** Tiles held concealed when analysed (1-2 means the hand is down to its last tile). */
+  concealed?: number;
   min: number;
   /** Tiles still to get (nearest winning hand); null when unknown. */
   away: number | null;
@@ -80,7 +82,7 @@ export function analyzeHand(
   const cFinal = target - exposedCount;
   const c = concealed.length;
   const t0 = Date.now();
-  const out: HelperResult = { status: 'unknown', min, away: null, bestPoints: null, needs: [], partial: false };
+  const out: HelperResult = { status: 'unknown', concealed: c, min, away: null, bestPoints: null, needs: [], partial: false };
 
   const now = findWinningMauvePartition(concealed, melds, rule, { selfDraw: true });
   if (now) {

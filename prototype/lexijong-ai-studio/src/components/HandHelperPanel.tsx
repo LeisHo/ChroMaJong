@@ -43,11 +43,16 @@ export function describeResult(r: HelperResult, who?: string): { tone: 'good' | 
   const subj = who ?? 'Hand';
   if (r.status === 'win') return { tone: 'good', text: `${subj} complete (${r.bestPoints} pts)` };
   if (r.status === 'impossible') {
+    const last = (r.concealed ?? 99) <= 2;
     return {
       tone: 'bad',
-      text: who
-        ? `${subj} can't reach ${r.min} pts`
-        : `Can't reach ${r.min} pts with these sets${r.bestPoints != null ? ` (best ${r.bestPoints})` : ''}`,
+      text: last
+        ? who
+          ? `${subj}: last tile can't win`
+          : `Last tile can't win: hand can't reach ${r.min} pts${r.bestPoints != null ? ` (best ${r.bestPoints})` : ''}`
+        : who
+          ? `${subj} can't reach ${r.min} pts`
+          : `Can't reach ${r.min} pts with these sets${r.bestPoints != null ? ` (best ${r.bestPoints})` : ''}`,
     };
   }
   if (r.status === 'winnable') {
