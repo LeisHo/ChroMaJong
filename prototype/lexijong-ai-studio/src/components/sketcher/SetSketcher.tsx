@@ -48,6 +48,7 @@ import { AddTilesPanel } from './AddTilesPanel.tsx';
 import { TileLookPanel } from './TileLookPanel.tsx';
 import { RulesPanel } from './RulesPanel.tsx';
 import { ScoreBench } from './ScoreBench.tsx';
+import { RankHands } from './RankHands.tsx';
 import { PlayTest } from './PlayTest.tsx';
 import { PlayGame, whyNotPlayable } from './PlayGame.tsx';
 import { AllSavesButtons } from './AllSavesButtons.tsx';
@@ -551,6 +552,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   }
   const [pendingChange, setPendingChange] = useState<{ cfg: DeckConfig; details: string[]; label: string } | null>(null);
   const [collapsedF4, setCollapsedF4] = useState(true);
+  const [collapsedRank, setCollapsedRank] = useState(true);
   const [collapsedBench, setCollapsedBench] = useState(true);
   const [collapsedTiles, setCollapsedTiles] = useState(true);
   const [matrix, setMatrix] = useState<{ on: boolean; x: PropName; y: PropName }>(
@@ -2013,6 +2015,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
 
         <ScoreBench deck={deck} scoring={scoring} allDiff={allDiff} collapsed={collapsedBench} onToggleCollapsed={() => setCollapsedBench((c) => !c)} />
         <RulesPanel scoring={scoring} config={config} collapsed={collapsedF4} onToggleCollapsed={() => setCollapsedF4((c) => !c)} onScoring={setScoring} onConfig={(c) => applyConfigHere(c)} />
+        <RankHands deck={deck} scoring={scoring} config={config} allDiff={allDiff} dealSize={dealSize} studies={constructors} collapsed={collapsedRank} onToggleCollapsed={() => setCollapsedRank((c) => !c)} />
       </main>
 
       {pendingChange && (
