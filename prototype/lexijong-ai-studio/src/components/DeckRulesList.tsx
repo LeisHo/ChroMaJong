@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { activateDeck, estimateEnumeration, type ConstructorResult } from '../../shared/mauveProbability.ts';
+import { activateDeck, classifyTriple, estimateEnumeration, scoreTileGroups, type ConstructorResult } from '../../shared/mauveProbability.ts';
 import { TILE_META } from '../../shared/deckConfig.ts';
 import { calcKey, getCachedResult, putCachedResult } from './sketcher/resultCache.ts';
 import { SketchTile } from './sketcher/SketchTile.tsx';
@@ -23,7 +23,7 @@ type Study = NonNullable<DeckGameDef['studies']>[number];
 const AUTO_LIMIT = 400_000;
 
 /** Examples of each set type and hand type of a deck: from the saved results, else counted one by one in a worker. */
-function useStudyResults(deck: DeckGameDef | null): Record<string, ConstructorResult | undefined> {
+export function useStudyResults(deck: DeckGameDef | null): Record<string, ConstructorResult | undefined> {
   const [out, setOut] = useState<Record<string, ConstructorResult | undefined>>({});
   const workerRef = useRef<Worker | null>(null);
   useEffect(() => {
@@ -111,11 +111,99 @@ function SetExamples({ res }: { res?: ConstructorResult }) {
   return <div className="flex flex-wrap gap-1.5">{sets.map((g, i) => groupBox(g, i, 'sm'))}</div>;
 }
 
+type StudyResults = Record<string, ConstructorResult | undefined>;
+
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+
+/** A whole winning hand of the deck, its groups bracketed and named, with what it is worth. Click for another example. */
+export function ExampleHand({ deck, results }: { deck: DeckGameDef | null; results: StudyResults }) {
+  const [n, setN] = useState(0);
+  const hands = useMemo(() => {
+    if (!deck?.studies) return [] as Array<{ groups: string[][]; from: string }>;
+    const out: Array<{ groups: string[][]; from: string }> = [];
+    const seen = new Set<string>();
+    const lists = deck.studies
+      .filter((x) => !x.off && (x.kind ?? 'hand') === 'hand')
+      .map((st) => {
+        const r = results[st.id];
+        const all = r ? ([...(r.diverseExample ? [r.diverseExample] : []), ...(r.examples ?? [])] as string[][][]) : [];
+        return all.filter((g) => g.reduce((a, x) => a + x.length, 0) === deck.dealSize).map((groups) => ({ groups, from: st.name }));
+      });
+    // One from each hand type first, then the rest.
+    for (let i = 0; lists.some((l) => i < l.length); i++)
+      for (const l of lists) {
+        const h = l[i];
+        if (!h) continue;
+        const id = JSON.stringify(h.groups);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        out.push(h);
+      }
+    return out;
+  }, [deck, results]);
+  if (!deck) return null;
+  const cur = hands.length ? hands[n % hands.length] : null;
+  if (!cur) return <div className="text-[11px] text-[#8DB8A2]">Finding an example hand...</div>;
+  activateDeck(deck.cfg, deck.scoring);
+  const groups = cur.groups;
+  const label = (g: string[]): string => {
+    if (g.length === 2) return 'pair';
+    if (g.length === 3) return classifyTriple(g, deck.allDiff)?.label ?? 'set';
+    return `${g.length}-tile set`;
+  };
+  const sizes = new Map<number, number>();
+  for (const g of groups) sizes.set(g.length, (sizes.get(g.length) ?? 0) + 1);
+  const parts = [...sizes.entries()]
+    .sort((a, b) => b[0] - a[0])
+    .map(([size, count]) =>
+      size === 2 ? plural(count, 'a single matching pair', `${count} matching pairs`) : `${count} ${plural(count, 'set', 'sets')} of ${size} tiles`
+    );
+  const hp = scoreTileGroups(groups, deck.allDiff);
+  const cap = deck.scoring.maxPoints ?? 0;
+  const total = cap > 0 ? Math.min(hp.total, cap) : hp.total;
+  return (
+    <div className="space-y-2">
+      <p className="text-sm text-[#DCEBE2]">
+        Build a hand of {deck.dealSize} tiles: {parts.join(' and ')}.
+      </p>
+      <div className={`flex flex-wrap items-start gap-x-2 gap-y-2 ${hands.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={hands.length > 1 ? 'Click for another example hand' : undefined}>
+        {groups.map((g, gi) => (
+          <div key={gi} className="flex flex-col items-center">
+            <div data-tgroup className="flex gap-0.5">
+              {g.map((k, ti) => (
+                <SketchTile key={ti} tile={TILE_META[k]} size="dict" />
+              ))}
+            </div>
+            <div className="w-full h-2 mt-0.5 border-x-2 border-b-2 border-[#C48A3F]/80 rounded-b-md" />
+            <div className="text-[10px] text-[#8DB8A2] text-center leading-tight mt-0.5">{label(g)}</div>
+          </div>
+        ))}
+      </div>
+      <div className="rounded-lg bg-[#0C2A1D] border border-white/10 px-2.5 py-1.5 text-[11px] text-[#BCD6C6] space-y-0.5">
+        <div className="text-xs text-[#F5F0E1]">
+          This hand is worth <strong className="text-emerald-300 tabular-nums">{total}</strong> {plural(total, 'point', 'points')}
+          {cur.from ? ` (${cur.from})` : ''}
+        </div>
+        {hp.bonuses.map((b, i) => (
+          <div key={i} className="flex justify-between gap-3">
+            <span>{b.label}</span>
+            <span className="text-emerald-300 tabular-nums">
+              {b.points >= 0 ? '+' : ''}
+              {b.points}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Set types and hand types of the selected deck (or the built-in game) with their points. */
 /** place: where the list sits (its tiles are sized by the dev panel's Sizes slider for that place). */
-export function DeckRulesList({ deck, place = 'deckPanel' }: { deck: DeckGameDef | null; allDifferentCountsPoints?: boolean; place?: 'deckPanel' | 'howTo' }) {
+export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { deck: DeckGameDef | null; allDifferentCountsPoints?: boolean; place?: 'deckPanel' | 'howTo'; results?: StudyResults }) {
   const S = deck?.scoring;
-  const results = useStudyResults(deck);
+  const own = useStudyResults(given ? null : deck);
+  const results = given ?? own;
   const studies = (deck?.studies ?? []).filter((x) => !x.off);
   const setTypes = studies.filter((x) => x.kind === 'set');
   const handTypes = studies.filter((x) => (x.kind ?? 'hand') === 'hand');
@@ -124,6 +212,7 @@ export function DeckRulesList({ deck, place = 'deckPanel' }: { deck: DeckGameDef
   const hasStudies = studies.length > 0;
   return (
     <div data-tileplace={place} className="mt-6 pt-5 border-t border-white/10 space-y-5">
+      {place === 'deckPanel' && <ExampleHand deck={deck} results={results} />}
       <div className="space-y-2">
         <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Set types</div>
         {deck ? (
@@ -180,6 +269,11 @@ export function DeckRulesList({ deck, place = 'deckPanel' }: { deck: DeckGameDef
 /** "How to play" panel opened from the startup page. */
 export function HowToPlayModal({ open, onClose, deck }: { open: boolean; onClose: () => void; deck: DeckGameDef | null }) {
   if (!open) return null;
+  return <HowToPlayInner onClose={onClose} deck={deck} />;
+}
+
+function HowToPlayInner({ onClose, deck }: { onClose: () => void; deck: DeckGameDef | null }) {
+  const results = useStudyResults(deck);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
       <div data-tileplace="howTo" className="w-full max-w-2xl rounded-2xl bg-[#0C2A1D] border border-white/15 shadow-2xl overflow-hidden">
@@ -192,7 +286,8 @@ export function HowToPlayModal({ open, onClose, deck }: { open: boolean; onClose
         <div className="p-5 space-y-5 text-sm text-[#DCEBE2] max-h-[78vh] overflow-y-auto leading-relaxed">
           <div className="space-y-1.5">
             <h3 className="font-semibold text-[#F5F0E1]">Goal</h3>
-            <p className="text-[#BCD6C6]">Build a full hand of sets (and a pair, if the deck uses one) and reach the minimum points. Each turn you draw a tile, then discard one.</p>
+            <ExampleHand deck={deck} results={results} />
+            <p className="text-[#BCD6C6]">Reach the minimum points to win. Each turn you draw a tile, then discard one.</p>
           </div>
           <div className="space-y-1.5">
             <h3 className="font-semibold text-[#F5F0E1]">Sets</h3>
@@ -208,7 +303,7 @@ export function HowToPlayModal({ open, onClose, deck }: { open: boolean; onClose
           </div>
           <div className="space-y-1.5">
             <h3 className="font-semibold text-[#F5F0E1]">Scoring{deck ? `: ${deck.name}` : ''}</h3>
-            <DeckRulesList deck={deck} place="howTo" />
+            <DeckRulesList deck={deck} place="howTo" results={results} />
           </div>
         </div>
       </div>
