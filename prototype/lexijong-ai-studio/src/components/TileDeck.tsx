@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { activateDeck, type ConstructorResult } from '../../shared/mauveProbability.ts';
 import { PROP_NAME, SYMBOL_LABEL, TILE_META, TYPES, valuesOf, type BaseProp, type ModelTile } from '../../shared/deckConfig.ts';
 import type { DeckGameDef } from '../../shared/deckGame.ts';
@@ -195,6 +195,19 @@ export function FullDeckMatrix({ deck }: { deck: DeckGameDef | null }) {
     }
     return { rows: Array.from(rows.values()), specials, copies: deck.deck.copiesPerTile, spCopies: deck.deck.specialCopies };
   }, [deck]);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const probeRef = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const b = boxRef.current, pr = probeRef.current;
+      if (b && pr) setWide(pr.offsetWidth <= b.clientWidth);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    if (boxRef.current) ro.observe(boxRef.current);
+    return () => ro.disconnect();
+  }, [data]);
   if (!deck || !data) return null;
   const cell = (t: ModelTile, n: number) => (
     <div key={t.key} className="relative" data-tgroup>
@@ -203,21 +216,30 @@ export function FullDeckMatrix({ deck }: { deck: DeckGameDef | null }) {
     </div>
   );
   return (
-    <div data-tileplace="fullDeck" className="pt-1 flex gap-4 items-start">
-      <div className="min-w-0 flex-1 space-y-2">
-        <div className="text-xs font-bold uppercase tracking-wide text-[#BCD6C6]">Standard tiles</div>
+    <div data-tileplace="fullDeck" ref={boxRef} className="pt-1 relative">
+      <div ref={probeRef} aria-hidden className="absolute left-0 top-0 invisible pointer-events-none flex flex-nowrap gap-4 w-max">
         {data.rows.map((row, i) => (
-          <div key={i} className="flex flex-wrap gap-1.5">
-            {row.map((t) => cell(t, data.copies))}
-          </div>
+          <div key={i} className="flex flex-nowrap gap-1.5">{row.map((t) => cell(t, data.copies))}</div>
         ))}
       </div>
-      {data.specials.length > 0 && (
-        <div className="shrink-0 max-w-[45%] space-y-2 pl-4 border-l border-white/10">
-          <div className="text-xs font-bold uppercase tracking-wide text-[#BCD6C6]">Special tiles</div>
-          <div className="flex flex-wrap gap-1.5">{data.specials.map((t) => cell(t, data.spCopies))}</div>
+      <div className={wide ? 'space-y-3' : 'flex gap-4 items-start'}>
+        <div className={wide ? 'space-y-1' : 'min-w-0 flex-1 space-y-2'}>
+          <div className="text-xs font-bold uppercase tracking-wide text-[#BCD6C6]">Standard tiles</div>
+          <div className={wide ? 'flex flex-nowrap gap-4' : 'space-y-2'}>
+            {data.rows.map((row, i) => (
+              <div key={i} className={wide ? 'flex flex-nowrap gap-1.5' : 'flex flex-wrap gap-1.5'}>
+                {row.map((t) => cell(t, data.copies))}
+              </div>
+            ))}
+          </div>
         </div>
-      )}
+        {data.specials.length > 0 && (
+          <div className={wide ? 'space-y-1 pt-2 border-t border-white/10' : 'shrink-0 max-w-[45%] space-y-2 pl-4 border-l border-white/10'}>
+            <div className="text-xs font-bold uppercase tracking-wide text-[#BCD6C6]">Special tiles</div>
+            <div className="flex flex-wrap gap-1.5">{data.specials.map((t) => cell(t, data.spCopies))}</div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
