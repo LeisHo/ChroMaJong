@@ -203,14 +203,20 @@ export function FullDeckMatrix({ deck }: { deck: DeckGameDef | null }) {
     </div>
   );
   return (
-    <div data-tileplace="fullDeck" className="space-y-2 pt-1">
-      {data.rows.map((row, i) => (
-        <div key={i} className="flex flex-wrap gap-1.5">
-          {row.map((t) => cell(t, data.copies))}
-        </div>
-      ))}
+    <div data-tileplace="fullDeck" className="pt-1 flex gap-4 items-start">
+      <div className="min-w-0 flex-1 space-y-2">
+        <div className="text-xs font-bold uppercase tracking-wide text-[#BCD6C6]">Standard tiles</div>
+        {data.rows.map((row, i) => (
+          <div key={i} className="flex flex-wrap gap-1.5">
+            {row.map((t) => cell(t, data.copies))}
+          </div>
+        ))}
+      </div>
       {data.specials.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 pt-1 border-t border-white/10">{data.specials.map((t) => cell(t, data.spCopies))}</div>
+        <div className="shrink-0 max-w-[45%] space-y-2 pl-4 border-l border-white/10">
+          <div className="text-xs font-bold uppercase tracking-wide text-[#BCD6C6]">Special tiles</div>
+          <div className="flex flex-wrap gap-1.5">{data.specials.map((t) => cell(t, data.spCopies))}</div>
+        </div>
       )}
     </div>
   );

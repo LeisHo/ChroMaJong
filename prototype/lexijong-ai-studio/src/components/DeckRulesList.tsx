@@ -356,7 +356,7 @@ function HowToPlayInner({ onClose, deck }: { onClose: () => void; deck: DeckGame
     window.addEventListener('pointerup', up);
   };
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+    <div onMouseDown={(e) => { if (e.target === e.currentTarget && !editing) onClose(); }} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
       <div data-tileplace="howTo" style={frac ? { width: `${frac * 100}vw`, maxWidth: '100%' } : undefined} className={`relative w-full ${frac ? '' : 'max-w-2xl'} rounded-2xl bg-[#0C2A1D] border border-white/15 shadow-2xl ${editing ? 'overflow-visible outline outline-2 outline-dashed outline-[#C48A3F]' : 'overflow-hidden'}`}>
         {editing && (
           <>
