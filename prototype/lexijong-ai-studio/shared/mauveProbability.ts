@@ -503,6 +503,16 @@ export function makeGroup(tiles: number[], kind?: MauveSetKind): GroupType {
   return g;
 }
 
+/** A group of tiles with its set kind filled in (Triple, 2-match, ...), the way the deck's own set list has it. Hand rules count triples by that kind. */
+function kindedGroup(ix: number[]): GroupType {
+  const g = makeGroup(ix);
+  if (g.size === 3) {
+    const k = setKindOf(g);
+    if (k === 'pure_triple' || k === 'set_2same' || k === 'set_1same' || k === 'set_0same') g.kind = k;
+  }
+  return g;
+}
+
 function setGroups(): GroupType[] {
   if (!SET_GROUPS) SET_GROUPS = allSetTypes().map((s) => makeGroup(s.tiles, s.kind));
   return SET_GROUPS;
@@ -787,7 +797,7 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
   const matchedHand: CustomHandRule[] = [];
   for (const hr of noCustom ? [] : ACTIVE_SCORING.customHandRules ?? []) {
     if (!hr.points || hr.slots.length === 0) continue;
-    const gts = groups.map((g) => g.map((k) => TYPE_INDEX[k])).filter((ix) => ix.length > 0 && ix.every((i) => i !== undefined)).map((ix) => makeGroup(ix));
+    const gts = groups.map((g) => g.map((k) => TYPE_INDEX[k])).filter((ix) => ix.length > 0 && ix.every((i) => i !== undefined)).map((ix) => kindedGroup(ix));
     const used = new Set<number>();
     // With "Quads count as Triples", a quad of identical tiles fills a 3-tile slot as the triple of that tile.
     const qt = !!hr.hand?.quadsAsTriples;
@@ -844,12 +854,12 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
     //    states how each set matches (all 1-match sets, all pure triples...): the whole-hand one is the more specific claim.
     // 3) An all-curves hand replaces a type with a whole-hand condition on shape (it already fixes the shape).
     const wholeProp = (r: CustomHandRule) => !!r.hand && PROPS.some((p) => (r.hand!.props[p] ?? 'any') !== 'any');
-    const setLevelOnly = (r: CustomHandRule) => !wholeProp(r) && !r.hand?.family && handRuleLevels(r).sets !== undefined;
+    const setLevelOnly = (r: CustomHandRule) => !wholeProp(r) && !r.hand?.family && !specialsContent(r) && handRuleLevels(r).sets !== undefined;
     const wholePropMatched = matchedHand.some(wholeProp);
     const curvesMatched = matchedHand.some((r) => r.hand?.family === 'curved');
     const shapeCond = (r: CustomHandRule) => (r.hand?.props.shape ?? 'any') !== 'any' && !r.hand?.family;
     // Across-hand types stack only when the properties that actually match in this hand are different ones.
-    const gAll = groups.map((g) => g.map((k) => TYPE_INDEX[k])).filter((ix) => ix.length > 0 && ix.every((i) => i !== undefined)).map((ix) => makeGroup(ix));
+    const gAll = groups.map((g) => g.map((k) => TYPE_INDEX[k])).filter((ix) => ix.length > 0 && ix.every((i) => i !== undefined)).map((ix) => kindedGroup(ix));
     const vAll = new Array<number>(TYPES.length).fill(0);
     for (const g of gAll) for (const t of g.tiles) vAll[t]++;
     const mpCache = new Map<CustomHandRule, PropName[]>();
@@ -922,6 +932,8 @@ function handRuleLevels(r: CustomHandRule): { sets: number | undefined; size: st
   const need = !h || props === 0 ? 0 : h.propsMin !== undefined ? Math.min(h.propsMin, props) : h.propsOr ? 1 : props;
   return { sets: mixed ? undefined : sets, size: [...sizes].filter((n) => n >= 3).sort().join(','), props, need };
 }
+/** The type is about which special tiles the hand holds (every special / at least N special triples), not about how its sets match. */
+const specialsContent = (r: CustomHandRule): boolean => !!r.hand && (!!r.hand.allSpecials || r.hand.specialTriplesMin > 0);
 /** Two hand types contradict each other when they need different set levels (1 / 2 properties, triples), different group sizes (triples vs quads), or a different number of whole-hand single-value properties. */
 function handRulesConflict(a: CustomHandRule, b: CustomHandRule, overlap?: (a: CustomHandRule, b: CustomHandRule) => boolean): boolean {
   const x = handRuleLevels(a);
@@ -931,7 +943,8 @@ function handRulesConflict(a: CustomHandRule, b: CustomHandRule, overlap?: (a: C
   if (x.props > 0 && y.props > 0 && (overlap ? overlap(a, b) : x.props !== y.props || x.need !== y.need)) return true;
   // An all-curves / all-straights hand already fixes the shape, so it can't stack with a one-shape whole-hand type.
   // All triples / all quads don't stack on a whole-hand single shape, fill or color.
-  const allPure = (r: CustomHandRule) => { const l = handRuleLevels(r); return l.sets === 3 || l.size.split(',').includes('4'); };
+  // (A type about which specials the hand contains is not an "all triples" type, even when its sets happen to be triples.)
+  const allPure = (r: CustomHandRule) => { const l = handRuleLevels(r); return !specialsContent(r) && (l.sets === 3 || l.size.split(',').includes('4')); };
   const wholeSingle = (r: CustomHandRule) => (['shape', 'fill', 'color'] as const).some((p) => (r.hand?.props[p] ?? 'any') === 'single');
   if ((allPure(a) && wholeSingle(b)) || (allPure(b) && wholeSingle(a))) return true;
   const fam = (r: CustomHandRule) => Boolean(r.hand?.family);
@@ -1988,7 +2001,7 @@ function slotMismatch(g: GroupType, slot: SlotRule): string {
 export function explainHandMismatch(spec: ConstructorSpec, groupsIn: string[][], studyId: string): string | null {
   const groups = groupsIn.filter((g) => g.length > 0);
   if (groups.some((g) => g.some((k) => TYPE_INDEX[k] === undefined))) return 'The hand holds a tile that is not in this deck.';
-  const gts = groups.map((g) => makeGroup(g.map((k) => TYPE_INDEX[k])));
+  const gts = groups.map((g) => kindedGroup(g.map((k) => TYPE_INDEX[k])));
   const m = spec.uniform ? spec.numSets : Math.min(spec.numSets, spec.slots.length);
   const slots = spec.uniform ? Array.from({ length: m }, () => spec.slots[0]) : spec.slots.slice(0, m);
   const sizes = slots.map((s) => slotSize(s));
