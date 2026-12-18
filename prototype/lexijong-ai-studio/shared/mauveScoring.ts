@@ -204,12 +204,19 @@ export function patternBonusesFromSummary(
   return bonuses;
 }
 
+/** While a sketcher deck is the game's deck, its own scoring (the deck's properties, e.g. no number) replaces the built-in pattern bonuses. */
+let deckBonusHook: null | ((sets: Array<{ tiles: ScoredTile[] }>) => Array<{ label: string; points: number }>) = null;
+export function setDeckBonusHook(fn: typeof deckBonusHook): void {
+  deckBonusHook = fn;
+}
+
 /** Pattern bonuses for a set of scored sets (a complete hand, or only some of its sets; not the jackpot). */
 export function computeMauvePatternBonuses(
   sets: Array<{ setKind: MauveSetKind; tiles: ScoredTile[] }>,
   ruleConfig?: Partial<MauveRuleConfig>
 ): Array<{ label: string; points: number }> {
   if (sets.length === 0) return [];
+  if (deckBonusHook) return deckBonusHook(sets);
   const specialKinds = new Set<SpecialTileShape>();
   for (const s of sets) {
     if (s.setKind === 'pure_triple' && s.tiles[0]?.special) specialKinds.add(s.tiles[0].special);

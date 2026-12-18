@@ -5,6 +5,7 @@
  * win search, claims and scoring go through the sketcher's rules (scoreTileGroups etc.) instead of the built-in
  * 3x3x3 ones. Rules the sketcher cannot build (who may claim a win, locking, kong bonus...) stay the game's defaults.
  */
+import { setDeckBonusHook } from './mauveScoring.ts';
 import { TYPES, TYPE_INDEX, activateDeck, activeScoring, claimScopeFor, classifyTriple, copiesOf, groupMatchesSlot, makeGroup, scoreTileGroups, slotSize, type DeckSpec } from './mauveProbability.ts';
 import type { DeckConfig } from './deckConfig.ts';
 import type { DeckScoring } from './deckScoring.ts';
@@ -29,6 +30,7 @@ let ACTIVE: DeckGameDef | null = null;
 export function setDeckGame(def: DeckGameDef | null): void {
   ACTIVE = def;
   if (def) activateDeck(def.cfg, def.scoring);
+  setDeckBonusHook(def ? (sets) => scoreTileGroups(sets.map((x) => x.tiles.map((t) => t.key)), !!def.allDiff).bonuses : null);
 }
 export function activeDeckGame(): DeckGameDef | null {
   return ACTIVE;
