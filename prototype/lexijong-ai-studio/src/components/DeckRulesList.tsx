@@ -17,11 +17,12 @@ const KINDS = ['pure_triple', 'set_2same', 'set_1same', 'set_0same'] as const;
 export const dispName = (n: string): string => n.replace(/special pure triples?/gi, (m) => (/s$/i.test(m) ? 'Triples' : 'Triple')).replace(/pure triple/gi, (m) => (m[0] === 'P' ? 'Triple' : 'triple'));
 const capFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 
-function Row({ name: rawName, pts, upper }: { name: string; pts?: number; upper?: boolean }) {
+function Row({ name: rawName, pts, upper, desc }: { name: string; pts?: number; upper?: boolean; desc?: string }) {
   const name = dispName(rawName);
   return (
     <div className="flex justify-between gap-3 text-xs text-[#D0E4D8]">
       <span className={upper ? 'uppercase' : undefined}>{name}</span>
+      {desc && <span className="flex-1 min-w-0 text-[11px] text-[#BCD6C6] leading-snug">{desc}</span>}
       {pts !== undefined && <span className="text-[#C48A3F] tabular-nums font-mono">+{pts}</span>}
     </div>
   );
@@ -135,7 +136,7 @@ function SetExamples({ res }: { res?: ConstructorResult }) {
   return (
     <div className="space-y-1.5">
       {sets.map((g, i) => {
-        const cap = g.length === 3 ? matchCaption(g) : '';
+        const cap = g.length >= 3 ? matchCaption(g) : '';
         return (
           <div key={i} className="flex flex-wrap items-center gap-2">
             {groupBox(g, i, 'sm')}
@@ -150,14 +151,25 @@ function SetExamples({ res }: { res?: ConstructorResult }) {
 /** "2 of the 3 properties match. This set is all red and filled." for a set that shares some (not all) properties. */
 function matchCaption(keys: string[]): string {
   const ix = keys.map((k) => TYPE_INDEX[k]);
-  if (ix.some((i) => i === undefined || TYPES[i].special)) return '';
+  if (ix.some((i) => i === undefined)) return '';
+  if (new Set(keys).size === 1) return 'Identical tiles';
+  if (ix.some((i) => TYPES[i].special)) return '';
   const shared = PROPS.filter((p) => new Set(ix.map((i) => TYPES[i].props[p])).size === 1);
-  if (shared.length === 0 || shared.length >= PROPS.length) return '';
-  const word = (p: (typeof PROPS)[number]): string => {
-    const v = String(TYPES[ix[0]].props[p]);
-    return p === 'count' ? `number ${v}` : p === 'fill' ? (FILL_LABEL[v] ?? v).toLowerCase() : v;
-  };
-  return `${shared.length} of the ${PROPS.length} properties match. This set is all ${shared.map(word).join(' and ')}.`;
+  if (shared.length === 0) return '';
+  if (shared.length >= PROPS.length) return 'Identical tiles';
+  const val = (p: (typeof PROPS)[number]): string => String(TYPES[ix[0]].props[p]);
+  const cap = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
+  const parts: string[] = [];
+  if (shared.includes('color')) parts.push(cap(val('color')));
+  if (shared.includes('count')) parts.push(val('count'));
+  if (shared.includes('fill')) parts.push(FILL_LABEL[val('fill')] ?? cap(val('fill')));
+  if (shared.includes('shape')) {
+    const sh = val('shape');
+    const n = sh.startsWith('line') ? 'Line' : sh === 'circle_small' ? 'Point' : sh === 'square_large' ? 'Face' : cap(sh);
+    parts.push(n.endsWith('s') ? n : `${n}s`);
+    return parts.length > 1 ? parts.join(' ') : `All ${parts[0]}`;
+  }
+  return `All ${parts.join(' ')}`;
 }
 
 type StudyResults = Record<string, ConstructorResult | undefined>;
@@ -294,10 +306,7 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
           hasStudies ? (
             setTypes.map((st) => (
               <div key={st.id} className="space-y-1">
-                <Row name={st.name || 'Set'} pts={st.points ?? 0} upper />
-                {(st.description?.trim() || describeSetType(st.spec?.slots?.[0])) && (
-                  <p className="text-[11px] text-[#BCD6C6] leading-snug whitespace-pre-line">{st.description?.trim() || describeSetType(st.spec?.slots?.[0])}</p>
-                )}
+                <Row name={st.name || 'Set'} pts={st.points ?? 0} upper desc={st.description?.trim() || describeSetType(st.spec?.slots?.[0])} />
                 <SetExamples res={results[st.id]} />
               </div>
             ))
