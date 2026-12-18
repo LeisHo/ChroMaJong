@@ -222,7 +222,7 @@ const RADII: Record<string, number> = { sm: 0.25, md: 0.375, lg: 0.5, xl: 0.75, 
  */
 const TEXT_TYPES: Array<{ key: string; sel: string }> = [
   // Body: any text in the panels that is not a header, label, button or small print (low specificity, so the others win).
-  { key: 'Body', sel: 'html body :is(p, li, td, th, dd, div, span):not(button *, label *, h1 *, h2 *, h3 *, [data-tx], [data-tx] *, [data-tsize] *, svg *, :has([data-tx]))' },
+  { key: 'Body', sel: 'html body :is(p, li, td, th, dd, div, span):not(button *, label *, h1 *, h2 *, h3 *, [data-tx], [data-tx] *, [data-tsize] *, svg *, .font-display, [data-tx="game-title"], :has([data-tx]))' },
   { key: 'Labels', sel: 'html body label' },
   { key: 'Buttons', sel: 'html body button' },
   { key: 'SmallPrint', sel: 'html body :is([class~="text-[9px]"], [class~="text-[10px]"], [class~="text-[11px]"]):not([data-tx])' },

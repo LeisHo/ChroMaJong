@@ -12,10 +12,10 @@ type Variant = { id: string; name: string; workspace: Record<string, unknown> };
 
 /** A saved sketcher deck as the main game's deck definition. */
 export function deckFromVariant(v: Variant): DeckGameDef {
-  const ws = v.workspace as { config?: typeof DEFAULT_CONFIG; scoring?: unknown; deck?: typeof DEFAULT_DECK; dealSize?: number };
+  const ws = v.workspace as { constructors?: NonNullable<DeckGameDef['studies']>; config?: typeof DEFAULT_CONFIG; scoring?: unknown; deck?: typeof DEFAULT_DECK; dealSize?: number };
   const config = ws.config ?? DEFAULT_CONFIG;
   const scoring = scoringWithProps(normalizeScoring(ws.scoring as never), config.props);
-  return { id: v.id, name: v.name, cfg: config, scoring, deck: ws.deck ?? { ...DEFAULT_DECK }, dealSize: ws.dealSize ?? 12, allDiff: false };
+  return { id: v.id, name: v.name, cfg: config, scoring, deck: ws.deck ?? { ...DEFAULT_DECK }, dealSize: ws.dealSize ?? 12, allDiff: false, studies: ws.constructors };
 }
 
 /** Decks saved in the Set Sketcher, ready for the main game (rules, tiles and deal size as saved). */

@@ -19,6 +19,8 @@ export interface DeckGameDef {
   /** Tiles dealt to a player (the winning hand has this many tiles, 14 = four sets and a pair). */
   dealSize: number;
   allDiff: boolean;
+  /** The deck's set types and hand types as built in the sketcher (patterns, points, on/off), for the lobby's rules list. */
+  studies?: Array<{ id: string; name: string; kind?: 'set' | 'hand'; points?: number; off?: boolean; spec: import('./mauveProbability.ts').ConstructorSpec }>;
 }
 
 let ACTIVE: DeckGameDef | null = null;

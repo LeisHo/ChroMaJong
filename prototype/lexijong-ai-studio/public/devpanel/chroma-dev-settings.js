@@ -248,7 +248,7 @@
         ], addSubgroup(uiContent, 'Sizes'), 'UI_SIZES');
         addControls([
             { id: 'chkUiShowChroma', type: 'checkbox', label: 'Show ChroMaJong tab:', value: true },
-            { id: 'chkUiShowLexi', type: 'checkbox', label: 'Show LexiJong tab:', value: true },
+            { id: 'chkUiShowLexi', type: 'checkbox', label: 'Show LexiJong tab:', value: false },
         ], addSubgroup(uiContent, 'Startup page'), 'UI_STARTUP');
         buildTextTypes(uiContent);
     }

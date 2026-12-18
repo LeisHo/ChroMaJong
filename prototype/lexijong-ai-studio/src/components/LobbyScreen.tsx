@@ -398,7 +398,7 @@ export function LobbyScreen({
   }, [dev, playerCount, botFill, mauvePreset, minWinPoints, specialCopies, allDifferentNextPlayerOnly, allDifferentCountsPoints, mauveShowGuide, centerDiscardPool, mauveCenterSorted, colorCodeDiscardsByPlayer, mauveClock]);
 
   const showChromaTab = devVals.chkUiShowChroma !== false;
-  const showLexiTab = devVals.chkUiShowLexi !== false;
+  const showLexiTab = devVals.chkUiShowLexi === true;
   useEffect(() => {
     if (gameEdition === 'mauve' && !showChromaTab && showLexiTab) onChangeGameEdition('lexijong');
     else if (gameEdition === 'lexijong' && !showLexiTab && showChromaTab) onChangeGameEdition('mauve');
