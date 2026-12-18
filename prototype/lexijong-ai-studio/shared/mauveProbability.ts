@@ -22,6 +22,14 @@ let SET_GROUPS: GroupType[] | null = null;
 let JACKPOT_PATTERNS: number[][] | null = null;
 let VAL_ID_CACHE: Record<string, number[]> | null = null;
 
+/** "Specials don't count" only means something when specials are allowed in some group; with every group leaving them out, the box is ignored. */
+function normHand<T extends { slots: SlotRule[]; hand?: HandRule }>(r: T): T {
+  if (!r.hand?.specialsFree || r.slots.some((sl) => sl.specials !== 'exclude')) return r;
+  return { ...r, hand: { ...r.hand, specialsFree: false } };
+}
+
+let LAST_SCORING_REF: DeckScoring | null = null;
+
 /** Switch the engine to another deck (and its scoring). Cheap when nothing changed. */
 export function activateDeck(cfg: DeckConfig, scoring: DeckScoring): void {
   if (cfg !== ACTIVE_CONFIG_REF) {
@@ -32,9 +40,10 @@ export function activateDeck(cfg: DeckConfig, scoring: DeckScoring): void {
     JACKPOT_PATTERNS = null;
     VAL_ID_CACHE = null;
   }
-  if (scoring !== ACTIVE_SCORING) {
+  if (scoring !== LAST_SCORING_REF) {
+    LAST_SCORING_REF = scoring;
     const oldSig = customSetSignature(ACTIVE_SCORING);
-    ACTIVE_SCORING = scoring;
+    ACTIVE_SCORING = scoring.customHandRules?.some((r) => r.hand?.specialsFree) ? { ...scoring, customHandRules: scoring.customHandRules.map((r) => normHand(r)) } : scoring;
     SET_GROUPS = null; // groups cache their custom-rule points
     if (oldSig !== customSetSignature(scoring)) SET_TYPES_CACHE = null; // custom rules can make new kinds of sets
   }
@@ -1220,6 +1229,12 @@ function slotLists(spec: ConstructorSpec, deck: DeckSpec): GroupType[][] {
       const quads = list.filter((g) => g.kind === 'pure_triple' && copiesOf(g.tiles[0], deck) >= 4).map((g) => makeGroup([g.tiles[0], g.tiles[0], g.tiles[0], g.tiles[0]]));
       list = [...list, ...quads];
     }
+    if (spec.hand.specialsFree && slotSize(slot) === 2) {
+      const haveP = new Set(list.map((g) => g.key));
+      const pairs: GroupType[] = [];
+      for (let i = 0; i < TYPES.length; i++) if (TYPES[i].special && copiesOf(i, deck) >= 2) pairs.push(makeGroup([i, i]));
+      return [...list, ...pairs.filter((g) => !haveP.has(g.key))];
+    }
     if (!spec.hand.specialsFree || slotSize(slot) !== 3) return list;
     const have = new Set(list.map((g) => g.key));
     const extra = setGroups().filter((g) => g.kind === 'pure_triple' && g.anySpecial && !have.has(g.key) && groupFitsDeck(g, deck));
@@ -1227,7 +1242,8 @@ function slotLists(spec: ConstructorSpec, deck: DeckSpec): GroupType[][] {
   });
 }
 
-const isSpecialTriple = (g: GroupType) => g.kind === 'pure_triple' && g.anySpecial;
+/** A special triple or identical special pair: with "specials don't count" it completes the hand without being part of the property matches. */
+const isSpecialTriple = (g: GroupType) => g.anySpecial && (g.kind === 'pure_triple' || (g.size === 2 && g.tiles[0] === g.tiles[1]));
 
 /** Does the whole hand `v` meet the single-property condition `mode` on property p? (Specials have only a color: for any other property they add two extra values.) */
 function propPass(mode: HandPropMode, p: PropName, v: number[]): boolean {
@@ -1342,11 +1358,12 @@ function handOk(vIn: number[], groups: GroupType[], spec: ConstructorSpec): bool
  * `onProgress` is called with a 0..1 fraction.
  */
 export function runConstructor(
-  spec: ConstructorSpec,
+  specIn: ConstructorSpec,
   deck: DeckSpec,
   onProgress?: (f: number) => void,
   opts: { maxExamples?: number; allDiff?: boolean; dealSize?: number; balance?: Record<string, number>; studyId?: string } = {}
 ): ConstructorResult {
+  const spec = normHand(specIn);
   const TY = TYPES;
   const NT = TY.length;
   const maxExamples = opts.maxExamples ?? 8;
@@ -1513,21 +1530,6 @@ export function runConstructor(
     if (!ownRule) return true;
     if (exCache === null) {
       exCache = (scoreTileGroups(chosen.map((g) => g.tiles.map((t) => TY[t].key)), allDiff).paidTypes ?? []).includes(opts.studyId!);
-      // "+ Specials" types (specials don't count): a special set shown must really break the whole-hand rule, so the example shows what the type is for.
-      const h = spec.hand;
-      if (exCache && h.specialsFree && PROPS.some((p) => (h.props[p] ?? 'any') !== 'any')) {
-        const base = new Array<number>(TYPES.length).fill(0);
-        for (const g of chosen) if (!isSpecialTriple(g)) for (const t of g.tiles) base[t]++;
-        for (const g of chosen) {
-          if (!isSpecialTriple(g)) continue;
-          const vg = [...base];
-          for (const t of g.tiles) vg[t]++;
-          if (wholePropsHold(vg, h)) {
-            exCache = false;
-            break;
-          }
-        }
-      }
     }
     return exCache;
   };
@@ -2021,7 +2023,8 @@ function slotMismatch(g: GroupType, slot: SlotRule): string {
  * Why a hand someone built is not a hand of this hand type (null when it is one and is paid under it).
  * `studyId` is the hand type's id, used to see whether another type is paid instead.
  */
-export function explainHandMismatch(spec: ConstructorSpec, groupsIn: string[][], studyId: string): string | null {
+export function explainHandMismatch(specIn: ConstructorSpec, groupsIn: string[][], studyId: string): string | null {
+  const spec = normHand(specIn);
   const groups = groupsIn.filter((g) => g.length > 0);
   if (groups.some((g) => g.some((k) => TYPE_INDEX[k] === undefined))) return 'The hand holds a tile that is not in this deck.';
   const gts = groups.map((g) => kindedGroup(g.map((k) => TYPE_INDEX[k])));
