@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { activateDeck, classifyTriple, estimateEnumeration, scoreTileGroups, type ConstructorResult } from '../../shared/mauveProbability.ts';
-import { TILE_META, TYPES, TYPE_INDEX, PROPS, PROP_NAME } from '../../shared/deckConfig.ts';
+import { TILE_META, TYPES, TYPE_INDEX, PROPS, PROP_NAME, FILL_LABEL } from '../../shared/deckConfig.ts';
 import { calcKey, getCachedResult, putCachedResult } from './sketcher/resultCache.ts';
 import { SketchTile } from './sketcher/SketchTile.tsx';
 import { MAUVE_SCORING, SET_RULES } from '../../shared/mauveEngine.ts';
@@ -114,7 +114,32 @@ function SetExamples({ res }: { res?: ConstructorResult }) {
     return out.slice(0, 3);
   }, [res]);
   if (!sets.length) return <div className="text-[11px] text-[#8DB8A2]">{res ? 'No example' : 'Finding examples...'}</div>;
-  return <div className="flex flex-wrap gap-1.5">{sets.map((g, i) => groupBox(g, i, 'sm'))}</div>;
+  return (
+    <div className="space-y-1.5">
+      {sets.map((g, i) => {
+        const cap = g.length === 3 ? matchCaption(g) : '';
+        return (
+          <div key={i} className="flex flex-wrap items-center gap-2">
+            {groupBox(g, i, 'sm')}
+            {cap && <div className="text-[11px] text-[#BCD6C6] leading-snug flex-1 min-w-[160px]">{cap}</div>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** "2 of the 3 properties match. This set is all red and filled." for a set that shares some (not all) properties. */
+function matchCaption(keys: string[]): string {
+  const ix = keys.map((k) => TYPE_INDEX[k]);
+  if (ix.some((i) => i === undefined || TYPES[i].special)) return '';
+  const shared = PROPS.filter((p) => new Set(ix.map((i) => TYPES[i].props[p])).size === 1);
+  if (shared.length === 0 || shared.length >= PROPS.length) return '';
+  const word = (p: (typeof PROPS)[number]): string => {
+    const v = String(TYPES[ix[0]].props[p]);
+    return p === 'count' ? `number ${v}` : p === 'fill' ? (FILL_LABEL[v] ?? v).toLowerCase() : v;
+  };
+  return `${shared.length} of the ${PROPS.length} properties match. This set is all ${shared.map(word).join(' and ')}.`;
 }
 
 type StudyResults = Record<string, ConstructorResult | undefined>;
