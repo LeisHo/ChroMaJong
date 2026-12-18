@@ -83,7 +83,7 @@ export function defaultScoring(): DeckScoring {
     concealed: S.concealed,
     selfDraw: S.selfDraw,
     lockedWin: S.lockedWin,
-    noSpecials: 1,
+    noSpecials: 0,
     setBasePoints: { pure_triple: 0, set_3same: 0, set_2same: 0, set_1same: 0, set_0same: 0 },
     specialTripleBaseExtra: S.specialTripleBaseExtra,
     allKind: { set_3same: 0, set_2same: S.allTwoMatch, set_1same: S.allOneMatch, set_0same: S.allAllDifferent },

@@ -493,7 +493,9 @@ function defaultWorkspace(): Workspace {
 /** Activates the deck a workspace describes and cleans the workspace up for it (unknown tiles dropped, rules completed). */
 function prepareWorkspace(raw: Workspace): Workspace & { config: DeckConfig; scoring: DeckScoring } {
   const config = raw.config ?? DEFAULT_CONFIG;
-  const scoring = scoringWithProps(normalizeScoring(raw.scoring), config.props);
+  const scoring0 = scoringWithProps(normalizeScoring(raw.scoring), config.props);
+  // One time: the "No specials" bonus is 0 by default now.
+  const scoring = typeof localStorage !== 'undefined' && !localStorage.getItem('chromajong.seeded.nospecials0.v1') ? { ...scoring0, noSpecials: 0 } : scoring0;
   activateDeck(config, scoring);
   clearExploreCache();
   const known = (k: string) => TYPE_INDEX[k] !== undefined;
@@ -581,6 +583,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   const [constructors, setConstructors] = useState<ConstructorStudy[]>(initial.constructors);
   useEffect(() => markSamePropSeeded(constructors), [constructors]);
   useEffect(() => markSpecialSetsSeeded(constructors), [constructors]);
+  useEffect(() => { try { localStorage.setItem('chromajong.seeded.nospecials0.v1', '1'); } catch { /* ignore */ } }, []);
   // New types made after the one-time 4-tile default stay unchecked: mark them as handled.
   useEffect(() => {
     if (constructors.some((c) => !c.migrated4)) setConstructors((p) => p.map((c) => (c.migrated4 ? c : { ...c, migrated4: true })));

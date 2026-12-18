@@ -249,7 +249,7 @@ export function scoreMauveSetHand(
   if (MAUVE_SCORING.baseWinPoints) handBonuses.push({ label: 'Win', points: MAUVE_SCORING.baseWinPoints });
   handBonuses.push(...computeMauvePatternBonuses(sets, opts.ruleConfig));
   const kongs = sets.filter((x) => x.tiles.length > 3).length;
-  if (kongs > 0 && MAUVE_SCORING.kongBonus) {
+  if (kongs > 0 && MAUVE_SCORING.kongBonus && !deckBonusHook) {
     handBonuses.push({ label: kongs > 1 ? `4th tile added x${kongs}` : '4th tile added', points: MAUVE_SCORING.kongBonus * kongs });
   }
   const total =

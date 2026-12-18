@@ -77,7 +77,7 @@ export function RulesPanel({
             <Num label="Minimum to win" value={scoring.minWinPoints} onChange={(n) => patch({ minWinPoints: n })} />
             <Num label="Max points allowable (0 = no limit)" value={scoring.maxPoints ?? 0} onChange={(n) => patch({ maxPoints: Math.max(0, n) })} />
             <Num label="Fully concealed" value={scoring.concealed} onChange={(n) => patch({ concealed: n })} />
-            <Num label="No specials in any set" value={scoring.noSpecials ?? 1} onChange={(n) => patch({ noSpecials: n })} />
+            <Num label="No specials in any set" value={scoring.noSpecials ?? 0} onChange={(n) => patch({ noSpecials: n })} />
             <Num label="Self-draw" value={scoring.selfDraw} onChange={(n) => patch({ selfDraw: n })} />
             <Num label="Locked hand" value={scoring.lockedWin} onChange={(n) => patch({ lockedWin: n })} />
           </Group>

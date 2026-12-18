@@ -914,7 +914,7 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
   // The built-in hand patterns (all pure, single color, ...) are not used here: only the deck's own hand types score.
   if (!noCustom) {
     // A complete hand with no set that holds a special tile gets a flat bonus (set in the rules; default +1).
-    const noSp = ACTIVE_SCORING.noSpecials ?? 1;
+    const noSp = ACTIVE_SCORING.noSpecials ?? 0;
     if (noSp !== 0 && groups.reduce((n, g) => n + g.length, 0) >= 12 && !groups.some((g) => g.some((k) => TYPES[TYPE_INDEX[k]]?.special))) {
       customLabels.push({ label: 'No specials', points: noSp });
       custom += noSp;
