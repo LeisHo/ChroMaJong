@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { activateDeck, classifyTriple, estimateEnumeration, scoreTileGroups, type ConstructorResult, type HandRule } from '../../shared/mauveProbability.ts';
+import { activateDeck, classifyTriple, copiesOf, groupMatchesSlot, makeGroup, slotSize, type SlotRule, estimateEnumeration, scoreTileGroups, type ConstructorResult, type HandRule } from '../../shared/mauveProbability.ts';
 import { TILE_META, TYPES, TYPE_INDEX, PROPS, PROP_NAME, FILL_LABEL } from '../../shared/deckConfig.ts';
 import { calcKey, getCachedResult, putCachedResult } from './sketcher/resultCache.ts';
 import { SketchTile } from './sketcher/SketchTile.tsx';
@@ -109,7 +109,7 @@ function HandExample({ res, manual }: { res?: ConstructorResult; manual?: string
 export function describeSetType(slot?: { kinds?: string[]; props?: Record<string, { rel: string }> }): string {
   if (!slot) return '';
   const kinds = slot.kinds ?? [];
-  if (kinds.length === 1 && kinds[0] === 'pure_triple') return '3 Identical Tiles';
+  if (kinds.length === 1 && kinds[0] === 'pure_triple') return '';
   const name = (p: string) => PROP_NAME[p as keyof typeof PROP_NAME] ?? p;
   const same = Object.keys(slot.props ?? {}).filter((p) => slot.props![p].rel === 'same').map(name);
   const diff = Object.keys(slot.props ?? {}).filter((p) => slot.props![p].rel === 'diff').map(name);
@@ -121,26 +121,62 @@ export function describeSetType(slot?: { kinds?: string[]; props?: Record<string
   return '';
 }
 
-function SetExamples({ res, manual }: { res?: ConstructorResult; manual?: string[][][] }) {
+const PER_PAGE = 3;
+const WANT_EXAMPLES = 30;
+
+/** Examples of a set type: at least 30 when the deck has them, found straight from the rule. Click to see the next ones. */
+function SetExamples({ res, manual, slot, deck }: { res?: ConstructorResult; manual?: string[][][]; slot?: SlotRule; deck: DeckGameDef | null }) {
+  const [page, setPage] = useState(0);
   const sets = useMemo(() => {
     const mine = validManual(manual);
-    if (!res && !mine.length) return [] as string[][];
-    const all = [...mine, ...(res?.diverseExample ? [res.diverseExample] : []), ...(res?.examples ?? [])] as string[][][];
     const seen = new Set<string>();
     const out: string[][] = [];
-    for (const ex of all) for (const g of ex) {
-      const id = g.join(',');
-      if (!seen.has(id)) {
-        seen.add(id);
-        out.push(g);
+    const add = (g: string[]) => {
+      const id = [...g].sort().join(',');
+      if (seen.has(id)) return;
+      seen.add(id);
+      out.push(g);
+    };
+    for (const ex of mine) for (const g of ex) add(g);
+    // Found by rule: every group of the right size that fits (limited), spread out through the list.
+    if (slot && deck) {
+      activateDeck(deck.cfg, deck.scoring);
+      const size = slotSize(slot);
+      if (size >= 3 && size <= 4) {
+        const n = TYPES.length;
+        const copies = TYPES.map((_, i) => copiesOf(i, deck.deck));
+        const found: string[][] = [];
+        const cur: number[] = [];
+        const rec = (start: number) => {
+          if (found.length >= 4000) return;
+          if (cur.length === size) {
+            if (groupMatchesSlot(makeGroup(cur), slot)) found.push(cur.map((i) => TYPES[i].key));
+            return;
+          }
+          for (let i = start; i < n; i++) {
+            if (cur.filter((x) => x === i).length >= copies[i]) continue;
+            cur.push(i);
+            rec(i);
+            cur.pop();
+          }
+        };
+        rec(0);
+        // Deterministic spread: take evenly spaced groups so the examples differ.
+        const step = Math.max(1, Math.floor(found.length / Math.max(WANT_EXAMPLES, 1)));
+        for (let i = 0; i < found.length && out.length < Math.max(WANT_EXAMPLES, mine.length); i += step) add(found[i]);
+        for (let i = 1; i < found.length && out.length < WANT_EXAMPLES; i++) add(found[i]);
       }
     }
-    return out.slice(0, 3);
-  }, [res]);
+    for (const ex of [...(res?.diverseExample ? [res.diverseExample] : []), ...(res?.examples ?? [])] as string[][][]) for (const g of ex) add(g);
+    return out;
+  }, [res, manual, slot, deck]);
   if (!sets.length) return <div className="text-[11px] text-[#8DB8A2]">{res ? 'No example' : 'Finding examples...'}</div>;
+  const pages = Math.max(1, Math.ceil(sets.length / PER_PAGE));
+  const p = page % pages;
+  const shown = sets.slice(p * PER_PAGE, p * PER_PAGE + PER_PAGE);
   return (
-    <div className="space-y-1.5">
-      {sets.map((g, i) => {
+    <div className={`space-y-1.5 ${pages > 1 ? 'cursor-pointer' : ''}`} onClick={() => setPage((x) => x + 1)} title={pages > 1 ? `Click for other examples (${sets.length} in all)` : undefined}>
+      {shown.map((g, i) => {
         const cap = g.length >= 3 ? matchCaption(g) : '';
         return (
           <div key={i} className="flex flex-wrap items-center gap-2">
@@ -149,6 +185,7 @@ function SetExamples({ res, manual }: { res?: ConstructorResult; manual?: string
           </div>
         );
       })}
+      {pages > 1 && <div className="text-[10px] text-[#8DB8A2]">{p + 1} / {pages} · click for more</div>}
     </div>
   );
 }
@@ -157,11 +194,11 @@ function SetExamples({ res, manual }: { res?: ConstructorResult; manual?: string
 function matchCaption(keys: string[]): string {
   const ix = keys.map((k) => TYPE_INDEX[k]);
   if (ix.some((i) => i === undefined)) return '';
-  if (new Set(keys).size === 1) return 'Identical tiles';
+  if (new Set(keys).size === 1) return '';
   if (ix.some((i) => TYPES[i].special)) return '';
   const shared = PROPS.filter((p) => new Set(ix.map((i) => TYPES[i].props[p])).size === 1);
   if (shared.length === 0) return '';
-  if (shared.length >= PROPS.length) return 'Identical tiles';
+  if (shared.length >= PROPS.length) return '';
   const val = (p: (typeof PROPS)[number]): string => String(TYPES[ix[0]].props[p]);
   const cap = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
   const parts: string[] = [];
@@ -320,8 +357,8 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
                 const only0 = (st.spec?.slots?.[0]?.kinds ?? []).length === 1 && st.spec.slots[0].kinds[0] === 'set_0same';
                 return (
                   <div key={st.id} className="space-y-1">
-                    <Row name={only0 ? 'Exclusive Set' : st.name || 'Set'} pts={st.points ?? 0} hideZero upper desc={st.description?.trim() || describeSetType(st.spec?.slots?.[0])} />
-                    <SetExamples res={results[st.id]} manual={st.manual} />
+                    <Row name={only0 ? 'Exclusive Set' : st.name || 'Set'} pts={st.points ?? 0} hideZero upper desc={/identical/i.test(st.description ?? '') ? describeSetType(st.spec?.slots?.[0]) : st.description?.trim() || describeSetType(st.spec?.slots?.[0])} />
+                    <SetExamples res={results[st.id]} manual={st.manual} slot={st.spec?.slots?.[0]} deck={deck} />
                   </div>
                 );
               })}

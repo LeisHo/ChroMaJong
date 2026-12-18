@@ -51,10 +51,10 @@ export function seedSpecialSets(list: ConstructorStudy[]): ConstructorStudy[] {
   const make = (name: string, size: number, id: string): ConstructorStudy => {
     const spec = JSON.parse(JSON.stringify(base.spec)) as ConstructorStudy['spec'];
     spec.slots = [{ ...spec.slots[0], size, kinds: ['pure_triple'], specials: 'only', sharedCounts: size === 4 ? spec.slots[0].sharedCounts : [] }];
-    return { id, name, kind: 'set', spec, points: 1, migrated4: true, ...(size === 4 ? { claim: base.claim, drawExtra: base.drawExtra, exposeOnTurn: base.exposeOnTurn } : {}), description: size === 4 ? 'Four identical special tiles. Adds to the Quad points.' : 'Three identical special tiles.' } as ConstructorStudy;
+    return { id, name, kind: 'set', spec, points: 1, migrated4: true, ...(size === 4 ? { claim: base.claim, drawExtra: base.drawExtra, exposeOnTurn: base.exposeOnTurn } : {}), description: '' } as ConstructorStudy;
   };
   const n = list.length;
-  return [...list, make('SPECIAL TRIPLE', 3, `c_spset_a${n}`), make('SPECIAL QUAD', 4, `c_spset_b${n}`)];
+  return [...list, make('SPECIAL TRIPLE', 3, `c_spset_a${n}`)];
 }
 
 export function markSpecialSetsSeeded(list: ConstructorStudy[]): void {
@@ -85,4 +85,14 @@ export function bumpSpecialsTooPoints(list: ConstructorStudy[]): ConstructorStud
     if (!twin || (twin.points ?? 0) <= 0 || (c.points ?? 0) > (twin.points ?? 0)) return c;
     return { ...c, points: (twin.points ?? 0) + 1, autoPoints: false };
   });
+}
+
+const FLAG_Q0 = 'chromajong.seeded.specialquad0.v1';
+
+/** One time: a special quad adds no point of its own (SPECIAL QUAD is worth 0, so it scores as a plain Quad). */
+export function zeroSpecialQuad(list: ConstructorStudy[]): ConstructorStudy[] {
+  if (typeof localStorage === 'undefined' || localStorage.getItem(FLAG_Q0)) return list;
+  if (!list.some((c) => c.name === 'SPECIAL QUAD')) return list;
+  localStorage.setItem(FLAG_Q0, '1');
+  return list.map((c) => (c.name === 'SPECIAL QUAD' && c.points ? { ...c, points: 0 } : c));
 }
