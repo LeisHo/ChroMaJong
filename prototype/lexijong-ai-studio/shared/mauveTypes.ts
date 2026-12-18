@@ -21,7 +21,7 @@ export type MauvePresetId = 'standard_12' | 'quick_9';
 
 export interface MauveRuleConfig {
   presetId: MauvePresetId;
-  targetTiles: 9 | 12;
+  targetTiles: number;
   minWinPoints: number;
   /** Most points any win can be worth; higher totals are clamped. A hand dealt complete wins at exactly this. */
   maxPoints: number;
@@ -274,3 +274,9 @@ export type MauveServerWsMessage =
 
 /** Pause after a discard before the next player may draw, so everyone can watch the tile land. */
 export const MAUVE_DISCARD_PAUSE_MS = 1500;
+
+/** "4 sets" for a 12-tile hand, "4 sets + pair" for 14. */
+export function handSetsLabel(targetTiles: number): string {
+  const n = Math.floor(targetTiles / 3);
+  return `${n} ${n === 1 ? 'set' : 'sets'}${targetTiles % 3 === 2 ? ' + pair' : ''}`;
+}

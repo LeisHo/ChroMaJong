@@ -34,8 +34,9 @@ import type {
   MauveWinBreakdown,
   TileTypeKey,
 } from '../../shared/mauveTypes.ts';
-import { MAUVE_DISCARD_PAUSE_MS } from '../../shared/mauveTypes.ts';
+import { MAUVE_DISCARD_PAUSE_MS, handSetsLabel } from '../../shared/mauveTypes.ts';
 import { clockKey, computeDeadline, normalizeClock } from '../../shared/mauveClock.ts';
+import { setDeckGame, type DeckGameDef } from '../../shared/deckGame.ts';
 import type { MauveClockConfig } from '../../shared/mauveClock.ts';
 
 const BOT_NAMES = ['Mei', 'Julian', 'Sora', 'Elena', 'Marcus', 'Koji'];
@@ -59,6 +60,8 @@ export interface LocalMauveSetupConfig {
   centerDiscardSorted: boolean;
   colorCodeDiscardsByPlayer: boolean;
   clock?: Partial<MauveClockConfig>;
+  /** Play a deck from the Set Sketcher (its tiles, set rules, hand types and scoring) instead of the built-in one. */
+  deck?: DeckGameDef | null;
 }
 
 export function useLocalMauveGame() {
@@ -158,7 +161,7 @@ export function useLocalMauveGame() {
         phase: 'TURN_DRAW',
         logs: addLog(
           baseState.logs,
-          `Round ${roundNum} dealt (${baseState.ruleConfig.targetTiles / 3} sets, need ${baseState.ruleConfig.minWinPoints}+ pts). ${starter.name} starts.`
+          `Round ${roundNum} dealt (${handSetsLabel(baseState.ruleConfig.targetTiles)}, need ${baseState.ruleConfig.minWinPoints}+ pts). ${starter.name} starts.`
         ),
       };
 
@@ -225,6 +228,7 @@ export function useLocalMauveGame() {
         helperByPlayer[p.id] = config.helperEnabledByIndex[idx] ?? true;
       });
 
+      setDeckGame(config.deck ?? null);
       const ruleConfig = getMauveRuleConfig(
         config.presetId,
         players.length,
@@ -1099,6 +1103,7 @@ export function useLocalMauveGame() {
     setViewerId('');
     setPrivacyLockedForId(null);
     setClaimQueue([]);
+    setDeckGame(null);
   }, [clearTimers]);
 
   return {

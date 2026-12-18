@@ -15,6 +15,9 @@ import { LexiconModal, RulesModal, TileBagModal } from './components/Modals.tsx'
 import { TableArena } from './components/TableArena.tsx';
 import { SetSketcher } from './components/sketcher/SetSketcher.tsx';
 import { useLocalGame } from './hooks/useLocalGame.ts';
+import { TileSkinContext } from './components/tileSkin.ts';
+import { isDeckMode } from '../shared/deckGame.ts';
+import { buildDeckSkin } from './components/sketcher/PlayGame.tsx';
 import { useLocalMauveGame } from './hooks/useLocalMauveGame.ts';
 import { useOnlineGame } from './hooks/useOnlineGame.ts';
 import { soundFX } from './utils/sound.ts';
@@ -61,6 +64,13 @@ export default function App() {
   const activeMauveViewerId = isOnlineMauveActive
     ? onlineGame.playerId
     : localMauveGame.viewerId;
+
+  // A sketcher deck in play: its tiles are drawn with the deck's own art.
+  const deckSkin = useMemo(
+    () => (!isOnlineMauveActive && activeMauveState && isDeckMode() ? buildDeckSkin() : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isOnlineMauveActive, Boolean(activeMauveState), activeMauveState?.roundNumber]
+  );
 
   const isOnlineLexiActive = Boolean(onlineGame.state && onlineGame.state.phase !== 'LOBBY');
   const activeLexiState = isOnlineLexiActive ? onlineGame.state : localLexiGame.state;
@@ -120,6 +130,18 @@ export default function App() {
     });
   };
 
+  /** A sketcher deck replaces the built-in tiles and rules; its own minimum and maximum points apply. */
+  const deckSetup = (rules: MauveSetupRuleFlags) =>
+    rules.deck
+      ? {
+          deck: rules.deck,
+          presetId: rules.deck.dealSize <= 9 ? ('quick_9' as const) : ('standard_12' as const),
+          minWinPoints: rules.deck.scoring.minWinPoints,
+          maxPoints: rules.deck.scoring.maxPoints && rules.deck.scoring.maxPoints > 0 ? rules.deck.scoring.maxPoints : 200,
+          allDifferentCountsPoints: rules.deck.allDiff,
+        }
+      : {};
+
   // Start Mauve Jaune Local
   const handleStartMauveSolo = (
     playerCount: number,
@@ -143,6 +165,7 @@ export default function App() {
       centerDiscardSorted: rules.centerDiscardSorted,
       colorCodeDiscardsByPlayer: rules.colorCodeDiscardsByPlayer,
       clock: rules.clock,
+      ...deckSetup(rules),
     });
   };
 
@@ -165,6 +188,7 @@ export default function App() {
       centerDiscardSorted: rules.centerDiscardSorted,
       colorCodeDiscardsByPlayer: rules.colorCodeDiscardsByPlayer,
       clock: rules.clock,
+      ...deckSetup(rules),
     });
   };
 
@@ -183,7 +207,7 @@ export default function App() {
   }
 
   return (
-    <>
+    <TileSkinContext.Provider value={deckSkin}>
       {!activeMauveState && !activeLexiState && (
       <button
         type="button"
@@ -369,6 +393,6 @@ export default function App() {
         open={rulesModalEdition === 'lexijong'}
         onClose={() => setRulesModalEdition(null)}
       />
-    </>
+    </TileSkinContext.Provider>
   );
 }

@@ -29,6 +29,9 @@ import {
   type MauveHandScore,
 } from './mauveScoring.ts';
 
+import { createDeckWall, deckClassify, deckEvaluate, deckHandPotential, deckMeldOptions, deckTileFields, activeDeckGame, isDeckMode } from './deckGame.ts';
+import { TYPES as DECK_TYPES, TYPE_INDEX as DECK_INDEX, scoreTileGroups as deckScoreGroups } from './mauveProbability.ts';
+
 export { MAUVE_SCORING } from './mauveScoring.ts';
 
 export const TILE_COLORS: TileColor[] = ['red', 'blue', 'yellow'];
@@ -128,9 +131,31 @@ export const ALL_MAUVE_TILE_TYPES: TileTypeMeta[] = (() => {
   return list;
 })();
 
-export const TILE_META_BY_KEY: Record<TileTypeKey, TileTypeMeta> = Object.fromEntries(
+const BUILTIN_TILE_META: Record<TileTypeKey, TileTypeMeta> = Object.fromEntries(
   ALL_MAUVE_TILE_TYPES.map((m) => [m.key, m])
 ) as Record<TileTypeKey, TileTypeMeta>;
+
+/** Tile meta of a deck tile (deck mode): labels and codes come from the sketcher's tile types. */
+function deckTileMeta(key: TileTypeKey): TileTypeMeta | undefined {
+  const m = DECK_TYPES[DECK_INDEX[key]];
+  if (!m) return undefined;
+  return { ...deckTileFields(key), label: m.label, shortCode: m.shortCode } as TileTypeMeta;
+}
+
+/** Every tile type of the game being played (the active deck's, or the built-in 30). */
+export function allMauveTileTypes(): TileTypeMeta[] {
+  return isDeckMode() ? DECK_TYPES.map((m) => deckTileMeta(m.key)!) : ALL_MAUVE_TILE_TYPES;
+}
+
+export const TILE_META_BY_KEY: Record<TileTypeKey, TileTypeMeta> = new Proxy(BUILTIN_TILE_META, {
+  get: (t, k) => (isDeckMode() && typeof k === 'string' ? deckTileMeta(k) ?? (t as Record<string | symbol, unknown>)[k as string] : (t as Record<string | symbol, unknown>)[k as string]),
+  has: (t, k) => (isDeckMode() && typeof k === 'string' ? DECK_INDEX[k] !== undefined : k in t),
+  ownKeys: (t) => (isDeckMode() ? DECK_TYPES.map((m) => m.key) : Reflect.ownKeys(t)),
+  getOwnPropertyDescriptor: (t, k) =>
+    isDeckMode() && typeof k === 'string'
+      ? DECK_INDEX[k] !== undefined ? { enumerable: true, configurable: true, value: deckTileMeta(k) } : undefined
+      : Object.getOwnPropertyDescriptor(t, k),
+});
 
 export interface SetRuleInfo {
   kind: MauveSetKind;
@@ -467,9 +492,10 @@ export function getMauveRuleConfig(
     typeof customMinWinPoints === 'number' && Number.isFinite(customMinWinPoints)
       ? Math.max(0, Math.min(36, Math.round(customMinWinPoints)))
       : MAUVE_SCORING.minWinPointsDefault;
+  const dg = activeDeckGame();
   return {
     presetId: presetId === 'quick_9' ? 'quick_9' : 'standard_12',
-    targetTiles: presetId === 'quick_9' ? 9 : 12,
+    targetTiles: dg ? dg.dealSize : presetId === 'quick_9' ? 9 : 12,
     minWinPoints: clampedMin,
     maxPoints:
       typeof maxPoints === 'number' && Number.isFinite(maxPoints) ? Math.max(1, Math.min(200, Math.round(maxPoints))) : MAUVE_SCORING.maxPointsDefault,
@@ -495,6 +521,8 @@ function thirdAttr<T extends string | number>(a: T, b: T, values: readonly T[]):
  * Special tiles (Clover, Moon, Sun) only pair with identical copies to form a Pure Triple.
  */
 export function getThirdSetKey(a: TileAttrTuple, b: TileAttrTuple): TileTypeKey | null {
+  // Deck mode: a pair can have several thirds, so the callers that need them use the deck functions instead.
+  if (isDeckMode()) return null;
   if (a.special || b.special) {
     return a.key === b.key ? a.key : null;
   }
@@ -511,6 +539,11 @@ export function classifyThreeTiles(
   c: TileAttrTuple,
   ruleConfig?: Partial<MauveRuleConfig>
 ): SetRuleInfo | null {
+  if (isDeckMode()) {
+    const r = deckClassify([a.key, b.key, c.key]);
+    if (!r) return null;
+    return { kind: r.kind, label: r.label, points: deckScoreGroups([[a.key, b.key, c.key]], !!activeDeckGame()?.allDiff).total, claimScope: r.kind === 'pure_triple' ? 'any_pong' : 'next_only', description: r.label };
+  }
   if (a.special || b.special || c.special) {
     if (a.key === b.key && b.key === c.key) {
       return { ...SET_RULES.pure_triple, points: getSetBasePoints('pure_triple', [a, b, c]) };
@@ -606,6 +639,7 @@ export function createMauveDeck(
     false,
     specialCopiesPerTile
   );
+  if (isDeckMode()) return createDeckWall();
   const deck: MauveTile[] = [];
   const initialCounts = {} as Record<TileTypeKey, number>;
 
@@ -693,6 +727,7 @@ function findWinningMauvePartitionRaw(
   }
   const concealedHand = exposedMelds.every((m) => m.concealedKong);
   const selfDraw = ctx.selfDraw === true;
+  if (isDeckMode()) return findDeckWinningPartition(concealedTiles, exposedMelds, ruleConfig, ctx, concealedHand);
   const exposedSetPoints = exposedMelds.reduce((s, m) => s + m.points, 0);
   const exposedSets = exposedMelds.map((m) => ({
     setKind: m.setKind,
@@ -823,6 +858,54 @@ function findWinningMauvePartitionRaw(
   };
 }
 
+/** Deck mode: win search through the deck's own set and hand rules (triples, fours and a final pair). */
+function findDeckWinningPartition(
+  concealedTiles: MauveTile[],
+  exposedMelds: MauveExposedMeld[],
+  ruleConfig: MauveRuleConfig,
+  ctx: MauveWinContext,
+  concealedHand: boolean
+): MauvePartitionResult | null {
+  const exposedGroups = exposedMelds.map((m) => m.tiles.map((t) => t.key));
+  const win = deckEvaluate(concealedTiles.map((t) => t.key), {
+    selfDraw: ctx.selfDraw === true,
+    locked: ctx.locked,
+    concealed: concealedHand,
+    exposed: exposedGroups,
+    ignoreMin: true,
+  });
+  if (!win) return null;
+  const pool = new Map<string, MauveTile[]>();
+  for (const t of concealedTiles) pool.set(t.key, [...(pool.get(t.key) ?? []), t]);
+  const exposedCount = exposedMelds.length;
+  const sets: MauvePartitionResult['sets'] = win.groups.map((g, i) => {
+    const isExposed = i < exposedCount;
+    const tiles = isExposed ? exposedMelds[i].tiles : g.map((k) => pool.get(k)!.shift() as MauveTile);
+    const c = g.length === 3 ? deckClassify(g) : null;
+    const gp = deckScoreGroups([g], !!activeDeckGame()?.allDiff).total;
+    return { setKind: (c?.kind ?? (g.length === 2 ? 'pure_triple' : g.length === 4 ? 'pure_triple' : 'set_0same')) as MauveSetKind, label: g.length === 2 ? 'Pair' : c?.label ?? (g.length === 4 ? '4-tile set' : 'Set'), points: gp, tiles, isExposed };
+  });
+  const extraLines = win.lines.filter((l) => !['Sets'].includes(l.label));
+  const score: MauveHandScore = {
+    setPoints: win.lines.find((l) => l.label === 'Sets')?.points ?? 0,
+    concealedBonus: win.lines.find((l) => l.label === 'Concealed')?.points ?? 0,
+    selfDrawBonus: win.lines.find((l) => l.label === 'Self-draw')?.points ?? 0,
+    lockedBonus: win.lines.find((l) => l.label === 'Locked in')?.points ?? 0,
+    handBonuses: extraLines.filter((l) => !['Concealed', 'Self-draw', 'Locked in'].includes(l.label)),
+    total: win.total,
+  };
+  return {
+    sets,
+    tilesBySet: sets.map((x) => x.tiles),
+    concealedSetPoints: sets.filter((x) => !x.isExposed).reduce((a, x) => a + x.points, 0),
+    exposedSetPoints: sets.filter((x) => x.isExposed).reduce((a, x) => a + x.points, 0),
+    totalSetPoints: win.total,
+    score,
+    meetsThreshold: win.total >= ruleConfig.minWinPoints,
+    isJackpotWin: false,
+  };
+}
+
 export function findValidMauveMeldsForDiscard(
   concealedTiles: MauveTile[],
   discardTile: MauveTile,
@@ -830,6 +913,16 @@ export function findValidMauveMeldsForDiscard(
   ruleConfig?: Partial<MauveRuleConfig>
 ): MauveMeldOption[] {
   if (concealedTiles.length < 3) return [];
+  if (isDeckMode()) {
+    return deckMeldOptions(concealedTiles, discardTile, isNextClockwise).map((o) => ({
+      setKind: o.kind,
+      label: o.label,
+      points: o.points,
+      claimScope: o.scope === 'any' ? ('any_pong' as const) : ('next_only' as const),
+      usedConcealedIds: [o.hand[0].id, o.hand[1].id],
+      tiles: [o.hand[0], o.hand[1], discardTile],
+    }));
+  }
 
   const options: MauveMeldOption[] = [];
   const seenSignatures = new Set<string>();
@@ -915,7 +1008,7 @@ export function findMauveLockDiscardIds(
 ): string[] {
   const L = MAUVE_SCORING.lock;
   if (!L.enabled || (L.requiresConcealed && exposedMelds.some((m) => !m.concealedKong))) return [];
-  const plenty = Object.fromEntries(ALL_MAUVE_TILE_TYPES.map((t) => [t.key, 99])) as Record<TileTypeKey, number>;
+  const plenty = Object.fromEntries(allMauveTileTypes().map((t) => [t.key, 99])) as Record<TileTypeKey, number>;
   const byKey = new Map<string, boolean>();
   const ids: string[] = [];
   concealedTiles.forEach((t, i) => {
@@ -1042,7 +1135,10 @@ export function findMauveWaitsForHand(
 
   // Only candidate keys that complete at least one pair inside concealedTiles can possibly win
   const candidateKeys = new Set<TileTypeKey>();
-  for (let i = 0; i < concealedTiles.length; i++) {
+  if (isDeckMode()) {
+    for (const m of DECK_TYPES) candidateKeys.add(m.key);
+  }
+  for (let i = 0; i < concealedTiles.length && !isDeckMode(); i++) {
     for (let j = i + 1; j < concealedTiles.length; j++) {
       const k = getThirdSetKey(concealedTiles[i], concealedTiles[j]);
       if (k) candidateKeys.add(k);
@@ -1406,6 +1502,7 @@ function evaluateMauveHandPotential(
   unseenCounts: Record<TileTypeKey, number>
 ): number {
   const waits = findMauveWaitsForHand(concealedTiles, exposedMelds, ruleConfig, unseenCounts);
+  if (isDeckMode() && waits.length === 0) return deckHandPotential(concealedTiles.map((t) => t.key));
   if (waits.length > 0) {
     const winWaits = waits.filter((w) => w.meetsThreshold);
     if (winWaits.length > 0) {

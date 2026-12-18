@@ -1,0 +1,246 @@
+/**
+ * Deck mode: lets the live game (mauveEngine, bots, table) run any deck and ruleset made in the Set Sketcher.
+ *
+ * While a deck is active, tiles are the deck's own tile types (key = sketcher type key). The game's set checks,
+ * win search, claims and scoring go through the sketcher's rules (scoreTileGroups etc.) instead of the built-in
+ * 3x3x3 ones. Rules the sketcher cannot build (who may claim a win, locking, kong bonus...) stay the game's defaults.
+ */
+import { TYPES, TYPE_INDEX, activateDeck, activeScoring, claimScopeFor, classifyTriple, copiesOf, groupMatchesSlot, makeGroup, scoreTileGroups, slotSize, type DeckSpec } from './mauveProbability.ts';
+import type { DeckConfig } from './deckConfig.ts';
+import type { DeckScoring } from './deckScoring.ts';
+import type { MauveSetKind, MauveTile, TileTypeKey } from './mauveTypes.ts';
+
+export interface DeckGameDef {
+  id: string;
+  name: string;
+  cfg: DeckConfig;
+  scoring: DeckScoring;
+  deck: DeckSpec;
+  /** Tiles dealt to a player (the winning hand has this many tiles, 14 = four sets and a pair). */
+  dealSize: number;
+  allDiff: boolean;
+}
+
+let ACTIVE: DeckGameDef | null = null;
+
+/** Switch the engine to a deck (or back to the built-in one with null). */
+export function setDeckGame(def: DeckGameDef | null): void {
+  ACTIVE = def;
+  if (def) activateDeck(def.cfg, def.scoring);
+}
+export function activeDeckGame(): DeckGameDef | null {
+  return ACTIVE;
+}
+export const isDeckMode = (): boolean => ACTIVE !== null;
+
+/** Tile as the game draws it: color / count / shape are only labels for sorting and old UI; the key is what matters. */
+export function deckTileFields(key: TileTypeKey): Pick<MauveTile, 'color' | 'count' | 'shape' | 'special' | 'key'> {
+  const m = TYPES[TYPE_INDEX[key]];
+  return {
+    key,
+    color: (m?.props.color ?? 'x') as MauveTile['color'],
+    count: (Number(m?.props.count) || 1) as MauveTile['count'],
+    shape: (m?.special ?? m?.props.shape ?? 'x') as MauveTile['shape'],
+    special: m?.special ? (m.special as MauveTile['special']) : undefined,
+  };
+}
+
+/** The shuffled wall of the active deck. */
+export function createDeckWall(): { deck: MauveTile[]; initialCounts: Record<TileTypeKey, number> } {
+  const def = ACTIVE!;
+  const deck: MauveTile[] = [];
+  const initialCounts: Record<TileTypeKey, number> = {};
+  let seq = 1;
+  TYPES.forEach((m, i) => {
+    const copies = copiesOf(i, def.deck);
+    initialCounts[m.key] = copies;
+    for (let c = 0; c < copies; c++) deck.push({ id: `mt_${seq++}`, ...deckTileFields(m.key) });
+  });
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  return { deck, initialCounts };
+}
+
+const tripleCache = new Map<string, { kind: MauveSetKind; label: string } | null>();
+/** Is this a valid set of 3 in the active deck, and which kind. */
+export function deckClassify(keys: TileTypeKey[]): { kind: MauveSetKind; label: string } | null {
+  const id = [...keys].sort().join('+') + (ACTIVE?.allDiff ? '!' : '');
+  const hit = tripleCache.get(id);
+  if (hit !== undefined) return hit;
+  const r = classifyTriple(keys, !!ACTIVE?.allDiff) as { kind: MauveSetKind; label: string } | null;
+  if (tripleCache.size > 100000) tripleCache.clear();
+  tripleCache.set(id, r);
+  return r;
+}
+export function clearDeckCaches(): void {
+  tripleCache.clear();
+}
+
+/** Who may claim a discard that completes this set: the set rows' scope, else the default (pure triple: anyone, others: next player). */
+export function deckClaimScope(keys: TileTypeKey[], kind: MauveSetKind): 'any' | 'next' | 'none' {
+  const ov = claimScopeFor(keys);
+  if (ov) return ov;
+  return kind === 'pure_triple' ? 'any' : 'next';
+}
+
+export interface DeckWin {
+  /** Final groups (triples, fours, one pair), as tile keys. */
+  groups: TileTypeKey[][];
+  lines: Array<{ label: string; points: number }>;
+  total: number;
+}
+
+export interface DeckWinOpts {
+  selfDraw: boolean;
+  locked?: boolean;
+  /** Every exposed set was concealed (or nothing exposed). */
+  concealed: boolean;
+  /** Groups already exposed on the table (3 or 4 tiles each). */
+  exposed?: TileTypeKey[][];
+  /** Skip the minimum-points test (hints). */
+  ignoreMin?: boolean;
+}
+
+const MAX_ARR = 200;
+const MAX_NODES = 150_000;
+
+/** Every way to split `keys` into valid triples (up to a cap). */
+function splitTriples(keys: TileTypeKey[]): TileTypeKey[][][] {
+  const sorted = [...keys].sort();
+  const n = sorted.length;
+  const out: TileTypeKey[][][] = [];
+  const seen = new Set<string>();
+  const used = new Array(n).fill(false);
+  const chosen: TileTypeKey[][] = [];
+  let nodes = 0;
+  let capped = false;
+  const rec = () => {
+    if (capped) return;
+    const first = used.indexOf(false);
+    if (first === -1) {
+      const id = chosen.map((g) => [...g].sort().join('+')).sort().join('|');
+      if (!seen.has(id)) {
+        seen.add(id);
+        out.push(chosen.map((g) => [...g]));
+        if (out.length >= MAX_ARR) capped = true;
+      }
+      return;
+    }
+    used[first] = true;
+    const tried = new Set<string>();
+    for (let j = first + 1; j < n && !capped; j++) {
+      if (used[j]) continue;
+      for (let k = j + 1; k < n; k++) {
+        if (used[k]) continue;
+        const pid = sorted[j] + '+' + sorted[k];
+        if (tried.has(pid)) continue;
+        if (++nodes > MAX_NODES) { capped = true; break; }
+        if (!deckClassify([sorted[first], sorted[j], sorted[k]])) continue;
+        tried.add(pid);
+        used[j] = used[k] = true;
+        chosen.push([sorted[first], sorted[j], sorted[k]]);
+        rec();
+        chosen.pop();
+        used[j] = used[k] = false;
+      }
+    }
+    used[first] = false;
+  };
+  rec();
+  return out;
+}
+
+/** Best winning reading of a hand: triples, plus one identical pair when the tile count needs one. */
+export function deckEvaluate(concealed: TileTypeKey[], opts: DeckWinOpts): DeckWin | null {
+  const def = ACTIVE;
+  if (!def) return null;
+  const S = activeScoring();
+  const exposed = opts.exposed ?? [];
+  const n = concealed.length;
+  if (n === 0) return null;
+  const r = n % 3;
+  if (r === 1) return null;
+  const extras: Array<{ label: string; points: number }> = [];
+  if (S.baseWinPoints) extras.push({ label: 'Win', points: S.baseWinPoints });
+  if (S.concealed && opts.concealed) extras.push({ label: 'Concealed', points: S.concealed });
+  if (opts.selfDraw && S.selfDraw) extras.push({ label: 'Self-draw', points: S.selfDraw });
+  if (opts.locked && S.lockedWin) extras.push({ label: 'Locked in', points: S.lockedWin });
+  const extraTotal = extras.reduce((s, e) => s + e.points, 0);
+
+  // Pair choices: none (n % 3 == 0) or each identical pair that is in the hand.
+  const pairs: Array<TileTypeKey | null> = [];
+  if (r === 0) pairs.push(null);
+  else {
+    const cnt = new Map<TileTypeKey, number>();
+    for (const k of concealed) cnt.set(k, (cnt.get(k) ?? 0) + 1);
+    for (const [k, c] of cnt) if (c >= 2) pairs.push(k);
+  }
+  let best: DeckWin | null = null;
+  for (const pk of pairs) {
+    const rest = [...concealed];
+    if (pk !== null) {
+      rest.splice(rest.indexOf(pk), 1);
+      rest.splice(rest.indexOf(pk), 1);
+    }
+    const splits = rest.length === 0 ? [[]] : splitTriples(rest);
+    for (const sp of splits) {
+      const groups = [...exposed, ...sp, ...(pk !== null ? [[pk, pk]] : [])];
+      const hp = scoreTileGroups(groups, def.allDiff);
+      const total = Math.max(0, hp.total + extraTotal);
+      if (!best || total > best.total) {
+        best = { groups, lines: [...(hp.setPoints ? [{ label: 'Sets', points: hp.setPoints }] : []), ...hp.bonuses, ...extras], total };
+      }
+    }
+  }
+  if (!best) return null;
+  const max = S.maxPoints ?? 0;
+  if (max > 0 && best.total > max) {
+    best.lines.push({ label: `Capped at ${max}`, points: max - best.total });
+    best.total = max;
+  }
+  if (!opts.ignoreMin && best.total < S.minWinPoints) return null;
+  return best;
+}
+
+/** Sets of 3 the player could claim from a discard with the tiles in hand (each option: the two hand tiles). */
+export function deckMeldOptions(
+  hand: MauveTile[],
+  discard: MauveTile,
+  isNextClockwise: boolean
+): Array<{ kind: MauveSetKind; label: string; points: number; scope: 'any' | 'next'; hand: [MauveTile, MauveTile] }> {
+  const out: Array<{ kind: MauveSetKind; label: string; points: number; scope: 'any' | 'next'; hand: [MauveTile, MauveTile] }> = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < hand.length; i++)
+    for (let j = i + 1; j < hand.length; j++) {
+      const trip = [hand[i].key, hand[j].key, discard.key];
+      const sig = [hand[i].key, hand[j].key].sort().join('+');
+      if (seen.has(sig)) continue;
+      const c = deckClassify(trip);
+      if (!c) continue;
+      const scope = deckClaimScope(trip, c.kind);
+      if (scope === 'none') continue;
+      if (scope === 'next' && !isNextClockwise) continue;
+      seen.add(sig);
+      out.push({ kind: c.kind, label: c.label, points: scoreTileGroups([trip], !!ACTIVE?.allDiff).total, scope, hand: [hand[i], hand[j]] });
+    }
+  return out.sort((a, b) => b.points - a.points);
+}
+
+/** Rough usefulness of a hand for bots: the number of tiles that sit in or next to a set. */
+export function deckHandPotential(keys: TileTypeKey[]): number {
+  let score = 0;
+  const cnt = new Map<TileTypeKey, number>();
+  for (const k of keys) cnt.set(k, (cnt.get(k) ?? 0) + 1);
+  for (const c of cnt.values()) if (c >= 2) score += c === 2 ? 1.2 : 3;
+  const n = keys.length;
+  for (let i = 0; i < n; i++)
+    for (let j = i + 1; j < n; j++) {
+      let found = false;
+      for (let k = j + 1; k < n && !found; k++) if (deckClassify([keys[i], keys[j], keys[k]])) { score += 2.5; found = true; }
+    }
+  return score;
+}
+
+export { groupMatchesSlot, makeGroup, slotSize };

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import {
-  ALL_MAUVE_TILE_TYPES,
+  allMauveTileTypes,
   COLOR_LABEL,
   MAUVE_HAND_BONUS_RULES,
   MAUVE_SCORING,
@@ -24,6 +24,8 @@ import type {
   TileColor,
   TileTypeKey,
 } from '../../shared/mauveTypes.ts';
+import { handSetsLabel } from '../../shared/mauveTypes.ts';
+import { activeScoring } from '../../shared/mauveProbability.ts';
 import { MauveTileView } from './MauveTileView.tsx';
 
 interface MauveTileBagModalProps {
@@ -57,7 +59,7 @@ export function MauveTileBagModal({
               Tile Pool
             </h2>
             <p className="text-xs text-[#BCD6C6] mt-0.5 tabular-nums">
-              {wallCount} in wall · {totalUnseen} unseen · {ALL_MAUVE_TILE_TYPES.length} tile types ({totalInitial} total tiles)
+              {wallCount} in wall · {totalUnseen} unseen · {allMauveTileTypes().length} tile types ({totalInitial} total tiles)
             </p>
           </div>
           <button
@@ -89,7 +91,7 @@ export function MauveTileBagModal({
 
         <div className="p-5 max-h-[70vh] overflow-y-auto space-y-5">
           {activeColors.map((col) => {
-            const specialTiles = ALL_MAUVE_TILE_TYPES.filter(
+            const specialTiles = allMauveTileTypes().filter(
               (m) => m.color === col && Boolean(m.special)
             );
             return (
@@ -100,7 +102,7 @@ export function MauveTileBagModal({
                   </h3>
                 )}
                 {STANDARD_TILE_SHAPES.map((shape) => {
-                  const groupTiles = ALL_MAUVE_TILE_TYPES.filter(
+                  const groupTiles = allMauveTileTypes().filter(
                     (m) => m.color === col && m.shape === shape && !m.special
                   );
                   return (
@@ -344,7 +346,7 @@ export function MauveRulesModal({
               </li>
               <li>
                 <strong className="text-[#F5F0E1]">Claim to Win:</strong> Any player completing{' '}
-                {targetTiles / 3} sets worth <strong className="text-[#C48A3F]">{minPts}+ pts</strong>.
+                {handSetsLabel(targetTiles)} worth <strong className="text-[#C48A3F]">{minPts}+ pts</strong>.
               </li>
               <li>
                 <strong className="text-[#F5F0E1]">Pure Triple (Pong):</strong> Any player
@@ -447,6 +449,36 @@ export function MauveRulesModal({
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Deck mode: the deck's own set rules and hand types with their points (read from the active scoring). */
+export function DeckGuide({ minPts }: { minPts: number }) {
+  const S = activeScoring();
+  const sets = S.customSetRules.filter((r) => r.points);
+  const hands = (S.customHandRules ?? []).filter((r) => r.points);
+  return (
+    <div className="rounded-xl bg-[#12392A]/85 border border-white/10 p-2.5 space-y-2">
+      <div className="text-xs font-semibold text-[#C48A3F]">This deck&apos;s scoring (need {minPts}+ pts)</div>
+      {sets.length > 0 && (
+        <div className="space-y-0.5">
+          <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Sets</div>
+          {sets.map((r) => (
+            <div key={r.id} className="flex justify-between text-[11px] text-[#D0E4D8]"><span>{r.name || 'Set'}</span><span className="text-[#C48A3F] tabular-nums">+{r.points}</span></div>
+          ))}
+        </div>
+      )}
+      {hands.length > 0 && (
+        <div className="space-y-0.5">
+          <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Hands</div>
+          {hands.map((r) => (
+            <div key={r.id} className="flex justify-between text-[11px] text-[#D0E4D8]"><span>{r.name || 'Hand'}</span><span className="text-[#C48A3F] tabular-nums">+{r.points}</span></div>
+          ))}
+        </div>
+      )}
+      <div className="text-[10px] text-[#8DB8A2]">Win {S.baseWinPoints >= 0 ? '+' : ''}{S.baseWinPoints} · concealed +{S.concealed} · self-draw +{S.selfDraw} · locked +{S.lockedWin}{(S.maxPoints ?? 0) > 0 ? ` · max ${S.maxPoints}` : ''}</div>
+      {sets.length === 0 && hands.length === 0 && <div className="text-[11px] text-[#8DB8A2]">No point rules yet: sets and hands score from the bonuses only.</div>}
     </div>
   );
 }

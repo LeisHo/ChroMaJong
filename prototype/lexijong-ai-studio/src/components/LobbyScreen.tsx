@@ -2,6 +2,8 @@ import { DEFAULT_MAUVE_CLOCK } from '../../shared/mauveClock.ts';
 import { devGame, useDevValues } from '../devpanel/devSettings.ts';
 import { HELPER_KEYS, setHelperFlag, useHelperFlags } from '../devpanel/helperSettings.ts';
 import type { MauveClockConfig } from '../../shared/mauveClock.ts';
+import { loadPlayableDecks, MAIN_DECK_KEY } from '../deckPlay.ts';
+import type { DeckGameDef } from '../../shared/deckGame.ts';
 import { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Copy, Check, Plus, Trash2, Users, Bot, Play } from 'lucide-react';
 import { LEXICON_ORDER, LEXICON_THEMES } from '../../shared/lexicons.ts';
@@ -43,6 +45,8 @@ export interface MauveSetupRuleFlags {
   centerDiscardSorted: boolean;
   colorCodeDiscardsByPlayer: boolean;
   clock: MauveClockConfig;
+  /** A deck made in the Set Sketcher (its tiles and rules replace the built-in ones), or null. */
+  deck?: DeckGameDef | null;
 }
 
 interface LobbyScreenProps {
@@ -304,6 +308,8 @@ export function LobbyScreen({
   const [mauvePreset, setMauvePreset] = useState<MauvePresetId>('standard_12');
   const [minWinPoints, setMinWinPoints] = useState<number>(MAUVE_SCORING.minWinPointsDefault);
   const [maxPoints, setMaxPoints] = useState<number>(MAUVE_SCORING.maxPointsDefault);
+  const [playableDecks] = useState<DeckGameDef[]>(() => loadPlayableDecks());
+  const [mainDeckId, setMainDeckId] = useState<string>(() => { try { return localStorage.getItem(MAIN_DECK_KEY) ?? ''; } catch { return ''; } });
   const [specialCopies, setSpecialCopies] = useState<number>(MAUVE_SCORING.specialCopiesDefault);
   const [allDifferentNextPlayerOnly, setAllDifferentNextPlayerOnly] = useState<boolean>(true);
   const [allDifferentCountsPoints, setAllDifferentCountsPoints] = useState<boolean>(false);
@@ -419,6 +425,7 @@ export function LobbyScreen({
     centerDiscardSorted: mauveCenterSorted,
     colorCodeDiscardsByPlayer,
     clock: mauveClock,
+    deck: playableDecks.find((d) => d.id === mainDeckId) ?? null,
   };
 
   const toggleSeatHelper = (idx: number) => {
@@ -1544,6 +1551,25 @@ export function LobbyScreen({
                           Any win is capped here. A hand dealt complete wins at once for exactly this (default {MAUVE_SCORING.maxPointsDefault})
                         </span>
                       </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between text-xs text-[#BCD6C6] mb-1.5">
+                        <label htmlFor="setup-deck">Deck</label>
+                        <span className="font-mono text-[#C48A3F] font-semibold">{playableDecks.find((d) => d.id === mainDeckId)?.name ?? 'Built-in'}</span>
+                      </div>
+                      <select
+                        id="setup-deck"
+                        value={playableDecks.some((d) => d.id === mainDeckId) ? mainDeckId : ''}
+                        onChange={(e) => { setMainDeckId(e.target.value); try { localStorage.setItem(MAIN_DECK_KEY, e.target.value); } catch { /* ignore */ } }}
+                        className="w-full rounded-xl bg-[#0C2A1D] border border-white/15 px-3 py-2 text-sm text-[#F5F0E1] focus:outline-none focus:border-[#C48A3F]"
+                      >
+                        <option value="">Built-in deck</option>
+                        {playableDecks.map((d) => <option key={d.id} value={d.id}>{d.name} ({d.dealSize}-tile hands)</option>)}
+                      </select>
+                      <span className="text-xs text-[#8DB8A2]">
+                        A deck from the Set Sketcher: its tiles, set rules, hand types and scoring replace the built-in ones (solo and pass-and-play). Claim rules the sketcher can't build stay the game's.
+                      </span>
                     </div>
 
                     <div>

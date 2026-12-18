@@ -2,7 +2,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { analyzeMarkedGroups, getMarkOptions } from '../../shared/mauveMarks.ts';
 import type { MarkedPair } from '../../shared/mauveMarks.ts';
-import type { TileTypeKey } from '../../shared/mauveTypes.ts';
+import { handSetsLabel, type TileTypeKey } from '../../shared/mauveTypes.ts';
+import { DeckGuide } from './MauveModals.tsx';
+import { isDeckMode } from '../../shared/deckGame.ts';
 import { MAUVE_SCORING } from '../../shared/mauveScoring.ts';
 import { HandCheckStrip, describeResult, HelperToggles, OpponentWaitLine, useHandAnalysis } from './HandHelperPanel.tsx';
 import { analyzeHand, analyzeWithSet, explainLock, unwinnableText } from '../../shared/handHelper.ts';
@@ -28,7 +30,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import {
-  ALL_MAUVE_TILE_TYPES,
+  allMauveTileTypes,
   COLOR_LABEL,
   MAUVE_HAND_BONUS_RULES,
   SET_EXAMPLE_COMBOS,
@@ -1340,7 +1342,7 @@ export function MauveTableArena({
             ChroMaJong
           </span>
           <span className="hidden md:inline text-xs text-[#BCD6C6] whitespace-nowrap truncate tabular-nums">
-            Round {state.roundNumber} · {state.ruleConfig.targetTiles / 3} sets · Need{' '}
+            Round {state.roundNumber} · {handSetsLabel(state.ruleConfig.targetTiles)} · Need{' '}
             {state.ruleConfig.minWinPoints}+ pts · {state.wallCount} in wall
             {state.playMode === 'online' ? ` · Room ${state.roomId}` : ''}
           </span>
@@ -1547,14 +1549,14 @@ export function MauveTableArena({
                         poolPanelOpen ? 'rotate-180 text-[#C48A3F]' : ''
                       }`}
                     />
-                    <span>Pool Counts ({ALL_MAUVE_TILE_TYPES.length})</span>
+                    <span>Pool Counts ({allMauveTileTypes().length})</span>
                   </button>
                   <button
                     type="button"
                     onClick={onOpenTiles}
                     className="text-xs text-[#C48A3F] hover:underline"
                   >
-                    Open All {ALL_MAUVE_TILE_TYPES.length}
+                    Open All {allMauveTileTypes().length}
                   </button>
                 </div>
 
@@ -1578,7 +1580,7 @@ export function MauveTableArena({
                     </div>
 
                     <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-                      {ALL_MAUVE_TILE_TYPES.filter((m) => m.color === poolColorTab).map((meta) => {
+                      {allMauveTileTypes().filter((m) => m.color === poolColorTab).map((meta) => {
                         const start = state.initialTileCounts[meta.key] ?? 0;
                         const left = unseenCounts[meta.key] ?? 0;
                         const depleted = left === 0;
@@ -2477,11 +2479,13 @@ export function MauveTableArena({
             <div className="border-b border-white/10 pb-2">
               <div className="text-base font-semibold text-[#F5F0E1]">Set scoring guide</div>
               <div className="text-xs text-[#BCD6C6] mt-0.5 tabular-nums">
-                {state.ruleConfig.targetTiles / 3} sets · {state.ruleConfig.minWinPoints}+ pts
+                {handSetsLabel(state.ruleConfig.targetTiles)} · {state.ruleConfig.minWinPoints}+ pts
                 to win
               </div>
             </div>
 
+            {isDeckMode() && <DeckGuide minPts={state.ruleConfig.minWinPoints} />}
+            <div className={isDeckMode() ? 'hidden' : 'contents'}>
             <div className="space-y-2">
               {SET_RULE_ORDER.map((kind) => {
                 const rule = SET_RULES[kind];
@@ -2661,6 +2665,7 @@ export function MauveTableArena({
                 })}
               </ul>
             </div>
+            </div>
 
             {/* Collapsible Pool Counts for 84 Tile Combinations (collapsed by default) */}
             <div className="pt-3 border-t border-white/10 space-y-2">
@@ -2676,7 +2681,7 @@ export function MauveTableArena({
                       poolPanelOpen ? 'rotate-180 text-[#C48A3F]' : ''
                     }`}
                   />
-                  <span>Pool Counts ({ALL_MAUVE_TILE_TYPES.length})</span>
+                  <span>Pool Counts ({allMauveTileTypes().length})</span>
                 </button>
                 <button
                   type="button"
@@ -2707,7 +2712,7 @@ export function MauveTableArena({
                   </div>
 
                   <div className="grid grid-cols-3 gap-1.5">
-                    {ALL_MAUVE_TILE_TYPES.filter((m) => m.color === poolColorTab).map((meta) => {
+                    {allMauveTileTypes().filter((m) => m.color === poolColorTab).map((meta) => {
                       const start = state.initialTileCounts[meta.key] ?? 0;
                       const left = unseenCounts[meta.key] ?? 0;
                       const depleted = left === 0;
