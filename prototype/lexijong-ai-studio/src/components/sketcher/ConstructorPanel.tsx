@@ -1057,9 +1057,9 @@ function StudyCard({
                   <input type="checkbox" checked={Boolean(spec.hand.specialsFree)} onChange={(e) => setSpec({ hand: { ...spec.hand, specialsFree: e.target.checked } })} />
                   Specials don't count
                 </label>
-                <label className="flex items-center gap-1.5 text-[11px] text-[#DCEBE2]" title="A quad (4 identical tiles) counts as a triple, so a hand of quads and triples still counts as all triples">
+                <label className="flex items-center gap-1.5 text-[11px] text-[#DCEBE2]" title="Scoring always counts a quad (4 identical tiles) as a triple. This box makes the odds count hands that hold quads too (slower to calculate)">
                   <input type="checkbox" checked={Boolean(spec.hand.quadsAsTriples)} onChange={(e) => setSpec({ hand: { ...spec.hand, quadsAsTriples: e.target.checked || undefined } })} />
-                  Quads count as Triples
+                  Count quads in the odds
                 </label>
                 <label className="flex items-center gap-1.5 text-[11px] text-[#DCEBE2]" title="The hand holds every special tile (Clover, Moon, Sun...) in a group of any size: pair, triple or quad. Optionally never as the pair.">
                   Specials in the hand

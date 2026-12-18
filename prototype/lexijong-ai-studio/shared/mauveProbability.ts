@@ -800,7 +800,7 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
     const gts = groups.map((g) => g.map((k) => TYPE_INDEX[k])).filter((ix) => ix.length > 0 && ix.every((i) => i !== undefined)).map((ix) => kindedGroup(ix));
     const used = new Set<number>();
     // With "Quads count as Triples", a quad of identical tiles fills a 3-tile slot as the triple of that tile.
-    const qt = !!hr.hand?.quadsAsTriples;
+    const qt = true; // a quad is a better triple: it always fills a triple slot
     const fitsSlot = (g: GroupType, sl: SlotRule): boolean =>
       (g.size === slotSize(sl) && groupMatchesSlot(g, sl)) ||
       (qt && g.size === 4 && slotSize(sl) === 3 && g.tiles.every((t) => t === g.tiles[0]) && groupMatchesSlot(makeGroup([g.tiles[0], g.tiles[0], g.tiles[0]]), sl));
@@ -1018,7 +1018,7 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolea
   for (let i = 0; i < hi.slots.length; i++) {
     let c = slotCompare(hi.slots[i], lo.slots[i]);
     // A quad slot against a triple slot of a type that lets quads stand in for triples: every quad it takes is a triple the other takes.
-    if (!c.sub && lo.hand.quadsAsTriples && slotSize(hi.slots[i]) === 4 && slotSize(lo.slots[i]) === 3) {
+    if (!c.sub && slotSize(hi.slots[i]) === 4 && slotSize(lo.slots[i]) === 3) {
       let any = false, all = true;
       for (let t = 0; t < TYPES.length; t++) {
         if (!groupMatchesSlot(makeGroup([t, t, t, t]), hi.slots[i])) continue;
@@ -1292,7 +1292,7 @@ function handOk(vIn: number[], groups: GroupType[], spec: ConstructorSpec): bool
   let pure = 0;
   const specialKinds = new Set<number>();
   for (const g of groups) {
-    const quadTriple = h.quadsAsTriples && g.size === 4 && g.tiles.every((t) => t === g.tiles[0]);
+    const quadTriple = g.size === 4 && g.tiles.every((t) => t === g.tiles[0]);
     if (g.kind === 'pure_triple' || quadTriple) {
       if (TYPES[g.tiles[0]].special && (g.anySpecial || quadTriple)) specialKinds.add(g.tiles[0]);
       else pure++;
@@ -2005,7 +2005,7 @@ export function explainHandMismatch(spec: ConstructorSpec, groupsIn: string[][],
   const m = spec.uniform ? spec.numSets : Math.min(spec.numSets, spec.slots.length);
   const slots = spec.uniform ? Array.from({ length: m }, () => spec.slots[0]) : spec.slots.slice(0, m);
   const sizes = slots.map((s) => slotSize(s));
-  const qt = !!spec.hand.quadsAsTriples;
+  const qt = true;
   if (gts.length !== m) return `This type needs ${m} groups (${sizes.join(' + ')} tiles); the example has ${gts.length} (${gts.map((g) => g.size).join(' + ')}).`;
   const fits = (g: GroupType, sl: SlotRule) =>
     (g.size === slotSize(sl) && groupMatchesSlot(g, sl)) ||
