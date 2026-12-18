@@ -1080,7 +1080,7 @@ function StudyCard({
                       onChange={(e) => setSpec({ hand: { ...spec.hand, specialTriplesMin: Number(e.target.value) } })}
                       className="bg-[#12392A] border border-white/15 rounded px-1"
                     >
-                      {[0, 1, 2, 3].map((i) => <option key={i} value={i}>{i}</option>)}
+                      {Array.from({ length: Math.max(TYPES.filter((t) => t.special).length, spec.hand.specialTriplesMin) + 1 }, (_x, i) => i).map((i) => <option key={i} value={i}>{i}</option>)}
                     </select>
                   </label>
                   )}
