@@ -50,7 +50,7 @@ function ProjectionLine({
         <div className="text-[11px] text-[#8DB8A2]">
           Projection: the rest of your hand is not complete yet. This counts concealed, self-draw and
           value patterns (single color, two numbers...) over the tiles you hold now. Set-type bonuses
-          (all 1-match, Pure Triples...) are not counted until every set is made.
+          (all 1-match, Triples...) are not counted until every set is made.
         </div>
       )}
     </div>

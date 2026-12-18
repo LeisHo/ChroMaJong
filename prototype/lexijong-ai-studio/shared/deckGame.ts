@@ -80,7 +80,7 @@ export function clearDeckCaches(): void {
   tripleCache.clear();
 }
 
-/** Who may claim a discard that completes this set: the set rows' scope, else the default (pure triple: anyone, others: next player). */
+/** Who may claim a discard that completes this set: the set rows' scope, else the default (triple: anyone, others: next player). */
 export function deckClaimScope(keys: TileTypeKey[], kind: MauveSetKind): 'any' | 'next' | 'none' {
   const ov = claimScopeFor(keys);
   if (ov) return ov;

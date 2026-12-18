@@ -137,7 +137,7 @@ function projectHand(
 
   // The rest of the hand is not complete yet. Project conservatively: count the value patterns
   // (single color, two numbers, ...) over everything you would hold, and leave out the set-type
-  // bonuses (all 1-match, Pure Triple tiers, ...) until the whole hand is made of sets.
+  // bonuses (all 1-match, Triple tiers, ...) until the whole hand is made of sets.
   const exposedTiles = exposed.flatMap((m) => m.tiles);
   const heldTiles = [...fixed, ...rest, ...exposedTiles];
   const valuePatterns = computeMauvePatternBonuses(

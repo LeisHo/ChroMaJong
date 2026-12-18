@@ -48,10 +48,10 @@ export const MAUVE_SCORING = {
     set_1same: 0,
     set_0same: 0,
   } as Record<MauveSetKind, number>,
-  /** Extra base points for a special (Clover/Moon/Sun) Pure Triple, on top of setBasePoints. */
+  /** Extra base points for a special (Clover/Moon/Sun) Triple, on top of setBasePoints. */
   specialTripleBaseExtra: 0,
 
-  /** Self-drawn 4th tile added to a Pure Triple (the player then draws a replacement tile). Per 4-tile set. */
+  /** Self-drawn 4th tile added to a Triple (the player then draws a replacement tile). Per 4-tile set. */
   kongBonus: 1,
   /** Whole hand concealed (no claimed sets), whether won by self-draw or on a claimed discard. No per-set concealed points. */
   concealed: 1,
@@ -66,12 +66,12 @@ export const MAUVE_SCORING = {
   twoValues: 4,
   /** Single value of a property, per property (they stack if a hand is single in two). */
   singleValue: { color: 7, count: 7, shape: 8 },
-  /** Pure Triple tiers: only the highest tier reached is paid. "all" = every set is a Pure Triple. */
+  /** Triple tiers: only the highest tier reached is paid. "all" = every set is a Triple. */
   pureTripleTiers: { threeOrMore: 0, all: 14 },
-  /** Special Pure Triple tiers by how many of Clover/Moon/Sun triples the hand holds (highest only). */
+  /** Triple tiers by how many of Clover/Moon/Sun triples the hand holds (highest only). */
   specialTripleTiers: { 1: 4, 2: 10, 3: 16 } as Record<1 | 2 | 3, number>,
   /**
-   * false: a hand gets only the larger of its Pure Triple tier and its special-triple tier
+   * false: a hand gets only the larger of its Triple tier and its special-triple tier
    * (both measure "lots of identical triples", so stacking would double count).
    */
   pureAndSpecialTiersStack: false,
@@ -143,7 +143,7 @@ export interface PatternSummary {
   allKinds?: string[];
   /** Kind of every scored standard set (special triples are left out: they only count in the special tiers and in color). */
   kinds: MauveSetKind[];
-  /** How many different special (Clover/Moon/Sun) Pure Triples are among the sets (0-3). */
+  /** How many different special (Clover/Moon/Sun) Triples are among the sets (0-3). */
   specialTripleKinds: number;
   /** Distinct values of each property across the tiles of the scored sets. Color includes special tiles; number and shape count standard tiles only. */
   distinct: { color: number; count: number; shape: number };
@@ -171,9 +171,9 @@ export function patternBonusesFromSummary(
   const pureCount = kinds.filter((k) => k === 'pure_triple').length;
   let pureBonus: { label: string; points: number } | null = null;
   if (kinds.length > 0 && pureCount === kinds.length) {
-    pureBonus = { label: 'All Pure Triples', points: S.pureTripleTiers.all };
+    pureBonus = { label: 'All Triples', points: S.pureTripleTiers.all };
   }
-  // Only a hand made entirely of Pure Triples scores a pure bonus (3 of 4 earns nothing).
+  // Only a hand made entirely of Triples scores a pure bonus (3 of 4 earns nothing).
 
   const nSpecial = Math.min(3, sum.specialTripleKinds);
   let specialBonus: { label: string; points: number } | null = null;

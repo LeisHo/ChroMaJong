@@ -183,13 +183,13 @@ export function oddsContainedInDeal(keys: TileTypeKey[], handSize: number, deck:
 
 export type PropName = string;
 
-/** Set kind from how many properties the three tiles share: all = Pure Triple, otherwise set_<n>same. */
+/** Set kind from how many properties the three tiles share: all = Triple, otherwise set_<n>same. */
 export function kindOfShared(shared: number): MauveSetKind {
   return shared >= PROPS.length ? 'pure_triple' : `set_${shared}same`;
 }
 
 export interface SetType {
-  /** Type indices, sorted (repeats for Pure Triples). */
+  /** Type indices, sorted (repeats for Triples). */
   tiles: [number, number, number];
   kind: MauveSetKind;
   special: boolean;
@@ -205,7 +205,7 @@ function propVal(t: TileTypeMeta, p: PropName): string {
   return t.props[p] ?? '';
 }
 
-/** Every 3-tile set in the deck (Pure Triples, then sets sharing N properties, then all-different). */
+/** Every 3-tile set in the deck (Triples, then sets sharing N properties, then all-different). */
 export function allSetTypes(): SetType[] {
   if (SET_TYPES_CACHE) return SET_TYPES_CACHE;
   const out: SetType[] = [];
@@ -289,10 +289,10 @@ export type HandPropMode = 'any' | 'single' | 'two' | 'max_two' | 'three' | 'not
 
 export interface HandRule {
   props: Record<PropName, HandPropMode>;
-  /** Min / max number of Pure Triples in the hand. */
+  /** Min / max number of Triples in the hand. */
   pureMin: number;
   pureMax: number;
-  /** Min number of special Pure Triples. */
+  /** Min number of Triples. */
   specialTriplesMin: number;
   /** Every group in the hand must be different. */
   distinctSets: boolean;
@@ -300,7 +300,7 @@ export interface HandRule {
   propsOr?: boolean;
   /** At least this many of the property conditions must hold (overrides propsOr; absent = all of them). */
   propsMin?: number;
-  /** Special Pure Triples (Clover, Moon, Sun) may replace any group and are ignored by the whole-hand conditions. */
+  /** Triples (Clover, Moon, Sun) may replace any group and are ignored by the whole-hand conditions. */
   specialsFree?: boolean;
   /** Every shape in the hand is made only of straight lines ('straight') or only of curves ('curved'). */
   family?: 'straight' | 'curved';
@@ -870,7 +870,7 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
   return { ...base, bonuses: [...base.bonuses, ...customLabels], total: base.total + custom };
 }
 
-/** How many properties each group must share (3 = Pure Triple, 2, 1), when a rule fixes it the same for every group; the group size of its groups. */
+/** How many properties each group must share (3 = Triple, 2, 1), when a rule fixes it the same for every group; the group size of its groups. */
 function handRuleLevels(r: CustomHandRule): { sets: number | undefined; size: string; props: number; need: number } {
   let sets: number | undefined;
   let mixed = false;
@@ -899,7 +899,7 @@ function handRulesConflict(a: CustomHandRule, b: CustomHandRule): boolean {
   if (x.size && y.size && x.size !== y.size) return true;
   if (x.props > 0 && y.props > 0 && (x.props !== y.props || x.need !== y.need)) return true;
   // An all-curves / all-straights hand already fixes the shape, so it can't stack with a one-shape whole-hand type.
-  // All pure triples / all quads don't stack on a whole-hand single shape, fill or color.
+  // All triples / all quads don't stack on a whole-hand single shape, fill or color.
   const allPure = (r: CustomHandRule) => { const l = handRuleLevels(r); return l.sets === 3 || l.size.split(',').includes('4'); };
   const wholeSingle = (r: CustomHandRule) => (['shape', 'fill', 'color'] as const).some((p) => (r.hand?.props[p] ?? 'any') === 'single');
   if ((allPure(a) && wholeSingle(b)) || (allPure(b) && wholeSingle(a))) return true;
@@ -1168,7 +1168,7 @@ function handOk(vIn: number[], groups: GroupType[], spec: ConstructorSpec): bool
     const vals = new Set<string>();
     // A special tile only has a color. For any other property it counts as two extra values ("none"),
     // so a special triple never fits a hand that must be one value of it, and only helps "3 or more values".
-    // (With "Special Pure Triples don't count" on, the special triples were already taken out of v.)
+    // (With "Triples don't count" on, the special triples were already taken out of v.)
     for (let i = 0; i < TYPES.length; i++) {
       if (!v[i]) continue;
       if (p === 'fill' && TYPES[i].special && TYPES[i].fillWild) continue; // fits any fill
@@ -1595,7 +1595,7 @@ export function classifyTriple(keys: string[], allDiff: boolean): { kind: MauveS
   if (!kind) return null;
   if (kind === 'set_0same' && !allDiff) return null;
   if (kind === ('custom' as MauveSetKind)) return { kind, label: customMakerOf(g)?.name || 'Custom set' };
-  const base = kind === 'pure_triple' ? (g.anySpecial ? 'Special Pure Triple' : 'Pure Triple') : kind === 'set_0same' ? 'All-different set' : `${kind.replace(/\D/g, '')}-match set`;
+  const base = kind === 'pure_triple' ? (g.anySpecial ? 'Triple' : 'Triple') : kind === 'set_0same' ? 'All-different set' : `${kind.replace(/\D/g, '')}-match set`;
   return { kind, label: g.seq ? `${base} (sequence)` : base };
 }
 

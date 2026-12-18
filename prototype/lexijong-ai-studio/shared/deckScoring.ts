@@ -62,7 +62,7 @@ export interface DeckScoring {
   /** Bonus when a hand uses a single value of that property. */
   singleValue: Record<string, number>;
   pureTripleTiers: { threeOrMore: number; all: number };
-  /** Number of different special Pure Triples -> bonus (highest reached tier is paid). */
+  /** Number of different Triples -> bonus (highest reached tier is paid). */
   specialTripleTiers: Record<number, number>;
   pureAndSpecialTiersStack: boolean;
   jackpot: { enabled: boolean; label: string; points: number; winningTileMustBeSelfDrawn: boolean };
@@ -87,7 +87,7 @@ export function defaultScoring(): DeckScoring {
     allDiffOverrides: { set_2same: S.allDifferentOnOverrides.allTwoMatch, set_1same: S.allDifferentOnOverrides.allOneMatch, twoValues: S.allDifferentOnOverrides.twoValues },
     twoValues: S.twoValues,
     singleValue: { color: S.singleValue.color, count: S.singleValue.count, shape: S.singleValue.shape, fill: 7 },
-    // Leis (2026-12-14): no bonus for 3+ Pure Triples; the bonus is only for a hand of all Pure Triples.
+    // Leis (2026-12-14): no bonus for 3+ Triples; the bonus is only for a hand of all Triples.
     pureTripleTiers: { threeOrMore: 0, all: S.pureTripleTiers.all },
     specialTripleTiers: { 1: S.specialTripleTiers[1], 2: S.specialTripleTiers[2], 3: S.specialTripleTiers[3] },
     pureAndSpecialTiersStack: S.pureAndSpecialTiersStack,
@@ -124,7 +124,7 @@ export function normalizeScoring(s: Partial<DeckScoring> | undefined): DeckScori
 }
 
 export function kindLabel(kind: string): string {
-  if (kind === 'pure_triple') return 'Pure Triple';
+  if (kind === 'pure_triple') return 'Triple';
   if (kind === 'set_0same') return 'all-different';
   const m = /^set_(\d+)same$/.exec(kind);
   return m ? `${m[1]}-match` : kind;
@@ -156,8 +156,8 @@ export function patternBonusesGeneric(
   }
   const pureCount = kinds.filter((k) => k === 'pure_triple').length;
   let pureBonus: { label: string; points: number } | null = null;
-  if (kinds.length > 0 && pureCount === kinds.length) pureBonus = { label: 'All Pure Triples', points: S.pureTripleTiers.all };
-  else if (pureCount >= 3 && S.pureTripleTiers.threeOrMore !== 0) pureBonus = { label: '3+ Pure Triples', points: S.pureTripleTiers.threeOrMore };
+  if (kinds.length > 0 && pureCount === kinds.length) pureBonus = { label: 'All Triples', points: S.pureTripleTiers.all };
+  else if (pureCount >= 3 && S.pureTripleTiers.threeOrMore !== 0) pureBonus = { label: '3+ Triples', points: S.pureTripleTiers.threeOrMore };
   let specialBonus: { label: string; points: number } | null = null;
   if (sum.specialTripleKinds > 0) {
     const tiers = Object.keys(S.specialTripleTiers).map(Number).sort((a, b) => a - b);

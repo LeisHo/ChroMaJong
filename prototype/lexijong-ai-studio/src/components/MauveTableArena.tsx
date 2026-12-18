@@ -77,7 +77,7 @@ function terseSetLabel(setItem: { setKind: string; label: string; tiles: Array<{
   const t = setItem.tiles;
   if (setItem.setKind === 'pure_triple') {
     const sp = t[0]?.special;
-    return sp ? `Special triple: ${SPECIAL_NAME[sp] ?? sp}` : 'Pure triple';
+    return sp ? `Special triple: ${SPECIAL_NAME[sp] ?? sp}` : 'Triple';
   }
   const hasSpecial = t.some((x) => x.special);
   const same = (f: (x: (typeof t)[number]) => unknown) => t.length > 0 && t.every((x) => f(x) === f(t[0]));
@@ -1631,7 +1631,7 @@ export function MauveTableArena({
                       <div className="text-[11px] text-[#8DB8A2]">
                         {claimOptions.isNextClockwise
                           ? 'You are next clockwise (all set types open)'
-                          : 'Pure Triple (Pong) claims open'}
+                          : 'Triple (Pong) claims open'}
                       </div>
                     </div>
                   )}
@@ -2426,7 +2426,7 @@ export function MauveTableArena({
                       soundFX.playTileClack(1.1);
                       onAddKong();
                     }}
-                    title="Add your new tile to your Pure Triple: +1 point, then draw a replacement tile."
+                    title="Add your new tile to your Triple: +1 point, then draw a replacement tile."
                     className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#C48A3F] hover:bg-[#D69C50] text-[#1C1C1C] font-bold text-sm transition-colors"
                   >
                     Add 4th tile (+{MAUVE_SCORING.kongBonus})

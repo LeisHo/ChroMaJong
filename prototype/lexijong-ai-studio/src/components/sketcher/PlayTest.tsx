@@ -118,7 +118,7 @@ function isSet(a: string, b: string, c: string, allDiff: boolean): boolean {
   return r;
 }
 
-/** Sets the human could claim from this discard (a pure triple by anyone, other sets by the next player only, unless a set row says otherwise). Only sets of 3 are ever claimed this way; a pair is only ever completed by a winning tile. */
+/** Sets the human could claim from this discard (a triple by anyone, other sets by the next player only, unless a set row says otherwise). Only sets of 3 are ever claimed this way; a pair is only ever completed by a winning tile. */
 function meldOptionsFor(hand: string[], key: string, from: number, allDiff: boolean): MeldOption[] {
   const out: MeldOption[] = [];
   const seen = new Set<string>();

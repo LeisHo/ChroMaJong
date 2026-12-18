@@ -147,7 +147,7 @@ export function MauveTileBagModal({
                 {specialTiles.length > 0 && (
                   <div className="space-y-1.5">
                     <div className="text-[11px] font-medium text-[#C48A3F]">
-                      {COLOR_LABEL[col]} Special Honor (+1 pt Pure Triple)
+                      {COLOR_LABEL[col]} Special Honor (+1 pt Triple)
                     </div>
                     <div className="grid grid-cols-3 sm:grid-cols-9 gap-1.5">
                       {specialTiles.map((meta) => {
@@ -238,7 +238,7 @@ export function MauveRulesModal({
               <strong className="text-[#F5F0E1]">Red 4-Leaf Clover</strong>,{' '}
               <strong className="text-[#F5F0E1]">Blue Moon</strong> and{' '}
               <strong className="text-[#F5F0E1]">Yellow Sun</strong> ({ruleConfig?.specialCopiesPerTile ?? 4} copies each).
-              Specials count as number 1, keep their color, and only form Pure Triples with themselves.
+              Specials count as number 1, keep their color, and only form Triples with themselves.
               For a set, each property must be all the same or all different.
             </p>
           </div>
@@ -349,7 +349,7 @@ export function MauveRulesModal({
                 {handSetsLabel(targetTiles)} worth <strong className="text-[#C48A3F]">{minPts}+ pts</strong>.
               </li>
               <li>
-                <strong className="text-[#F5F0E1]">Pure Triple (Pong):</strong> Any player
+                <strong className="text-[#F5F0E1]">Triple (Pong):</strong> Any player
                 claims to expose 3 identical tiles.
               </li>
               <li>
@@ -362,7 +362,7 @@ export function MauveRulesModal({
               </li>
               <li>
                 <strong className="text-[#F5F0E1]">4th tile:</strong> Self-draw the 4th identical tile of a
-                Pure Triple you hold and add it for +{MAUVE_SCORING.kongBonus}. You then draw a replacement tile.
+                Triple you hold and add it for +{MAUVE_SCORING.kongBonus}. You then draw a replacement tile.
               </li>
               <li>
                 <strong className="text-[#F5F0E1]">Payment:</strong> self-draw, every other player

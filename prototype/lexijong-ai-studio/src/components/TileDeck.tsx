@@ -3,6 +3,7 @@ import { activateDeck, type ConstructorResult } from '../../shared/mauveProbabil
 import { PROP_NAME, SYMBOL_LABEL, TILE_META, TYPES, valuesOf, type BaseProp, type ModelTile } from '../../shared/deckConfig.ts';
 import type { DeckGameDef } from '../../shared/deckGame.ts';
 import { SketchTile } from './sketcher/SketchTile.tsx';
+import { dispName } from './DeckRulesList.tsx';
 
 type StudyResults = Record<string, ConstructorResult | undefined>;
 
@@ -155,7 +156,7 @@ export function TileDeckSection({ deck, results, hand }: { deck: DeckGameDef | n
       {chosen.length > 0 && (
         <div className="flex flex-nowrap gap-4 overflow-x-auto pb-1">
           {chosen.map((st) => (
-            <SetKind key={st.id} name={st.name} text={explain(st.spec.slots[0].kinds[0], P, st.name)} groups={groupsOf(st.id)} />
+            <SetKind key={st.id} name={dispName(st.name)} text={explain(st.spec.slots[0].kinds[0], P, st.name)} groups={groupsOf(st.id)} />
           ))}
         </div>
       )}

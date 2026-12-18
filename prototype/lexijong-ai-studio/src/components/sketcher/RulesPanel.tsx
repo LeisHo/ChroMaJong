@@ -85,7 +85,7 @@ export function RulesPanel({
             {kinds.map((k) => (
               <Num key={k} label={kindLabel(k)} value={scoring.setBasePoints[k] ?? 0} onChange={(n) => patch({ setBasePoints: { ...scoring.setBasePoints, [k]: n } })} />
             ))}
-            <Num label="Special Pure Triple extra" value={scoring.specialTripleBaseExtra} onChange={(n) => patch({ specialTripleBaseExtra: n })} />
+            <Num label="Triple extra" value={scoring.specialTripleBaseExtra} onChange={(n) => patch({ specialTripleBaseExtra: n })} />
           </Group>
 
           <Group title="Hand patterns">
@@ -96,8 +96,8 @@ export function RulesPanel({
             {PROPS.map((p) => (
               <Num key={p} label={`Single ${PROP_NAME[p]}`} value={scoring.singleValue[p] ?? 0} onChange={(n) => patch({ singleValue: { ...scoring.singleValue, [p]: n } })} />
             ))}
-            <Num label="3+ Pure Triples" value={scoring.pureTripleTiers.threeOrMore} onChange={(n) => patch({ pureTripleTiers: { ...scoring.pureTripleTiers, threeOrMore: n } })} />
-            <Num label="All Pure Triples" value={scoring.pureTripleTiers.all} onChange={(n) => patch({ pureTripleTiers: { ...scoring.pureTripleTiers, all: n } })} />
+            <Num label="3+ Triples" value={scoring.pureTripleTiers.threeOrMore} onChange={(n) => patch({ pureTripleTiers: { ...scoring.pureTripleTiers, threeOrMore: n } })} />
+            <Num label="All Triples" value={scoring.pureTripleTiers.all} onChange={(n) => patch({ pureTripleTiers: { ...scoring.pureTripleTiers, all: n } })} />
             {tierKeys.map((t) => (
               <Num key={t} label={`${t} special ${t === 1 ? 'triple' : 'triples'}`} value={scoring.specialTripleTiers[t] ?? 0} onChange={(n) => patch({ specialTripleTiers: { ...scoring.specialTripleTiers, [t]: n } })} />
             ))}
@@ -146,7 +146,7 @@ export function RulesPanel({
                       checked={s.triple}
                       onChange={(e) => onConfig({ ...config, specials: config.specials.map((x, k) => (k === i ? { ...x, triple: e.target.checked } : x)) })}
                     />
-                    Pure Triple
+                    Triple
                   </label>
                 );
               })}

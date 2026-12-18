@@ -4,7 +4,7 @@ import { setRulesList, useRulesList, type RuleItem } from '../devpanel/rulesList
 /** Built-in game rules that do not depend on the tiles of a deck (read only). Shown in the lobby and the Set Sketcher. */
 export const GAME_RULES: string[] = [
   `Any player may claim a discard that completes the winning hand, whatever the set type.`,
-  `Pure triples: any player may claim. Other sets: next player only, unless a set row or type says otherwise.`,
+  `Triples: any player may claim. Other sets: next player only, unless a set row or type says otherwise.`,
   `Only sets of 3 are claimed from a discard. 4-tile sets follow their own set type.`,
   `A 2-tile group is always an identical pair. A pair is only completed by the winning tile.`,
   `Pairs are ignored by set-level rules but count for whole-hand conditions.`,

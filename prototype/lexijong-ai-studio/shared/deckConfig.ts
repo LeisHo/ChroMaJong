@@ -96,7 +96,7 @@ export const CLASSIC_SPECIALS = ['clover', 'moon', 'sun'];
 export interface SpecialDef {
   symbol: string;
   color: string;
-  /** Can three identical copies form a Pure Triple (like the Clover, Moon and Sun)? */
+  /** Can three identical copies form a Triple (like the Clover, Moon and Sun)? */
   triple: boolean;
   /** Fill of the symbol (a value of the Fill property). Set: the special also counts toward fill patterns. Blank: color only. */
   fill?: string;
@@ -137,7 +137,7 @@ export interface ModelTile {
   fill: string;
   /** Symbol id when this is a special tile. */
   special?: string;
-  /** Specials only: can form Pure Triples. */
+  /** Specials only: can form Triples. */
   triple: boolean;
   /** Specials only: the fill chosen for it (it counts toward fill patterns); undefined = color only. */
   specialFill?: string;

@@ -53,11 +53,11 @@ const exampleTally: Record<string, number> = {};
 export function resetExampleBalance(): void {
   for (const k of Object.keys(exampleTally)) delete exampleTally[k];
 }
-/** Set kinds for the active deck: Pure Triple, then sets sharing N-1 ... 0 properties. */
+/** Set kinds for the active deck: Triple, then sets sharing N-1 ... 0 properties. */
 function kindOptions(): Array<{ kind: MauveSetKind; label: string }> {
   const P = PROPS.length;
   return [
-    { kind: 'pure_triple', label: 'Pure Triple' },
+    { kind: 'pure_triple', label: 'Triple' },
     ...Array.from({ length: P }, (_x, i) => {
       const n = P - 1 - i;
       return { kind: `set_${n}same`, label: n === 0 ? 'All different' : `${n}-match` };
@@ -137,7 +137,7 @@ const PRESETS: Array<{ name: string; spec: () => ConstructorSpec }> = [
     spec: () => ({ numSets: 1, uniform: true, slots: [slot({ kinds: ['set_0same'] })], hand: defaultHandRule() }),
   },
   {
-    name: 'Full hand, every set a Pure Triple',
+    name: 'Full hand, every set a Triple',
     spec: () => ({ numSets: 4, uniform: true, slots: [slot({ kinds: ['pure_triple'] })], hand: defaultHandRule() }),
   },
   {
@@ -184,7 +184,7 @@ const PRESETS: Array<{ name: string; spec: () => ConstructorSpec }> = [
     spec: () => ({ numSets: 5, uniform: false, slots: [slot(), slot(), slot(), slot(), slot({ size: 1 })], hand: defaultHandRule() }),
   },
   {
-    name: '14 tiles: 3 Pure Triples + 1 set + a matching pair (slow)',
+    name: '14 tiles: 3 Triples + 1 set + a matching pair (slow)',
     spec: () => ({
       numSets: 5,
       uniform: false,
@@ -277,7 +277,7 @@ function relText(rule: SlotRule['props'][PropName]): string {
 
 function SlotSummary({ rule, index, uniform, numSets }: { rule: SlotRule; index: number; uniform: boolean; numSets: number }) {
   const size = slotSize(rule);
-  // A Pure Triple is 3 identical tiles: show every property as "same".
+  // A Triple is 3 identical tiles: show every property as "same".
   const pureOnly = rule.kinds.length === 1 && rule.kinds[0] === 'pure_triple';
   const asSame = (r: SlotRule['props'][PropName]) => (pureOnly ? { ...r, rel: 'same' as RelMode } : r);
   const d = {
@@ -638,7 +638,7 @@ function StudyCard({
   const slots = spec.uniform ? [spec.slots[0]] : spec.slots.slice(0, m);
   const totalTiles = specTileCount(spec);
 
-  // How many Pure Triples the group rules already force (always) or allow (maybe).
+  // How many Triples the group rules already force (always) or allow (maybe).
   const groupRules = spec.uniform ? Array.from({ length: m }, () => spec.slots[0]) : spec.slots.slice(0, m);
   let pureAlways = 0;
   let pureMaybe = 0;
@@ -1028,19 +1028,19 @@ function StudyCard({
                     Only curves
                   </label>
                 </div>
-                <label className="flex items-center gap-1.5 text-[11px] text-[#DCEBE2]" title="Clover, Moon and Sun Pure Triples may replace any group, in any number, and are ignored by the conditions above">
+                <label className="flex items-center gap-1.5 text-[11px] text-[#DCEBE2]" title="Clover, Moon and Sun Triples may replace any group, in any number, and are ignored by the conditions above">
                   <input type="checkbox" checked={Boolean(spec.hand.specialsFree)} onChange={(e) => setSpec({ hand: { ...spec.hand, specialsFree: e.target.checked } })} />
-                  Special Pure Triples don't count
+                  Triples don't count
                 </label>
                 <div className="flex flex-wrap items-center gap-2 text-[11px]">
                   {pureFixed ? (
                     <span className="basis-full text-[#B0D0BE]">
-                      Pure Triples: exactly {pureImplied} of {m}
+                      Triples: exactly {pureImplied} of {m}
                     </span>
                   ) : (
                     <>
-                  <label className="inline-flex items-center gap-1" title="Pure Triple = 3 identical tiles">
-                    Pure Triples: at least
+                  <label className="inline-flex items-center gap-1" title="Triple = 3 identical tiles">
+                    Triples: at least
                     <select
                       value={spec.hand.pureMin}
                       onChange={(e) => setSpec({ hand: { ...spec.hand, pureMin: Number(e.target.value) } })}
@@ -1186,7 +1186,7 @@ function StudyCard({
                 ))}
                 {(spec.hand.pureMin > 0 || spec.hand.pureMax < m) && (
                   <div>
-                    Pure Triples (3 identical tiles): at least {spec.hand.pureMin}, at most {Math.min(spec.hand.pureMax, m)}
+                    Triples (3 identical tiles): at least {spec.hand.pureMin}, at most {Math.min(spec.hand.pureMax, m)}
                   </div>
                 )}
                 {spec.hand.specialTriplesMin > 0 && <div>Special triples: at least {spec.hand.specialTriplesMin}</div>}
@@ -1194,7 +1194,7 @@ function StudyCard({
                 {spec.hand.repeatSets && <div>At least {spec.hand.repeatSets} identical sets</div>}
                 {spec.hand.rainbow && <div>At least {spec.hand.rainbow.min} sets each one value of {spec.hand.rainbow.prop === 'any' ? 'a property' : spec.hand.rainbow.prop}, all different values</div>}
                 {spec.hand.family && <div>Only {spec.hand.family === 'straight' ? 'straight lines' : 'curves'}: every shape in the hand</div>}
-                {spec.hand.specialsFree && <div>Special Pure Triples may replace any group and are ignored</div>}
+                {spec.hand.specialsFree && <div>Triples may replace any group and are ignored</div>}
               </div>
             ) : null}
           </div>

@@ -49,7 +49,7 @@ export interface MauveExposedMeld {
   tiles: MauveTile[];
   claimedKey: TileTypeKey;
   fromPlayerId: string;
-  /** A Pure Triple upgraded to 4 tiles with a self-drawn 4th tile (+1 point; draw a replacement tile). */
+  /** A Triple upgraded to 4 tiles with a self-drawn 4th tile (+1 point; draw a replacement tile). */
   kong?: boolean;
   /** Made from the player's own concealed hand, so it does not break the concealed bonus. */
   concealedKong?: boolean;

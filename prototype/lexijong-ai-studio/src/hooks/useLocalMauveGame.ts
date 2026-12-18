@@ -583,7 +583,7 @@ export function useLocalMauveGame() {
             );
             return;
           }
-          // Priority 2: Pure Triple (Pong) beats Chow-style sets
+          // Priority 2: Triple (Pong) beats Chow-style sets
           const pongEntry = decisions.find(
             (d) => d.decision.action === 'meld' && d.decision.option.setKind === 'pure_triple'
           );
@@ -728,7 +728,7 @@ export function useLocalMauveGame() {
     []
   );
 
-  // Add the self-drawn 4th tile to a Pure Triple, then draw a replacement tile.
+  // Add the self-drawn 4th tile to a Triple, then draw a replacement tile.
   const addKong = useCallback(() => {
     const cur = stateRef.current;
     if (!cur || cur.phase !== 'TURN_DISCARD' || wallRef.current.length === 0) return;
@@ -745,7 +745,7 @@ export function useLocalMauveGame() {
       ...cur,
       players,
       wallCount: wallRef.current.length,
-      logs: addLog(cur.logs, `${active.name} added a 4th tile to a Pure Triple (+${MAUVE_SCORING.kongBonus}pt) and draws again.`, 'claim'),
+      logs: addLog(cur.logs, `${active.name} added a 4th tile to a Triple (+${MAUVE_SCORING.kongBonus}pt) and draws again.`, 'claim'),
     });
   }, []);
 

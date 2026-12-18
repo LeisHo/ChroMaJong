@@ -11,7 +11,12 @@ import { TileDeckSection } from './TileDeck.tsx';
 
 const KINDS = ['pure_triple', 'set_2same', 'set_1same', 'set_0same'] as const;
 
-function Row({ name, pts }: { name: string; pts?: number }) {
+/** Display names: a Pure Triple (special or not) is just a Triple. Saved decks may still carry the old names. */
+export const dispName = (n: string): string => n.replace(/special pure triples?/gi, (m) => (/s$/i.test(m) ? 'Triples' : 'Triple')).replace(/pure triple/gi, (m) => (m[0] === 'P' ? 'Triple' : 'triple'));
+const capFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
+
+function Row({ name: rawName, pts }: { name: string; pts?: number }) {
+  const name = dispName(rawName);
   return (
     <div className="flex justify-between gap-3 text-xs text-[#D0E4D8]">
       <span>{name}</span>
@@ -148,8 +153,8 @@ export function ExampleHand({ deck, results }: { deck: DeckGameDef | null; resul
   activateDeck(deck.cfg, deck.scoring);
   const groups = cur.groups;
   const label = (g: string[]): string => {
-    if (g.length === 2) return 'pair';
-    if (g.length === 3) return classifyTriple(g, deck.allDiff)?.label ?? 'set';
+    if (g.length === 2) return 'Pair';
+    if (g.length === 3) return capFirst(dispName(classifyTriple(g, deck.allDiff)?.label ?? 'set'));
     return `${g.length}-tile set`;
   };
   const sizes = new Map<number, number>();
@@ -293,7 +298,7 @@ function HowToPlayInner({ onClose, deck }: { onClose: () => void; deck: DeckGame
           <TileDeckSection deck={deck} results={results} hand={<ExampleHand deck={deck} results={results} />} />
           <div className="space-y-1.5">
             <h3 className="font-semibold text-[#F5F0E1]">Sets</h3>
-            <p className="text-[#BCD6C6]">A set of 3 tiles: for each property, all three tiles are the same or all different. Three identical tiles are a Pure Triple. Other sets depend on how many properties match.</p>
+            <p className="text-[#BCD6C6]">A set of 3 tiles: for each property, all three tiles are the same or all different. Three identical tiles are a Triple. Other sets depend on how many properties match.</p>
           </div>
           <div className="space-y-1.5">
             <h3 className="font-semibold text-[#F5F0E1]">Claiming</h3>

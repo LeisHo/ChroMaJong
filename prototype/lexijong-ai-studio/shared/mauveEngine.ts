@@ -168,7 +168,7 @@ export interface SetRuleInfo {
 export const SET_RULES: Record<MauveSetKind, SetRuleInfo> = {
   pure_triple: {
     kind: 'pure_triple',
-    label: 'Pure Triple',
+    label: 'Triple',
     get points() {
       return MAUVE_SCORING.setBasePoints.pure_triple;
     },
@@ -263,12 +263,12 @@ export const MAUVE_HAND_BONUS_RULES: HandBonusRule[] = [
   { id: 'locked', label: 'Locked hand', points: S.lockedWin, pointsText: `+${S.lockedWin}`, description: 'You locked your hand while one tile from winning (it cannot change afterwards) and then won.', simShare: '-' },
   { id: 'all_one_match', label: 'All 1-match sets', points: S.allOneMatch, pointsText: `+${S.allOneMatch}`, description: 'Every standard set is a 1-match set (special triples are ignored).', simShare: '15%' },
   { id: 'two_values', label: '2 colors, numbers or shapes', points: S.twoValues, pointsText: `+${S.twoValues}`, description: 'e.g. only red and blue tiles. Paid once per hand. Special tiles count toward color only.', simShare: '4.5%' },
-  { id: 'special_triple', label: 'Special triple', points: S.specialTripleTiers[1], pointsText: `+${S.specialTripleTiers[1]}`, description: 'At least one Clover, Moon or Sun Pure Triple.', simShare: '4.8%' },
+  { id: 'special_triple', label: 'Special triple', points: S.specialTripleTiers[1], pointsText: `+${S.specialTripleTiers[1]}`, description: 'At least one Clover, Moon or Sun Triple.', simShare: '4.8%' },
   { id: 'all_two_match', label: 'All 2-match sets', points: S.allTwoMatch, pointsText: `+${S.allTwoMatch}`, description: 'Every standard set is a 2-match set (special triples are ignored).', simShare: '1.2%' },
   { id: 'single_value', label: 'Single value of a property', points: S.singleValue.color, pointsText: `+${S.singleValue.color} / +${S.singleValue.count} / +${S.singleValue.shape}`, description: 'Whole hand one color (+7), one number (+7) or one shape (+8). Stacks per property. Special tiles count toward color only.', simShare: '2.0%' },
-  { id: 'two_special', label: '2 special triples', points: S.specialTripleTiers[2], pointsText: `+${S.specialTripleTiers[2]}`, description: 'Two of Clover, Moon and Sun as Pure Triples (replaces the 1-special bonus).', simShare: '0.075%' },
-  { id: 'all_pure', label: 'All Pure Triples', points: S.pureTripleTiers.all, pointsText: `+${S.pureTripleTiers.all}`, description: 'Every standard set is a Pure Triple (3 of 4 earns nothing). Special triples are not counted here.', simShare: 'not seen (estimate)' },
-  { id: 'all_special', label: 'All 3 special triples', points: S.specialTripleTiers[3], pointsText: `+${S.specialTripleTiers[3]}`, description: 'Clover, Moon and Sun Pure Triples plus one more set.', simShare: 'not seen (estimate)' },
+  { id: 'two_special', label: '2 special triples', points: S.specialTripleTiers[2], pointsText: `+${S.specialTripleTiers[2]}`, description: 'Two of Clover, Moon and Sun as Triples (replaces the 1-special bonus).', simShare: '0.075%' },
+  { id: 'all_pure', label: 'All Triples', points: S.pureTripleTiers.all, pointsText: `+${S.pureTripleTiers.all}`, description: 'Every standard set is a Triple (3 of 4 earns nothing). Special triples are not counted here.', simShare: 'not seen (estimate)' },
+  { id: 'all_special', label: 'All 3 special triples', points: S.specialTripleTiers[3], pointsText: `+${S.specialTripleTiers[3]}`, description: 'Clover, Moon and Sun Triples plus one more set.', simShare: 'not seen (estimate)' },
   { id: 'jackpot', label: `Jackpot: ${S.jackpot.label}`, points: S.jackpot.points, pointsText: `${S.jackpot.points} (limit)`, description: `9 different standard tiles with no set among them, 3 of each value in two properties, plus Sun, Moon and Clover. No claimed tiles${S.jackpot.winningTileMustBeSelfDrawn ? '; the winning tile must be self-drawn too' : '; the winning tile may be claimed'}.`, simShare: S.jackpot.winningTileMustBeSelfDrawn ? '1 in 750 wins' : '1 in 162 wins' },
 ];
 
@@ -346,7 +346,7 @@ const BONUS_EXAMPLE_HANDS: Record<string, BonusExampleHand[]> = {
   ],
   three_pure: [
     {
-      tag: '3 Pure Triples',
+      tag: '3 Triples',
       sets: [
         ['red_2_circle', 'red_2_circle', 'red_2_circle'],
         ['blue_3_triangle', 'blue_3_triangle', 'blue_3_triangle'],
@@ -357,7 +357,7 @@ const BONUS_EXAMPLE_HANDS: Record<string, BonusExampleHand[]> = {
   ],
   all_pure: [
     {
-      tag: 'All Pure Triples',
+      tag: 'All Triples',
       sets: [
         ['red_2_circle', 'red_2_circle', 'red_2_circle'],
         ['blue_3_triangle', 'blue_3_triangle', 'blue_3_triangle'],
@@ -518,7 +518,7 @@ function thirdAttr<T extends string | number>(a: T, b: T, values: readonly T[]):
 
 /**
  * Any two standard tiles (a, b) uniquely determine the third tile of a set.
- * Special tiles (Clover, Moon, Sun) only pair with identical copies to form a Pure Triple.
+ * Special tiles (Clover, Moon, Sun) only pair with identical copies to form a Triple.
  */
 export function getThirdSetKey(a: TileAttrTuple, b: TileAttrTuple): TileTypeKey | null {
   // Deck mode: a pair can have several thirds, so the callers that need them use the deck functions instead.
@@ -1047,19 +1047,19 @@ export function sortTilesAscending<T extends { color: string; count: number; sha
   return [...tiles].sort(compareTilesAscending);
 }
 
-/** Number of Pure Triples upgraded to 4 tiles (each adds one tile to the hand size). */
+/** Number of Triples upgraded to 4 tiles (each adds one tile to the hand size). */
 export function mauveKongCount(melds: Array<{ tiles: unknown[] }>): number {
   return melds.filter((m) => m.tiles.length > 3).length;
 }
 
 export interface MauveKongOption {
-  /** Upgrade this exposed Pure Triple, or (null) use three identical concealed tiles. */
+  /** Upgrade this exposed Triple, or (null) use three identical concealed tiles. */
   meldId: string | null;
   /** Concealed tiles that join the new tile (3 for a concealed triple, none for an exposed one). */
   tileIds: string[];
 }
 
-/** The self-drawn new tile can be added to a Pure Triple the player holds (exposed or concealed). */
+/** The self-drawn new tile can be added to a Triple the player holds (exposed or concealed). */
 export function findMauveKongOption(
   player: Pick<MauvePlayerState, 'concealedHand' | 'exposedMelds' | 'newTileId' | 'locked'>
 ): MauveKongOption | null {
@@ -1075,7 +1075,7 @@ export function findMauveKongOption(
   return null;
 }
 
-/** Moves the new tile (and, for a concealed triple, its three twins) into a 4-tile Pure Triple. Returns null if not allowed. */
+/** Moves the new tile (and, for a concealed triple, its three twins) into a 4-tile Triple. Returns null if not allowed. */
 export function applyMauveKong(
   player: MauvePlayerState,
   makeMeldId: () => string
@@ -1625,7 +1625,7 @@ export function decideMauveBotClaim(
   );
 
   for (const option of melds) {
-    // Bots always expose a Pure Triple
+    // Bots always expose a Triple
     if (option.setKind === 'pure_triple') {
       return { action: 'meld', option };
     }
