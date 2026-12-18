@@ -90,7 +90,33 @@
         return opts;
     }
 
+    // The deck the main game uses, for everyone: the "Main deck" choice (else the deck named Pair copy), copied into the
+    // saved settings (extra.mainDeck) so players whose browser has no sketcher decks load it from GitHub.
+    function currentMainDeck() {
+        try {
+            var st = JSON.parse(localStorage.getItem('mauvejaune.sketcher.variants.v1') || '{}');
+            var list = st.variants || [];
+            var sel = document.getElementById('selectGsMainDeck');
+            var id = sel ? sel.value : '';
+            var v = (id && list.filter(function (x) { return x.id === id; })[0]) ||
+                list.filter(function (x) { return String(x.name).trim().toLowerCase() === 'pair copy'; })[0];
+            return v ? { id: v.id, name: v.name, workspace: v.workspace } : null;
+        } catch (e) { return null; }
+    }
+
     function buildGameSetup() {
+        devSaveCaptureExtra = function () {
+            var out = {}, d = currentMainDeck();
+            if (d) out.mainDeck = d;
+            // The deck's visuals (tile looks and styles live apart from the deck in this browser) travel with it.
+            var vis = {};
+            ['mauvejaune.tilestyles.v1', 'mauvejaune.tilelook.v1', 'chromajong.tileStyle'].forEach(function (k) {
+                var v = localStorage.getItem(k);
+                if (v !== null) vis[k] = v;
+            });
+            if (Object.keys(vis).length) out.visuals = vis;
+            return out;
+        };
         GAME.Rules = GAME.Rules.filter(function (g) { return g.key !== 'MainDeck'; });
         GAME.Rules.unshift({ key: 'MainDeck', label: 'Main deck:', type: 'select', value: '', options: deckOptions() });
         var sec = createDevGroupElement('Game Setup', 'desktop');

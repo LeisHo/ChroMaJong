@@ -14,6 +14,42 @@ const CACHE_KEY = 'chromajong.synccache.devsettings'; // "chromajong.sync*" keys
 const REMOTE = 'https://chromajong.vercel.app/api/save-settings';
 
 let vals: DevVals = {};
+type RemoteDeck = { id: string; name: string; workspace: Record<string, unknown> };
+const DECK_CACHE_KEY = 'chromajong.synccache.maindeck';
+let remoteMainDeck: RemoteDeck | null = null;
+/** The main deck saved with the dev panel settings on GitHub (null until loaded or if none was saved). */
+export function getRemoteMainDeck(): RemoteDeck | null {
+  return remoteMainDeck;
+}
+const VISUAL_MARK = 'chromajong.syncvisual';
+/**
+ * Tile looks and styles saved with the main deck. A browser with its own (never synced) look keeps it; otherwise the synced
+ * look is written and the page reloads once so the tile style store picks it up.
+ */
+function takeRemoteVisuals(v: unknown) {
+  if (!v || typeof v !== 'object') return;
+  try {
+    const keys = v as Record<string, unknown>;
+    const text = JSON.stringify(keys);
+    const own = localStorage.getItem('mauvejaune.tilestyles.v1') !== null && localStorage.getItem(VISUAL_MARK) === null;
+    if (own || localStorage.getItem(VISUAL_MARK) === text) return;
+    for (const [k, val] of Object.entries(keys)) if (typeof val === 'string' && (k.startsWith('mauvejaune.') || k.startsWith('chromajong.'))) localStorage.setItem(k, val);
+    localStorage.setItem(VISUAL_MARK, text);
+    window.location.reload();
+  } catch {
+    /* ignore */
+  }
+}
+function takeRemoteDeck(d: unknown) {
+  if (d && typeof d === 'object' && typeof (d as RemoteDeck).id === 'string' && (d as RemoteDeck).workspace) {
+    remoteMainDeck = d as RemoteDeck;
+    try {
+      localStorage.setItem(DECK_CACHE_KEY, JSON.stringify(d));
+    } catch {
+      /* storage full: not needed */
+    }
+  }
+}
 const subs = new Set<() => void>();
 
 function emit() {
@@ -58,6 +94,10 @@ async function fetchRemote(url: string): Promise<DevVals | null> {
     const r = await fetch(url, { cache: 'no-store' });
     if (!r.ok || !(r.headers.get('content-type') ?? '').includes('json')) return null;
     const p = await r.json();
+    if (p && p.extra) {
+      takeRemoteDeck(p.extra.mainDeck);
+      takeRemoteVisuals(p.extra.visuals);
+    }
     return p && p.controls && typeof p.controls === 'object' ? (p.controls as DevVals) : null;
   } catch {
     return null;
@@ -67,6 +107,12 @@ async function fetchRemote(url: string): Promise<DevVals | null> {
 export function initDevSettings(): void {
   if (typeof window === 'undefined') return;
   (window as unknown as { chromaDev: unknown }).chromaDev = { set: setDevValue, get: () => vals };
+  try {
+    const c = localStorage.getItem(DECK_CACHE_KEY);
+    if (c) takeRemoteDeck(JSON.parse(c));
+  } catch {
+    /* ignore */
+  }
   const local = read(LOCAL_KEY);
   const cached = read(CACHE_KEY);
   if (cached) setAll(cached);
