@@ -15,7 +15,7 @@ export function seedSamePropStudies(list: ConstructorStudy[]): ConstructorStudy[
   if (list.some((c) => c.name.startsWith('Across Hand: Same Property Sets'))) return list;
   const make = (suffix: string, free: boolean, id: string): ConstructorStudy => {
     const spec = JSON.parse(JSON.stringify(base.spec)) as ConstructorStudy['spec'];
-    spec.hand = { props: { color: 'any', count: 'any', shape: 'any', fill: 'any' }, pureMin: 0, pureMax: 6, specialTriplesMin: 0, distinctSets: false, propsOr: false, sameProp: true, ...(free ? { specialsFree: true } : {}) };
+    spec.hand = { props: { color: 'any', count: 'any', shape: 'any', fill: 'any' }, pureMin: 0, pureMax: 6, specialTriplesMin: 0, distinctSets: false, propsOr: false, sameProp: true, quadsAsTriples: true, ...(free ? { specialsFree: true } : {}) };
     spec.slots.forEach((s) => { s.specials = 'allow'; });
     return {
       id,
@@ -118,4 +118,14 @@ export function seedCloverQuad(list: ConstructorStudy[], setRules: Array<{ name:
 
 export function markCloverQuadSeeded(list: ConstructorStudy[]): void {
   if (typeof localStorage !== 'undefined' && list.some((c) => c.name === 'CLOVER QUAD')) localStorage.setItem(FLAG_CQ, '1');
+}
+
+const FLAG_QT = 'chromajong.seeded.quadsintypes.v1';
+
+/** One time: every hand type counts quads in its odds and examples (a quad is one set, and the extra tile is dealt into the hand). Results are recalculated. */
+export function countQuadsInHandTypes(list: ConstructorStudy[]): ConstructorStudy[] {
+  if (typeof localStorage === 'undefined' || localStorage.getItem(FLAG_QT)) return list;
+  if (!list.some((c) => (c.kind ?? 'hand') === 'hand')) return list;
+  localStorage.setItem(FLAG_QT, '1');
+  return list.map((c) => ((c.kind ?? 'hand') === 'hand' && c.spec.numSets > 1 && !c.spec.hand.quadsAsTriples ? { ...c, spec: { ...c.spec, hand: { ...c.spec.hand, quadsAsTriples: true } } } : c));
 }
