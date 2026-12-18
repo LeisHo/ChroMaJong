@@ -1298,7 +1298,7 @@ export function LobbyScreen({
                           setPlayerCount(n);
                           if (botFill >= n) setBotFill(n - 1);
                         }}
-                        className="w-28 rounded-xl bg-black/25 border border-white/15 px-3.5 py-2 text-sm font-mono font-bold text-[#C48A3F] focus:outline-none focus:border-[#C48A3F]"
+                        className="w-16 rounded-xl bg-black/25 border border-white/15 px-2 py-2 text-sm font-mono font-bold text-[#C48A3F] focus:outline-none focus:border-[#C48A3F]"
                       />
                     </div>
                   )}
@@ -1409,7 +1409,7 @@ export function LobbyScreen({
                             }
                             setMinWinPoints(Math.max(0, Math.min(36, raw)));
                           }}
-                          className="w-28 rounded-xl bg-[#0C2A1D] border border-white/15 px-3.5 py-2 text-sm font-mono font-bold text-[#C48A3F] focus:outline-none focus:border-[#C48A3F]"
+                          className="w-16 rounded-xl bg-[#0C2A1D] border border-white/15 px-2 py-2 text-sm font-mono font-bold text-[#C48A3F] focus:outline-none focus:border-[#C48A3F]"
                         />
                       </div>
                     </div>
@@ -1433,7 +1433,7 @@ export function LobbyScreen({
                             if (Number.isNaN(raw)) return;
                             setMaxPoints(Math.max(1, Math.min(200, raw)));
                           }}
-                          className="w-28 rounded-xl bg-[#0C2A1D] border border-white/15 px-3.5 py-2 text-sm font-mono font-bold text-[#C48A3F] focus:outline-none focus:border-[#C48A3F]"
+                          className="w-16 rounded-xl bg-[#0C2A1D] border border-white/15 px-2 py-2 text-sm font-mono font-bold text-[#C48A3F] focus:outline-none focus:border-[#C48A3F]"
                         />
                       </div>
                     </div>
@@ -1446,22 +1446,19 @@ export function LobbyScreen({
                       <div className="flex items-center justify-between text-xs text-[#BCD6C6] mb-1.5">
                         <span>Number of specials</span>
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {MAUVE_SCORING.specialCopiesOptions.map((n) => (
-                          <button
-                            key={n}
-                            type="button"
-                            onClick={() => setSpecialCopies(n)}
-                            className={`min-w-[40px] px-2.5 py-1.5 rounded-lg text-xs font-mono font-bold border transition-colors ${
-                              specialCopies === n
-                                ? 'bg-[#C82828] text-[#F5F0E1] border-[#C48A3F]'
-                                : 'bg-[#0C2A1D] text-[#D0E4D8] border-white/15 hover:border-white/30'
-                            }`}
-                          >
-                            {n}
-                          </button>
-                        ))}
-                      </div>
+                      <input
+                        type="number"
+                        min={0}
+                        max={8}
+                        step={1}
+                        value={specialCopies}
+                        onChange={(e) => {
+                          const raw = parseInt(e.target.value, 10);
+                          if (Number.isNaN(raw)) return;
+                          setSpecialCopies(Math.max(0, Math.min(8, raw)));
+                        }}
+                        className="w-16 rounded-xl bg-[#0C2A1D] border border-white/15 px-2 py-2 text-sm font-mono font-bold text-[#C48A3F] focus:outline-none focus:border-[#C48A3F]"
+                      />
                     </div>
                     )}
 
