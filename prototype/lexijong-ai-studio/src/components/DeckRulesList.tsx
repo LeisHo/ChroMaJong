@@ -7,7 +7,7 @@ import { SketchTile } from './sketcher/SketchTile.tsx';
 import { MAUVE_SCORING, SET_RULES } from '../../shared/mauveEngine.ts';
 import type { DeckGameDef } from '../../shared/deckGame.ts';
 import { GameRulesList } from './GameRulesList.tsx';
-import { TileDeckSection } from './TileDeck.tsx';
+import { TileDeckSection, TileTypesBlock } from './TileDeck.tsx';
 import { useDevValues } from '../devpanel/devSettings.ts';
 import { setPanelLayout, usePanelLayout } from '../devpanel/panelLayout.ts';
 
@@ -98,6 +98,22 @@ function HandExample({ res }: { res?: ConstructorResult }) {
       {list[n % list.length].map((g, gi) => groupBox(g, gi, 'dict'))}
     </div>
   );
+}
+
+/** Plain wording for a set type from its rule, when its description is empty: "Color and Shape Match". */
+function describeSetType(slot?: { kinds?: string[]; props?: Record<string, { rel: string }> }): string {
+  if (!slot) return '';
+  const kinds = slot.kinds ?? [];
+  if (kinds.length === 1 && kinds[0] === 'pure_triple') return '3 Identical Tiles';
+  const name = (p: string) => PROP_NAME[p as keyof typeof PROP_NAME] ?? p;
+  const same = Object.keys(slot.props ?? {}).filter((p) => slot.props![p].rel === 'same').map(name);
+  const diff = Object.keys(slot.props ?? {}).filter((p) => slot.props![p].rel === 'diff').map(name);
+  const join = (a: string[]) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : a[0]);
+  if (same.length) return `${join(same)} Match`;
+  if (diff.length && diff.length >= PROPS.length) return 'All Properties Different';
+  const m = kinds.length === 1 ? /^set_(\d)same$/.exec(kinds[0]) : null;
+  if (m) return Number(m[1]) === 0 ? 'All Properties Different' : `${m[1]} Propert${m[1] === '1' ? 'y Matches' : 'ies Match'}`;
+  return '';
 }
 
 function SetExamples({ res }: { res?: ConstructorResult }) {
@@ -271,6 +287,7 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
   return (
     <div data-tileplace={place} className="mt-6 pt-5 border-t border-white/10 space-y-5">
       {place === 'deckPanel' && <ExampleHand deck={deck} results={results} breakdown={false} plainLabels />}
+      {place === 'deckPanel' && <TileTypesBlock deck={deck} />}
       <div className="space-y-2">
         <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Set types</div>
         {deck ? (
@@ -278,6 +295,9 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
             setTypes.map((st) => (
               <div key={st.id} className="space-y-1">
                 <Row name={st.name || 'Set'} pts={st.points ?? 0} upper />
+                {(st.description?.trim() || describeSetType(st.spec?.slots?.[0])) && (
+                  <p className="text-[11px] text-[#BCD6C6] leading-snug whitespace-pre-line">{st.description?.trim() || describeSetType(st.spec?.slots?.[0])}</p>
+                )}
                 <SetExamples res={results[st.id]} />
               </div>
             ))

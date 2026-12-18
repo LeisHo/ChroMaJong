@@ -70,6 +70,72 @@ function SetKind({ name, text, groups }: { name: string; text: string; groups: s
   );
 }
 
+const ORDER = ['shape', 'color', 'fill', 'count'];
+const title = (v: string): string => v.charAt(0).toUpperCase() + v.slice(1).toLowerCase();
+
+/** Start page: what the tiles are. Standard tiles with three different examples, and the special tiles, each labelled with its properties. */
+export function TileTypesBlock({ deck }: { deck: DeckGameDef | null }) {
+  const info = useMemo(() => {
+    if (!deck) return null;
+    activateDeck(deck.cfg, deck.scoring);
+    const std = TYPES.filter((t) => !t.special);
+    const specials = TYPES.filter((t) => t.special);
+    const props = ORDER.filter((p) => deck.cfg.props.includes(p));
+    const diff = (a: ModelTile, b: ModelTile) => props.filter((p) => a.props[p] !== b.props[p]).length;
+    const picks: ModelTile[] = std.length ? [std[0]] : [];
+    for (let n = 0; n < 2 && std.length; n++) {
+      let best: ModelTile | null = null;
+      let bs = -1;
+      for (const t of std) {
+        if (picks.includes(t)) continue;
+        const sc = Math.min(...picks.map((q) => diff(q, t)));
+        if (sc > bs) {
+          bs = sc;
+          best = t;
+        }
+      }
+      if (best) picks.push(best);
+    }
+    return { std: picks, specials, props, copies: deck.deck.copiesPerTile, spCopies: deck.deck.specialCopies };
+  }, [deck]);
+  if (!deck || !info) return null;
+  const valueTitle = (t: ModelTile, p: string): string => {
+    const v = String(t.props[p] ?? '');
+    return title(p === 'shape' ? shapeName(v) : p === 'fill' ? FILL_NAME[v] ?? v : v);
+  };
+  const label = (t: ModelTile): string => info.props.map((p) => valueTitle(t, p)).join(', ');
+  const propNames = info.props.map((p) => (PROP_NAME[p as BaseProp] ?? p).toLowerCase()).join(', ');
+  return (
+    <div className="space-y-3">
+      <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Tile types</div>
+      <p className="text-xs text-[#BCD6C6] leading-snug">
+        Every tile has {info.props.length} properties: {propNames}. There are {info.copies} of each unique variation.
+      </p>
+      <div className="space-y-1.5">
+        <div className="text-xs font-semibold text-[#F5F0E1]">Standard Tiles</div>
+        <div className="flex flex-wrap gap-3">
+          {info.std.map((t) => (
+            <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label={label(t)} />
+          ))}
+        </div>
+      </div>
+      {info.specials.length > 0 && (
+        <div className="space-y-1.5">
+          <div className="text-xs font-semibold text-[#F5F0E1]">Special Tiles</div>
+          <p className="text-xs text-[#BCD6C6] leading-snug">
+            {info.specials.length} Special tiles with no variations. {info.spCopies} of each per deck.
+          </p>
+          <div className="flex flex-wrap gap-3">
+            {info.specials.map((t) => (
+              <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label={[title(specialName(t.special as string)), title(String(t.color ?? '')), title(fillWord(t.specialFill))].filter(Boolean).join(', ')} />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** "Tile Deck" section of How to play: what is in the deck, driven by the deck. */
 export function TileDeckSection({ deck, results, hand }: { deck: DeckGameDef | null; results: StudyResults; hand: React.ReactNode }) {
   const info = useMemo(() => {
