@@ -8,6 +8,8 @@ import { MAUVE_SCORING, SET_RULES } from '../../shared/mauveEngine.ts';
 import type { DeckGameDef } from '../../shared/deckGame.ts';
 import { GameRulesList } from './GameRulesList.tsx';
 import { TileDeckSection } from './TileDeck.tsx';
+import { useDevValues } from '../devpanel/devSettings.ts';
+import { setPanelLayout, usePanelLayout } from '../devpanel/panelLayout.ts';
 
 const KINDS = ['pure_triple', 'set_2same', 'set_1same', 'set_0same'] as const;
 
@@ -147,7 +149,7 @@ type StudyResults = Record<string, ConstructorResult | undefined>;
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 /** A whole winning hand of the deck, its groups bracketed and named, with what it is worth. Click for another example. */
-export function ExampleHand({ deck, results, breakdown = true }: { deck: DeckGameDef | null; results: StudyResults; breakdown?: boolean }) {
+export function ExampleHand({ deck, results, breakdown = true, plainLabels = false }: { deck: DeckGameDef | null; results: StudyResults; breakdown?: boolean; plainLabels?: boolean }) {
   const [n, setN] = useState(0);
   const hands = useMemo(() => {
     if (!deck?.studies) return [] as Array<{ groups: string[][]; from: string }>;
@@ -179,6 +181,7 @@ export function ExampleHand({ deck, results, breakdown = true }: { deck: DeckGam
   const groups = cur.groups;
   const label = (g: string[]): string => {
     if (g.length === 2) return 'Pair';
+    if (plainLabels) return `${g.length} Tiles`;
     if (g.length === 4) return 'Quad';
     if (g.length !== 3) return `${g.length}-tile set`;
     const c = classifyTriple(g, deck.allDiff);
@@ -330,9 +333,37 @@ export function HowToPlayModal({ open, onClose, deck }: { open: boolean; onClose
 
 function HowToPlayInner({ onClose, deck }: { onClose: () => void; deck: DeckGameDef | null }) {
   const results = useStudyResults(deck);
+  // Panel sizing mode (dev panel): drag the left or right edge to resize; the panel stays centered.
+  const dev = useDevValues();
+  const layout = usePanelLayout();
+  const editing = dev.chkUiPanelEdit === true && typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode');
+  const [drag, setDrag] = useState<number | null>(null);
+  const frac = drag ?? layout?.howToW;
+  const startDrag = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const move = (ev: PointerEvent) => {
+      const f = (2 * Math.abs(ev.clientX - window.innerWidth / 2)) / window.innerWidth;
+      setDrag(Math.max(0.3, Math.min(0.98, Math.round(f * 100) / 100)));
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      const f = Math.max(0.3, Math.min(0.98, Math.round(((2 * Math.abs(ev.clientX - window.innerWidth / 2)) / window.innerWidth) * 100) / 100));
+      if (layout) setPanelLayout({ ...layout, howToW: f });
+      setDrag(null);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-      <div data-tileplace="howTo" className="w-full max-w-2xl rounded-2xl bg-[#0C2A1D] border border-white/15 shadow-2xl overflow-hidden">
+      <div data-tileplace="howTo" style={frac ? { width: `${frac * 100}vw`, maxWidth: '100%' } : undefined} className={`relative w-full ${frac ? '' : 'max-w-2xl'} rounded-2xl bg-[#0C2A1D] border border-white/15 shadow-2xl ${editing ? 'overflow-visible outline outline-2 outline-dashed outline-[#C48A3F]' : 'overflow-hidden'}`}>
+        {editing && (
+          <>
+            <div onPointerDown={startDrag} title="Drag to resize (stays centered)" className="absolute left-[-5px] top-3 bottom-3 w-2.5 rounded bg-[#C48A3F]/70 hover:bg-[#C48A3F] cursor-ew-resize z-10" />
+            <div onPointerDown={startDrag} title="Drag to resize (stays centered)" className="absolute right-[-5px] top-3 bottom-3 w-2.5 rounded bg-[#C48A3F]/70 hover:bg-[#C48A3F] cursor-ew-resize z-10" />
+          </>
+        )}
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
           <h1 className="text-2xl font-bold text-[#F5F0E1]">How to play</h1>
           <button type="button" onClick={onClose} aria-label="Close" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-[#BCD6C6] hover:text-white hover:bg-white/10">
@@ -342,7 +373,7 @@ function HowToPlayInner({ onClose, deck }: { onClose: () => void; deck: DeckGame
         <div className="p-5 space-y-5 text-sm text-[#DCEBE2] max-h-[78vh] overflow-y-auto leading-relaxed">
           <div className="space-y-1.5">
             <h3 className="font-semibold text-[#F5F0E1]">Goal</h3>
-            <ExampleHand deck={deck} results={results} breakdown={false} />
+            <ExampleHand deck={deck} results={results} breakdown={false} plainLabels />
             <p className="text-[#BCD6C6]">Reach the minimum points to win. Each turn you draw a tile, then discard one.</p>
           </div>
           <TileDeckSection deck={deck} results={results} hand={<ExampleHand deck={deck} results={results} />} />

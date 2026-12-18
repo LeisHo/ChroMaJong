@@ -20,6 +20,8 @@ export interface CustomPanel {
 export interface PanelLayout {
   rects: PanelRect[];
   custom: CustomPanel[];
+  /** Width of the How to play panel as a fraction of the window width (it stays centered). Unset = the default width. */
+  howToW?: number;
 }
 
 let local: PanelLayout | null = null;
