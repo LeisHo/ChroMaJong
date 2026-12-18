@@ -148,7 +148,7 @@ export function TileDeckSection({ deck, results, hand }: { deck: DeckGameDef | n
       <p className="text-[#BCD6C6]">A standard tile has {P} properties:</p>
       {propBlocks.map((b) => (
         <div key={b.p} className="space-y-1.5">
-          <div className="text-xs font-semibold text-[#F5F0E1]">{PROP_NAME[b.p]}</div>
+          <div className="text-xs font-semibold text-[#F5F0E1]">{(PROP_NAME[b.p] ?? b.p).toUpperCase()}</div>
           <div className="flex flex-wrap gap-3">{b.node}</div>
         </div>
       ))}
