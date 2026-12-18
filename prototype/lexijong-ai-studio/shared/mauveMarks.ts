@@ -33,7 +33,10 @@ export interface MarkedProjection {
 }
 
 export interface MarkedGroupInfo {
-  tiles: [MauveTile, MauveTile];
+  /** The two marked tiles, plus the third when the player marked a whole set. */
+  tiles: MauveTile[];
+  /** All three tiles are in the hand: nothing to wait for. */
+  complete?: boolean;
   completionKey: TileTypeKey | null;
   completionLabel: string | null;
   setKind: MauveSetKind | null;
@@ -98,7 +101,8 @@ function projectHand(
   const target = ruleConfig.targetTiles + exposed.filter((m) => m.tiles.length > 3).length - exposedCount;
   const need = target - 3 * triples.length;
   if (need < 0) return null;
-  const markedIds = new Set(triples.flatMap((t) => [t[0].id, t[1].id]));
+  const handIds = new Set(hand.map((t) => t.id));
+  const markedIds = new Set(triples.flatMap((t) => [t[0].id, t[1].id, ...(handIds.has(t[2].id) ? [t[2].id] : [])]));
   const rest = hand.filter((t) => !markedIds.has(t.id));
   const fixed = triples.flat();
   const min = ruleConfig.minWinPoints;
@@ -195,6 +199,8 @@ export function getMarkOptions(
 
 export interface MarkedPair {
   tileIds: [string, string];
+  /** A third tile of the hand, when the player marked a whole set (3 tiles). */
+  thirdId?: string;
   /** The tile the player chose to wait for (null: use the only possible one). */
   completionKey?: TileTypeKey | null;
 }
@@ -214,6 +220,26 @@ export function analyzeMarkedGroups(
     const a = byId.get(pair.tileIds[0]);
     const b = byId.get(pair.tileIds[1]);
     if (!a || !b) continue;
+    const c = pair.thirdId ? byId.get(pair.thirdId) : undefined;
+    if (c) {
+      const rule = classifyThreeTiles(a, b, c, ruleConfig);
+      if (rule) {
+        const triple: Triple = [a, b, c];
+        triples.push(triple);
+        groups.push({
+          tiles: [a, b, c],
+          complete: true,
+          completionKey: c.key ?? null,
+          completionLabel: null,
+          setKind: rule.kind,
+          setLabel: rule.label ?? SET_RULES[rule.kind].label,
+          claimScope: SET_RULES[rule.kind].claimScope,
+          unseen: 0,
+          alone: projectHand(hand, exposed, ruleConfig, [triple]),
+        });
+        continue;
+      }
+    }
     const options = getMarkOptions(a, b, unseenCounts, ruleConfig);
     const chosen = options.find((o) => o.key === pair.completionKey) ?? options[0];
     const vt = chosen ? virtualTile(chosen.key) : null;

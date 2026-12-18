@@ -120,7 +120,12 @@ export function MarkSummary({
     <div className="rounded-xl bg-[#0C2A1D]/95 border border-white/20 p-2.5 space-y-1.5 text-left shadow-2xl max-w-sm">
       {groups.map((g, gi) => (
         <div key={gi} className="flex items-center gap-2 text-xs text-[#DCEBE2]">
-          {g.completionKey ? (
+          {g.complete ? (
+            <span>
+              <strong className="text-[#F5F0E1]">{g.setLabel}</strong> · all three tiles in hand ·{' '}
+              {g.claimScope === 'any_pong' ? 'any player' : 'next player only'}
+            </span>
+          ) : g.completionKey ? (
             <>
               <MauveTileView tile={completionTile(g.completionKey)} size="dict" showCode={false} />
               <span>

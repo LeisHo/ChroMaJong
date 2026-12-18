@@ -51,6 +51,7 @@ import {
   mauveKongCount,
   sortTilesAscending,
   compareTilesAscending,
+  classifyThreeTiles,
   isLockedHandDiscard,
   findWinningMauvePartition,
   getBonusExampleHands,
@@ -524,31 +525,32 @@ export function MauveTableArena({
     return a && b ? getMarkOptions(a, b, unseenCounts, state.ruleConfig) : [];
   }, [draftIds, viewer.concealedHand, unseenCounts, state.ruleConfig]);
 
-  // Keep the pair together in the hand (with a gap around it) once it is committed.
+  const idsOfGroup = (g: MarkedPair): string[] => (g.thirdId ? [...g.tileIds, g.thirdId] : [...g.tileIds]);
+  // Keep the pair (or the three tiles of a whole set) together in the hand, with a gap around it, once it is committed.
   const gatherPair = (pair: MarkedPair, all: MarkedPair[]) => {
     const hand = viewer.concealedHand;
     const nt = newTile?.id ?? null;
-    if (pair.tileIds.includes(nt ?? '')) return;
+    if (idsOfGroup(pair).includes(nt ?? '')) return;
     const ids = hand.filter((t) => t.id !== nt).map((t) => t.id);
-    let [a, b] = pair.tileIds;
-    if (!ids.includes(a) || !ids.includes(b)) return;
-    // Pairs read ascending from left to right.
-    const ta = hand.find((t) => t.id === a)!;
-    const tb = hand.find((t) => t.id === b)!;
-    if (compareTilesAscending(tb, ta) < 0) [a, b] = [b, a];
-    const rest = ids.filter((id) => id !== b);
-    rest.splice(rest.indexOf(a) + 1, 0, b);
+    const mine = idsOfGroup(pair);
+    if (!mine.every((id) => ids.includes(id))) return;
+    // Groups read ascending from left to right.
+    const ordered = mine
+      .map((id) => hand.find((t) => t.id === id)!)
+      .sort((x, y) => compareTilesAscending(x, y))
+      .map((t) => t.id);
+    const rest = ids.filter((id) => !ordered.includes(id) || id === ordered[0]);
+    rest.splice(rest.indexOf(ordered[0]) + 1, 0, ...ordered.slice(1));
     const full = nt ? [...rest, nt] : rest;
     const existingBreaks = new Set<number>(viewerBreaks.filter((i) => i > 0 && i < rest.length));
     const breakSet = new Set<number>(existingBreaks);
-    const gid = pair.tileIds.join('|');
+    const gid = idsOfGroup(pair).join('|');
     for (const g of all) {
-      const ia = rest.indexOf(g.tileIds[0]);
-      const ib = rest.indexOf(g.tileIds[1]);
-      if (ia === -1 || ib === -1) continue;
-      const lo = Math.min(ia, ib);
-      const hi = Math.max(ia, ib);
-      if (g.tileIds.join('|') !== gid) {
+      const pos = idsOfGroup(g).map((id) => rest.indexOf(id));
+      if (pos.some((x) => x === -1)) continue;
+      const lo = Math.min(...pos);
+      const hi = Math.max(...pos);
+      if (idsOfGroup(g).join('|') !== gid) {
         if (lo > 0) breakSet.add(lo);
         if (hi + 1 < rest.length) breakSet.add(hi + 1);
         continue;
@@ -581,9 +583,9 @@ export function MauveTableArena({
 
   const toggleMark = (tileId: string) => {
     soundFX.playTileClack(1.1);
-    const dissolved = markGroups.find((g) => g.tileIds.includes(tileId));
+    const dissolved = markGroups.find((g) => idsOfGroup(g).includes(tileId));
     if (dissolved) {
-      const gid = dissolved.tileIds.join('|');
+      const gid = idsOfGroup(dissolved).join('|');
       const remaining = markGroups.filter((g) => g !== dissolved);
       setMarkGroups(remaining);
       const mine = gapLogRef.current.filter((x) => x.gid === gid);
@@ -593,11 +595,10 @@ export function MauveTableArena({
       const breaks = new Set<number>(viewerBreaks.filter((i) => i > 0 && i < ids.length));
       const keep = new Set<number>();
       for (const g of remaining) {
-        const ia = ids.indexOf(g.tileIds[0]);
-        const ib = ids.indexOf(g.tileIds[1]);
-        if (ia === -1 || ib === -1) continue;
-        keep.add(Math.min(ia, ib));
-        keep.add(Math.max(ia, ib) + 1);
+        const pos = idsOfGroup(g).map((id) => ids.indexOf(id));
+        if (pos.some((x) => x === -1)) continue;
+        keep.add(Math.min(...pos));
+        keep.add(Math.max(...pos) + 1);
       }
       let changed = false;
       for (const gap of mine) {
@@ -613,6 +614,20 @@ export function MauveTableArena({
     if (draftIds.includes(tileId)) {
       setDraftIds((cur) => cur.filter((id) => id !== tileId));
       return;
+    }
+    if (draftIds.length === 2) {
+      // A third tile that makes a set with the two: the whole set is marked.
+      const a = viewer.concealedHand.find((t) => t.id === draftIds[0]);
+      const b = viewer.concealedHand.find((t) => t.id === draftIds[1]);
+      const c = viewer.concealedHand.find((t) => t.id === tileId);
+      if (a && b && c && markGroups.length < maxMarkGroups && classifyThreeTiles(a, b, c, state.ruleConfig)) {
+        const group: MarkedPair = { tileIds: [draftIds[0], draftIds[1]], thirdId: tileId };
+        setDraftIds([]);
+        const next = [...markGroups, group];
+        setMarkGroups(next);
+        gatherPair(group, next);
+        return;
+      }
     }
     if (draftIds.length >= 2) {
       // Starting another pair keeps the previous one with its default choice.
@@ -647,7 +662,7 @@ export function MauveTableArena({
   useEffect(() => {
     const ids = new Set(viewer.concealedHand.map((t) => t.id));
     setMarkGroups((cur) => {
-      const next = cur.filter((g) => g.tileIds.every((id) => ids.has(id)));
+      const next = cur.filter((g) => idsOfGroup(g).every((id) => ids.has(id)));
       return next.length === cur.length ? cur : next;
     });
     setDraftIds((cur) => {
@@ -677,6 +692,12 @@ export function MauveTableArena({
     const out: string[] = [];
     markAnalysis.groups.forEach((g, gi) => {
       if (!g.completionKey || !g.setKind) return;
+      if (g.complete) {
+        const r0 = analyzeWithSet(viewer.concealedHand, viewer.exposedMelds, state.ruleConfig, unseenCounts, { tiles: g.tiles, usedConcealedIds: g.tiles.map((t) => t.id), label: g.setLabel ?? 'Set', setKind: g.setKind, concealed: true });
+        const w0 = unwinnableText(r0);
+        if (w0) out.push(`Set ${MARK_LETTERS[gi] ?? gi + 1}: ${w0}`);
+        return;
+      }
       const meta = TILE_META_BY_KEY[g.completionKey];
       const comp = { id: `need_mark_${gi}`, color: meta.color, count: meta.count, shape: meta.shape, special: meta.special, key: g.completionKey } as MauveTile;
       const r = analyzeWithSet(viewer.concealedHand, viewer.exposedMelds, state.ruleConfig, unseenCounts, {
@@ -714,7 +735,7 @@ export function MauveTableArena({
     const gi = markGroups.findIndex((g) => g.tileIds[1] === tileId);
     if (gi === -1) return null;
     const info = markAnalysis?.groups[markAnalysis.groups.length === markGroups.length ? gi : -1];
-    if (!info?.completionKey) return null;
+    if (!info?.completionKey || info.complete) return null;
     return (
       <span
         className="absolute -top-3 -right-3 z-10 rounded-md bg-[#0C2A1D] border border-[#F5C451] p-0.5 pointer-events-none"
