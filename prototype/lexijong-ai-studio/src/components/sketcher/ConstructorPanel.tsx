@@ -727,24 +727,18 @@ function StudyCard({
           aria-label="Study name"
         />
         {kind === 'hand' && (
-          <textarea
-            rows={1}
+          <input
             value={study.description ?? ''}
             onChange={(e) => onChange({ ...study, description: e.target.value || undefined })}
-            placeholder="Description (optional): shown on the startup page and in How to play"
-            className="basis-full bg-[#12392A] border border-white/15 focus:border-[#C48A3F] outline-none rounded px-2 py-1 text-[11px] text-[#D0E4D8] resize-y"
+            placeholder="Description (optional)"
+            title="Shown with this hand type on the startup page and in How to play"
+            className="bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-[11px] text-[#D0E4D8] px-1 py-0.5 flex-[2_1_220px] min-w-[160px]"
             aria-label="Hand type description"
           />
         )}
-        {kind === 'hand' && (
-          <label className="inline-flex items-center gap-1 text-[11px] text-[#D0E4D8]" title="Count this type when points are generated from probabilities (Auto points)">
-            <input type="checkbox" checked={study.autoPoints !== false} onChange={(e) => onChange({ ...study, autoPoints: e.target.checked ? undefined : false })} />
-            Auto points
-          </label>
-        )}
         {(
           <label className="inline-flex items-center gap-1 text-[11px] text-[#D0E4D8]" title={kind === 'set' ? 'Points (blank = game value)' : 'Points for a hand of this type (added to its score)'}>
-            {kind === 'set' ? 'Points' : 'Points for this hand type'}
+            Points
             <input
               type="number"
               step="1"
@@ -754,6 +748,12 @@ function StudyCard({
               className="w-16 bg-[#12392A] border border-white/15 rounded px-1.5 py-0.5 text-[11px] font-mono"
               aria-label={kind === 'set' ? 'Points for this set type' : 'Points for this hand type'}
             />
+          </label>
+        )}
+        {kind === 'hand' && open && (
+          <label className="inline-flex items-center gap-1 text-[11px] text-[#D0E4D8]" title="Count this type when points are generated from probabilities (Auto points)">
+            <input type="checkbox" checked={study.autoPoints !== false} onChange={(e) => onChange({ ...study, autoPoints: e.target.checked ? undefined : false })} />
+            Auto points
           </label>
         )}
         {kind === 'set' && slotSize(spec.slots[0]) >= 3 && (
@@ -806,7 +806,7 @@ function StudyCard({
         >
           <Play className="w-3.5 h-3.5" /> Recalculate
         </button>
-        {startExampleBtn}
+        {open && startExampleBtn}
         <button type="button" onClick={onDuplicate} title="Duplicate" className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border border-white/10 hover:bg-white/10">
           <Copy className="w-3.5 h-3.5" /> Duplicate
         </button>

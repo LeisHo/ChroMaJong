@@ -982,7 +982,17 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolea
   if (hi.slots.length !== lo.slots.length) return false;
   let slotsEq = true;
   for (let i = 0; i < hi.slots.length; i++) {
-    const c = slotCompare(hi.slots[i], lo.slots[i]);
+    let c = slotCompare(hi.slots[i], lo.slots[i]);
+    // A quad slot against a triple slot of a type that lets quads stand in for triples: every quad it takes is a triple the other takes.
+    if (!c.sub && lo.hand.quadsAsTriples && slotSize(hi.slots[i]) === 4 && slotSize(lo.slots[i]) === 3) {
+      let any = false, all = true;
+      for (let t = 0; t < TYPES.length; t++) {
+        if (!groupMatchesSlot(makeGroup([t, t, t, t]), hi.slots[i])) continue;
+        any = true;
+        if (!groupMatchesSlot(makeGroup([t, t, t]), lo.slots[i])) { all = false; break; }
+      }
+      c = { sub: any && all, eq: false };
+    }
     if (!c.sub) return false;
     if (!c.eq) slotsEq = false;
   }
