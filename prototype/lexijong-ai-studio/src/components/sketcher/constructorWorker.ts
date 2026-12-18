@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { activateDeck, runConstructor, type ConstructorSpec, type DeckSpec } from '../../../shared/mauveProbability.ts';
+import { activateDeck, estimateByDeals, runConstructor, type ConstructorSpec, type DeckSpec } from '../../../shared/mauveProbability.ts';
 import type { DeckConfig } from '../../../shared/deckConfig.ts';
 import type { DeckScoring } from '../../../shared/deckScoring.ts';
 
@@ -15,6 +15,11 @@ self.onmessage = (e: MessageEvent<{ jobId: number; spec: ConstructorSpec; deck: 
       },
       { allDiff, dealSize, balance }
     );
+    if (result.truncated && dealSize) {
+      // The exact count stopped at its limit: check random deals instead (each checked exactly) so the odds are still usable.
+      const est = estimateByDeals(spec, deck, dealSize, 6_000_000);
+      if (est) result.sampled = est;
+    }
     (self as unknown as Worker).postMessage({ jobId, result });
   } catch (err) {
     (self as unknown as Worker).postMessage({ jobId, error: String(err) });

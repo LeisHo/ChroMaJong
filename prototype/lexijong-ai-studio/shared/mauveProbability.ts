@@ -311,6 +311,8 @@ export interface HandRule {
   rainbow?: { prop: PropName | 'any'; min: number };
   /** At least this many identical sets (same tiles, groups of 3 or more) in the hand. */
   repeatSets?: number;
+  /** The hand holds every special tile (Clover, Moon, Sun...) in a group of any size ('any'), but never as the pair ('notPair'). */
+  allSpecials?: 'any' | 'notPair';
 }
 
 export interface ConstructorSpec {
@@ -982,6 +984,9 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolea
   if ((a.family ?? '') !== (b.family ?? '')) return false;
   if (JSON.stringify(a.rainbow ?? null) !== JSON.stringify(b.rainbow ?? null)) return false;
   if ((a.repeatSets ?? 0) !== (b.repeatSets ?? 0)) return false;
+  // Holding every special (never as the pair) is stricter than holding every special, which is stricter than no condition.
+  const spRank = (x: HandRule) => (x.allSpecials === 'notPair' ? 2 : x.allSpecials ? 1 : 0);
+  if (spRank(a) < spRank(b)) return false;
   const implies = (x: HandRule, y: HandRule) => {
     const cx = handConds(x), cy = handConds(y);
     if (cy.need <= 0) return true;
@@ -989,7 +994,7 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolea
     return cx.need - (cx.props.length - cy.props.length) >= cy.need;
   };
   if (!implies(a, b)) return false;
-  const extrasEqual = a.pureMin === b.pureMin && a.pureMax === b.pureMax && a.specialTriplesMin === b.specialTriplesMin && !!a.distinctSets === !!b.distinctSets;
+  const extrasEqual = a.pureMin === b.pureMin && a.pureMax === b.pureMax && a.specialTriplesMin === b.specialTriplesMin && !!a.distinctSets === !!b.distinctSets && spRank(a) === spRank(b);
   // Same hand type twice: no replacing.
   return !(slotsEq && implies(b, a) && extrasEqual);
 }
@@ -1050,6 +1055,8 @@ export interface ConstructorResult {
   expectedInDeal?: number;
   /** Single group: chance that a dealt hand holds at least one qualifying group (Monte Carlo estimate with its standard error). */
   inDealAtLeastOne?: { p: number; se: number; trials: number };
+  /** When the exact count hit its limit: odds of a dealt hand qualifying, found by checking many random deals (with its standard error). */
+  sampled?: { p: number; se: number; hits: number; samples: number };
   /** Candidate group types per slot (after slot filters). */
   setTypesPerSlot: number[];
   /** A few qualifying combinations to show, as type keys grouped by group. */
@@ -1157,6 +1164,22 @@ function slotLists(spec: ConstructorSpec, deck: DeckSpec): GroupType[][] {
 
 const isSpecialTriple = (g: GroupType) => g.kind === 'pure_triple' && g.anySpecial;
 
+/** Does the whole hand `v` meet the single-property condition `mode` on property p? (Specials have only a color: for any other property they add two extra values.) */
+function propPass(mode: HandPropMode, p: PropName, v: number[]): boolean {
+  const vals = new Set<string>();
+  for (let i = 0; i < TYPES.length; i++) {
+    if (!v[i]) continue;
+    if (p === 'fill' && TYPES[i].special && TYPES[i].fillWild) continue;
+    if (tileHas(TYPES[i], p)) vals.add(propVal(TYPES[i], p));
+    else {
+      vals.add('\u2205a');
+      vals.add('\u2205b');
+    }
+  }
+  const n = vals.size;
+  return mode === 'single' ? n === 1 : mode === 'two' ? n === 2 : mode === 'max_two' ? n <= 2 : mode === 'three' ? n >= 3 : mode === 'not_single' ? n !== 1 : true;
+}
+
 function handOk(vIn: number[], groups: GroupType[], spec: ConstructorSpec): boolean {
   const h = spec.hand;
   let v = vIn;
@@ -1194,6 +1217,12 @@ function handOk(vIn: number[], groups: GroupType[], spec: ConstructorSpec): bool
   if (checked > 0) {
     const need = h.propsMin !== undefined ? Math.min(h.propsMin, checked) : h.propsOr ? 1 : checked;
     if (passed < need) return false;
+  }
+  if (h.allSpecials) {
+    const have = new Set<number>();
+    for (const g of groups) for (const t of g.tiles) if (TYPES[t].special) have.add(t);
+    for (let i = 0; i < TYPES.length; i++) if (TYPES[i].special && !have.has(i)) return false;
+    if (h.allSpecials === 'notPair' && groups.some((g) => g.size === 2 && g.tiles.some((t) => TYPES[t].special))) return false;
   }
   let pure = 0;
   const specialKinds = new Set<number>();
@@ -1271,8 +1300,10 @@ export function runConstructor(
     !spec.hand.distinctSets &&
     !spec.hand.rainbow &&
     !(spec.hand.repeatSets && spec.hand.repeatSets > 1) &&
-    !spec.hand.family;
-  const listFor = (depth: number) => (spec.uniform ? lists[0] : lists[depth]);
+    !spec.hand.family &&
+    !spec.hand.allSpecials;
+  let curLists = lists;
+  const listFor = (depth: number) => (spec.uniform ? curLists[0] : curLists[depth]);
   const maxMult = Math.max(1, ...caps);
   const ways1 = TY.map((_t, i) =>
     Array.from({ length: Math.max(12, maxMult) }, (_x, k) => Number(binom(caps[i], k + 1)))
@@ -1401,11 +1432,13 @@ export function runConstructor(
     return false;
   };
   let vFull: number[] = v;
+  let variant: { accepts: (vv: number[]) => boolean } | null = null;
 
   const record = () => {
     enumerated++;
     if ((enumerated & 0x3ffff) === 0 && onProgress) onProgress(Math.min(1, enumerated / estimate));
     if (!handRuleIsDefault && !handOk(v, chosen, spec)) return;
+    if (variant && !variant.accepts(v)) return;
     vFull = [...v];
     const isDup = smallerExists(0, 0, true);
     if (isDup) return;
@@ -1481,6 +1514,39 @@ export function runConstructor(
     }
   };
 
+  // Whole-hand "one value / two values" conditions can only get harder as groups are added (a hand never loses a value),
+  // so a half-built hand that already has too many values of enough properties can't finish as a qualifying hand: skip all its completions.
+  const pruneProps: Array<{ p: PropName; max: number }> = [];
+  if (!handRuleIsDefault) {
+    for (const p of PROPS) {
+      const mode = spec.hand.props[p] ?? 'any';
+      if (mode === 'single') pruneProps.push({ p, max: 1 });
+      else if (mode === 'two' || mode === 'max_two') pruneProps.push({ p, max: 2 });
+    }
+  }
+  const checkedAll = PROPS.filter((p) => (spec.hand.props[p] ?? 'any') !== 'any').length;
+  const needAll = checkedAll === 0 ? 0 : spec.hand.propsMin !== undefined ? Math.min(spec.hand.propsMin, checkedAll) : spec.hand.propsOr ? 1 : checkedAll;
+  const vsp = new Array(NT).fill(0); // tiles inside special triples chosen so far (left out when specials are free)
+  const stillPossible = (): boolean => {
+    if (pruneProps.length === 0) return true;
+    let dead = 0;
+    for (const { p, max } of pruneProps) {
+      let seen = 0;
+      let none = false;
+      for (let i = 0; i < NT; i++) {
+        const c = spec.hand.specialsFree ? v[i] - vsp[i] : v[i];
+        if (c <= 0) continue;
+        if (p === 'fill' && TY[i].special && TY[i].fillWild) continue;
+        if (tileHas(TY[i], p)) seen |= 1 << VAL_ID[p][i];
+        else none = true;
+      }
+      let n = none ? 2 : 0;
+      for (let b = seen; b; b &= b - 1) n++;
+      if (n > max) dead++;
+    }
+    return checkedAll - dead >= needAll;
+  };
+
   const rec = (depth: number, start: number) => {
     if (truncated) return;
     if (depth === m) {
@@ -1496,6 +1562,9 @@ export function runConstructor(
         if (v[ti] > caps[ti]) ok = false;
       }
       if (g.size === 3) for (const ti of g.tiles) v3[ti]++;
+      const spT = isSpecialTriple(g);
+      if (spT) for (const ti of g.tiles) vsp[ti]++;
+      if (ok && depth + 1 < m && !stillPossible()) ok = false;
       if (ok) {
         chosen.push(g);
         chosenPos.push(pos);
@@ -1504,6 +1573,7 @@ export function runConstructor(
         chosenPos.pop();
       }
       if (g.size === 3) for (const ti of g.tiles) v3[ti]--;
+      if (spT) for (const ti of g.tiles) vsp[ti]--;
       for (const ti of g.tiles) v[ti]--;
       if (enumerated > MAX_ENUMERATION) {
         truncated = true;
@@ -1511,7 +1581,62 @@ export function runConstructor(
       }
     }
   };
-  if (m > 0 && lists.every((l) => l.length > 0)) rec(0, 0);
+  // Exact counting for whole-hand "one / two values" conditions: instead of walking every group combination of the whole deck,
+  // pick which property is the one that qualifies and which values it may take, keep only groups made of those values, and
+  // count each hand once, under the first qualifying property and its exact set of values.
+  const lim = PROPS.filter((p) => ['single', 'two', 'max_two'].includes(spec.hand.props[p] ?? 'any'));
+  const sizeOf = (mode: HandPropMode, n: number): number[] => (mode === 'single' ? [1] : mode === 'two' ? [2] : n >= 2 ? [1, 2] : [1]);
+  const variants: Array<{ p: PropName; S: Set<string> }> = [];
+  const everyLimited = PROPS.every((p) => (spec.hand.props[p] ?? 'any') === 'any' || lim.includes(p));
+  if (!handRuleIsDefault && lim.length > 0 && everyLimited && (spec.hand.propsOr || spec.hand.propsMin !== undefined)) {
+    for (const p of lim) {
+      const mode = spec.hand.props[p] as HandPropMode;
+      const vals = [...new Set(TY.filter((t) => !t.special && tileHas(t, p)).map((t) => propVal(t, p)))];
+      for (const k of sizeOf(mode, vals.length)) {
+        const pick = (from: number, left: number, acc: string[]) => {
+          if (left === 0) variants.push({ p, S: new Set(acc) });
+          else for (let i = from; i < vals.length; i++) pick(i + 1, left - 1, [...acc, vals[i]]);
+        };
+        pick(0, k, []);
+      }
+    }
+  }
+  if (m > 0 && lists.every((l) => l.length > 0)) {
+    if (variants.length === 0) rec(0, 0);
+    else {
+      for (const vr of variants) {
+        if (truncated) break;
+        const allow = (ti: number): boolean => {
+          const t = TY[ti];
+          if (vr.p === 'fill' && t.special && t.fillWild) return true;
+          return tileHas(t, vr.p) && vr.S.has(propVal(t, vr.p));
+        };
+        curLists = lists.map((l) => l.filter((g) => (spec.hand.specialsFree && isSpecialTriple(g)) || g.tiles.every(allow)));
+        const order = lim;
+        variant = {
+          accepts: (vv: number[]) => {
+            // The hand must be counted here only if this is the first property that passes, with exactly this set of values.
+            let ve = vv;
+            if (spec.hand.specialsFree) {
+              ve = [...vv];
+              for (const g of chosen) if (isSpecialTriple(g)) for (const t of g.tiles) ve[t]--;
+            }
+            for (const p of order) {
+              if (!propPass(spec.hand.props[p] as HandPropMode, p, ve)) continue;
+              if (p !== vr.p) return false;
+              const have = new Set<string>();
+              for (let i = 0; i < NT; i++) if (ve[i] > 0 && tileHas(TY[i], p)) have.add(propVal(TY[i], p));
+              return have.size === vr.S.size && [...have].every((x) => vr.S.has(x));
+            }
+            return false;
+          },
+        };
+        if (curLists.every((l) => l.length > 0)) rec(0, 0);
+      }
+      curLists = lists;
+      variant = null;
+    }
+  }
 
   const ways = waysBig + BigInt(partial);
   const total = binom(deckSize(deck), tileCount);
@@ -1663,4 +1788,96 @@ function estimateAtLeastOne(groups: GroupType[], deck: DeckSpec, dealSize: numbe
   }
   const p = hits / trials;
   return { p, se: Math.sqrt((p * (1 - p)) / trials), trials };
+}
+
+/**
+ * Estimate of the dealt-hand odds of a hand type by sampling random deals (for types too big to count exactly).
+ * Each sampled hand is checked exactly: it counts when some split into the type's groups meets its whole-hand rules.
+ * Returns the share of deals that qualify and its standard error; null when the type needs a hand size other than the deal.
+ */
+export function estimateByDeals(
+  spec: ConstructorSpec,
+  deck: DeckSpec,
+  dealSize: number,
+  samples: number,
+  seed = 12345
+): { p: number; se: number; hits: number; samples: number } | null {
+  const NT = TYPES.length;
+  const m = spec.uniform ? spec.numSets : Math.min(spec.numSets, spec.slots.length);
+  if (specTileCount(spec) !== dealSize || m <= 0) return null;
+  const lists = slotLists(spec, deck);
+  if (lists.some((l) => l.length === 0)) return null;
+  const pool: number[] = [];
+  for (let i = 0; i < NT; i++) for (let k = 0; k < copiesOf(i, deck); k++) pool.push(i);
+  const h = spec.hand;
+  const conds = PROPS.filter((p) => (h.props[p] ?? 'any') !== 'any');
+  const need = conds.length === 0 ? 0 : h.propsMin !== undefined ? Math.min(h.propsMin, conds.length) : h.propsOr ? 1 : conds.length;
+  const v = new Array(NT).fill(0);
+  const vSnap = new Array(NT).fill(0);
+  let rng = seed >>> 0;
+  const rnd = () => {
+    rng = (rng + 0x6d2b79f5) >>> 0;
+    let t = rng;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  // Cheap pre-check of the whole-hand conditions (specials are ignored when they are free, since their triples will be left out).
+  const pre = (): boolean => {
+    if (conds.length === 0) return true;
+    let passed = 0;
+    for (const p of conds) {
+      const mode = h.props[p] ?? 'any';
+      const vals = new Set<string>();
+      let none = false;
+      for (let i = 0; i < NT; i++) {
+        if (!v[i]) continue;
+        if (TYPES[i].special && h.specialsFree && v[i] >= 3) continue; // three or more of a special: a Triple of them leaves the whole-hand check
+        if (p === 'fill' && TYPES[i].special && TYPES[i].fillWild) continue;
+        if (tileHas(TYPES[i], p)) vals.add(propVal(TYPES[i], p));
+        else none = true;
+      }
+      const n = vals.size + (none ? 2 : 0);
+      const ok = mode === 'single' ? n === 1 : mode === 'two' ? n === 2 : mode === 'max_two' ? n <= 2 : mode === 'three' ? n >= 3 : mode === 'not_single' ? n !== 1 : true;
+      if (ok) passed++;
+    }
+    return passed >= need;
+  };
+  const chosen: GroupType[] = [];
+  const contains = (g: GroupType) => {
+    for (let k = 0; k < g.uniq.length; k++) if (v[g.uniq[k]] < g.mult[k]) return false;
+    return true;
+  };
+  const search = (depth: number, start: number): boolean => {
+    if (depth === m) return handOk(vSnap, chosen, spec);
+    const list = spec.uniform ? lists[0] : lists[depth];
+    for (let pos = spec.uniform ? start : 0; pos < list.length; pos++) {
+      const g = list[pos];
+      if (!contains(g)) continue;
+      for (const t of g.tiles) v[t]--;
+      chosen.push(g);
+      const found = search(depth + 1, pos);
+      chosen.pop();
+      for (const t of g.tiles) v[t]++;
+      if (found) return true;
+    }
+    return false;
+  };
+  const idx = pool.slice();
+  let hits = 0;
+  for (let s = 0; s < samples; s++) {
+    v.fill(0);
+    for (let k = 0; k < dealSize; k++) {
+      const j = k + Math.floor(rnd() * (idx.length - k));
+      const tmp = idx[k];
+      idx[k] = idx[j];
+      idx[j] = tmp;
+      v[idx[k]]++;
+    }
+    if (!pre()) continue;
+    for (let i = 0; i < NT; i++) vSnap[i] = v[i];
+    if (search(0, 0)) hits++;
+  }
+  const p = hits / samples;
+  return { p, se: Math.sqrt(Math.max(p * (1 - p), 1e-30) / samples), hits, samples };
 }

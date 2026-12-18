@@ -81,6 +81,9 @@ const RECALC_LIMIT = 300_000_000;
 // Presets (Leis's examples and the brief's patterns)
 // ---------------------------------------------------------------------------
 
+/** The odds to use for a result: sampled when the exact count hit its limit and enough deals qualified. */
+const bestP = (r?: { p: number; truncated?: boolean; sampled?: { p: number; hits: number } }): number | undefined => (r ? (r.truncated && r.sampled && r.sampled.hits >= 20 ? r.sampled.p : r.p) : undefined);
+
 /** Point breakdown of one example: set points plus each bonus line. */
 function ExampleBreakdown({ groups, allDiff }: { groups: string[][]; allDiff: boolean }) {
   const hp = scoreTileGroups(groups, allDiff);
@@ -621,7 +624,7 @@ function StudyCard({
     </button>
   );
   const m = spec.uniform ? spec.numSets : Math.min(spec.numSets, spec.slots.length);
-  const fo = res ? formatOdds(res.p) : null;
+  const fo = res ? formatOdds(res.truncated && res.sampled && res.sampled.hits >= 20 ? res.sampled.p : res.p) : null;
   const slots = spec.uniform ? [spec.slots[0]] : spec.slots.slice(0, m);
   const totalTiles = specTileCount(spec);
 
@@ -1027,7 +1030,19 @@ function StudyCard({
                 </div>
                 <label className="flex items-center gap-1.5 text-[11px] text-[#DCEBE2]" title="Clover, Moon and Sun Triples may replace any group, in any number, and are ignored by the conditions above">
                   <input type="checkbox" checked={Boolean(spec.hand.specialsFree)} onChange={(e) => setSpec({ hand: { ...spec.hand, specialsFree: e.target.checked } })} />
-                  Triples don't count
+                  Specials don't count
+                </label>
+                <label className="flex items-center gap-1.5 text-[11px] text-[#DCEBE2]" title="The hand holds every special tile (Clover, Moon, Sun...) in a group of any size: pair, triple or quad. Optionally never as the pair.">
+                  Specials in the hand
+                  <select
+                    value={spec.hand.allSpecials ?? ''}
+                    onChange={(e) => setSpec({ hand: { ...spec.hand, allSpecials: (e.target.value || undefined) as 'any' | 'notPair' | undefined } })}
+                    className="bg-[#12392A] border border-white/15 rounded px-1.5 py-0.5 text-[11px]"
+                  >
+                    <option value="">No condition</option>
+                    <option value="any">Contains every special, any group size</option>
+                    <option value="notPair">Contains every special, none as the pair</option>
+                  </select>
                 </label>
                 <div className="flex flex-wrap items-center gap-2 text-[11px]">
                   {pureFixed ? (
@@ -1173,7 +1188,7 @@ function StudyCard({
             {slots.map((r, i) => (
               <SlotSummary key={i} rule={r} index={i} uniform={spec.uniform} numSets={m} />
             ))}
-            {m > 1 && (PROPS.some((p) => spec.hand.props[p] !== 'any') || spec.hand.pureMin > 0 || spec.hand.pureMax < m || spec.hand.specialTriplesMin > 0 || spec.hand.distinctSets || spec.hand.rainbow || spec.hand.repeatSets || spec.hand.specialsFree || spec.hand.family) ? (
+            {m > 1 && (PROPS.some((p) => spec.hand.props[p] !== 'any') || spec.hand.pureMin > 0 || spec.hand.pureMax < m || spec.hand.specialTriplesMin > 0 || spec.hand.distinctSets || spec.hand.rainbow || spec.hand.repeatSets || spec.hand.specialsFree || spec.hand.allSpecials || spec.hand.family) ? (
               <div className="rounded-xl bg-[#0C2A1D] border border-white/10 p-2 text-[11px] text-[#BCD6C6] space-y-0.5">
                 <div className="text-[10px] uppercase tracking-wide text-[#C48A3F] font-semibold">Whole hand</div>
                 {PROPS.filter((p) => spec.hand.props[p] !== 'any').map((p, i) => (
@@ -1191,7 +1206,8 @@ function StudyCard({
                 {spec.hand.repeatSets && <div>At least {spec.hand.repeatSets} identical sets</div>}
                 {spec.hand.rainbow && <div>At least {spec.hand.rainbow.min} sets each one value of {spec.hand.rainbow.prop === 'any' ? 'a property' : spec.hand.rainbow.prop}, all different values</div>}
                 {spec.hand.family && <div>Only {spec.hand.family === 'straight' ? 'straight lines' : 'curves'}: every shape in the hand</div>}
-                {spec.hand.specialsFree && <div>Triples may replace any group and are ignored</div>}
+                {spec.hand.specialsFree && <div>Specials may replace any group and are ignored</div>}
+                {spec.hand.allSpecials && <div>Contains every special{spec.hand.allSpecials === 'notPair' ? ', none as the pair' : ', any group size'}</div>}
               </div>
             ) : null}
           </div>
@@ -1263,7 +1279,7 @@ function StudyCard({
                 </div>
                 <div className="text-[11px] text-[#BCD6C6] font-mono tabular-nums">
                   {res.combos.toLocaleString()} combos · {res.ways.toLocaleString()} / {res.total.toLocaleString()} draws
-                  {res.truncated && ' · lower bound'}
+                  {res.truncated && (res.sampled && res.sampled.hits >= 20 ? ` · count hit its limit, odds sampled from ${res.sampled.samples.toLocaleString()} deals (±${((res.sampled.se / res.sampled.p) * 100).toFixed(1)}%)` : ' · lower bound')}
                 </div>
                 {res.expectedInDeal !== undefined && (
                   <div className="text-[11px] text-emerald-300 font-mono tabular-nums">
@@ -1483,7 +1499,7 @@ export function ConstructorPanel({
   const autoIncluded = shown.filter((x) => x.autoPoints !== false);
   const autoUncalc = autoIncluded.filter((x) => !getCachedResult(calcKey(x.spec, deck, allDiff, dealSize, config, scoring)));
   const applyAutoPoints = () => {
-    const pOf = (s: ConstructorStudy) => getCachedResult(calcKey(s.spec, deck, allDiff, dealSize, config, scoring))?.result.p ?? 0;
+    const pOf = (s: ConstructorStudy) => bestP(getCachedResult(calcKey(s.spec, deck, allDiff, dealSize, config, scoring))?.result) ?? 0;
     const rated = autoIncluded.map((s) => ({ id: s.id, p: pOf(s) })).filter((r) => r.p > 0);
     if (rated.length === 0) return;
     const L = (p: number) => Math.log(1 / p);
@@ -1508,7 +1524,7 @@ export function ConstructorPanel({
   /** Most likely first, from the calculated (saved) results; types not calculated yet go last. Click again to flip. */
   const sortByProbability = () => {
     const pOf = (s: ConstructorStudy): number | null =>
-      getCachedResult(calcKey(s.spec, deck, allDiff, dealSize, config, scoring))?.result.p ?? null;
+      bestP(getCachedResult(calcKey(s.spec, deck, allDiff, dealSize, config, scoring))?.result) ?? null;
     const mine = studies.filter((s) => (s.kind ?? kindOfSpec(s.spec)) === kind);
     const score = new Map(mine.map((s) => [s.id, pOf(s)]));
     const sorted = [...mine].sort((a, b) => {
