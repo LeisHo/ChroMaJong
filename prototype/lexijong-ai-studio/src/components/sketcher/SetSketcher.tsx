@@ -577,7 +577,8 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   const ctxRef = useRef<HTMLDivElement>(null);
   const [deck, setDeck] = useState<DeckSpec>(initial.deck);
   const [dealSize, setDealSize] = useState<number>(initial.dealSize);
-  const [allDiff, setAllDiff] = useState(false);
+  // All-different sets are never switched on or off globally: a set or hand type allows them by ticking "All different", and not ticking it means they are not allowed.
+  const allDiff = true;
   const [showDuplicates, setShowDuplicates] = useState(initial.showDuplicates);
   const [, setRecalcTick] = useState(0);
   const [sortOrder, setSortOrder] = useState<PropName[]>(initial.sortOrder as PropName[]);
@@ -1224,10 +1225,6 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                 className="w-16 bg-[#12392A] border border-white/15 rounded-lg px-2 py-1 tabular-nums"
               />
               tiles
-            </label>
-            <label className="inline-flex items-center gap-1.5 cursor-pointer">
-              <input type="checkbox" checked={allDiff} onChange={(e) => setAllDiff(e.target.checked)} />
-              All-different sets on
             </label>
           </div>
         </div>

@@ -376,7 +376,6 @@ export function SlotEditor({ rule, onChange, allDiff, hideSize }: { rule: SlotRu
           {kindOptions().map((o) => (
             <Chip key={o.kind} on={rule.kinds.includes(o.kind)} onClick={() => toggleKind(o.kind)}>
               {o.label}
-              {o.kind === 'set_0same' && !allDiff ? ' (optional rule)' : ''}
             </Chip>
           ))}
         </div>
@@ -1587,7 +1586,7 @@ export function ConstructorPanel({
         spec: {
           numSets: kind === 'set' ? 1 : 4,
           uniform: true,
-          slots: [{ ...defaultSlot(), kinds: allDiff ? ['pure_triple', 'set_2same', 'set_1same', 'set_0same'] : defaultSlot().kinds }],
+          slots: [{ ...defaultSlot(), kinds: defaultSlot().kinds }],
           hand: defaultHandRule(),
         },
       },

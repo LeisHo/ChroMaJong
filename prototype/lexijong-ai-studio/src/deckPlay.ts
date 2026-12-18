@@ -23,7 +23,7 @@ export function deckFromVariant(v: Variant): DeckGameDef {
     return explicit && !explicit.claim ? { ...r, scope: 'any' as const } : r;
   });
   const scoring = { ...base, claimRules };
-  return { id: v.id, name: v.name, cfg: config, scoring, deck: ws.deck ?? { ...DEFAULT_DECK }, dealSize: ws.dealSize ?? 12, allDiff: false, studies: ws.constructors };
+  return { id: v.id, name: v.name, cfg: config, scoring, deck: ws.deck ?? { ...DEFAULT_DECK }, dealSize: ws.dealSize ?? 12, allDiff: true, studies: ws.constructors };
 }
 
 /** Decks saved in the Set Sketcher, ready for the main game (rules, tiles and deal size as saved). */
