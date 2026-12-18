@@ -1,4 +1,4 @@
-import { Children, cloneElement, isValidElement, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { Children, cloneElement, isValidElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Plus, X } from 'lucide-react';
 import { useDevValues } from '../devpanel/devSettings.ts';
 import { setPanelLayout, usePanelLayout, type PanelLayout, type PanelRect } from '../devpanel/panelLayout.ts';
@@ -23,6 +23,39 @@ function snapValue(v: number, targets: number[], grid = 0): number {
   return grid > 0 ? Math.round(v / grid) * grid : v;
 }
 
+type Drag = { id: string; x: number; y: number; w: number; h: number };
+
+/**
+ * The layout while one panel is being moved or resized: the panel being edited sits where the pointer put it, and any other
+ * panel it would overlap is pushed down below it (and whatever that pushes into is pushed too). Always worked out from the
+ * layout as it was when the drag started, so dragging back puts the others back.
+ */
+function resolveDrag(base: PanelLayout, drag: Drag, heights: Record<string, number>, boxW: number): PanelLayout {
+  const hOf = (r: { id: string; h: number }) => heights[r.id] ?? r.h;
+  const placed = [{ l: drag.x * boxW, r: (drag.x + drag.w) * boxW, t: drag.y, b: drag.y + hOf(drag) }];
+  const ys = new Map<string, number>();
+  const others = base.rects.filter((r) => r.id !== drag.id).sort((a, b) => a.y - b.y);
+  for (const o of others) {
+    const l = o.x * boxW;
+    const r = (o.x + o.w) * boxW;
+    const h = hOf(o);
+    let y = o.y;
+    for (let guard = 0; guard < 60; guard++) {
+      let moved = false;
+      for (const p of placed) {
+        if (l < p.r && r > p.l && y < p.b && y + h > p.t) {
+          y = p.b + GAP_DEFAULT;
+          moved = true;
+        }
+      }
+      if (!moved) break;
+    }
+    placed.push({ l, r, t: y, b: y + h });
+    ys.set(o.id, y);
+  }
+  return { ...base, rects: base.rects.map((r) => (r.id === drag.id ? { ...r, x: drag.x, y: drag.y, w: drag.w, h: drag.h } : { ...r, y: ys.get(r.id) ?? r.y })) };
+}
+
 type Edges = { n?: boolean; s?: boolean; e?: boolean; w?: boolean };
 
 /** Resize handles: the left and right edges (a panel's height always follows its content). */
@@ -45,10 +78,16 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
   const editing = enabled && dev.chkUiPanelEdit === true && typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode');
   const boxRef = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 1024);
-  const [draft, setDraft] = useState<PanelLayout | null>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const baseRef = useRef<PanelLayout | null>(null);
   const [boxW, setBoxW] = useState(1200);
   // Real heights of the panels: a panel's bottom edge follows its content.
   const [heights, setHeights] = useState<Record<string, number>>({});
+  const heightsRef = useRef(heights);
+  heightsRef.current = heights;
+  const boxWRef = useRef(boxW);
+  boxWRef.current = boxW;
+  const draft = useMemo(() => (drag && baseRef.current ? resolveDrag(baseRef.current, drag, heights, boxW) : null), [drag, heights, boxW]);
   useEffect(() => {
     const on = () => {
       setWide(window.innerWidth >= 1024);
@@ -168,7 +207,8 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     const ys = others.flatMap((o) => [o.t, o.b, o.t - GAP_DEFAULT, o.b + GAP_DEFAULT]);
     const sx = e.clientX;
     const sy = e.clientY;
-    const base = L;
+    baseRef.current = L;
+    let latest: Drag | null = null;
     const minW = MIN_W * boxW;
     const update = (ev: PointerEvent) => {
       const dx = ev.clientX - sx;
@@ -192,43 +232,32 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
         right = left + w;
         bottom = top + h;
       } else {
-        const overlapX = (o: { l: number; r: number }) => o.l < right && o.r > left;
-        const overlapY = (o: { t: number; b: number }) => o.t < bottom && o.b > top;
-        // Vertical edges first (the horizontal span they use is the panel's own), then horizontal ones.
         if (mode.s) {
           let v = snapValue(bottom + dy, ys, GRID);
-          const lim = Math.min(Infinity, ...others.filter((o) => overlapX(o) && o.t >= start.y + start.h - 1).map((o) => o.t - GAP_DEFAULT));
-          v = Math.min(v, lim);
           bottom = Math.max(top + MIN_H, v);
         }
         if (mode.n) {
           let v = snapValue(top + dy, ys, GRID);
-          const lim = Math.max(-Infinity, ...others.filter((o) => overlapX(o) && o.b <= start.y + 1).map((o) => o.b + GAP_DEFAULT));
-          v = Math.max(v, lim);
           top = Math.min(bottom - MIN_H, v);
         }
         if (mode.e) {
           let v = snapValue(right + dx, xs, GRID);
-          const lim = Math.min(Infinity, ...others.filter((o) => overlapY(o) && o.l >= start.x * boxW + start.w * boxW - 1).map((o) => o.l - GAP_DEFAULT));
-          v = Math.min(v, lim);
           right = Math.max(left + minW, v);
         }
         if (mode.w) {
           let v = snapValue(left + dx, xs, GRID);
-          const lim = Math.max(-Infinity, ...others.filter((o) => overlapY(o) && o.r <= start.x * boxW + 1).map((o) => o.r + GAP_DEFAULT));
-          v = Math.max(v, lim);
           left = Math.min(right - minW, v);
         }
       }
-      setDraft({ ...base, rects: base.rects.map((r) => (r.id === id ? { ...r, x: left / boxW, y: top, w: (right - left) / boxW, h: bottom - top } : r)) });
+      latest = { id, x: left / boxW, y: top, w: (right - left) / boxW, h: bottom - top };
+      setDrag(latest);
     };
     const done = () => {
       window.removeEventListener('pointermove', update);
       window.removeEventListener('pointerup', done);
-      setDraft((d) => {
-        if (d) commit(d);
-        return null;
-      });
+      if (latest && baseRef.current) commit(resolveDrag(baseRef.current, latest, heightsRef.current, boxWRef.current));
+      baseRef.current = null;
+      setDrag(null);
     };
     window.addEventListener('pointermove', update);
     window.addEventListener('pointerup', done);

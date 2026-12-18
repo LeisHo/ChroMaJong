@@ -270,7 +270,7 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
   const hasStudies = studies.length > 0;
   return (
     <div data-tileplace={place} className="mt-6 pt-5 border-t border-white/10 space-y-5">
-      {place === 'deckPanel' && <ExampleHand deck={deck} results={results} />}
+      {place === 'deckPanel' && <ExampleHand deck={deck} results={results} breakdown={false} plainLabels />}
       <div className="space-y-2">
         <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Set types</div>
         {deck ? (
