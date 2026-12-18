@@ -1108,6 +1108,8 @@ export interface ConstructorResult {
   examples: TileTypeKey[][][];
   /** The qualifying hand with the most variety (distinct values and tile types), so free properties look free. */
   diverseExample?: TileTypeKey[][];
+  /** The examples were checked to be paid under this very hand type (older saved results were not). */
+  exChecked?: boolean;
   /** Split of the favourable draws by group-kind pattern, e.g. "1-match x3 + Pure x1". */
   byKindPattern: Array<{ label: string; combos: number; p: number }>;
   /** Hand points (set points + pattern bonuses; only groups of 3 that are sets are scored). */
@@ -1771,6 +1773,7 @@ export function runConstructor(
     inDealAtLeastOne,
     setTypesPerSlot: lists.map((l) => l.length),
     examples,
+    exChecked: !!ownRule,
     diverseExample: (() => {
       const main = (spec.hand.specialsFree ? bestContra ?? bestSpecial : bestSpecial) ?? bestDiverse;
       return main ? (main as GroupType[]).map((g) => g.tiles.map((ti) => TY[ti].key)) : undefined;
@@ -1867,7 +1870,8 @@ export function estimateByDeals(
   deck: DeckSpec,
   dealSize: number,
   samples: number,
-  seed = 12345
+  seed = 12345,
+  limits: { maxMs?: number; onProgress?: (f: number) => void } = {}
 ): { p: number; se: number; hits: number; samples: number } | null {
   const NT = TYPES.length;
   const m = spec.uniform ? spec.numSets : Math.min(spec.numSets, spec.slots.length);
@@ -1932,7 +1936,16 @@ export function estimateByDeals(
   };
   const idx = pool.slice();
   let hits = 0;
+  let done = samples;
+  const t0 = Date.now();
   for (let s = 0; s < samples; s++) {
+    if ((s & 2047) === 0 && s > 0) {
+      limits.onProgress?.(s / samples);
+      if (limits.maxMs && Date.now() - t0 > limits.maxMs) {
+        done = s;
+        break;
+      }
+    }
     v.fill(0);
     for (let k = 0; k < dealSize; k++) {
       const j = k + Math.floor(rnd() * (idx.length - k));
@@ -1945,8 +1958,8 @@ export function estimateByDeals(
     for (let i = 0; i < NT; i++) vSnap[i] = v[i];
     if (search(0, 0)) hits++;
   }
-  const p = hits / samples;
-  return { p, se: Math.sqrt(Math.max(p * (1 - p), 1e-30) / samples), hits, samples };
+  const p = hits / done;
+  return { p, se: Math.sqrt(Math.max(p * (1 - p), 1e-30) / done), hits, samples: done };
 }
 
 const KIND_LABEL: Record<string, string> = { pure_triple: 'Triple', set_2same: '2 Property', set_1same: '1 Property', set_0same: 'All Properties Different', set_3same: 'Triple' };

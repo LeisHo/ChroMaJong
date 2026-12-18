@@ -17,7 +17,15 @@ self.onmessage = (e: MessageEvent<{ jobId: number; spec: ConstructorSpec; deck: 
     );
     if (result.truncated && dealSize) {
       // The exact count stopped at its limit: check random deals instead (each checked exactly) so the odds are still usable.
-      const est = estimateByDeals(spec, deck, dealSize, 6_000_000);
+      let last = 0;
+      const est = estimateByDeals(spec, deck, dealSize, 6_000_000, 12345, {
+        maxMs: 20_000,
+        onProgress: (f) => {
+          if (Date.now() - last < 250) return;
+          last = Date.now();
+          (self as unknown as Worker).postMessage({ jobId, progress: f, phase: 'sampling' });
+        },
+      });
       if (est) result.sampled = est;
     }
     (self as unknown as Worker).postMessage({ jobId, result });

@@ -27,6 +27,8 @@ import {
   ratio,
   scoreTileGroups,
   explainHandMismatch,
+  handRuleReplaces,
+  activeScoring,
   slotSize,
   specTileCount,
   explainImpossible,
@@ -439,6 +441,7 @@ export function SlotEditor({ rule, onChange, allDiff, hideSize }: { rule: SlotRu
 interface RunState {
   status: 'idle' | 'running' | 'done' | 'error';
   progress: number;
+  phase?: 'sampling';
   result?: ConstructorResult;
   error?: string;
   specJson?: string;
@@ -532,7 +535,7 @@ function StudyCard({
     setRun({ status: 'running', progress: 0, specJson });
     w.onmessage = (e) => {
       if (e.data.jobId !== jobId) return;
-      if (typeof e.data.progress === 'number') setRun((r) => ({ ...r, progress: e.data.progress }));
+      if (typeof e.data.progress === 'number') setRun((r) => ({ ...r, progress: e.data.progress, phase: e.data.phase }));
       if (e.data.result) {
         tallyExamples(exampleTally, e.data.result.examples);
         setRun({ status: 'done', progress: 1, result: e.data.result, specJson, resultSig: sigNow });
@@ -609,13 +612,20 @@ function StudyCard({
       const raw = examples;
       const kept = examples.filter((e) => mine(e as string[][]));
       if (!kept.length && raw.length) {
-        // Every example hand is paid under another hand type: say which, instead of showing nothing.
-        const names = new Set<string>();
-        for (const e of raw.slice(0, 8)) {
-          const hp = scoreTileGroups(e as string[][], allDiff);
-          for (const t of hp.matchedTypes ?? []) if (t.id && t.id !== study.id && (hp.paidTypes ?? []).includes(t.id)) names.add(t.name || 'another hand type');
+        if (!r.exChecked) {
+          paidInstead = ['__old'];
+        } else {
+          // Every example hand is paid under other hand types: name the ones that really take this type's place.
+          const own = (activeScoring().customHandRules ?? []).find((x) => x.conId === study.id);
+          const names = new Set<string>();
+          for (const e of raw.slice(0, 8)) {
+            const hp = scoreTileGroups(e as string[][], allDiff);
+            const paid = (activeScoring().customHandRules ?? []).filter((x) => x.conId && x.conId !== study.id && (hp.paidTypes ?? []).includes(x.conId));
+            const rep = own ? paid.filter((x) => handRuleReplaces(x, own)) : [];
+            for (const x of rep.length ? rep : paid) names.add(x.name || 'another hand type');
+          }
+          paidInstead = [...names];
         }
-        paidInstead = [...names];
       }
       examples = kept;
       if (diverseIn && !mine(diverseIn as string[][])) diverseIn = undefined;
@@ -1153,7 +1163,7 @@ function StudyCard({
         <div className={`space-y-3 ${open ? '' : 'lg:col-span-2'}`}>
           {!open ? (
             <div className="rounded-xl bg-[#0A2418] border border-white/10 p-3 space-y-2">
-              {run.status === 'running' && <div className="text-xs text-[#BCD6C6]">Counting… {Math.round(run.progress * 100)}%</div>}
+              {run.status === 'running' && <div className="text-xs text-[#BCD6C6]">{run.phase === 'sampling' ? 'Estimating odds from random deals' : 'Counting'}… {Math.round(run.progress * 100)}%</div>}
               {res && !stale && res.diverseExample ? (
                 <>
                   {(() => {
@@ -1187,7 +1197,9 @@ function StudyCard({
                     {res && !stale && res.combos === 0
                       ? `Impossible: ${explainImpossible(spec, deck, dealSize)}`
                       : res && !stale && res.paidInstead?.length
-                        ? `No example: every hand of this type is paid under ${res.paidInstead.join(' / ')} instead.`
+                        ? res.paidInstead[0] === '__old'
+                          ? 'These saved examples were found before examples were checked against this type. Press Recalculate to find new ones.'
+                          : `No example: hands of this type are paid under ${res.paidInstead.join(' / ')} instead.`
                         : '…'}
                   </div>
                 )
@@ -1265,7 +1277,7 @@ function StudyCard({
             )}
             {run.status === 'running' && (
               <div className="space-y-1">
-                <div className="text-xs text-[#BCD6C6]">Counting every combination… {Math.round(run.progress * 100)}%</div>
+                <div className="text-xs text-[#BCD6C6]">{run.phase === 'sampling' ? 'Count hit its limit, estimating odds from random deals' : 'Counting every combination'}… {Math.round(run.progress * 100)}%</div>
                 <div className="h-1.5 rounded bg-white/10 overflow-hidden">
                   <div className="h-full bg-[#C82828]" style={{ width: `${Math.round(run.progress * 100)}%` }} />
                 </div>
