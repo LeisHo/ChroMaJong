@@ -70,3 +70,19 @@ export function switchOffPlusSpecials(list: ConstructorStudy[]): ConstructorStud
   localStorage.setItem(FLAG_OFF, '1');
   return list.map((c) => ((c.kind ?? 'hand') === 'hand' && /\+\s*Specials\s*$/.test(c.name) && c.spec.hand?.specialsFree && !c.off ? { ...c, off: true } : c));
 }
+
+const FLAG_TOO = 'chromajong.seeded.toopoints.v1';
+const norm = (n: string) => n.replace(/\s+/g, ' ').trim();
+
+/** One time: a "+ Specials Too" hand type pays its "+ Specials" twin's points plus 1 (specials also fit the property rule). */
+export function bumpSpecialsTooPoints(list: ConstructorStudy[]): ConstructorStudy[] {
+  if (typeof localStorage === 'undefined' || localStorage.getItem(FLAG_TOO)) return list;
+  if (!list.some((c) => (c.kind ?? 'hand') === 'hand' && c.name.startsWith('Across Hand'))) return list;
+  localStorage.setItem(FLAG_TOO, '1');
+  return list.map((c) => {
+    if ((c.kind ?? 'hand') !== 'hand' || !/\+ Specials Too$/.test(norm(c.name))) return c;
+    const twin = list.find((x) => (x.kind ?? 'hand') === 'hand' && norm(x.name) === norm(c.name).replace(/ Too$/, ''));
+    if (!twin || (twin.points ?? 0) <= 0 || (c.points ?? 0) > (twin.points ?? 0)) return c;
+    return { ...c, points: (twin.points ?? 0) + 1, autoPoints: false };
+  });
+}

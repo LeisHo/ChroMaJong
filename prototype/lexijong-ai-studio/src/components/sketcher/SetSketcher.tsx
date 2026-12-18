@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { applySaves, parseBundle } from './savesBundle.ts';
-import { markSamePropSeeded, markSpecialSetsSeeded, seedSamePropStudies, seedSpecialSets, switchOffPlusSpecials } from './seedStudies.ts';
+import { markSamePropSeeded, markSpecialSetsSeeded, seedSamePropStudies, seedSpecialSets, switchOffPlusSpecials, bumpSpecialsTooPoints } from './seedStudies.ts';
 import {
   ArrowLeft,
   ChevronDown,
@@ -520,13 +520,13 @@ function prepareWorkspace(raw: Workspace): Workspace & { config: DeckConfig; sco
         parked: parked.length ? parked : undefined,
       };
     }),
-    constructors: switchOffPlusSpecials(seedSpecialSets(seedSamePropStudies((raw.constructors ?? []).map((c) => {
+    constructors: bumpSpecialsTooPoints(switchOffPlusSpecials(seedSpecialSets(seedSamePropStudies((raw.constructors ?? []).map((c) => {
       const kind = c.kind ?? ((c.spec.numSets > 1 ? 'hand' : 'set') as StudyKind);
       const spec = normalizeSpec(c.spec, config.props);
       // One time: the 4-tile set types that already exist get claiming, the extra draw and exposing on your turn switched on. Everything else stays unchecked.
       const four = kind === 'set' && (spec.slots[0]?.size ?? 3) === 4 && !c.migrated4;
       return { ...c, kind, spec, migrated4: true, ...(four ? { claim: c.claim ?? ('any' as const), drawExtra: true, exposeOnTurn: true } : {}) };
-    })))),
+    }))))),
   };
 }
 
