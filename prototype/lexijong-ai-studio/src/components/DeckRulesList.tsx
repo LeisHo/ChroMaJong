@@ -188,7 +188,6 @@ export function ExampleHand({ deck, results }: { deck: DeckGameDef | null; resul
       <div className="rounded-lg bg-[#0C2A1D] border border-white/10 px-2.5 py-1.5 text-[11px] text-[#BCD6C6] space-y-0.5">
         <div className="text-xs text-[#F5F0E1]">
           This hand is worth <strong className="text-emerald-300 tabular-nums">{total}</strong> {plural(total, 'point', 'points')}
-          {cur.from ? ` (${cur.from})` : ''}
         </div>
         {hp.bonuses.map((b, i) => (
           <div key={i} className="flex justify-between gap-3">
@@ -250,6 +249,7 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
             handTypes.map((st) => (
               <div key={st.id} className="space-y-1">
                 <Row name={st.name || 'Hand'} pts={st.points ?? 0} />
+                {st.description?.trim() && <p className="text-[11px] text-[#BCD6C6] leading-snug whitespace-pre-line">{st.description.trim()}</p>}
                 <HandExample res={results[st.id]} />
               </div>
             ))

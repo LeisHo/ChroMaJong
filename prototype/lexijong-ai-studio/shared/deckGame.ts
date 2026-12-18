@@ -20,7 +20,7 @@ export interface DeckGameDef {
   dealSize: number;
   allDiff: boolean;
   /** The deck's set types and hand types as built in the sketcher (patterns, points, on/off), for the lobby's rules list. */
-  studies?: Array<{ id: string; name: string; kind?: 'set' | 'hand'; points?: number; off?: boolean; spec: import('./mauveProbability.ts').ConstructorSpec }>;
+  studies?: Array<{ id: string; name: string; kind?: 'set' | 'hand'; points?: number; off?: boolean; description?: string; spec: import('./mauveProbability.ts').ConstructorSpec }>;
 }
 
 let ACTIVE: DeckGameDef | null = null;

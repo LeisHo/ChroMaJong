@@ -84,24 +84,11 @@ const RECALC_LIMIT = 300_000_000;
 /** Point breakdown of one example: set points plus each bonus line. */
 function ExampleBreakdown({ groups, allDiff }: { groups: string[][]; allDiff: boolean }) {
   const hp = scoreTileGroups(groups, allDiff);
-  // 1- or 2-property results name the properties: whole-hand ones that are a single value, else what each set shares.
-  const named = (label: string): string => {
-    if (!/(\b[12]\s*[- ]?\s*(propert|match))/i.test(label)) return label;
-    const idx = groups.map((g) => g.map((k) => TYPE_INDEX[k]).filter((i) => i !== undefined && !TYPES[i].special));
-    const all = idx.flat();
-    const handSingle = PROPS.filter((p) => all.length > 0 && new Set(all.map((i) => TYPES[i].props[p])).size === 1);
-    if (handSingle.length > 0 && !/match\s*sets?/i.test(label)) return `${label} (${handSingle.map((p) => PROP_NAME[p] ?? p).join(', ')})`;
-    const per = idx.filter((g) => g.length >= 3).map((g) => {
-      const sh = PROPS.filter((p) => new Set(g.map((i) => TYPES[i].props[p])).size === 1);
-      return sh.length ? sh.map((p) => PROP_NAME[p] ?? p).join('+') : 'none';
-    });
-    return per.length ? `${label} (sets: ${per.join(', ')})` : label;
-  };
   return (
     <div className="rounded-lg bg-[#0C2A1D] border border-white/10 px-2 py-1 text-[11px] text-[#BCD6C6] space-y-0.5">
       {hp.bonuses.map((b, i) => (
         <div key={i}>
-          {named(b.label)}: <strong className="text-emerald-300 tabular-nums">{b.points >= 0 ? '+' : ''}{b.points}</strong>
+          {b.label}: <strong className="text-emerald-300 tabular-nums">{b.points >= 0 ? '+' : ''}{b.points}</strong>
         </div>
       ))}
       <div className="border-t border-white/10 pt-0.5">
@@ -733,6 +720,16 @@ function StudyCard({
           className="bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-sm font-medium px-1 py-0.5 flex-1 min-w-[160px]"
           aria-label="Study name"
         />
+        {kind === 'hand' && (
+          <textarea
+            rows={1}
+            value={study.description ?? ''}
+            onChange={(e) => onChange({ ...study, description: e.target.value || undefined })}
+            placeholder="Description (optional): shown on the startup page and in How to play"
+            className="basis-full bg-[#12392A] border border-white/15 focus:border-[#C48A3F] outline-none rounded px-2 py-1 text-[11px] text-[#D0E4D8] resize-y"
+            aria-label="Hand type description"
+          />
+        )}
         {kind === 'hand' && (
           <label className="inline-flex items-center gap-1 text-[11px] text-[#D0E4D8]" title="Count this type when points are generated from probabilities (Auto points)">
             <input type="checkbox" checked={study.autoPoints !== false} onChange={(e) => onChange({ ...study, autoPoints: e.target.checked ? undefined : false })} />

@@ -50,6 +50,8 @@ export interface ConstructorStudy {
   exposeOnTurn?: boolean;
   /** Switched off: not part of the deck's rules (no points, claims or win checks); odds can still be calculated. */
   off?: boolean;
+  /** Optional free-text explanation of this type, shown in the startup page's deck panel and in How to play. */
+  description?: string;
   /** Examples made by hand inside this type's card (each a list of groups of tile keys). */
   manual?: string[][][];
   /** Set once the one-time default for the 4-tile set types had its turn. */
