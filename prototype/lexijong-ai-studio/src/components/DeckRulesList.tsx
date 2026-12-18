@@ -56,7 +56,7 @@ export function useStudyResults(deck: DeckGameDef | null): Record<string, Constr
         return;
       }
       const t = todo[i];
-      w.postMessage({ jobId: i, spec: t.study.spec, deck: deck.deck, allDiff: deck.allDiff, dealSize: deck.dealSize, balance: {}, config: deck.cfg, scoring: deck.scoring });
+      w.postMessage({ jobId: i, spec: t.study.spec, deck: deck.deck, allDiff: deck.allDiff, dealSize: deck.dealSize, balance: {}, studyId: t.study.id, config: deck.cfg, scoring: deck.scoring });
     };
     w.onmessage = (e) => {
       const t = todo[i];

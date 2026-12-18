@@ -3,8 +3,8 @@ import { activateDeck, estimateByDeals, runConstructor, type ConstructorSpec, ty
 import type { DeckConfig } from '../../../shared/deckConfig.ts';
 import type { DeckScoring } from '../../../shared/deckScoring.ts';
 
-self.onmessage = (e: MessageEvent<{ jobId: number; spec: ConstructorSpec; deck: DeckSpec; allDiff?: boolean; dealSize?: number; balance?: Record<string, number>; config: DeckConfig; scoring: DeckScoring }>) => {
-  const { jobId, spec, deck, allDiff, dealSize, balance, config, scoring } = e.data;
+self.onmessage = (e: MessageEvent<{ jobId: number; spec: ConstructorSpec; deck: DeckSpec; allDiff?: boolean; dealSize?: number; balance?: Record<string, number>; studyId?: string; config: DeckConfig; scoring: DeckScoring }>) => {
+  const { jobId, spec, deck, allDiff, dealSize, balance, studyId, config, scoring } = e.data;
   try {
     activateDeck(config, scoring);
     const result = runConstructor(
@@ -13,7 +13,7 @@ self.onmessage = (e: MessageEvent<{ jobId: number; spec: ConstructorSpec; deck: 
       (f) => {
         (self as unknown as Worker).postMessage({ jobId, progress: f });
       },
-      { allDiff, dealSize, balance }
+      { allDiff, dealSize, balance, studyId }
     );
     if (result.truncated && dealSize) {
       // The exact count stopped at its limit: check random deals instead (each checked exactly) so the odds are still usable.

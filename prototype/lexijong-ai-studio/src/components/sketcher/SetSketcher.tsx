@@ -51,6 +51,7 @@ import { PlayTest } from './PlayTest.tsx';
 import { PlayGame, whyNotPlayable } from './PlayGame.tsx';
 import { AllSavesButtons } from './AllSavesButtons.tsx';
 import { clearExploreCache, exploreHand, isJackpotKeys } from './handExplorer.ts';
+import { CopyHandButton } from './CopyHandButton.tsx';
 import { analyzeChange, migrateWorkspace, normalizeSpec, scoringWithProps } from './deckMigrate.ts';
 import {
   downloadJson,
@@ -1979,6 +1980,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                         Win +{scoring.baseWinPoints} · concealed +{scoring.concealed} · self-draw +{scoring.selfDraw} · locked +{scoring.lockedWin}
                       </div>
                       {a.complete && <div className="font-sans text-[#B0D0BE]">{a.complete}</div>}
+                      <CopyHandButton groups={a.groups.map((g) => g.keys)} allDiff={allDiff} ctx={{ dealSize }} />
                     </div>
                   )}
                   {kind === 'set' && nTiles > 0 && a.groups[0] && (

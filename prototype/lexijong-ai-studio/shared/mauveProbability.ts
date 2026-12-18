@@ -7,7 +7,7 @@
  * Counting is done with BigInt so large hands stay exact; only the final ratio is a float.
  */
 import type { TileTypeKey } from './mauveTypes.ts';
-import { CURVED_SHAPES, TYPES, TYPE_INDEX, PROPS, VALUE_OPTIONS, applyConfig, DEFAULT_CONFIG, CLASSIC_SPECIALS, type DeckConfig, type ModelTile } from './deckConfig.ts';
+import { CURVED_SHAPES, PROP_NAME, TYPES, TYPE_INDEX, PROPS, VALUE_OPTIONS, applyConfig, DEFAULT_CONFIG, CLASSIC_SPECIALS, type DeckConfig, type ModelTile } from './deckConfig.ts';
 import { defaultScoring, patternBonusesGeneric, type CustomHandRule, type CustomSetRule, type DeckScoring } from './deckScoring.ts';
 
 export { TYPES, TYPE_INDEX, PROPS, VALUE_OPTIONS };
@@ -313,6 +313,8 @@ export interface HandRule {
   repeatSets?: number;
   /** The hand holds every special tile (Clover, Moon, Sun...) in a group of any size ('any'), but never as the pair ('notPair'). */
   allSpecials?: 'any' | 'notPair';
+  /** A quad (4 identical tiles) counts as a Triple: a hand of quads and triples still counts as all triples. */
+  quadsAsTriples?: boolean;
 }
 
 export interface ConstructorSpec {
@@ -678,6 +680,8 @@ export interface HandPoints {
   total: number;
   /** Ids of the hand types (from the type cards) that were actually paid. */
   paidTypes?: string[];
+  /** Every hand type whose rules the hand met (paid or not), for reports. */
+  matchedTypes?: Array<{ id?: string; name: string; points: number }>;
 }
 
 /**
@@ -785,11 +789,16 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
     if (!hr.points || hr.slots.length === 0) continue;
     const gts = groups.map((g) => g.map((k) => TYPE_INDEX[k])).filter((ix) => ix.length > 0 && ix.every((i) => i !== undefined)).map((ix) => makeGroup(ix));
     const used = new Set<number>();
+    // With "Quads count as Triples", a quad of identical tiles fills a 3-tile slot as the triple of that tile.
+    const qt = !!hr.hand?.quadsAsTriples;
+    const fitsSlot = (g: GroupType, sl: SlotRule): boolean =>
+      (g.size === slotSize(sl) && groupMatchesSlot(g, sl)) ||
+      (qt && g.size === 4 && slotSize(sl) === 3 && g.tiles.every((t) => t === g.tiles[0]) && groupMatchesSlot(makeGroup([g.tiles[0], g.tiles[0], g.tiles[0]]), sl));
     const fit = (si: number): boolean => {
       if (si === hr.slots.length) return true;
       const sl = hr.slots[si];
       for (let gi = 0; gi < gts.length; gi++) {
-        if (used.has(gi) || gts[gi].size !== slotSize(sl) || !groupMatchesSlot(gts[gi], sl)) continue;
+        if (used.has(gi) || !fitsSlot(gts[gi], sl)) continue;
         used.add(gi);
         if (fit(si + 1)) return true;
         used.delete(gi);
@@ -806,7 +815,7 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
       const place = (gi: number): boolean => {
         if (gi === nonSp.length) return true;
         for (let si = 0; si < hr.slots.length; si++) {
-          if (usedSlots.has(si) || nonSp[gi].size !== slotSize(hr.slots[si]) || !groupMatchesSlot(nonSp[gi], hr.slots[si])) continue;
+          if (usedSlots.has(si) || !fitsSlot(nonSp[gi], hr.slots[si])) continue;
           usedSlots.add(si);
           if (place(gi + 1)) return true;
           usedSlots.delete(si);
@@ -864,8 +873,8 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
   if (!noCustom) {
     const raw = base.setPoints + custom;
     const max = ACTIVE_SCORING.maxPoints ?? 0;
-    if (max > 0 && raw > max) return { ...base, bonuses: [...customLabels, { label: `Capped at ${max}`, points: max - raw }], total: max, paidTypes };
-    return { ...base, bonuses: customLabels, total: raw, paidTypes };
+    if (max > 0 && raw > max) return { ...base, bonuses: [...customLabels, { label: `Capped at ${max}`, points: max - raw }], total: max, paidTypes, matchedTypes: matchedHand.map((r) => ({ id: r.conId, name: r.name, points: r.points })) };
+    return { ...base, bonuses: customLabels, total: raw, paidTypes, matchedTypes: matchedHand.map((r) => ({ id: r.conId, name: r.name, points: r.points })) };
   }
   if (customLabels.length === 0) return base;
   return { ...base, bonuses: [...base.bonuses, ...customLabels], total: base.total + custom };
@@ -987,6 +996,8 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolea
   // Holding every special (never as the pair) is stricter than holding every special, which is stricter than no condition.
   const spRank = (x: HandRule) => (x.allSpecials === 'notPair' ? 2 : x.allSpecials ? 1 : 0);
   if (spRank(a) < spRank(b)) return false;
+  // Letting quads stand in for triples accepts more hands, so it can't be the stricter type.
+  if (a.quadsAsTriples && !b.quadsAsTriples) return false;
   const implies = (x: HandRule, y: HandRule) => {
     const cx = handConds(x), cy = handConds(y);
     if (cy.need <= 0) return true;
@@ -994,7 +1005,7 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolea
     return cx.need - (cx.props.length - cy.props.length) >= cy.need;
   };
   if (!implies(a, b)) return false;
-  const extrasEqual = a.pureMin === b.pureMin && a.pureMax === b.pureMax && a.specialTriplesMin === b.specialTriplesMin && !!a.distinctSets === !!b.distinctSets && spRank(a) === spRank(b);
+  const extrasEqual = a.pureMin === b.pureMin && a.pureMax === b.pureMax && a.specialTriplesMin === b.specialTriplesMin && !!a.distinctSets === !!b.distinctSets && spRank(a) === spRank(b) && !!a.quadsAsTriples === !!b.quadsAsTriples;
   // Same hand type twice: no replacing.
   return !(slotsEq && implies(b, a) && extrasEqual);
 }
@@ -1154,7 +1165,12 @@ export function explainImpossible(spec: ConstructorSpec, deck: DeckSpec, dealSiz
 function slotLists(spec: ConstructorSpec, deck: DeckSpec): GroupType[][] {
   const slots = spec.uniform ? [spec.slots[0]] : spec.slots.slice(0, spec.numSets);
   return slots.map((slot) => {
-    const list = generateGroups(slot, deck);
+    let list = generateGroups(slot, deck);
+    if (spec.hand.quadsAsTriples && slotSize(slot) === 3) {
+      // A quad of one tile stands in for its triple.
+      const quads = list.filter((g) => g.kind === 'pure_triple' && copiesOf(g.tiles[0], deck) >= 4).map((g) => makeGroup([g.tiles[0], g.tiles[0], g.tiles[0], g.tiles[0]]));
+      list = [...list, ...quads];
+    }
     if (!spec.hand.specialsFree || slotSize(slot) !== 3) return list;
     const have = new Set(list.map((g) => g.key));
     const extra = setGroups().filter((g) => g.kind === 'pure_triple' && g.anySpecial && !have.has(g.key) && groupFitsDeck(g, deck));
@@ -1227,8 +1243,9 @@ function handOk(vIn: number[], groups: GroupType[], spec: ConstructorSpec): bool
   let pure = 0;
   const specialKinds = new Set<number>();
   for (const g of groups) {
-    if (g.kind === 'pure_triple') {
-      if (g.anySpecial) specialKinds.add(g.tiles[0]);
+    const quadTriple = h.quadsAsTriples && g.size === 4 && g.tiles.every((t) => t === g.tiles[0]);
+    if (g.kind === 'pure_triple' || quadTriple) {
+      if (TYPES[g.tiles[0]].special && (g.anySpecial || quadTriple)) specialKinds.add(g.tiles[0]);
       else pure++;
     }
   }
@@ -1273,7 +1290,7 @@ export function runConstructor(
   spec: ConstructorSpec,
   deck: DeckSpec,
   onProgress?: (f: number) => void,
-  opts: { maxExamples?: number; allDiff?: boolean; dealSize?: number; balance?: Record<string, number> } = {}
+  opts: { maxExamples?: number; allDiff?: boolean; dealSize?: number; balance?: Record<string, number>; studyId?: string } = {}
 ): ConstructorResult {
   const TY = TYPES;
   const NT = TY.length;
@@ -1301,7 +1318,8 @@ export function runConstructor(
     !spec.hand.rainbow &&
     !(spec.hand.repeatSets && spec.hand.repeatSets > 1) &&
     !spec.hand.family &&
-    !spec.hand.allSpecials;
+    !spec.hand.allSpecials &&
+    !spec.hand.quadsAsTriples;
   let curLists = lists;
   const listFor = (depth: number) => (spec.uniform ? curLists[0] : curLists[depth]);
   const maxMult = Math.max(1, ...caps);
@@ -1313,6 +1331,7 @@ export function runConstructor(
   let partial = 0;
   let waysBig = 0n;
   let combos = 0;
+  const byTiles = new Map<number, bigint>(); // quads as triples: hands of different sizes, each judged against hands of its own size
   const patterns = new Map<string, { combos: number; partial: number; big: bigint }>();
   const pointsMap = new Map<number, { combos: number; partial: number; big: bigint }>();
   const pointsCache = new Map<number, number>();
@@ -1432,6 +1451,14 @@ export function runConstructor(
     return false;
   };
   let vFull: number[] = v;
+  // Examples must be hands this type is actually paid for: one that is paid under a more specific / higher type is no example of it.
+  const ownRule = opts.studyId ? (ACTIVE_SCORING.customHandRules ?? []).find((r) => r.conId === opts.studyId && r.points) : undefined;
+  let exCache: boolean | null = null;
+  const exOk = (): boolean => {
+    if (!ownRule) return true;
+    if (exCache === null) exCache = (scoreTileGroups(chosen.map((g) => g.tiles.map((t) => TY[t].key)), allDiff).paidTypes ?? []).includes(opts.studyId!);
+    return exCache;
+  };
   let variant: { accepts: (vv: number[]) => boolean } | null = null;
 
   const record = () => {
@@ -1445,6 +1472,11 @@ export function runConstructor(
     let w = 1;
     for (let i = 0; i < NT; i++) if (v[i]) w *= ways1[i][v[i] - 1];
     combos++;
+    if (spec.hand.quadsAsTriples) {
+      let tl = 0;
+      for (const g of chosen) tl += g.size;
+      byTiles.set(tl, (byTiles.get(tl) ?? 0n) + BigInt(w));
+    }
     partial += w;
     if (partial > 4e15) {
       waysBig += BigInt(partial);
@@ -1466,11 +1498,12 @@ export function runConstructor(
       pe.partial = 0;
     }
     const variety = varietyOf();
-    if (variety > bestVariety) {
+    exCache = null;
+    if (variety > bestVariety && exOk()) {
       bestVariety = variety;
       bestDiverse = [...chosen];
     }
-    if (allowSpecials && chosen.some((g) => g.anySpecial)) {
+    if (allowSpecials && chosen.some((g) => g.anySpecial) && exOk()) {
       if (variety > bestSpecialVariety) {
         bestSpecialVariety = variety;
         bestSpecial = [...chosen];
@@ -1504,7 +1537,7 @@ export function runConstructor(
       pp.big += BigInt(pp.partial);
       pp.partial = 0;
     }
-    if (combos % exampleStride === 0) {
+    if (combos % exampleStride === 0 && exOk()) {
       examplesRaw.push([...chosen]);
       if (examplesRaw.length >= maxExamples * 24) {
         // keep every other one so examples stay spread across the whole result
@@ -1698,7 +1731,7 @@ export function runConstructor(
     combos,
     ways,
     total,
-    p: ratio(ways, total),
+    p: spec.hand.quadsAsTriples && byTiles.size > 0 ? [...byTiles.entries()].reduce((s, [t, wy]) => s + ratio(wy, binom(deckSize(deck), t)), 0) : ratio(ways, total),
     tiles: tileCount,
     expectedInDeal,
     inDealAtLeastOne,
@@ -1880,4 +1913,119 @@ export function estimateByDeals(
   }
   const p = hits / samples;
   return { p, se: Math.sqrt(Math.max(p * (1 - p), 1e-30) / samples), hits, samples };
+}
+
+const KIND_LABEL: Record<string, string> = { pure_triple: 'Triple', set_2same: '2 Property', set_1same: '1 Property', set_0same: 'All Properties Different', set_3same: 'Triple' };
+
+/** Why a group does not fit a group rule (first reason found). */
+function slotMismatch(g: GroupType, slot: SlotRule): string {
+  if (g.size !== slotSize(slot)) return `it has ${g.size} tiles, the rule wants ${slotSize(slot)}`;
+  const gk = g.kind ?? (g.size === 3 && PROPS.every((q) => g.rel[q] !== 'mixed') ? (g.shared >= PROPS.length ? 'pure_triple' : (`set_${g.shared}same` as MauveSetKind)) : undefined);
+  if (g.size === 3 && gk && gk !== ('custom' as MauveSetKind) && !slot.kinds.includes(gk)) return `it is a ${KIND_LABEL[gk] ?? gk} set, the rule allows ${slot.kinds.map((k) => KIND_LABEL[k] ?? k).join(' / ')}`;
+  if (slot.specials === 'exclude' && g.anySpecial) return 'it holds a special tile, which the rule leaves out';
+  if (slot.specials === 'only' && !g.allSpecial) return 'it must be all specials';
+  if (slot.sharedCounts && slot.sharedCounts.length > 0 && !slot.sharedCounts.includes(g.shared)) return `it shares ${g.shared} properties, the rule wants ${slot.sharedCounts.join(' or ')}`;
+  if (slot.sequence && !g.seq) return 'the numbers are not in sequence';
+  for (const p of PROPS) {
+    const r = propRule(slot, p);
+    if (r.rel !== 'any' && g.rel[p] !== r.rel) return `${PROP_NAME[p] ?? p} must be ${r.rel === 'same' ? 'the same' : 'all different'}`;
+    if (r.values.length > 0 && g.tiles.some((ti) => !r.values.includes(propVal(TYPES[ti], p)))) return `${PROP_NAME[p] ?? p} must be ${r.values.join(' / ')}`;
+  }
+  return 'it does not fit';
+}
+
+/**
+ * Why a hand someone built is not a hand of this hand type (null when it is one and is paid under it).
+ * `studyId` is the hand type's id, used to see whether another type is paid instead.
+ */
+export function explainHandMismatch(spec: ConstructorSpec, groupsIn: string[][], studyId: string): string | null {
+  const groups = groupsIn.filter((g) => g.length > 0);
+  if (groups.some((g) => g.some((k) => TYPE_INDEX[k] === undefined))) return 'The hand holds a tile that is not in this deck.';
+  const gts = groups.map((g) => makeGroup(g.map((k) => TYPE_INDEX[k])));
+  const m = spec.uniform ? spec.numSets : Math.min(spec.numSets, spec.slots.length);
+  const slots = spec.uniform ? Array.from({ length: m }, () => spec.slots[0]) : spec.slots.slice(0, m);
+  const sizes = slots.map((s) => slotSize(s));
+  const qt = !!spec.hand.quadsAsTriples;
+  if (gts.length !== m) return `This type needs ${m} groups (${sizes.join(' + ')} tiles); the example has ${gts.length} (${gts.map((g) => g.size).join(' + ')}).`;
+  const fits = (g: GroupType, sl: SlotRule) =>
+    (g.size === slotSize(sl) && groupMatchesSlot(g, sl)) ||
+    (qt && g.size === 4 && slotSize(sl) === 3 && g.tiles.every((t) => t === g.tiles[0]) && groupMatchesSlot(makeGroup([g.tiles[0], g.tiles[0], g.tiles[0]]), sl));
+  const free = spec.hand.specialsFree;
+  const used = new Set<number>();
+  const assign = (gi: number): boolean => {
+    if (gi === gts.length) return true;
+    if (free && isSpecialTriple(gts[gi])) return assign(gi + 1); // a special triple stands in for any group
+    for (let si = 0; si < slots.length; si++) {
+      if (used.has(si) || !fits(gts[gi], slots[si])) continue;
+      used.add(si);
+      if (assign(gi + 1)) return true;
+      used.delete(si);
+    }
+    return false;
+  };
+  if (!assign(0)) {
+    // Name the first group that fits no group rule at all, else say the rules clash.
+    for (let gi = 0; gi < gts.length; gi++) {
+      if (free && isSpecialTriple(gts[gi])) continue;
+      if (slots.some((sl) => fits(gts[gi], sl))) continue;
+      const same = slots.findIndex((sl) => slotSize(sl) === gts[gi].size);
+      const why = same >= 0 ? slotMismatch(gts[gi], slots[same]) : `no group rule takes ${gts[gi].size} tiles`;
+      return `Group ${gi + 1} (${groups[gi].length} tiles) fits no group rule: ${why}.`;
+    }
+    return 'The groups can not be matched one-to-one to this type\'s group rules (each rule takes one group).';
+  }
+  // Whole-hand conditions.
+  const h = spec.hand;
+  const v = new Array<number>(TYPES.length).fill(0);
+  for (const g of gts) if (!(free && isSpecialTriple(g))) for (const t of g.tiles) v[t]++;
+  const notes: string[] = [];
+  const conds = PROPS.filter((p) => (h.props[p] ?? 'any') !== 'any');
+  let passed = 0;
+  for (const p of conds) {
+    const mode = h.props[p] as HandPropMode;
+    if (propPass(mode, p, v)) passed++;
+    else {
+      const vals = new Set<string>();
+      for (let i = 0; i < TYPES.length; i++) if (v[i] > 0 && tileHas(TYPES[i], p)) vals.add(propVal(TYPES[i], p));
+      const want = mode === 'single' ? 'one value' : mode === 'two' ? 'exactly two values' : mode === 'max_two' ? 'at most two values' : mode === 'three' ? 'three or more values' : 'more than one value';
+      notes.push(`${(PROP_NAME[p] ?? p).toLowerCase()} has ${vals.size} value${vals.size === 1 ? '' : 's'} (wants ${want})`);
+    }
+  }
+  if (conds.length > 0) {
+    const need = h.propsMin !== undefined ? Math.min(h.propsMin, conds.length) : h.propsOr ? 1 : conds.length;
+    if (passed < need) return `Whole hand: ${notes.join('; ')}${need < conds.length ? ` (at least ${need} of ${conds.length} must hold)` : ''}.`;
+  }
+  let pure = 0;
+  const spKinds = new Set<number>();
+  for (const g of gts) {
+    const quadTriple = qt && g.size === 4 && g.tiles.every((t) => t === g.tiles[0]);
+    if (g.kind === 'pure_triple' || quadTriple) {
+      if (TYPES[g.tiles[0]].special && (g.anySpecial || quadTriple)) spKinds.add(g.tiles[0]);
+      else pure++;
+    }
+  }
+  if (pure < h.pureMin) return `Needs at least ${h.pureMin} triples; the hand has ${pure}.`;
+  if (pure > h.pureMax) return `Needs at most ${h.pureMax} triples; the hand has ${pure}.`;
+  if (spKinds.size < h.specialTriplesMin) return `Needs at least ${h.specialTriplesMin} special triples; the hand has ${spKinds.size}.`;
+  if (h.distinctSets && new Set(gts.map((g) => g.key)).size !== gts.length) return 'No group may repeat; two groups are the same.';
+  if (h.allSpecials) {
+    const have = new Set<number>();
+    for (const g of gts) for (const t of g.tiles) if (TYPES[t].special) have.add(t);
+    const miss = TYPES.map((t, i) => i).filter((i) => TYPES[i].special && !have.has(i));
+    if (miss.length) return `Needs every special in the hand; missing ${miss.length}.`;
+    if (h.allSpecials === 'notPair' && gts.some((g) => g.size === 2 && g.tiles.some((t) => TYPES[t].special))) return 'A special is the pair; this type wants none as the pair.';
+  }
+  if (h.family) {
+    for (let i = 0; i < TYPES.length; i++) if (v[i] > 0 && !tileInFamily(i, h.family)) return `Not every shape is ${h.family === 'curved' ? 'a curve' : 'straight lines'}.`;
+  }
+  if (!handOk(v.map((_x, i) => gts.reduce((s, g) => s + g.tiles.filter((t) => t === i).length, 0)), gts, spec)) return 'The hand does not meet this type\'s whole-hand conditions.';
+  // It is a hand of this type: is it paid under it?
+  const hp = scoreTileGroups(groups, false);
+  if ((hp.paidTypes ?? []).includes(studyId)) return null;
+  const mine = (ACTIVE_SCORING.customHandRules ?? []).find((r) => r.conId === studyId);
+  if (!mine || !mine.points) return 'This hand fits the type, but the type has no points set (or is switched off).';
+  const others = (ACTIVE_SCORING.customHandRules ?? []).filter((r) => r.conId && (hp.paidTypes ?? []).includes(r.conId)).map((r) => r.name || 'Hand');
+  return others.length
+    ? `This hand fits the type, but a more specific type is paid instead: ${others.join(', ')}.`
+    : 'This hand fits the type, but another type that always includes it is paid instead.';
 }

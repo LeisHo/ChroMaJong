@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TileGroupBuilder } from './TileGroupBuilder.tsx';
+import { CopyHandButton, type buildHandReport } from './CopyHandButton.tsx';
 import { ArrowUpDown, ChevronDown, Copy, Minus, Play, Plus } from 'lucide-react';
 import { TILE_META as TILE_META_BY_KEY, PROP_NAME, COLOR_HEX, type DeckConfig } from '../../../shared/deckConfig.ts';
 import type { DeckScoring } from '../../../shared/deckScoring.ts';
@@ -25,6 +26,7 @@ import {
   jackpotWays,
   ratio,
   scoreTileGroups,
+  explainHandMismatch,
   slotSize,
   specTileCount,
   explainImpossible,
@@ -85,7 +87,7 @@ const RECALC_LIMIT = 300_000_000;
 const bestP = (r?: { p: number; truncated?: boolean; sampled?: { p: number; hits: number } }): number | undefined => (r ? (r.truncated && r.sampled && r.sampled.hits >= 20 ? r.sampled.p : r.p) : undefined);
 
 /** Point breakdown of one example: set points plus each bonus line. */
-function ExampleBreakdown({ groups, allDiff }: { groups: string[][]; allDiff: boolean }) {
+function ExampleBreakdown({ groups, allDiff, ctx }: { groups: string[][]; allDiff: boolean; ctx?: Parameters<typeof buildHandReport>[2] }) {
   const hp = scoreTileGroups(groups, allDiff);
   return (
     <div className="rounded-lg bg-[#0C2A1D] border border-white/10 px-2 py-1 text-[11px] text-[#BCD6C6] space-y-0.5">
@@ -97,6 +99,7 @@ function ExampleBreakdown({ groups, allDiff }: { groups: string[][]; allDiff: bo
       <div className="border-t border-white/10 pt-0.5">
         Total <strong className="text-emerald-300 tabular-nums">{hp.total}</strong> pts
       </div>
+      <CopyHandButton groups={groups} allDiff={allDiff} ctx={ctx} />
     </div>
   );
 }
@@ -541,7 +544,7 @@ function StudyCard({
         w.terminate();
       }
     };
-    w.postMessage({ jobId, spec, deck, allDiff, dealSize, balance: { ...exampleTally }, config, scoring });
+    w.postMessage({ jobId, spec, deck, allDiff, dealSize, balance: { ...exampleTally }, studyId: study.id, config, scoring });
   };
 
   useEffect(() => {
@@ -602,7 +605,7 @@ function StudyCard({
     if ((study.kind ?? 'hand') === 'hand' && study.points) {
       const mine = (e: string[][]) => (scoreTileGroups(e, allDiff).paidTypes ?? []).includes(study.id);
       const kept = examples.filter((e) => mine(e as string[][]));
-      if (kept.length > 0 || examples.length === 0) examples = kept;
+      examples = kept;
       if (diverseIn && !mine(diverseIn as string[][])) diverseIn = undefined;
     }
     const diverse = diverseIn && ok(diverseIn as string[][]) ? diverseIn : examples[0] as typeof r.diverseExample;
@@ -1032,6 +1035,10 @@ function StudyCard({
                   <input type="checkbox" checked={Boolean(spec.hand.specialsFree)} onChange={(e) => setSpec({ hand: { ...spec.hand, specialsFree: e.target.checked } })} />
                   Specials don't count
                 </label>
+                <label className="flex items-center gap-1.5 text-[11px] text-[#DCEBE2]" title="A quad (4 identical tiles) counts as a triple, so a hand of quads and triples still counts as all triples">
+                  <input type="checkbox" checked={Boolean(spec.hand.quadsAsTriples)} onChange={(e) => setSpec({ hand: { ...spec.hand, quadsAsTriples: e.target.checked || undefined } })} />
+                  Quads count as Triples
+                </label>
                 <label className="flex items-center gap-1.5 text-[11px] text-[#DCEBE2]" title="The hand holds every special tile (Clover, Moon, Sun...) in a group of any size: pair, triple or quad. Optionally never as the pair.">
                   Specials in the hand
                   <select
@@ -1160,6 +1167,7 @@ function StudyCard({
                     <ExampleBreakdown
                       groups={(((exCycle % ((res.examples?.length ?? 0) + 1)) === 0 ? res.diverseExample : (res.examples as string[][][])[(exCycle % ((res.examples?.length ?? 0) + 1)) - 1])) as string[][]}
                       allDiff={allDiff}
+                      ctx={{ typeName: study.name, typeId: study.id, spec, dealSize }}
                     />
                   )}
                   {fo && (
@@ -1188,7 +1196,7 @@ function StudyCard({
             {slots.map((r, i) => (
               <SlotSummary key={i} rule={r} index={i} uniform={spec.uniform} numSets={m} />
             ))}
-            {m > 1 && (PROPS.some((p) => spec.hand.props[p] !== 'any') || spec.hand.pureMin > 0 || spec.hand.pureMax < m || spec.hand.specialTriplesMin > 0 || spec.hand.distinctSets || spec.hand.rainbow || spec.hand.repeatSets || spec.hand.specialsFree || spec.hand.allSpecials || spec.hand.family) ? (
+            {m > 1 && (PROPS.some((p) => spec.hand.props[p] !== 'any') || spec.hand.pureMin > 0 || spec.hand.pureMax < m || spec.hand.specialTriplesMin > 0 || spec.hand.distinctSets || spec.hand.rainbow || spec.hand.repeatSets || spec.hand.specialsFree || spec.hand.allSpecials || spec.hand.quadsAsTriples || spec.hand.family) ? (
               <div className="rounded-xl bg-[#0C2A1D] border border-white/10 p-2 text-[11px] text-[#BCD6C6] space-y-0.5">
                 <div className="text-[10px] uppercase tracking-wide text-[#C48A3F] font-semibold">Whole hand</div>
                 {PROPS.filter((p) => spec.hand.props[p] !== 'any').map((p, i) => (
@@ -1207,6 +1215,7 @@ function StudyCard({
                 {spec.hand.rainbow && <div>At least {spec.hand.rainbow.min} sets each one value of {spec.hand.rainbow.prop === 'any' ? 'a property' : spec.hand.rainbow.prop}, all different values</div>}
                 {spec.hand.family && <div>Only {spec.hand.family === 'straight' ? 'straight lines' : 'curves'}: every shape in the hand</div>}
                 {spec.hand.specialsFree && <div>Specials may replace any group and are ignored</div>}
+                {spec.hand.quadsAsTriples && <div>Quads count as Triples</div>}
                 {spec.hand.allSpecials && <div>Contains every special{spec.hand.allSpecials === 'notPair' ? ', none as the pair' : ', any group size'}</div>}
               </div>
             ) : null}
@@ -1241,7 +1250,11 @@ function StudyCard({
                           <Minus className="w-3 h-3" />
                         </button>
                       </div>
-                      {openManual === i && <ExampleBreakdown groups={ex} allDiff={allDiff} />}
+                      {(() => {
+                        const why = (study.kind ?? 'hand') === 'hand' ? explainHandMismatch(spec, ex, study.id) : null;
+                        return why ? <div className="max-w-md text-[11px] text-amber-300 leading-snug">Not scored as this type: {why}</div> : null;
+                      })()}
+                      {openManual === i && <ExampleBreakdown groups={ex} allDiff={allDiff} ctx={{ typeName: study.name, typeId: study.id, spec, dealSize }} />}
                     </div>
                   ))}
                 </div>
@@ -1354,7 +1367,7 @@ function StudyCard({
                             <span className="text-[10px] text-emerald-300 font-mono pl-1">{scoreTileGroups(ex, allDiff).total} pts</span>
                           )}
                         </div>
-                        {openEx === i && <ExampleBreakdown groups={ex as string[][]} allDiff={allDiff} />}
+                        {openEx === i && <ExampleBreakdown groups={ex as string[][]} allDiff={allDiff} ctx={{ typeName: study.name, typeId: study.id, spec, dealSize }} />}
                         </div>
                       ))}
                     </div>
