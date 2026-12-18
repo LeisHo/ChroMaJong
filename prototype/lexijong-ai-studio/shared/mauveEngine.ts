@@ -29,7 +29,7 @@ import {
   type MauveHandScore,
 } from './mauveScoring.ts';
 
-import { createDeckWall, deckClassify, deckEvaluate, deckHandPotential, deckMeldOptions, deckTileFields, activeDeckGame, isDeckMode } from './deckGame.ts';
+import { createDeckWall, deckClassify, deckEvaluate, deckHandPotential, deckMeldOptions, deckQuadOptions, deckTileFields, activeDeckGame, isDeckMode } from './deckGame.ts';
 import { TYPES as DECK_TYPES, TYPE_INDEX as DECK_INDEX, scoreTileGroups as deckScoreGroups } from './mauveProbability.ts';
 
 export { MAUVE_SCORING } from './mauveScoring.ts';
@@ -914,7 +914,7 @@ export function findValidMauveMeldsForDiscard(
 ): MauveMeldOption[] {
   if (concealedTiles.length < 3) return [];
   if (isDeckMode()) {
-    return deckMeldOptions(concealedTiles, discardTile, isNextClockwise).map((o) => ({
+    const threes = deckMeldOptions(concealedTiles, discardTile, isNextClockwise).map((o) => ({
       setKind: o.kind,
       label: o.label,
       points: o.points,
@@ -922,6 +922,16 @@ export function findValidMauveMeldsForDiscard(
       usedConcealedIds: [o.hand[0].id, o.hand[1].id],
       tiles: [o.hand[0], o.hand[1], discardTile],
     }));
+    // Sets of 4 (e.g. 3 identical in hand + the 4th discard): claimed like a triple, then a replacement tile is drawn.
+    const fours = deckQuadOptions(concealedTiles, discardTile, isNextClockwise).map((o) => ({
+      setKind: o.kind,
+      label: o.label,
+      points: o.points,
+      claimScope: o.scope === 'any' ? ('any_pong' as const) : ('next_only' as const),
+      usedConcealedIds: [o.hand[0].id, o.hand[1].id, o.hand[2].id],
+      tiles: [o.hand[0], o.hand[1], o.hand[2], discardTile],
+    }));
+    return [...threes, ...fours];
   }
 
   const options: MauveMeldOption[] = [];
@@ -1608,12 +1618,13 @@ export function decideMauveBotClaim(
   }
   if (bot.locked) return { action: 'pass' };
 
+  // Bots do not claim sets of 4 (no replacement-draw handling in their claim path).
   const melds = findValidMauveMeldsForDiscard(
     bot.concealedHand,
     discardTile,
     isNextClockwise,
     state.ruleConfig
-  );
+  ).filter((m) => m.tiles.length === 3);
   if (melds.length === 0) return { action: 'pass' };
 
   const unseen = computeUnseenMauveCounts(state, bot.id);

@@ -899,14 +899,17 @@ export function useLocalMauveGame() {
         fromPlayerId: discarder.id,
       };
 
+      // A claimed set of 4 draws a replacement tile (like a kong), so the hand stays the right size.
+      const extra = valid.tiles.length > 3 && wallRef.current.length > 0 ? wallRef.current.pop()! : null;
       const nextPlayers = cur.players.map((p) =>
         p.id === claimer.id
           ? {
               ...p,
-              concealedHand: nextHand,
-              concealedCount: nextHand.length,
+              concealedHand: extra ? [...nextHand, extra] : nextHand,
+              concealedCount: nextHand.length + (extra ? 1 : 0),
               concealedBreaks: nextBreaks,
               exposedMelds: [...p.exposedMelds, meld],
+              ...(extra ? { newTileId: extra.id } : {}),
             }
           : p
       );
@@ -921,6 +924,7 @@ export function useLocalMauveGame() {
         activePlayerIndex: claimer.seatIndex,
         phase: 'TURN_DISCARD',
         turnNumber: cur.turnNumber + 1,
+        wallCount: wallRef.current.length,
         logs: addLog(
           cur.logs,
           `${claimer.name} claimed ${TILE_META_BY_KEY[cur.pendingDiscard.tile.key].label} (${SET_RULES[valid.setKind].label}, +${valid.points}pt).`,

@@ -251,6 +251,47 @@ export function deckMeldOptions(
   return out.sort((a, b) => b.points - a.points);
 }
 
+/** The set row (claim scope, extra draw, expose on turn) that four tiles make as a set of 4, if the deck has one. */
+export function deckFourRule(keys: TileTypeKey[]) {
+  const rules = (activeScoring().claimRules ?? []).filter((r) => slotSize(r.slot) === 4);
+  if (rules.length === 0 || keys.length !== 4) return undefined;
+  const ix = keys.map((k) => TYPE_INDEX[k]);
+  if (ix.some((i) => i === undefined)) return undefined;
+  const g = makeGroup(ix);
+  return rules.find((r) => groupMatchesSlot(g, r.slot));
+}
+
+/** Sets of 4 the player could claim from a discard: three tiles in hand plus the discard (e.g. 3 identical + the 4th). */
+export function deckQuadOptions(
+  hand: MauveTile[],
+  discard: MauveTile,
+  isNextClockwise: boolean
+): Array<{ kind: MauveSetKind; label: string; points: number; scope: 'any' | 'next'; hand: [MauveTile, MauveTile, MauveTile] }> {
+  const out: Array<{ kind: MauveSetKind; label: string; points: number; scope: 'any' | 'next'; hand: [MauveTile, MauveTile, MauveTile] }> = [];
+  if (!ACTIVE) return out;
+  const seen = new Set<string>();
+  for (let i = 0; i < hand.length; i++)
+    for (let j = i + 1; j < hand.length; j++)
+      for (let k = j + 1; k < hand.length; k++) {
+        const sig = [hand[i].key, hand[j].key, hand[k].key].sort().join('+');
+        if (seen.has(sig)) continue;
+        const quad = [hand[i].key, hand[j].key, hand[k].key, discard.key];
+        const rule = deckFourRule(quad);
+        if (!rule || rule.scope === 'none') continue;
+        if (rule.scope === 'next' && !isNextClockwise) continue;
+        seen.add(sig);
+        const same = quad.every((q) => q === quad[0]);
+        out.push({
+          kind: same ? 'pure_triple' : 'set_1same',
+          label: rule.name || 'Set of 4',
+          points: scoreTileGroups([quad], !!ACTIVE.allDiff).total,
+          scope: rule.scope,
+          hand: [hand[i], hand[j], hand[k]],
+        });
+      }
+  return out;
+}
+
 /** Rough usefulness of a hand for bots: the number of tiles that sit in or next to a set. */
 export function deckHandPotential(keys: TileTypeKey[]): number {
   let score = 0;
