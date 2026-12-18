@@ -848,6 +848,27 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
     const wholePropMatched = matchedHand.some(wholeProp);
     const curvesMatched = matchedHand.some((r) => r.hand?.family === 'curved');
     const shapeCond = (r: CustomHandRule) => (r.hand?.props.shape ?? 'any') !== 'any' && !r.hand?.family;
+    // Across-hand types stack only when the properties that actually match in this hand are different ones.
+    const gAll = groups.map((g) => g.map((k) => TYPE_INDEX[k])).filter((ix) => ix.length > 0 && ix.every((i) => i !== undefined)).map((ix) => makeGroup(ix));
+    const vAll = new Array<number>(TYPES.length).fill(0);
+    for (const g of gAll) for (const t of g.tiles) vAll[t]++;
+    const mpCache = new Map<CustomHandRule, PropName[]>();
+    const matchedProps = (r: CustomHandRule): PropName[] => {
+      let hit = mpCache.get(r);
+      if (hit) return hit;
+      let ve = vAll;
+      if (r.hand?.specialsFree) {
+        ve = [...vAll];
+        for (const g of gAll) if (isSpecialTriple(g)) for (const t of g.tiles) ve[t]--;
+      }
+      hit = r.hand ? PROPS.filter((p) => (r.hand!.props[p] ?? 'any') !== 'any' && propPass(r.hand!.props[p], p, ve)) : [];
+      mpCache.set(r, hit);
+      return hit;
+    };
+    const overlap = (a: CustomHandRule, b: CustomHandRule): boolean => {
+      const pa = matchedProps(a);
+      return matchedProps(b).some((p) => pa.includes(p));
+    };
     const ranked = [...matchedHand]
       .filter((r) => !(wholePropMatched && setLevelOnly(r)) && !(curvesMatched && shapeCond(r)) && !matchedHand.some((o) => o !== r && handRuleReplaces(o, r)))
       // When types conflict, the more specific one (stricter whole-hand level, then stricter sets) pays its own points; points break ties.
@@ -856,7 +877,7 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
         return y.need - x.need || (y.sets ?? 0) - (x.sets ?? 0) || b.points - a.points;
       });
     for (const r of ranked) {
-      if (paid.some((o) => handRulesConflict(o, r))) continue;
+      if (paid.some((o) => handRulesConflict(o, r, overlap))) continue;
       paid.push(r);
       if (r.conId) paidTypes.push(r.conId);
       if (handRuleLevels(r).size.split(',').includes('4')) quadPaid = true;
@@ -902,12 +923,12 @@ function handRuleLevels(r: CustomHandRule): { sets: number | undefined; size: st
   return { sets: mixed ? undefined : sets, size: [...sizes].filter((n) => n >= 3).sort().join(','), props, need };
 }
 /** Two hand types contradict each other when they need different set levels (1 / 2 properties, triples), different group sizes (triples vs quads), or a different number of whole-hand single-value properties. */
-function handRulesConflict(a: CustomHandRule, b: CustomHandRule): boolean {
+function handRulesConflict(a: CustomHandRule, b: CustomHandRule, overlap?: (a: CustomHandRule, b: CustomHandRule) => boolean): boolean {
   const x = handRuleLevels(a);
   const y = handRuleLevels(b);
   if (x.sets !== undefined && y.sets !== undefined && x.sets !== y.sets) return true;
   if (x.size && y.size && x.size !== y.size) return true;
-  if (x.props > 0 && y.props > 0 && (x.props !== y.props || x.need !== y.need)) return true;
+  if (x.props > 0 && y.props > 0 && (overlap ? overlap(a, b) : x.props !== y.props || x.need !== y.need)) return true;
   // An all-curves / all-straights hand already fixes the shape, so it can't stack with a one-shape whole-hand type.
   // All triples / all quads don't stack on a whole-hand single shape, fill or color.
   const allPure = (r: CustomHandRule) => { const l = handRuleLevels(r); return l.sets === 3 || l.size.split(',').includes('4'); };
