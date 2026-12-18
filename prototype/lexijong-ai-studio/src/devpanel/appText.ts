@@ -1,0 +1,127 @@
+/**
+ * App text editing (dev panel). With the dev panel's text edit button on, a click on any text in the app edits it in place.
+ * An edit is stored as "original text -> new text", is saved with the dev panel settings (Save), and replaces that text for
+ * every player. The map is applied by walking the page's text, so it needs no ids in the components.
+ */
+import { getDevValues } from './devSettings.ts';
+
+const KEY = 'chromajong.apptext.v1';
+type TextMap = Record<string, string>;
+
+let local: TextMap = {};
+let remote: TextMap = {};
+try {
+  local = JSON.parse(localStorage.getItem(KEY) ?? '{}') as TextMap;
+} catch {
+  local = {};
+}
+const originals = new WeakMap<Text, { orig: string; shown: string }>();
+let scheduled = false;
+
+const effective = (): TextMap => ({ ...remote, ...local });
+export const getAppText = (): TextMap => ({ ...local });
+export function setRemoteAppText(m: unknown): void {
+  if (m && typeof m === 'object') {
+    remote = m as TextMap;
+    schedule();
+  }
+}
+function persist() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(local));
+  } catch {
+    /* ignore */
+  }
+}
+const inDevPanel = (n: Node) => {
+  const el = n.nodeType === 1 ? (n as Element) : n.parentElement;
+  return !!el?.closest('#dev-panel-host, #devPanel, [data-no-apptext]');
+};
+
+function apply(): void {
+  scheduled = false;
+  const map = effective();
+  const keys = Object.keys(map);
+  if (!keys.length || !document.body) return;
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let n: Node | null;
+  while ((n = w.nextNode())) {
+    const t = n as Text;
+    if (inDevPanel(t) || (t.parentElement as HTMLElement | null)?.isContentEditable) continue;
+    let orig = t.nodeValue ?? '';
+    const prev = originals.get(t);
+    if (prev) {
+      if (orig === prev.shown) orig = prev.orig; // still our replacement: work from the original
+      else originals.delete(t); // React wrote new text
+    }
+    const key = orig.trim();
+    const want = key && map[key] !== undefined ? orig.replace(key, map[key]) : orig;
+    if (t.nodeValue !== want) t.nodeValue = want;
+    if (want !== orig) originals.set(t, { orig, shown: want });
+    else originals.delete(t);
+  }
+}
+function schedule() {
+  if (scheduled) return;
+  scheduled = true;
+  requestAnimationFrame(apply);
+}
+
+const editing = (): boolean => document.documentElement.classList.contains('dev-mode') && getDevValues().chkUiTextEdit === true;
+
+function onClick(e: MouseEvent) {
+  if (!editing()) return;
+  const target = e.target as Element | null;
+  if (!target || inDevPanel(target) || target.closest('[contenteditable="true"]')) return;
+  const doc = document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null };
+  const range = doc.caretRangeFromPoint?.(e.clientX, e.clientY);
+  let node: Node | null = range?.startContainer ?? null;
+  if (!node || node.nodeType !== 3) {
+    node = Array.from(target.childNodes).find((c) => c.nodeType === 3 && (c.nodeValue ?? '').trim()) ?? null;
+  }
+  if (!node || node.nodeType !== 3 || !(node.nodeValue ?? '').trim()) return;
+  const textNode = node as Text;
+  const el = textNode.parentElement;
+  if (!el || el.childNodes.length !== 1) return; // only text-only elements are edited (mixed content is left alone)
+  e.preventDefault();
+  e.stopPropagation();
+  const shownBefore = textNode.nodeValue ?? '';
+  const prevO = originals.get(textNode);
+  const orig = prevO && shownBefore === prevO.shown ? prevO.orig : shownBefore;
+  el.contentEditable = 'true';
+  el.style.outline = '2px dashed #C48A3F';
+  el.focus();
+  const finish = () => {
+    el.removeEventListener('blur', finish);
+    el.removeEventListener('keydown', onKey);
+    el.contentEditable = 'false';
+    el.style.outline = '';
+    const typed = (el.textContent ?? '').trim();
+    const key = orig.trim();
+    // Put the DOM back the way React left it (only this one text node), then record the edit.
+    el.textContent = '';
+    el.appendChild(textNode);
+    if (typed && typed !== key) local[key] = typed;
+    else delete local[key];
+    textNode.nodeValue = orig;
+    originals.delete(textNode);
+    persist();
+    apply();
+  };
+  const onKey = (ev: KeyboardEvent) => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      el.blur();
+    }
+  };
+  el.addEventListener('blur', finish);
+  el.addEventListener('keydown', onKey);
+}
+
+export function initAppText(): void {
+  if (typeof document === 'undefined') return;
+  (window as unknown as { chromaAppText: unknown }).chromaAppText = { get: getAppText };
+  document.addEventListener('click', onClick, true);
+  new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  schedule();
+}

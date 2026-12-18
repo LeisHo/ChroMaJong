@@ -22,6 +22,7 @@ import type { ClientWsMessage, GameRoomState, LexiconThemeId, LexiconTier } from
 import { MauveTileView } from './MauveTileView.tsx';
 import { GameRulesList } from './GameRulesList.tsx';
 import { DeckRulesList, HowToPlayModal } from './DeckRulesList.tsx';
+import { PanelGrid } from './PanelGrid.tsx';
 import { TileView } from './TileView.tsx';
 
 export type GameEdition = 'mauve' | 'lexijong';
@@ -349,7 +350,7 @@ export function LobbyScreen({
   // Dev panel "Game Setup": its defaults become the lobby's starting values; a locked setting cannot be changed by players.
   const devVals = useDevValues();
   /** A dev panel Game Setup setting whose "Show" box is unchecked is not offered to players (its dev panel value applies). */
-  const shown = (key: string) => devVals['chkGsShow' + key] !== false;
+  const shown = (key: string) => key === 'MaxPoints' || devVals['chkGsShow' + key] === true;
   const mainDeck = useMemo(() => resolveMainDeck(playableDecks, devVals), [playableDecks, devVals]);
   const helperFlags = useHelperFlags();
   const dev = useMemo(() => devGame(devVals), [devVals]);
@@ -1092,6 +1093,7 @@ export function LobbyScreen({
 
       <main className="flex-1 max-w-[88rem] w-full mx-auto px-4 sm:px-8 py-6 sm:py-8 flex flex-col justify-center gap-5">
         {/* Game Edition Switcher: ChroMaJong (Default) vs Preserved LexiJong Word Game */}
+        {showChromaTab && showLexiTab && (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-black/35 border border-white/10">
             {showChromaTab && (
@@ -1123,11 +1125,12 @@ export function LobbyScreen({
           </div>
 
         </div>
+        )}
 
-        <div className="w-full grid lg:grid-cols-12 gap-5 items-stretch">
+        <PanelGrid enabled={isMauve}>
           {/* Left: Domain Showcase & Tile Mechanics */}
           {isMauve ? (
-            <div className="lg:col-span-4 flex flex-col rounded-2xl bg-[#0C2A1D]/85 border border-white/10 p-6 sm:p-7">
+            <div data-panel-id="deck" className="lg:col-span-4 flex flex-col rounded-2xl bg-[#0C2A1D]/85 border border-white/10 p-6 sm:p-7">
               <div className="space-y-4">
                 <h1 data-tx="game-title" className="text-3xl sm:text-4xl font-bold text-[#F5F0E1] leading-[1.12] text-balance">
                   Draw, discard, build sets.
@@ -1187,13 +1190,14 @@ export function LobbyScreen({
 
           {/* Right: Table Configuration */}
           <div
+            data-panel-id={isMauve ? 'setup' : undefined}
             className={`${isMauve ? 'lg:col-span-5' : 'lg:col-span-7'} rounded-2xl border border-white/12 p-5 sm:p-7 shadow-2xl flex flex-col justify-between space-y-5 ${
               isMauve ? 'bg-[#0C2A1D]/95' : 'bg-[#0A221B]/95'
             }`}
           >
             <div className="space-y-4">
               {/* Play Mode Switch */}
-              <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-black/35 border border-white/10">
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-black/35 border border-white/10">
                 <button
                   type="button"
                   onClick={() => setModeTab('solo')}
@@ -1215,17 +1219,6 @@ export function LobbyScreen({
                   }`}
                 >
                   Online Room
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setModeTab('pass')}
-                  className={`min-h-[40px] px-2 py-2 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
-                    modeTab === 'pass'
-                      ? 'bg-[#C82828] text-[#F5F0E1]'
-                      : 'text-[#BCD6C6] hover:text-white'
-                  }`}
-                >
-                  Pass &amp; Play
                 </button>
               </div>
 
@@ -1292,25 +1285,21 @@ export function LobbyScreen({
                   {(modeTab === 'solo' || (modeTab === 'online' && onlineActionTab === 'create')) && (
                     <div>
                       <label className="block text-xs text-[#BCD6C6] mb-1.5">Table Size</label>
-                      <div className="flex gap-1">
-                        {[2, 3, 4, 5, 6].map((n) => (
-                          <button
-                            key={n}
-                            type="button"
-                            onClick={() => {
-                              setPlayerCount(n);
-                              if (botFill >= n) setBotFill(n - 1);
-                            }}
-                            className={`flex-1 min-h-[42px] rounded-lg text-xs font-mono font-semibold transition-colors ${
-                              playerCount === n
-                                ? 'bg-[#C82828] text-[#F5F0E1]'
-                                : 'bg-black/25 text-[#B0D0BE] hover:bg-white/10'
-                            }`}
-                          >
-                            {n}P
-                          </button>
-                        ))}
-                      </div>
+                      <input
+                        type="number"
+                        min={2}
+                        max={6}
+                        step={1}
+                        value={playerCount}
+                        onChange={(e) => {
+                          const raw = parseInt(e.target.value, 10);
+                          if (Number.isNaN(raw)) return;
+                          const n = Math.max(2, Math.min(6, raw));
+                          setPlayerCount(n);
+                          if (botFill >= n) setBotFill(n - 1);
+                        }}
+                        className="w-28 rounded-xl bg-black/25 border border-white/15 px-3.5 py-2 text-sm font-mono font-bold text-[#C48A3F] focus:outline-none focus:border-[#C48A3F]"
+                      />
                     </div>
                   )}
                 </div>
@@ -1398,6 +1387,7 @@ export function LobbyScreen({
               {!(modeTab === 'online' && onlineActionTab === 'join') &&
                 (isMauve ? (
                   <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-3">
                     {shown('MinWinPoints') && (
                     <div>
                       <div className="flex items-center justify-between text-xs text-[#BCD6C6] mb-1.5">
@@ -1448,6 +1438,8 @@ export function LobbyScreen({
                       </div>
                     </div>
                     )}
+
+                    </div>
 
                     {shown('SpecialCopies') && (
                     <div>
@@ -1734,12 +1726,12 @@ export function LobbyScreen({
           </div>
 
           {isMauve && (
-            <div className="lg:col-span-3 rounded-2xl bg-[#0C2A1D]/85 border border-white/10 p-5 sm:p-6">
+            <div data-panel-id="rules" className="lg:col-span-3 rounded-2xl bg-[#0C2A1D]/85 border border-white/10 p-5 sm:p-6">
               <h2 className="text-sm font-bold text-[#F5F0E1] mb-3">Game rules</h2>
               <GameRulesList className="text-xs" />
             </div>
           )}
-        </div>
+        </PanelGrid>
       </main>
     </div>
   );

@@ -183,7 +183,7 @@ export function HowToPlayModal({ open, onClose, deck }: { open: boolean; onClose
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
       <div className="w-full max-w-2xl rounded-2xl bg-[#0C2A1D] border border-white/15 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
-          <h2 className="text-xl font-semibold text-[#F5F0E1]">How to play</h2>
+          <h1 className="text-2xl font-bold text-[#F5F0E1]">How to play</h1>
           <button type="button" onClick={onClose} aria-label="Close" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-[#BCD6C6] hover:text-white hover:bg-white/10">
             <X className="w-5 h-5" />
           </button>

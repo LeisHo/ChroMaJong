@@ -56,7 +56,7 @@
         ],
         Rules: [
             { key: 'MinWinPoints', label: 'Minimum points to win:', type: 'slider', value: 4, min: 0, max: 36, step: 1 },
-            { key: 'SpecialCopies', label: 'Copies of each special:', type: 'slider', value: 4, min: 1, max: 8, step: 1 },
+            { key: 'SpecialCopies', label: 'Copies of each special:', type: 'slider', value: 4, min: 1, max: 8, step: 1, show: false },
             { key: 'AllDifferentNextOnly', label: 'All-different: next player only', type: 'checkbox', value: true },
             { key: 'AllDifferentPoints', label: 'All-different counts points', type: 'checkbox', value: false },
         ],
@@ -104,7 +104,17 @@
         } catch (e) { return null; }
     }
 
+    function injectShowDotStyle() {
+        if (document.getElementById('chroma-show-dot-css')) return;
+        var st = document.createElement('style');
+        st.id = 'chroma-show-dot-css';
+        st.textContent = '.chroma-show-dot{appearance:none;-webkit-appearance:none;width:14px;height:14px;border-radius:50%;border:2px solid #C48A3F;background:transparent;margin:0 4px;flex:0 0 auto;cursor:pointer}' +
+            '.chroma-show-dot:checked{background:#C48A3F;box-shadow:inset 0 0 0 2px #1C1C1C}';
+        document.head.appendChild(st);
+    }
+
     function buildGameSetup() {
+        injectShowDotStyle();
         devSaveCaptureExtra = function () {
             var out = {}, d = currentMainDeck();
             if (d) out.mainDeck = d;
@@ -131,7 +141,7 @@
                 if (g.type === 'select') c.options = g.options;
                 ctrls.push(c);
                 ctrls.push({ id: 'chkGsLock' + g.key, type: 'checkbox', label: 'Lock', value: false });
-                ctrls.push({ id: 'chkGsShow' + g.key, type: 'checkbox', label: 'Show to players', value: true });
+                ctrls.push({ id: 'chkGsShow' + g.key, type: 'checkbox', label: 'Show to players', value: false });
             });
             addControls(ctrls, content, 'GAME_SETUP_' + sub.toUpperCase());
             // The lock checkbox goes to the left of its setting's title (no row of its own).
@@ -147,6 +157,20 @@
                 lock.style.flex = '0 0 auto';
                 row.insertBefore(lock, row.firstChild);
                 if (lockRow) lockRow.remove();
+            });
+            // The "Show to players" circle goes right after its setting's label.
+            GAME[sub].forEach(function (g) {
+                var show = document.getElementById('chkGsShow' + g.key);
+                var main = document.getElementById(PREFIX[g.type] + g.key);
+                if (!show || !main) return;
+                var showRow = show.closest('.dev-row');
+                var row = main.closest('.dev-row');
+                if (!row || row === showRow) return;
+                show.title = 'Show to players: unchecked = hidden from the startup page (the value here applies)';
+                show.className = (show.className ? show.className + ' ' : '') + 'chroma-show-dot';
+                var label = row.querySelector('.dev-label') || row.firstElementChild;
+                if (label && label.nextSibling) row.insertBefore(show, label.nextSibling); else row.appendChild(show);
+                if (showRow) showRow.remove();
             });
         });
     }
@@ -173,9 +197,9 @@
         'Calibri', 'Cambria', 'Century Gothic', 'Rockwell', 'Consolas'];
     var FONT_OPTS = [{ value: '', text: 'As designed' }].concat(FONT_LIST.map(function (f) { return { value: f, text: f }; }));
 
-    function buildTextTypes(uiContent) {
-        var textContent = addSubgroup(uiContent, 'Text');
-        function typeControls(t) {
+    var TEXT_ROOT = null;          // the Text subgroup's content
+    var FAMILY_CONTENT = {};       // top text type key -> its subgroup content (new classes can go under it)
+    function typeControls(t) {
             return [
                 { id: 'selectUiFont' + t.key, type: 'select', label: 'Font:', value: '', options: FONT_OPTS },
                 { id: 'sliderUiSize' + t.key, type: 'slider', label: 'Size (px, 0 = as designed):', value: 0, min: 0, max: 96, step: 1 },
@@ -184,7 +208,10 @@
                 { id: 'chkUiItalic' + t.key, type: 'checkbox', label: 'Italic', value: false },
                 { id: 'chkUiCaps' + t.key, type: 'checkbox', label: 'Capitalize', value: false },
             ];
-        }
+    }
+    function buildTextTypes(uiContent) {
+        var textContent = addSubgroup(uiContent, 'Text');
+        TEXT_ROOT = textContent;
         // The family's members, for the Apply button.
         function familyKeys(top) { return [top.key].concat((top.subs || []).map(function (x) { return x.key; })); }
         function addApplyButton(ctrlId, keys) {
@@ -208,6 +235,7 @@
         }
         TEXT_TYPES.forEach(function (top) {
             var content = addSubgroup(textContent, top.group);
+            FAMILY_CONTENT[top.key] = content;
             addControls(typeControls(top), content, 'UI_TEXT_' + top.key.toUpperCase());
             addApplyButton('selectUiFont' + top.key, familyKeys(top));
             (top.subs || []).forEach(function (sub) {
@@ -216,6 +244,228 @@
                 addApplyButton('selectUiFont' + sub.key, familyKeys(top));
             });
         });
+    }
+
+    // ---- Text family editor: click any text on the page to see its text class, change it, or make a new class ----
+    // State (saved with the panel's Save, in "extra"): assign = element path -> class key; custom = classes added here.
+    var TXC = { assign: {}, custom: [] };
+    var CUSTOM_SECTIONS = {};      // custom class key -> its subgroup element
+    var DEV_UI_SEL = '#dev-panel-host, .dev-hotkey-modal, .dev-undock-panel';
+    function app() { return window.chromaDev || {}; }
+    function pushTxc() { if (app().setTextClasses) app().setTextClasses(JSON.parse(JSON.stringify(TXC))); }
+    function classList() {
+        var out = [];
+        TEXT_TYPES.forEach(function (top) {
+            out.push({ key: top.key, name: top.group });
+            (top.subs || []).forEach(function (sub) { out.push({ key: sub.key, name: top.group + ' / ' + sub.group }); });
+        });
+        TXC.custom.forEach(function (c) {
+            var parent = TEXT_TYPES.filter(function (t) { return t.key === c.parent; })[0];
+            out.push({ key: c.key, name: (parent ? parent.group + ' / ' : '') + c.name });
+        });
+        return out;
+    }
+    function className(key) {
+        var c = classList().filter(function (x) { return x.key === key; })[0];
+        return c ? c.name : key;
+    }
+    function buildCustomClass(c) {
+        if (CUSTOM_SECTIONS[c.key] || !TEXT_ROOT) return;
+        var where = FAMILY_CONTENT[c.parent] || TEXT_ROOT;
+        var content = addSubgroup(where, c.name);
+        CUSTOM_SECTIONS[c.key] = content.closest('.dev-section');
+        addControls(typeControls(c), content, 'UI_TEXT_' + c.key.toUpperCase());
+    }
+    // Load a saved state: build any new custom classes (with their saved values), drop ones no longer there.
+    function loadTxc(tc, applySaved) {
+        if (!tc || typeof tc !== 'object') return;
+        TXC = { assign: Object.assign({}, tc.assign || {}), custom: (tc.custom || []).slice() };
+        var keep = {};
+        TXC.custom.forEach(function (c) { keep[c.key] = 1; });
+        Object.keys(CUSTOM_SECTIONS).forEach(function (k) {
+            if (!keep[k]) { CUSTOM_SECTIONS[k].remove(); delete CUSTOM_SECTIONS[k]; }
+        });
+        var fresh = TXC.custom.filter(function (c) { return !CUSTOM_SECTIONS[c.key]; });
+        fresh.forEach(buildCustomClass);
+        if (applySaved && fresh.length) {
+            var saved = {};
+            try { saved = (JSON.parse(localStorage.getItem('chromajong.devpanel.v1') || '{}').controls) || {}; } catch (e) { /* none */ }
+            fresh.forEach(function (c) {
+                typeControls(c).forEach(function (ctrl) {
+                    var el = document.getElementById(ctrl.id);
+                    if (!el || saved[ctrl.id] === undefined) return;
+                    if (el.type === 'checkbox') el.checked = !!saved[ctrl.id]; else el.value = saved[ctrl.id];
+                    el.dispatchEvent(new Event(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', { bubbles: true }));
+                });
+            });
+        }
+        pushTxc();
+        if (EDITOR.selected) showBox(EDITOR.selected);
+    }
+
+    var EDITOR = { on: false, selected: null, hoverBox: null, selBox: null, box: null, btn: null };
+    function isDevUi(el) { return !!(el && el.closest && el.closest(DEV_UI_SEL + ', .dev-txe-outline')); }
+    function outline(kind) {
+        var d = document.createElement('div');
+        d.className = 'dev-txe-outline dev-txe-' + kind;
+        document.getElementById('dev-panel-host').appendChild(d);
+        return d;
+    }
+    function placeOutline(d, el) {
+        if (!el) { d.style.display = 'none'; return; }
+        var r = el.getBoundingClientRect();
+        d.style.display = 'block';
+        d.style.left = (r.left - 2) + 'px'; d.style.top = (r.top - 2) + 'px';
+        d.style.width = (r.width + 4) + 'px'; d.style.height = (r.height + 4) + 'px';
+    }
+    function snippet(el) {
+        var t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        return t.length > 60 ? t.slice(0, 57) + '...' : (t || '(no text)');
+    }
+    function h(tag, cls, text) {
+        var e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text !== undefined) e.textContent = text;
+        return e;
+    }
+    function showBox(el) {
+        var box = EDITOR.box;
+        box.innerHTML = '';
+        box.style.display = 'block';
+        var info = app().textClassOf ? app().textClassOf(el) : { key: '', how: 'none' };
+        var path = app().pathOf ? app().pathOf(el) : '';
+        box.appendChild(h('div', 'dev-txe-title', 'Text family'));
+        box.appendChild(h('div', 'dev-txe-text', '"' + snippet(el) + '"'));
+        var cls = h('div', 'dev-txe-class');
+        var how = info.how === 'assigned' ? ' (set here)' : info.how === 'inherited' ? ' (from the text around it)' : info.how === 'auto' ? ' (as designed)' : '';
+        cls.textContent = 'Class: ' + (info.key ? className(info.key) + how : 'none');
+        box.appendChild(cls);
+
+        var row = h('div', 'dev-txe-row');
+        row.appendChild(h('span', 'dev-txe-label', 'Change to:'));
+        var sel = h('select', 'dev-txe-select');
+        var auto = h('option', '', 'As designed');
+        auto.value = '';
+        sel.appendChild(auto);
+        classList().forEach(function (c) {
+            var o = h('option', '', c.name);
+            o.value = c.key;
+            sel.appendChild(o);
+        });
+        sel.value = TXC.assign[path] || '';
+        sel.addEventListener('change', function () {
+            if (sel.value) TXC.assign[path] = sel.value; else delete TXC.assign[path];
+            pushTxc();
+            setTimeout(function () { if (EDITOR.selected === el) showBox(el); }, 50);
+        });
+        row.appendChild(sel);
+        box.appendChild(row);
+
+        var newBtn = h('button', 'dev-action-button', '+ New class');
+        newBtn.type = 'button';
+        var form = h('div', 'dev-txe-new');
+        form.style.display = 'none';
+        var name = h('input', 'dev-txe-input');
+        name.type = 'text';
+        name.placeholder = 'Class name';
+        var under = h('select', 'dev-txe-select');
+        var top = h('option', '', 'Text (own group)');
+        top.value = '';
+        under.appendChild(top);
+        TEXT_TYPES.filter(function (t) { return t.subs; }).forEach(function (t) {
+            var o = h('option', '', 'Under ' + t.group);
+            o.value = t.key;
+            under.appendChild(o);
+        });
+        var make = h('button', 'dev-action-button', 'Create');
+        make.type = 'button';
+        make.addEventListener('click', function () {
+            var nm = name.value.trim();
+            if (!nm) { name.focus(); return; }
+            var base = 'C' + nm.replace(/[^A-Za-z0-9]/g, '').slice(0, 24);
+            if (base === 'C') base = 'CText';
+            var key = base, n = 2;
+            var taken = function (k) { return classList().some(function (c) { return c.key === k; }); };
+            while (taken(key)) key = base + (n++);
+            var c = { key: key, name: nm, parent: under.value };
+            TXC.custom.push(c);
+            buildCustomClass(c);
+            TXC.assign[path] = key;
+            pushTxc();
+            setTimeout(function () { showBox(el); }, 50);
+        });
+        name.addEventListener('keydown', function (e) { if (e.key === 'Enter') make.click(); e.stopPropagation(); });
+        form.appendChild(name); form.appendChild(under); form.appendChild(make);
+        newBtn.addEventListener('click', function () { form.style.display = form.style.display === 'none' ? 'flex' : 'none'; if (form.style.display !== 'none') name.focus(); });
+        box.appendChild(newBtn);
+        box.appendChild(form);
+
+        // Sit next to the picked text, inside the window.
+        var r = el.getBoundingClientRect();
+        var bw = box.offsetWidth, bh = box.offsetHeight;
+        var left = Math.min(Math.max(8, r.left), window.innerWidth - bw - 8);
+        var topPx = r.bottom + 8 + bh < window.innerHeight ? r.bottom + 8 : Math.max(8, r.top - bh - 8);
+        box.style.left = left + 'px';
+        box.style.top = topPx + 'px';
+    }
+    function onOver(e) {
+        if (!EDITOR.on) return;
+        var t = e.target;
+        placeOutline(EDITOR.hoverBox, isDevUi(t) ? null : t);
+    }
+    function swallow(e) {
+        if (!EDITOR.on || isDevUi(e.target)) return;
+        e.preventDefault();
+        e.stopPropagation();
+    }
+    function onPick(e) {
+        if (!EDITOR.on || isDevUi(e.target)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        EDITOR.selected = e.target;
+        placeOutline(EDITOR.selBox, e.target);
+        showBox(e.target);
+    }
+    function onKey(e) {
+        if (EDITOR.on && e.key === 'Escape') setEditor(false);
+    }
+    function follow() {
+        if (!EDITOR.on) return;
+        if (EDITOR.selected && !EDITOR.selected.isConnected) { EDITOR.selected = null; EDITOR.box.style.display = 'none'; }
+        placeOutline(EDITOR.selBox, EDITOR.selected);
+        requestAnimationFrame(follow);
+    }
+    function setEditor(on) {
+        EDITOR.on = on;
+        if (!EDITOR.box) {
+            EDITOR.hoverBox = outline('hover');
+            EDITOR.selBox = outline('selected');
+            EDITOR.box = h('div', 'dev-txe-box');
+            EDITOR.box.style.display = 'none';
+            document.getElementById('dev-panel-host').appendChild(EDITOR.box);
+            document.addEventListener('pointerover', onOver, true);
+            ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'touchstart'].forEach(function (t) { document.addEventListener(t, swallow, true); });
+            document.addEventListener('click', onPick, true);
+            document.addEventListener('keydown', onKey, true);
+        }
+        document.documentElement.classList.toggle('dev-txe-on', on);
+        if (EDITOR.btn) EDITOR.btn.textContent = 'Text family editor: ' + (on ? 'ON' : 'OFF');
+        if (on) { requestAnimationFrame(follow); return; }
+        EDITOR.selected = null;
+        placeOutline(EDITOR.hoverBox, null);
+        placeOutline(EDITOR.selBox, null);
+        EDITOR.box.style.display = 'none';
+    }
+    function buildEditorToggle(uiContent) {
+        var row = h('div', 'dev-row');
+        var btn = h('button', 'dev-action-button', 'Text family editor: OFF');
+        btn.type = 'button';
+        btn.id = 'btnUiTextFamilyEditor';
+        btn.title = 'Click any text on the page to see its text class, change it, or make a new class (Esc to stop)';
+        btn.addEventListener('click', function () { setEditor(!EDITOR.on); });
+        EDITOR.btn = btn;
+        row.appendChild(btn);
+        uiContent.insertBefore(row, uiContent.firstChild);
     }
 
     function buildUi() {
@@ -250,13 +500,44 @@
         addControls([
             { id: 'chkUiShowChroma', type: 'checkbox', label: 'Show ChroMaJong tab:', value: true },
             { id: 'chkUiShowLexi', type: 'checkbox', label: 'Show LexiJong tab:', value: false },
+            { id: 'chkUiPanelEdit', type: 'checkbox', label: 'Panel sizing mode (drag, resize, add, delete panels):', value: false },
         ], addSubgroup(uiContent, 'Startup page'), 'UI_STARTUP');
         buildTextTypes(uiContent);
+        buildEditorToggle(uiContent);
+        // Classes added earlier: built now so the panel's restore below fills in their saved settings.
+        var start = null;
+        try { start = (JSON.parse(localStorage.getItem('chromajong.devpanel.v1') || '{}').extra || {}).textClasses; } catch (e) { /* none */ }
+        if (!start && app().getTextClasses) start = app().getTextClasses();
+        if (start) loadTxc(start, false);
     }
 
     window.chromaDevSetup = function () {
         buildUi();
         buildGameSetup();
+        var baseCapture = devSaveCaptureExtra;
+        devSaveCaptureExtra = function () {
+            var out = baseCapture ? baseCapture() : {};
+            out.textClasses = JSON.parse(JSON.stringify(TXC));
+            return out;
+        };
+        devSaveApplyExtra = function (extra) {
+            if (extra && extra.textClasses) loadTxc(extra.textClasses, true);
+        };
+        // Save also keeps the app text edits and the startup page panel layout (for everyone), next to the main deck.
+        var prevCapture = devSaveCaptureExtra;
+        devSaveCaptureExtra = function () {
+            var out = prevCapture ? prevCapture() : {};
+            if (window.chromaAppText) { var t = window.chromaAppText.get(); if (Object.keys(t).length) out.appText = t; }
+            if (window.chromaPanelLayout) { var l = window.chromaPanelLayout.get(); if (l) out.panelLayout = l; }
+            return out;
+        };
+        // The dev panel's text edit button also turns on editing of the app's own text.
+        var teb = document.getElementById('devTextEditModeBtn');
+        if (teb) {
+            var syncTextEdit = function () { setValue('chkUiTextEdit', teb.classList.contains('active')); };
+            new MutationObserver(syncTextEdit).observe(teb, { attributes: true, attributeFilter: ['class'] });
+            syncTextEdit();
+        }
         // Live push to the app: any change inside the panel on one of our own controls.
         var panel = document.getElementById('devPanel');
         function onEdit(e) {
@@ -267,6 +548,20 @@
         panel.addEventListener('input', onEdit);
         panel.addEventListener('change', onEdit);
         window.chromaDevReload = pushAll;
+        // Live sync for every other way a value changes without an input event: Reset, Undo/Redo, a saved settings
+        // state's "Use", Import, hotkeys. The panel sets those values directly, so watch our own controls and push
+        // any change to the page right away (no Save or refresh needed; Save still stores it).
+        var last = {};
+        function pushChanged() {
+            Object.keys(OWNED).forEach(function (id) {
+                var v = readControl(id);
+                if (v === undefined || (typeof v === 'number' && isNaN(v))) return;
+                if (last[id] === v) return;
+                last[id] = v;
+                setValue(id, v);
+            });
+        }
+        setInterval(pushChanged, 200);
         // After the panel's own restore has run (it happens at the end of ensureDevPanelBuilt()).
         setTimeout(pushAll, 0);
         setTimeout(pushAll, 600);

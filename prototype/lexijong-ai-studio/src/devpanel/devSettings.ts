@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from 'react';
+import { setRemotePanelLayout } from './panelLayout.ts';
+import { setRemoteAppText } from './appText.ts';
 
 /**
  * The app's side of the dev panel (public/devpanel/). The panel keeps its settings as a flat map of control id -> value
@@ -89,6 +91,7 @@ const read = (key: string): DevVals | null => {
   }
 };
 
+let remoteTextClasses: TextClasses | null = null;
 async function fetchRemote(url: string): Promise<DevVals | null> {
   try {
     const r = await fetch(url, { cache: 'no-store' });
@@ -97,6 +100,9 @@ async function fetchRemote(url: string): Promise<DevVals | null> {
     if (p && p.extra) {
       takeRemoteDeck(p.extra.mainDeck);
       takeRemoteVisuals(p.extra.visuals);
+      remoteTextClasses = normTextClasses(p.extra.textClasses);
+      setRemotePanelLayout(p.extra.panelLayout);
+      setRemoteAppText(p.extra.appText);
     }
     return p && p.controls && typeof p.controls === 'object' ? (p.controls as DevVals) : null;
   } catch {
@@ -106,7 +112,14 @@ async function fetchRemote(url: string): Promise<DevVals | null> {
 
 export function initDevSettings(): void {
   if (typeof window === 'undefined') return;
-  (window as unknown as { chromaDev: unknown }).chromaDev = { set: setDevValue, get: () => vals };
+  (window as unknown as { chromaDev: unknown }).chromaDev = {
+    set: setDevValue,
+    get: () => vals,
+    setTextClasses,
+    getTextClasses: () => textClasses,
+    textClassOf,
+    pathOf,
+  };
   try {
     const c = localStorage.getItem(DECK_CACHE_KEY);
     if (c) takeRemoteDeck(JSON.parse(c));
@@ -117,16 +130,29 @@ export function initDevSettings(): void {
   const cached = read(CACHE_KEY);
   if (cached) setAll(cached);
   if (local) setAll(local); // this browser's own dev panel save wins over the shared copy
+  const localTc = readTextClasses(LOCAL_KEY);
+  const cachedTc = readTextClasses(CACHE_KEY);
+  if (localTc ?? cachedTc) setTextClasses(localTc ?? cachedTc);
+  startTextTagger();
+  // A Save in another tab of this site shows here too, without a refresh.
+  window.addEventListener('storage', (e) => {
+    if (e.key !== LOCAL_KEY) return;
+    const next = read(LOCAL_KEY);
+    if (next) setAll(next);
+    const tc = readTextClasses(LOCAL_KEY);
+    if (tc) setTextClasses(tc);
+  });
   const isLocalHost = /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname);
   void (async () => {
     const remote = (await fetchRemote('/api/save-settings')) ?? (isLocalHost ? await fetchRemote(REMOTE) : null);
     if (!remote) return;
     try {
-      localStorage.setItem(CACHE_KEY, JSON.stringify({ controls: remote }));
+      localStorage.setItem(CACHE_KEY, JSON.stringify({ controls: remote, extra: { textClasses: remoteTextClasses } }));
     } catch {
       /* storage full: not needed */
     }
     setAll(local ? { ...remote, ...local } : remote);
+    if (!localTc && remoteTextClasses) setTextClasses(remoteTextClasses);
   })();
 }
 
@@ -175,6 +201,8 @@ const GAME_KEYS: Array<[keyof DevGame['def'], 'sliderGs' | 'selectGs' | 'chkGs']
   ['ColorCodeDiscards', 'chkGs'],
 ];
 
+const GATED = new Set<string>(['MinWinPoints', 'SpecialCopies', 'AllDifferentNextOnly', 'AllDifferentPoints', 'ShowGuide', 'CenterDiscardPool', 'CenterSorted', 'ColorCodeDiscards', 'ClockEnabled', 'TurnSeconds', 'DrawSeconds', 'ClaimSeconds', 'PauseMs']);
+
 export function devGame(v: DevVals): DevGame {
   const def: Record<string, unknown> = {};
   const lock: Record<string, boolean> = {};
@@ -183,7 +211,8 @@ export function devGame(v: DevVals): DevGame {
     if (x === undefined) continue;
     if (key === 'Preset' && x !== 'standard_12' && x !== 'quick_9') continue;
     def[key] = x;
-    if (v['chkGsLock' + key] === true) lock[key] = true;
+    // A setting not shown to players (its "Show to players" circle is off) is fixed to the dev panel value.
+    if (v['chkGsLock' + key] === true || (GATED.has(key) && v['chkGsShow' + key] !== true)) lock[key] = true;
   }
   return { def: def as DevGame['def'], lock };
 }
@@ -222,7 +251,7 @@ const RADII: Record<string, number> = { sm: 0.25, md: 0.375, lg: 0.5, xl: 0.75, 
  */
 const TEXT_TYPES: Array<{ key: string; sel: string }> = [
   // Body: any text in the panels that is not a header, label, button or small print (low specificity, so the others win).
-  { key: 'Body', sel: 'html body :is(p, li, td, th, dd, div, span):not(button *, label *, h1 *, h2 *, h3 *, [data-tx], [data-tx] *, [data-tsize] *, svg *, .font-display, [data-tx="game-title"], :has([data-tx]))' },
+  { key: 'Body', sel: 'html body :is(p, li, td, th, dd, div, span):not(button *, label *, h1 *, h2 *, h3 *, [data-tx], [data-tx] *, [data-txc] *, [data-tsize] *, svg *, .font-display, [data-tx="game-title"], :has([data-tx]))' },
   { key: 'Labels', sel: 'html body label' },
   { key: 'Buttons', sel: 'html body button' },
   { key: 'SmallPrint', sel: 'html body :is([class~="text-[9px]"], [class~="text-[10px]"], [class~="text-[11px]"]):not([data-tx])' },
@@ -246,6 +275,124 @@ const TEXT_TYPES: Array<{ key: string; sel: string }> = [
  * (its own "Dev Panel" group controls those). Zero specificity, so the text type rules keep their weight.
  */
 const NOT_DEV_PANEL = ':not(:where(#dev-panel-host, #dev-panel-host *, .dev-hotkey-modal, .dev-hotkey-modal *, .dev-undock-panel, .dev-undock-panel *))';
+
+// ---------------------------------------------------------------- text family editor
+
+/**
+ * Text classes picked by hand in the dev panel's text family editor: `assign` maps a text element (its DOM path) to a
+ * text type key, and `custom` holds text types Leis added (they appear in the panel's Text group with the same settings).
+ * The element gets data-txc="<key>", which the text type rules below match. Saved with the dev panel settings (extra).
+ */
+export interface TextClasses {
+  assign: Record<string, string>;
+  custom: Array<{ key: string; name: string; parent: string }>;
+}
+let textClasses: TextClasses = { assign: {}, custom: [] };
+
+function normTextClasses(v: unknown): TextClasses | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Partial<TextClasses>;
+  const assign: Record<string, string> = {};
+  if (o.assign && typeof o.assign === 'object') for (const [k, x] of Object.entries(o.assign)) if (typeof x === 'string' && x) assign[k] = x;
+  const custom = Array.isArray(o.custom)
+    ? o.custom.filter((c) => c && typeof c.key === 'string' && /^[A-Za-z0-9]+$/.test(c.key)).map((c) => ({ key: c.key, name: String(c.name ?? c.key), parent: String(c.parent ?? '') }))
+    : [];
+  return { assign, custom };
+}
+function readTextClasses(key: string): TextClasses | null {
+  try {
+    const raw = localStorage.getItem(key);
+    const p = raw ? JSON.parse(raw) : null;
+    return p && p.extra ? normTextClasses(p.extra.textClasses) : null;
+  } catch {
+    return null;
+  }
+}
+export function setTextClasses(v: unknown): void {
+  const t = normTextClasses(v);
+  if (!t) return;
+  textClasses = t;
+  applyUiOverrides();
+  scheduleTag();
+}
+
+const DEV_UI = '#dev-panel-host, .dev-hotkey-modal, .dev-undock-panel';
+/** A stable-ish CSS path for a page element (ids where the app has them, else tag + position under its parent). */
+export function pathOf(el: Element): string {
+  const parts: string[] = [];
+  let e: Element | null = el;
+  while (e && e !== document.body && e !== document.documentElement) {
+    const parent: Element | null = e.parentElement;
+    if (!parent) break;
+    if (e.id && /^[A-Za-z][\w-]*$/.test(e.id) && !/\d{3,}/.test(e.id)) {
+      parts.unshift('#' + e.id);
+      return parts.join(' > ');
+    }
+    const tag = e.tagName.toLowerCase();
+    const same = Array.from(parent.children).filter((c) => c.tagName === e!.tagName);
+    parts.unshift(same.length > 1 ? `${tag}:nth-of-type(${same.indexOf(e) + 1})` : tag);
+    e = parent;
+  }
+  parts.unshift('body');
+  return parts.join(' > ');
+}
+
+/** The text type an element shows as: its hand-picked class, else the first built-in type whose rule matches it. */
+export function textClassOf(el: Element): { key: string; how: 'assigned' | 'auto' | 'inherited' | 'none'; from?: Element } {
+  const own = (x: Element): { key: string; how: 'assigned' | 'auto' } | null => {
+    const a = x.getAttribute('data-txc');
+    if (a) return { key: a, how: 'assigned' };
+    for (let i = TEXT_TYPES.length - 1; i >= 0; i--) {
+      try {
+        if (x.matches(TEXT_TYPES[i].sel)) return { key: TEXT_TYPES[i].key, how: 'auto' };
+      } catch {
+        /* selector the browser can't test */
+      }
+    }
+    return null;
+  };
+  const mine = own(el);
+  if (mine) return mine;
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    const up = own(p);
+    if (up) return { key: up.key, how: 'inherited', from: p };
+  }
+  return { key: '', how: 'none' };
+}
+
+let tagQueued = false;
+function tagNow() {
+  tagQueued = false;
+  const want = new Map<Element, string>();
+  for (const [path, key] of Object.entries(textClasses.assign)) {
+    try {
+      const el = document.querySelector(path);
+      if (el && !el.closest(DEV_UI)) want.set(el, key);
+    } catch {
+      /* bad path */
+    }
+  }
+  document.querySelectorAll('[data-txc]').forEach((el) => {
+    if (!want.has(el) && !el.closest(DEV_UI)) el.removeAttribute('data-txc');
+  });
+  want.forEach((k, el) => {
+    if (el.getAttribute('data-txc') !== k) el.setAttribute('data-txc', k);
+  });
+}
+function scheduleTag() {
+  if (tagQueued || typeof requestAnimationFrame === 'undefined') return;
+  tagQueued = true;
+  requestAnimationFrame(tagNow);
+}
+function startTextTagger() {
+  const go = () => {
+    // Attributes are not watched, so tagging never triggers itself.
+    new MutationObserver(scheduleTag).observe(document.body, { childList: true, subtree: true });
+    scheduleTag();
+  };
+  if (document.body) go();
+  else document.addEventListener('DOMContentLoaded', go, { once: true });
+}
 
 let styleEl: HTMLStyleElement | null = null;
 export function applyUiOverrides(): void {
@@ -273,7 +420,11 @@ export function applyUiOverrides(): void {
   if (Number.isFinite(round) && round !== 100) {
     css.push(`:root{${Object.entries(RADII).map(([k, r]) => `--radius-${k}:${((r * round) / 100).toFixed(3)}rem`).join(';')}}`);
   }
-  for (const t of TEXT_TYPES) {
+  const allTypes = [
+    ...TEXT_TYPES.map((t) => ({ key: t.key, sel: `${t.sel}:not([data-txc])${NOT_DEV_PANEL}, html body [data-txc="${t.key}"]${NOT_DEV_PANEL}` })),
+    ...textClasses.custom.map((c) => ({ key: c.key, sel: `html body [data-txc="${c.key}"]${NOT_DEV_PANEL}` })),
+  ];
+  for (const t of allTypes) {
     const decl: string[] = [];
     const font = vals['selectUiFont' + t.key];
     if (typeof font === 'string' && font) decl.push(`font-family:"${font}",system-ui,sans-serif !important`);
@@ -285,7 +436,7 @@ export function applyUiOverrides(): void {
     if (Number.isFinite(ls) && ls > -2) decl.push(`letter-spacing:${ls}px !important`);
     if (vals['chkUiItalic' + t.key] === true) decl.push('font-style:italic !important');
     if (vals['chkUiCaps' + t.key] === true) decl.push('text-transform:capitalize !important');
-    if (decl.length) css.push(`${t.sel}${NOT_DEV_PANEL}{${decl.join(';')}}`);
+    if (decl.length) css.push(`${t.sel}{${decl.join(';')}}`);
   }
   if (css.length === 0 && !styleEl) return;
   if (!styleEl) {
