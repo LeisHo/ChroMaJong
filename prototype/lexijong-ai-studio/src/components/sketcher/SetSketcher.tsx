@@ -46,6 +46,7 @@ import { ConstructorPanel } from './ConstructorPanel.tsx';
 import { AddTilesPanel } from './AddTilesPanel.tsx';
 import { TileLookPanel } from './TileLookPanel.tsx';
 import { RulesPanel } from './RulesPanel.tsx';
+import { ScoreBench } from './ScoreBench.tsx';
 import { PlayTest } from './PlayTest.tsx';
 import { PlayGame, whyNotPlayable } from './PlayGame.tsx';
 import { AllSavesButtons } from './AllSavesButtons.tsx';
@@ -542,6 +543,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   }
   const [pendingChange, setPendingChange] = useState<{ cfg: DeckConfig; details: string[]; label: string } | null>(null);
   const [collapsedF4, setCollapsedF4] = useState(true);
+  const [collapsedBench, setCollapsedBench] = useState(true);
   const [collapsedTiles, setCollapsedTiles] = useState(true);
   const [matrix, setMatrix] = useState<{ on: boolean; x: PropName; y: PropName }>(
     () => (initial.matrix as { on: boolean; x: PropName; y: PropName } | undefined) ?? { on: false, x: 'count', y: 'color' }
@@ -583,11 +585,13 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
       const seen = new Set<string>();
       return list.filter((r) => (seen.has(sig(r)) ? false : (seen.add(sig(r)), true)));
     };
-    const setTypes = constructors
+    const onCons = constructors.filter((c) => !c.off);
+    const onRows = rows.filter((r) => !r.off);
+    const setTypes = onCons
       .filter((c) => (c.kind ?? 'hand') === 'set' && c.points !== undefined && c.points !== 0 && c.spec.slots[0])
       .map((c): CustomSetRule => ({ id: `con:${c.id}`, name: c.name || 'Set type', points: c.points as number, slot: c.spec.slots[0], rowId: `con:${c.id}` }));
-    const want = uniq([...rows.map(ruleFromRow).filter((r): r is CustomSetRule => r !== null), ...setTypes], (r) => JSON.stringify(r.slot));
-    const fromTypes = constructors
+    const want = uniq([...onRows.map(ruleFromRow).filter((r): r is CustomSetRule => r !== null), ...setTypes], (r) => JSON.stringify(r.slot));
+    const fromTypes = onCons
       .filter((c) => (c.kind ?? 'hand') === 'hand' && c.points !== undefined && c.points !== 0)
       .map((c): CustomHandRule => ({
         id: `hcon:${c.id}`,
@@ -597,15 +601,15 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
         conId: c.id,
         hand: c.spec.hand,
       }));
-    const wantH = [...uniq(rows.map(handRuleFromRow).filter((r): r is CustomHandRule => r !== null), (r) => JSON.stringify(r.slots)), ...fromTypes];
+    const wantH = [...uniq(onRows.map(handRuleFromRow).filter((r): r is CustomHandRule => r !== null), (r) => JSON.stringify(r.slots)), ...fromTypes];
     const wantC: ClaimRule[] = [];
-    for (const row of rows) {
+    for (const row of onRows) {
       const n = row.tiles.length;
       if (row.kind !== 'set' || n < 3 || (!row.claim && !(n >= 4 && (row.drawExtra || row.exposeOnTurn)))) continue;
       const r = slotFromKeys([...row.tiles].sort((a, b) => a.x - b.x).map((t) => t.key));
       if (r) wantC.push({ id: `claim:${row.id}`, name: row.name || 'Set', slot: r.slot, scope: row.claim ?? 'none', rowId: row.id, ...(n >= 4 ? { drawExtra: !!row.drawExtra, exposeOnTurn: !!row.exposeOnTurn } : {}) });
     }
-    for (const c of constructors) {
+    for (const c of onCons) {
       const sl = c.spec.slots[0];
       const n = sl?.size ?? 3;
       if ((c.kind ?? 'hand') !== 'set' || !sl || n < 3 || (!c.claim && !(n >= 4 && (c.drawExtra || c.exposeOnTurn)))) continue;
@@ -1673,6 +1677,9 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                           <LayoutGrid className="w-3.5 h-3.5" />
                         </button>
                       )}
+                      <button type="button" title={row.off ? 'Off: not part of the deck. Click to switch on' : 'On: part of the deck. Click to switch off (keeps it, odds still work)'} onClick={(e) => { e.stopPropagation(); patchRow(row.id, { off: !row.off }); }} className={`px-2 py-1 rounded-lg text-[11px] border ${row.off ? 'border-white/10 text-[#8DB8A2]' : 'border-emerald-400/50 text-emerald-300'}`}>
+                        {row.off ? 'Off' : 'On'}
+                      </button>
                       <button type="button" title="Recalculate this row: odds and points are worked out again" onClick={(e) => { e.stopPropagation(); clearExploreCache(); setRecalcTick((t) => t + 1); }} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border border-white/10 hover:bg-white/10">
                         Recalculate
                       </button>
@@ -1991,6 +1998,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
         {/* Feature 3: constructor */}
         <ConstructorPanel collapsed={collapsed.f3} onToggleCollapsed={() => setCollapsed((c) => ({ ...c, f3: !c.f3 }))} deck={deck} allDiff={allDiff} dealSize={dealSize} mode={mode} studies={constructors} onChange={setConstructors} config={config} scoring={scoring} onScoring={setScoring} onAddExample={addExampleRow} onStartExample={startExampleFor} />
 
+        <ScoreBench deck={deck} scoring={scoring} allDiff={allDiff} collapsed={collapsedBench} onToggleCollapsed={() => setCollapsedBench((c) => !c)} />
         <RulesPanel scoring={scoring} config={config} collapsed={collapsedF4} onToggleCollapsed={() => setCollapsedF4((c) => !c)} onScoring={setScoring} onConfig={(c) => applyConfigHere(c)} />
       </main>
 

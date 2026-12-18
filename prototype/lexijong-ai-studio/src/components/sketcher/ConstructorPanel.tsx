@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { TileGroupBuilder } from './TileGroupBuilder.tsx';
 import { ArrowUpDown, ChevronDown, Copy, Minus, Play, Plus } from 'lucide-react';
 import { TILE_META as TILE_META_BY_KEY, PROP_NAME, COLOR_HEX, type DeckConfig } from '../../../shared/deckConfig.ts';
 import type { DeckScoring } from '../../../shared/deckScoring.ts';
@@ -510,6 +511,8 @@ function StudyCard({
   const setSpec = (patch: Partial<ConstructorSpec>) => onChange({ ...study, spec: rederive({ ...spec, ...patch }) });
 
   const [showPts, setShowPts] = useState(true);
+  const [building, setBuilding] = useState<string[][] | null>(null);
+  const [openManual, setOpenManual] = useState<number | null>(null);
   const [openEx, setOpenEx] = useState<number | null>(null);
   const tooManyTiles = specTileCount(spec) > dealSize;
   const start = (force = false) => {
@@ -617,19 +620,19 @@ function StudyCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run.result, deck]);
   const kind: StudyKind = study.kind ?? 'hand';
-  const startExampleBtn = onStartExample ? (
+  const startExampleBtn = (
     <button
       type="button"
       onClick={(e) => {
         e.stopPropagation();
-        onStartExample(study.name || (kind === 'set' ? 'Set type' : 'Hand type'), kind, specTileCount(study.spec));
+        setBuilding([]);
       }}
-      title="Start your own example of this type: a new empty example opens in the Examples section, where you click tiles to fill it in"
+      title="Make your own example of this type here: click tiles to fill it in and see its points"
       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] normal-case tracking-normal border border-[#C48A3F]/60 text-[#E9C98F] hover:bg-white/10 font-semibold"
     >
       <Plus className="w-3 h-3" /> Add example
     </button>
-  ) : null;
+  );
   const m = spec.uniform ? spec.numSets : Math.min(spec.numSets, spec.slots.length);
   const fo = res ? formatOdds(res.p) : null;
   const slots = spec.uniform ? [spec.slots[0]] : spec.slots.slice(0, m);
@@ -788,6 +791,9 @@ function StudyCard({
             {fo.oneIn} <span className="text-[#8DB8A2]">({fo.pct})</span>
           </span>
         )}
+        <button type="button" title={study.off ? 'Off: not part of the deck. Click to switch on' : 'On: part of the deck. Click to switch off (keeps it, odds still work)'} onClick={() => onChange({ ...study, off: !study.off })} className={`px-2 py-1 rounded-lg text-[11px] border ${study.off ? 'border-white/10 text-[#8DB8A2]' : 'border-emerald-400/50 text-emerald-300'}`}>
+          {study.off ? 'Off' : 'On'}
+        </button>
         <button
           type="button"
           disabled={run.status === 'running'}
@@ -1194,6 +1200,40 @@ function StudyCard({
           </div>
 
           <div className="rounded-xl bg-[#0C2A1D] border border-white/10 p-3 space-y-2">
+            {building && (
+              <TileGroupBuilder
+                deck={deck}
+                allDiff={allDiff}
+                sizes={slots.map((r) => slotSize(r))}
+                groups={building}
+                onChange={setBuilding}
+                onDone={() => { onChange({ ...study, manual: [...(study.manual ?? []), building.filter((g) => g.length > 0)] }); setBuilding(null); }}
+                doneLabel="Save example"
+              />
+            )}
+            {(study.manual ?? []).length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Your examples</div>
+                <div className="flex flex-wrap gap-2">
+                  {(study.manual ?? []).map((ex, i) => (
+                    <div key={i} className="space-y-1">
+                      <div className="flex gap-1 p-1 rounded-lg bg-[#0C2A1D] border border-[#C48A3F]/40 items-center cursor-pointer hover:border-white/30" title="Click for the point breakdown" onClick={() => setOpenManual((v) => (v === i ? null : i))}>
+                        {ex.map((set, si) => (
+                          <div key={si} className="flex gap-0.5 pr-1 border-r last:border-r-0 border-white/10">
+                            {set.map((k, ti) => <MauveTileView key={ti} tile={TILE_META_BY_KEY[k]} size="dict" />)}
+                          </div>
+                        ))}
+                        <span className="text-[10px] text-emerald-300 font-mono pl-1">{scoreTileGroups(ex, allDiff).total} pts</span>
+                        <button type="button" title="Delete this example" onClick={(e) => { e.stopPropagation(); onChange({ ...study, manual: (study.manual ?? []).filter((_x, k) => k !== i) }); setOpenManual(null); }} className="p-0.5 rounded hover:bg-red-500/20 text-red-300">
+                          <Minus className="w-3 h-3" />
+                        </button>
+                      </div>
+                      {openManual === i && <ExampleBreakdown groups={ex} allDiff={allDiff} />}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             {run.status === 'running' && (
               <div className="space-y-1">
                 <div className="text-xs text-[#BCD6C6]">Counting every combination… {Math.round(run.progress * 100)}%</div>

@@ -26,6 +26,8 @@ export interface StudyRow {
   /** Set rows of 4+: draw a tile after exposing it / may expose it on your own turn (unchecked by default). */
   drawExtra?: boolean;
   exposeOnTurn?: boolean;
+  /** Switched off: not part of the deck's rules (no points, claims or win checks); odds can still be calculated. */
+  off?: boolean;
   /** An example started with Add example that does not hold all its tiles yet. */
   unfinished?: boolean;
   /** Tiles whose type is not in the current deck: kept here (never deleted) and put back if the type returns. */
@@ -46,6 +48,10 @@ export interface ConstructorStudy {
   /** Set types of 4+ tiles: draw a tile after exposing it / may expose it on your own turn (unchecked by default). */
   drawExtra?: boolean;
   exposeOnTurn?: boolean;
+  /** Switched off: not part of the deck's rules (no points, claims or win checks); odds can still be calculated. */
+  off?: boolean;
+  /** Examples made by hand inside this type's card (each a list of groups of tile keys). */
+  manual?: string[][][];
   /** Set once the one-time default for the 4-tile set types had its turn. */
   migrated4?: boolean;
   spec: ConstructorSpec;
