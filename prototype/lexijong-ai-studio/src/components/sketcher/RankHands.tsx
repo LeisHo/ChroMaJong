@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, ArrowUp, ArrowDown } from 'lucide-react';
-import { scoreTileGroups, type DeckSpec } from '../../../shared/mauveProbability.ts';
+import { scoreTileGroups, TYPES, TYPE_INDEX, PROPS, type DeckSpec } from '../../../shared/mauveProbability.ts';
 import type { DeckConfig } from '../../../shared/deckConfig.ts';
-import { TILE_META } from '../../../shared/deckConfig.ts';
+import { TILE_META, PROP_NAME } from '../../../shared/deckConfig.ts';
 import type { DeckScoring } from '../../../shared/deckScoring.ts';
 import { SketchTile } from './SketchTile.tsx';
 import { calcKey, getCachedResult } from './resultCache.ts';
@@ -35,7 +35,41 @@ const load = (): Saved => {
   return { hands: [], batch: 0 };
 };
 
+
+/** "Exclusive Set", "1 Property (Shape)", "Triple", "Quad", "Pair" for one group of tiles. */
+function groupName(keys: string[]): string {
+  const ix = keys.map((k) => TYPE_INDEX[k]);
+  if (ix.some((i) => i === undefined)) return 'Group';
+  const sp = ix.some((i) => TYPES[i].special);
+  const ident = new Set(keys).size === 1;
+  if (keys.length === 2) return ident ? (sp ? 'Special pair' : 'Pair') : 'Group';
+  if (keys.length === 4) return ident ? (sp ? 'Special quad' : 'Quad') : 'Four';
+  if (keys.length !== 3) return `${keys.length} tiles`;
+  if (ident) return sp ? 'Special triple' : 'Triple';
+  if (sp) return 'Specials';
+  const shared = PROPS.filter((p) => new Set(ix.map((i) => TYPES[i].props[p])).size === 1);
+  if (shared.length === 0) return 'Exclusive Set';
+  return `${shared.length} Propert${shared.length === 1 ? 'y' : 'ies'} (${shared.map((p) => PROP_NAME[p] ?? p).join(', ')})`;
+}
+
 const handKey = (g: string[][]) => g.map((x) => [...x].sort().join(',')).sort().join('|');
+
+function Breakdown({ groups, allDiff }: { groups: string[][]; allDiff: boolean }) {
+  const r = useMemo(() => scoreTileGroups(groups.filter((g) => g.length), allDiff), [groups, allDiff]);
+  const paid = new Set(r.paidTypes ?? []);
+  const matched = r.matchedTypes ?? [];
+  const pays = matched.filter((m) => m.id && paid.has(m.id));
+  const rest = matched.filter((m) => !(m.id && paid.has(m.id)));
+  return (
+    <div className="mt-1 text-[10px] leading-snug text-[#8DB8A2]">
+      <span className="text-[#BCD6C6]">{groups.map((g) => groupName(g)).join(' · ')}</span>
+      <br />
+      <span>Hand type: </span>
+      {pays.length ? pays.map((m, i) => <span key={i} className="text-emerald-300">{i ? ', ' : ''}{m.name} +{m.points}</span>) : <span>none</span>}
+      {rest.length > 0 && <span> · also fits: {rest.map((m) => m.name).join(', ')}</span>}
+    </div>
+  );
+}
 
 /** Section 6: rank hands drawn from your hand types by how much you think they should be worth. The order is saved with the deck's saves. */
 export function RankHands({
@@ -61,6 +95,7 @@ export function RankHands({
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
   const [note, setNote] = useState('');
+  const [showBreak, setShowBreak] = useState(true);
   const write = (s: Saved) => {
     setSaved(s);
     try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* ignore */ }
@@ -145,6 +180,7 @@ export function RankHands({
         <h2 className="font-semibold text-sm mr-2">6 · Rank hands</h2>
         {!collapsed && (
           <div className="ml-auto flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1 text-[11px] text-[#DCEBE2]"><input type="checkbox" checked={showBreak} onChange={(e) => setShowBreak(e.target.checked)} /> Show breakdown</label>
             <button type="button" onClick={randomizeLatest} disabled={saved.hands.length === 0} title="Swap the hands added last for new random ones" className="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:border-white/30 disabled:opacity-40">Randomize</button>
             <button type="button" onClick={addHands} className="px-3 py-1.5 rounded-lg text-xs bg-[#C48A3F] text-[#1C1C1C] font-bold">Add hands</button>
             <button type="button" onClick={() => { if (saved.hands.length === 0 || window.confirm('Clear all hands and your order?')) write({ hands: [], batch: 0 }); }} className="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:border-white/30">Clear</button>
@@ -167,14 +203,17 @@ export function RankHands({
                 onDragEnd={() => { setDragFrom(null); setDragOver(null); }}
                 className={`flex items-center gap-2 rounded-xl border px-2 py-1.5 bg-[#12392A] cursor-grab active:cursor-grabbing ${dragOver === i && dragFrom !== null && dragFrom !== i ? 'border-[#C48A3F]' : 'border-white/10'} ${dragFrom === i ? 'opacity-50' : ''} ${h.batch === saved.batch ? '' : ''}`}
               >
-                <div style={{ zoom: 0.5 }} className="flex flex-wrap gap-1.5 flex-1 min-w-0">
-                  {h.groups.map((g, gi) => (
-                    <div key={gi} className="flex gap-0.5 p-0.5 rounded-md bg-[#0C2A1D] border border-white/10">
-                      {g.map((k, ti) => (
-                        <SketchTile key={ti} tile={TILE_META[k]} size="md" />
-                      ))}
-                    </div>
-                  ))}
+                <div className="flex-1 min-w-0">
+                  <div style={{ zoom: 0.5 }} className="flex flex-wrap gap-1.5">
+                    {h.groups.map((g, gi) => (
+                      <div key={gi} className="flex gap-0.5 p-0.5 rounded-md bg-[#0C2A1D] border border-white/10">
+                        {g.map((k, ti) => (
+                          <SketchTile key={ti} tile={TILE_META[k]} size="md" />
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                  {showBreak && <Breakdown groups={h.groups} allDiff={allDiff} />}
                 </div>
                 <input
                   type="number"
