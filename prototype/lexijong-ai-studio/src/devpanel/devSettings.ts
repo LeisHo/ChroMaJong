@@ -183,7 +183,7 @@ export function devGame(v: DevVals): DevGame {
     if (x === undefined) continue;
     if (key === 'Preset' && x !== 'standard_12' && x !== 'quick_9') continue;
     def[key] = x;
-    if (v['chkGsLock' + key] === true || v['chkGsShow' + key] === false) lock[key] = true;
+    if (v['chkGsLock' + key] === true) lock[key] = true;
   }
   return { def: def as DevGame['def'], lock };
 }
@@ -241,6 +241,12 @@ const TEXT_TYPES: Array<{ key: string; sel: string }> = [
   { key: 'GameTitle', sel: 'html body :is(span.font-display, .mm-title, [data-tx="game-title"])' },
 ];
 
+/**
+ * The dev panel's own UI is never restyled by the app's text types: it keeps the template's fonts and sizes
+ * (its own "Dev Panel" group controls those). Zero specificity, so the text type rules keep their weight.
+ */
+const NOT_DEV_PANEL = ':not(:where(#dev-panel-host, #dev-panel-host *, .dev-hotkey-modal, .dev-hotkey-modal *, .dev-undock-panel, .dev-undock-panel *))';
+
 let styleEl: HTMLStyleElement | null = null;
 export function applyUiOverrides(): void {
   if (typeof document === 'undefined') return;
@@ -279,7 +285,7 @@ export function applyUiOverrides(): void {
     if (Number.isFinite(ls) && ls > -2) decl.push(`letter-spacing:${ls}px !important`);
     if (vals['chkUiItalic' + t.key] === true) decl.push('font-style:italic !important');
     if (vals['chkUiCaps' + t.key] === true) decl.push('text-transform:capitalize !important');
-    if (decl.length) css.push(`${t.sel}{${decl.join(';')}}`);
+    if (decl.length) css.push(`${t.sel}${NOT_DEV_PANEL}{${decl.join(';')}}`);
   }
   if (css.length === 0 && !styleEl) return;
   if (!styleEl) {
