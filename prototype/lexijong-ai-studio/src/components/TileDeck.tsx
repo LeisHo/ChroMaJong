@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { activateDeck, type ConstructorResult } from '../../shared/mauveProbability.ts';
+import { activateDeck, copiesOf, TYPE_INDEX, type ConstructorResult } from '../../shared/mauveProbability.ts';
 import { PROP_NAME, SHAPE_NAME, SYMBOL_LABEL, TILE_META, TYPES, valuesOf, type BaseProp, type ModelTile } from '../../shared/deckConfig.ts';
 import type { DeckGameDef } from '../../shared/deckGame.ts';
 import { SketchTile } from './sketcher/SketchTile.tsx';
@@ -27,7 +27,7 @@ function demo(deck: DeckGameDef, over: Partial<ModelTile> & { color?: string; sh
   return { key: `demo_${color}_${shape}_${fill}_${count}`, props: { color, shape, fill, count: String(count) }, color, count, shape, fill, triple: false, label: '', shortCode: '', ...over } as ModelTile;
 }
 
-function Labeled({ tile, label, sub, bare = false, lines }: { tile: ModelTile; label: string; sub?: string; bare?: boolean; lines?: string[] }) {
+function Labeled({ tile, label, sub, bare = false, lines, times }: { tile: ModelTile; label: string; sub?: string; bare?: boolean; lines?: string[]; times?: number }) {
   return (
     <div className="flex flex-col items-center gap-1">
       <div data-tgroupb className={bare ? 'tile-shapeonly' : ''}>
@@ -43,6 +43,7 @@ function Labeled({ tile, label, sub, bare = false, lines }: { tile: ModelTile; l
         <div className="text-[10px] font-semibold tracking-wide text-[#F5F0E1] text-center leading-tight">{label}</div>
       )}
       {sub && <div className="text-[10px] text-[#8DB8A2] text-center leading-tight">{sub}</div>}
+      {times !== undefined && <div className="text-[11px] font-mono text-[#C48A3F]">×{times}</div>}
     </div>
   );
 }
@@ -123,7 +124,7 @@ export function TileTypesBlock({ deck }: { deck: DeckGameDef | null }) {
         <div className="text-xs font-semibold text-[#F5F0E1]">Standard Tiles</div>
         <div className="flex flex-wrap gap-3">
           {info.std.map((t) => (
-            <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label={linesOf(t).join(', ')} lines={linesOf(t)} />
+            <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label={linesOf(t).join(', ')} lines={linesOf(t)} times={copiesOf(TYPE_INDEX[t.key], deck.deck)} />
           ))}
         </div>
       </div>
@@ -135,7 +136,7 @@ export function TileTypesBlock({ deck }: { deck: DeckGameDef | null }) {
           </p>
           <div className="flex flex-wrap gap-3">
             {info.specials.map((t) => (
-              <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label="" lines={[title(specialName(t.special as string)), title(String(t.color ?? '')), title(fillWord(t.specialFill, t.fillWild))].filter(Boolean)} />
+              <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label="" lines={[title(specialName(t.special as string)), title(String(t.color ?? '')), title(fillWord(t.specialFill, t.fillWild))].filter(Boolean)} times={copiesOf(TYPE_INDEX[t.key], deck.deck)} />
             ))}
           </div>
         </div>
