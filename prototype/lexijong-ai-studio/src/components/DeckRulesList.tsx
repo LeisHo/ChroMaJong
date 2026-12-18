@@ -170,7 +170,7 @@ function matchCaption(keys: string[]): string {
   if (shared.includes('fill')) parts.push(FILL_LABEL[val('fill')] ?? cap(val('fill')));
   if (shared.includes('shape')) {
     const sh = val('shape');
-    const n = sh.startsWith('line') ? 'Line' : sh === 'circle_small' ? 'Point' : sh === 'square_large' ? 'Face' : cap(sh);
+    const n = sh.startsWith('line') ? 'Line' : sh === 'circle_small' ? 'Point' : sh === 'square_large' ? 'Square' : cap(sh);
     parts.push(n.endsWith('s') ? n : `${n}s`);
     return parts.length > 1 ? parts.join(' ') : `All ${parts[0]}`;
   }

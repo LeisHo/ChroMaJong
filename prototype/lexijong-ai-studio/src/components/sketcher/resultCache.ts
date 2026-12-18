@@ -13,7 +13,8 @@ export function pointsSig(scoring: DeckScoring): string {
 }
 
 export function calcKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean, dealSize: number, config: DeckConfig, scoring: DeckScoring): string {
-  const { customHandRules: _h, claimRules: _c, customSetRules, ...rest } = scoring;
+  // noSpecials only moves points, never counts or examples, so it stays out of the key.
+  const { customHandRules: _h, claimRules: _c, customSetRules, noSpecials: _n, ...rest } = scoring;
   // Typed point values are not part of the key (they only move the points table, see pointsSig).
   const setRules = (customSetRules ?? []).filter((r) => r.makesSet).map((r) => ({ slot: r.slot, makesSet: true }));
   return JSON.stringify({ spec, deck, allDiff, dealSize, config, scoring: { ...rest, customSetRules: setRules } });

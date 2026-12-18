@@ -1115,6 +1115,14 @@ function StudyCard({
                     </select>
                   </label>
                   )}
+                  <label className="inline-flex items-center gap-1 cursor-pointer" title="Every set matches on one property, and it is the same property in every set (e.g. all sets match on shape). The values may differ. Pairs are ignored.">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(spec.hand.sameProp)}
+                      onChange={(e) => setSpec({ hand: { ...spec.hand, sameProp: e.target.checked || undefined } })}
+                    />
+                    Same property in every set
+                  </label>
                   <label className="inline-flex items-center gap-1 cursor-pointer">
                     <input
                       type="checkbox"
@@ -1213,7 +1221,7 @@ function StudyCard({
             {slots.map((r, i) => (
               <SlotSummary key={i} rule={r} index={i} uniform={spec.uniform} numSets={m} />
             ))}
-            {m > 1 && (PROPS.some((p) => spec.hand.props[p] !== 'any') || spec.hand.pureMin > 0 || spec.hand.pureMax < m || spec.hand.specialTriplesMin > 0 || spec.hand.distinctSets || spec.hand.rainbow || spec.hand.repeatSets || spec.hand.specialsFree || spec.hand.allSpecials || spec.hand.quadsAsTriples || spec.hand.family) ? (
+            {m > 1 && (PROPS.some((p) => spec.hand.props[p] !== 'any') || spec.hand.pureMin > 0 || spec.hand.pureMax < m || spec.hand.specialTriplesMin > 0 || spec.hand.distinctSets || spec.hand.rainbow || spec.hand.repeatSets || spec.hand.sameProp || spec.hand.specialsFree || spec.hand.allSpecials || spec.hand.quadsAsTriples || spec.hand.family) ? (
               <div className="rounded-xl bg-[#0C2A1D] border border-white/10 p-2 text-[11px] text-[#BCD6C6] space-y-0.5">
                 <div className="text-[10px] uppercase tracking-wide text-[#C48A3F] font-semibold">Whole hand</div>
                 {PROPS.filter((p) => spec.hand.props[p] !== 'any').map((p, i) => (
@@ -1228,6 +1236,7 @@ function StudyCard({
                 )}
                 {spec.hand.specialTriplesMin > 0 && <div>Special triples: at least {spec.hand.specialTriplesMin}</div>}
                 {spec.hand.distinctSets && <div>No set repeated</div>}
+                {spec.hand.sameProp && <div>Every set matches on the same property</div>}
                 {spec.hand.repeatSets && <div>At least {spec.hand.repeatSets} identical sets</div>}
                 {spec.hand.rainbow && <div>At least {spec.hand.rainbow.min} sets each one value of {spec.hand.rainbow.prop === 'any' ? 'a property' : spec.hand.rainbow.prop}, all different values</div>}
                 {spec.hand.family && <div>Only {spec.hand.family === 'straight' ? 'straight lines' : 'curves'}: every shape in the hand</div>}

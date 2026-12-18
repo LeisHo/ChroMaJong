@@ -51,6 +51,8 @@ export interface DeckScoring {
   concealed: number;
   selfDraw: number;
   lockedWin: number;
+  /** Flat bonus for a complete hand with no special tile in any set (default 1). */
+  noSpecials?: number;
   /** Points per set kind: pure_triple, set_3same, set_2same, set_1same, set_0same. */
   setBasePoints: Record<string, number>;
   specialTripleBaseExtra: number;
@@ -81,6 +83,7 @@ export function defaultScoring(): DeckScoring {
     concealed: S.concealed,
     selfDraw: S.selfDraw,
     lockedWin: S.lockedWin,
+    noSpecials: 1,
     setBasePoints: { pure_triple: 0, set_3same: 0, set_2same: 0, set_1same: 0, set_0same: 0 },
     specialTripleBaseExtra: S.specialTripleBaseExtra,
     allKind: { set_3same: 0, set_2same: S.allTwoMatch, set_1same: S.allOneMatch, set_0same: S.allAllDifferent },
