@@ -1031,6 +1031,8 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolea
   if (!hi.conId || !lo.conId || !hi.hand || !lo.hand) return false;
   const a = hi.hand, b = lo.hand;
   if (hi.slots.length !== lo.slots.length) return false;
+  // "Same property in every set" overlaps the whole-hand value-count types (one value / two values of some properties): when both match, the value-count type pays alone.
+  if (b.sameProp && !a.sameProp && Object.values(a.props).some((m) => m === 'single' || m === 'two' || m === 'max_two')) return true;
   let slotsEq = true;
   for (let i = 0; i < hi.slots.length; i++) {
     let c = slotCompare(hi.slots[i], lo.slots[i]);
