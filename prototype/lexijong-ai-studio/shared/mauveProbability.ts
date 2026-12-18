@@ -826,20 +826,19 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
   let quadPaid = false;
   if (matchedHand.length > 0) {
     const paid: CustomHandRule[] = [];
-    // A hand type named "Any ..." always replaces the ones named "All ...": they don't stack.
-    const isAny = (r: CustomHandRule) => /^\s*any\b/i.test(r.name ?? '');
-    const isAll = (r: CustomHandRule) => /^\s*all\b/i.test(r.name ?? '');
-    const anyMatched = matchedHand.some(isAny);
-    // An all-curves hand type already fixes the shape, so it replaces "All ... property" types that restrict shape. Types on color / fill still stack.
+    // Priority comes from what each type requires, never from its name.
+    // 1) A type that by definition includes another matched type (every hand it accepts the other accepts too) pays alone:
+    //    the rarer one's points count, the less rare one's don't.
+    // 2) A type with whole-hand property conditions (one value of color / shape / ..., any N of them) replaces a type that only
+    //    states how each set matches (all 1-match sets, all pure triples...): the whole-hand one is the more specific claim.
+    // 3) An all-curves hand replaces a type with a whole-hand condition on shape (it already fixes the shape).
+    const wholeProp = (r: CustomHandRule) => !!r.hand && PROPS.some((p) => (r.hand!.props[p] ?? 'any') !== 'any');
+    const setLevelOnly = (r: CustomHandRule) => !wholeProp(r) && !r.hand?.family && handRuleLevels(r).sets !== undefined;
+    const wholePropMatched = matchedHand.some(wholeProp);
     const curvesMatched = matchedHand.some((r) => r.hand?.family === 'curved');
-    const isAllProp = (r: CustomHandRule) => isAll(r) && /propert/i.test(r.name ?? '') && (r.hand?.props.shape ?? 'any') !== 'any';
-    // "X w/o Special Tiles" and "X + Special Tiles": a hand that qualifies for the w/o one doesn't also get the + one.
-    const baseName = (r: CustomHandRule) => (r.name ?? '').replace(/\s*(\+|w\/o|with|without|plus)\s*special\s*tiles?/i, '').trim().toLowerCase();
-    const isWithout = (r: CustomHandRule) => /(w\/o|without)\s*special/i.test(r.name ?? '');
-    const isWith = (r: CustomHandRule) => /(\+|with|plus)\s*special/i.test(r.name ?? '') && !isWithout(r);
-    const withoutBases = new Set(matchedHand.filter(isWithout).map(baseName));
+    const shapeCond = (r: CustomHandRule) => (r.hand?.props.shape ?? 'any') !== 'any' && !r.hand?.family;
     const ranked = [...matchedHand]
-      .filter((r) => !(anyMatched && isAll(r)) && !(curvesMatched && isAllProp(r)) && !(isWith(r) && withoutBases.has(baseName(r))))
+      .filter((r) => !(wholePropMatched && setLevelOnly(r)) && !(curvesMatched && shapeCond(r)) && !matchedHand.some((o) => o !== r && handRuleReplaces(o, r)))
       // When types conflict, the more specific one (stricter whole-hand level, then stricter sets) pays its own points; points break ties.
       .sort((a, b) => {
         const x = handRuleLevels(a), y = handRuleLevels(b);
@@ -939,7 +938,14 @@ function handConds(h: HandRule): { props: PropName[]; need: number } {
 function slotCompare(a: SlotRule, b: SlotRule): { sub: boolean; eq: boolean } {
   if (slotSize(a) !== slotSize(b)) return { sub: false, eq: false };
   if (JSON.stringify(a) === JSON.stringify(b)) return { sub: true, eq: true };
-  if (slotSize(a) !== 3) return { sub: false, eq: false };
+  if (slotSize(a) !== 3) {
+    // Pairs and quads: identical apart from the specials setting; keeping specials out is the stricter one.
+    const { specials: sa, ...ra } = a as SlotRule & { specials?: string };
+    const { specials: sb, ...rb } = b as SlotRule & { specials?: string };
+    if (JSON.stringify(ra) !== JSON.stringify(rb)) return { sub: false, eq: false };
+    const sub = sa === sb || (sa === 'exclude' && sb !== 'exclude');
+    return { sub, eq: sa === sb };
+  }
   const key = TYPES.length + '|S|' + JSON.stringify(a) + '|' + JSON.stringify(b);
   let v = slotCache.get(key);
   if (!v) {
@@ -971,7 +977,8 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolea
   }
   if (a.pureMin < b.pureMin || a.pureMax > b.pureMax || a.specialTriplesMin < b.specialTriplesMin) return false;
   if (b.distinctSets && !a.distinctSets) return false;
-  if (!!a.specialsFree !== !!b.specialsFree) return false;
+  // Specials: a type that keeps specials out of its sets and doesn't wave them through is stricter than one that does.
+  if (!!a.specialsFree !== !!b.specialsFree && !(!a.specialsFree && b.specialsFree && hi.slots.every((sl) => sl.specials === 'exclude'))) return false;
   if ((a.family ?? '') !== (b.family ?? '')) return false;
   if (JSON.stringify(a.rainbow ?? null) !== JSON.stringify(b.rainbow ?? null)) return false;
   if ((a.repeatSets ?? 0) !== (b.repeatSets ?? 0)) return false;
