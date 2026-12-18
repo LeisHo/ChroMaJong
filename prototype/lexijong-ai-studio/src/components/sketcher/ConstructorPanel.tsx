@@ -1144,43 +1144,30 @@ function StudyCard({
               {run.status === 'running' && <div className="text-xs text-[#BCD6C6]">Counting… {Math.round(run.progress * 100)}%</div>}
               {res && !stale && res.diverseExample ? (
                 <>
-                  <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">
-                    Example{(res.examples?.length ?? 0) > 0 ? ` ${(exCycle % ((res.examples?.length ?? 0) + 1)) + 1} of ${(res.examples?.length ?? 0) + 1} (click to see another)` : ''}
-                  </div>
-                  <div
-                    className={`flex flex-wrap gap-2 ${(res.examples?.length ?? 0) > 0 ? 'cursor-pointer' : ''}`}
-                    onClick={() => setExCycle((n) => n + 1)}
-                    title="Click to show another example"
-                  >
-                    {(((exCycle % ((res.examples?.length ?? 0) + 1)) === 0 ? res.diverseExample : (res.examples as string[][][])[(exCycle % ((res.examples?.length ?? 0) + 1)) - 1])).map((g, gi) => (
-                      <div key={gi} className="flex gap-0.5 p-1 rounded-lg bg-[#12392A] border border-white/10">
-                        {g.map((k, ti) => (
-                          <MauveTileView key={ti} tile={TILE_META_BY_KEY[k]} size="md" />
-                        ))}
+                  {(() => {
+                    const n = (res.examples?.length ?? 0) + 1;
+                    const cur = (exCycle % n === 0 ? res.diverseExample : (res.examples as string[][][])[(exCycle % n) - 1]) as string[][];
+                    return (
+                      <div className="flex flex-wrap items-start gap-3">
+                        <div
+                          className={`flex flex-wrap gap-2 ${n > 1 ? 'cursor-pointer' : ''}`}
+                          onClick={() => setExCycle((c) => c + 1)}
+                          title={n > 1 ? 'Click to show another example' : undefined}
+                        >
+                          {cur.map((g, gi) => (
+                            <div key={gi} className="flex gap-0.5 p-1 rounded-lg bg-[#12392A] border border-white/10">
+                              {g.map((k, ti) => (
+                                <MauveTileView key={ti} tile={TILE_META_BY_KEY[k]} size="md" />
+                              ))}
+                            </div>
+                          ))}
+                        </div>
+                        <div className="min-w-[200px] flex-1">
+                          <ExampleBreakdown groups={cur} allDiff={allDiff} ctx={{ typeName: study.name, typeId: study.id, spec, dealSize }} />
+                        </div>
                       </div>
-                    ))}
-                  </div>
-                  <button type="button" onClick={() => setShowPts((v) => !v)} className="text-[10px] underline text-[#8DB8A2] hover:text-white">
-                    {showPts ? 'Hide points' : 'Show points'}
-                  </button>
-                  {showPts && (
-                    <ExampleBreakdown
-                      groups={(((exCycle % ((res.examples?.length ?? 0) + 1)) === 0 ? res.diverseExample : (res.examples as string[][][])[(exCycle % ((res.examples?.length ?? 0) + 1)) - 1])) as string[][]}
-                      allDiff={allDiff}
-                      ctx={{ typeName: study.name, typeId: study.id, spec, dealSize }}
-                    />
-                  )}
-                  {fo && (
-                    <div className="text-[11px] text-[#BCD6C6]">
-                      <strong className="text-[#C48A3F] font-mono">{fo.oneIn}</strong> <span className="font-mono">({fo.pct})</span>
-                      {kind === 'hand' && res.points ? (
-                        <>
-                          {' '}
-                          · <strong className="text-emerald-300 tabular-nums">{res.points.min === res.points.max ? res.points.min : `${res.points.min} to ${res.points.max}`}</strong> pts
-                        </>
-                      ) : null}
-                    </div>
-                  )}
+                    );
+                  })()}
                 </>
               ) : (
                 run.status !== 'running' && (
