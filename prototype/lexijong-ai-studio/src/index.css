@@ -160,3 +160,6 @@ body.tile-picking { cursor: crosshair; }
   body:has(.mm-root) .sync-fab { display: none !important; }
 }
 
+
+/* Tile Deck (How to play): a shape shown as a white outline on a transparent tile. */
+.tile-shapeonly .mahjong-tile-face { background: transparent !important; background-image: none !important; box-shadow: none !important; border-color: #fff !important; }

@@ -417,8 +417,10 @@ export function applyUiOverrides(): void {
     if (Number.isFinite(r) && r > 0 && r !== 100) css.push(`[data-trole="${role}"]{zoom:${((baseTile * r) / 10000).toFixed(4)}}`);
   }
   for (const [id, place] of [['sliderUiTileDeckPanel', 'deckPanel'], ['sliderUiTileHowTo', 'howTo']]) {
-    const r = Number(vals[id]);
-    if (Number.isFinite(r) && r > 0 && r !== 100) css.push(`[data-tileplace="${place}"] [data-tgroup]{zoom:${(r / 100).toFixed(4)}}`);
+    const r = Number.isFinite(Number(vals[id])) && Number(vals[id]) > 0 ? Number(vals[id]) : 100;
+    // The startup panel's tiles start at half size (100% on this slider = that half size).
+    const z = place === 'deckPanel' ? r / 200 : r / 100;
+    if (z !== 1) css.push(`[data-tileplace="${place}"] [data-tgroup]{zoom:${z.toFixed(4)}}`);
   }
   const round = Number(vals.sliderUiRadius);
   if (Number.isFinite(round) && round !== 100) {

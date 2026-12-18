@@ -7,6 +7,7 @@ import { SketchTile } from './sketcher/SketchTile.tsx';
 import { MAUVE_SCORING, SET_RULES } from '../../shared/mauveEngine.ts';
 import type { DeckGameDef } from '../../shared/deckGame.ts';
 import { GameRulesList } from './GameRulesList.tsx';
+import { TileDeckSection } from './TileDeck.tsx';
 
 const KINDS = ['pure_triple', 'set_2same', 'set_1same', 'set_0same'] as const;
 
@@ -289,6 +290,7 @@ function HowToPlayInner({ onClose, deck }: { onClose: () => void; deck: DeckGame
             <ExampleHand deck={deck} results={results} />
             <p className="text-[#BCD6C6]">Reach the minimum points to win. Each turn you draw a tile, then discard one.</p>
           </div>
+          <TileDeckSection deck={deck} results={results} hand={<ExampleHand deck={deck} results={results} />} />
           <div className="space-y-1.5">
             <h3 className="font-semibold text-[#F5F0E1]">Sets</h3>
             <p className="text-[#BCD6C6]">A set of 3 tiles: for each property, all three tiles are the same or all different. Three identical tiles are a Pure Triple. Other sets depend on how many properties match.</p>

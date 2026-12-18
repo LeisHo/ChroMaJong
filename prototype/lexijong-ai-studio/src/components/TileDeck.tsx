@@ -1,0 +1,179 @@
+import { useMemo, useState } from 'react';
+import { activateDeck, type ConstructorResult } from '../../shared/mauveProbability.ts';
+import { PROP_NAME, SYMBOL_LABEL, TILE_META, TYPES, valuesOf, type BaseProp, type ModelTile } from '../../shared/deckConfig.ts';
+import type { DeckGameDef } from '../../shared/deckGame.ts';
+import { SketchTile } from './sketcher/SketchTile.tsx';
+
+type StudyResults = Record<string, ConstructorResult | undefined>;
+
+/** Names players see for the tile values of a deck. */
+function shapeName(v: string): string {
+  if (v === 'circle_small') return 'POINT';
+  if (v.startsWith('line')) return 'LINE';
+  if (v === 'square_large') return 'FACE';
+  return (SYMBOL_LABEL[v] ?? v.charAt(0).toUpperCase() + v.slice(1)).toUpperCase();
+}
+const FILL_NAME: Record<string, string> = { filled: 'FILL', outlined: 'HOLLOW', hatched: 'HATCH' };
+const valueName = (p: string, v: string): string => (p === 'shape' ? shapeName(v) : p === 'fill' ? FILL_NAME[v] ?? v.toUpperCase() : v.toUpperCase());
+const specialName = (symbol: string): string => (symbol === 'plus' || symbol === 'cross' ? 'Cross' : symbol === 'clover' ? 'Clover' : SYMBOL_LABEL[symbol] ?? symbol);
+const fillWord = (f?: string): string => (f === 'filled' ? 'fill' : f === 'outlined' ? 'hollow' : f === 'hatched' ? 'hatch' : f ? f : '');
+
+function demo(deck: DeckGameDef, over: Partial<ModelTile> & { color?: string; shape?: string; fill?: string; count?: number }): ModelTile {
+  const color = over.color ?? valuesOf(deck.cfg, 'color')[0] ?? 'red';
+  const shape = over.shape ?? valuesOf(deck.cfg, 'shape')[0] ?? 'circle';
+  const fill = over.fill ?? 'filled';
+  const count = over.count ?? 1;
+  return { key: `demo_${color}_${shape}_${fill}_${count}`, props: { color, shape, fill, count: String(count) }, color, count, shape, fill, triple: false, label: '', shortCode: '', ...over } as ModelTile;
+}
+
+function Labeled({ tile, label, sub, bare = false }: { tile: ModelTile; label: string; sub?: string; bare?: boolean }) {
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <div data-tgroup className={bare ? 'tile-shapeonly' : ''}>
+        <SketchTile tile={tile} size="sm" />
+      </div>
+      <div className="text-[10px] font-semibold tracking-wide text-[#F5F0E1] text-center leading-tight">{label}</div>
+      {sub && <div className="text-[10px] text-[#8DB8A2] text-center leading-tight">{sub}</div>}
+    </div>
+  );
+}
+
+const SET_ORDER = ['pure_triple', 'set_2same', 'set_1same', 'set_0same'];
+
+function explain(kind: string, props: number, name: string): string {
+  if (kind === 'pure_triple') return '3 identical tiles.';
+  const m = /^set_(\d+)same$/.exec(kind);
+  if (!m) return name;
+  const k = Number(m[1]);
+  if (k === 0) return `All ${props} properties are different.`;
+  return `${k} of the ${props} properties are the same, the rest are all different.`;
+}
+
+function SetKind({ name, text, groups }: { name: string; text: string; groups: string[][] }) {
+  const [n, setN] = useState(0);
+  const g = groups.length ? groups[n % groups.length] : null;
+  return (
+    <div className={`flex flex-col items-center gap-1 ${groups.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={groups.length > 1 ? 'Click for another example' : undefined}>
+      {g ? (
+        <div data-tgroup className="flex gap-0.5">
+          {g.map((k, i) => (
+            <SketchTile key={i} tile={TILE_META[k]} size="sm" />
+          ))}
+        </div>
+      ) : (
+        <div className="text-[10px] text-[#8DB8A2]">Finding examples...</div>
+      )}
+      <div className="text-[11px] font-semibold text-[#F5F0E1] text-center leading-tight">{name}</div>
+      <div className="text-[10px] text-[#8DB8A2] text-center leading-tight max-w-[10rem]">{text}</div>
+    </div>
+  );
+}
+
+/** "Tile Deck" section of How to play: what is in the deck, driven by the deck. */
+export function TileDeckSection({ deck, results, hand }: { deck: DeckGameDef | null; results: StudyResults; hand: React.ReactNode }) {
+  const info = useMemo(() => {
+    if (!deck) return null;
+    activateDeck(deck.cfg, deck.scoring);
+    const std = TYPES.filter((t) => !t.special).length;
+    const specials = TYPES.filter((t) => t.special);
+    const copies = deck.deck.copiesPerTile;
+    const spCopies = deck.deck.specialCopies;
+    return { std, specials, copies, spCopies, total: std * copies + specials.length * spCopies };
+  }, [deck]);
+  if (!deck || !info) return null;
+  const cfg = deck.cfg;
+  const has = (p: string) => cfg.props.includes(p);
+  const color0 = valuesOf(cfg, 'color')[0];
+  const shape0 = valuesOf(cfg, 'shape')[0];
+  const propBlocks: Array<{ p: BaseProp; node: React.ReactNode }> = [];
+  if (has('shape'))
+    propBlocks.push({
+      p: 'shape',
+      node: valuesOf(cfg, 'shape').map((v) => <Labeled key={v} bare tile={demo(deck, { color: 'white', shape: v, fill: 'outlined' })} label={shapeName(v)} />),
+    });
+  if (has('color'))
+    propBlocks.push({
+      p: 'color',
+      node: valuesOf(cfg, 'color').map((v) => <Labeled key={v} tile={demo(deck, { color: v, shape: shape0, fill: 'filled' })} label={v.toUpperCase()} />),
+    });
+  if (has('fill'))
+    propBlocks.push({
+      p: 'fill',
+      node: valuesOf(cfg, 'fill')
+        .filter((v) => FILL_NAME[v])
+        .map((v) => <Labeled key={v} tile={demo(deck, { color: color0, shape: shape0, fill: v })} label={FILL_NAME[v]} />),
+    });
+  if (has('count'))
+    propBlocks.push({
+      p: 'count',
+      node: valuesOf(cfg, 'count').map((v) => <Labeled key={v} tile={demo(deck, { color: color0, shape: shape0, fill: 'filled', count: Number(v) })} label={v} />),
+    });
+
+  // Three kinds of sets: the deck's own single-kind set types, rarest first.
+  const P = cfg.props.length;
+  const kinds = (deck.studies ?? [])
+    .filter((st) => !st.off && st.kind === 'set' && st.spec.slots[0]?.kinds?.length === 1 && SET_ORDER.includes(st.spec.slots[0].kinds[0]))
+    .sort((a, b) => SET_ORDER.indexOf(a.spec.slots[0].kinds[0]) - SET_ORDER.indexOf(b.spec.slots[0].kinds[0]));
+  const seen = new Set<string>();
+  const chosen = kinds.filter((st) => {
+    const k = st.spec.slots[0].kinds[0];
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  }).slice(0, 3);
+  const groupsOf = (id: string): string[][] => {
+    const r = results[id];
+    if (!r) return [];
+    const all = [...(r.diverseExample ? [r.diverseExample] : []), ...(r.examples ?? [])] as string[][][];
+    const out: string[][] = [];
+    const s = new Set<string>();
+    for (const ex of all) for (const g of ex) {
+      const key = g.join(',');
+      if (!s.has(key)) {
+        s.add(key);
+        out.push(g);
+      }
+    }
+    return out;
+  };
+
+  const specials = info.specials;
+  return (
+    <div className="space-y-4">
+      <h2 className="text-lg font-bold text-[#F5F0E1]">Tile Deck</h2>
+      <p className="text-[#BCD6C6]">
+        {info.total} tiles in a deck. {info.copies} of every standard tile, and {info.spCopies} of every special tile.
+      </p>
+      <p className="text-[#BCD6C6]">A standard tile has {P} properties:</p>
+      {propBlocks.map((b) => (
+        <div key={b.p} className="space-y-1.5">
+          <div className="text-xs font-semibold text-[#F5F0E1]">{PROP_NAME[b.p]}</div>
+          <div className="flex flex-wrap gap-3">{b.node}</div>
+        </div>
+      ))}
+      <p className="text-[#BCD6C6]">Combine different tiles to create rare sets!</p>
+      {chosen.length > 0 && (
+        <div className="flex flex-nowrap gap-4 overflow-x-auto pb-1">
+          {chosen.map((st) => (
+            <SetKind key={st.id} name={st.name} text={explain(st.spec.slots[0].kinds[0], P, st.name)} groups={groupsOf(st.id)} />
+          ))}
+        </div>
+      )}
+      {specials.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="font-semibold text-[#F5F0E1]">Special Tiles</h3>
+          <p className="text-[#BCD6C6]">
+            There are {specials.length} special tiles. You can recognize them by their borders. There are only {info.spCopies} of each. They can only create sets with identical tiles.
+          </p>
+          <div className="flex flex-wrap gap-3">
+            {specials.map((t) => (
+              <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label={specialName(t.special as string)} sub={[t.color, fillWord(t.specialFill)].filter(Boolean).join(', ')} />
+            ))}
+          </div>
+        </div>
+      )}
+      <p className="text-[#BCD6C6]">Combine different tiles to create different sets. Combine sets to create hands. Rare hands are worth more points!</p>
+      {hand}
+    </div>
+  );
+}
