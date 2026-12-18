@@ -8,6 +8,7 @@ import { isDeckMode } from '../../shared/deckGame.ts';
 import { MAUVE_SCORING } from '../../shared/mauveScoring.ts';
 import { useDevValues } from '../devpanel/devSettings.ts';
 import { activeDeckGame } from '../../shared/deckGame.ts';
+import { deckExposeOptions, deckFourNeeds } from '../../shared/deckGame.ts';
 import { HandCheckStrip, describeResult, HelperToggles, OpponentWaitLine, useHandAnalysis, useDeferred, meldsSig, unseenSig } from './HandHelperPanel.tsx';
 import { analyzeHand, analyzeWithSet, explainLock, unwinnableText } from '../../shared/handHelper.ts';
 import { useHelperFlags } from '../devpanel/helperSettings.ts';
@@ -102,6 +103,8 @@ interface MauveTableArenaProps {
   onDiscardTile: (tileId: string, lock?: boolean) => void;
   onDeclareWin: () => void;
   onAddKong: () => void;
+  /** Expose a set of 4 held in hand (local games). */
+  onExposeSet?: (ids: string[]) => void;
   onClaimWin: () => void;
   onClaimMeld: (setKind: MauveSetKind, usedConcealedIds: string[]) => void;
   onPassClaim: () => void;
@@ -355,6 +358,7 @@ export function MauveTableArena({
   onDiscardTile,
   onDeclareWin,
   onAddKong,
+  onExposeSet,
   onClaimWin,
   onClaimMeld,
   onPassClaim,
@@ -1253,6 +1257,23 @@ export function MauveTableArena({
     }
   };
 
+  const fourNeeds = useMemo(() => {
+    if (!aids.handCheck) return [] as string[];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const n of deckFourNeeds(viewer.concealedHand)) {
+      const t = `${n.label}: need ${TILE_META_BY_KEY[n.need]?.label ?? n.need} (${n.exposable ? 'expose on your turn' : ''}${n.exposable && n.claimable ? ', ' : ''}${n.claimable ? 'claimable' : ''})`;
+      if (!seen.has(t)) {
+        seen.add(t);
+        out.push(t);
+      }
+    }
+    return out.slice(0, 4);
+  }, [aids.handCheck, viewer.concealedHand]);
+  const exposeOptions = useMemo(
+    () => (isMyDiscardTurn && onExposeSet && !viewer.locked && state.wallCount > 0 ? deckExposeOptions(viewer.concealedHand) : []),
+    [isMyDiscardTurn, onExposeSet, viewer.locked, state.wallCount, viewer.concealedHand]
+  );
   const kongOption = isMyDiscardTurn && state.wallCount > 0 ? findMauveKongOption(viewer) : null;
 
   // Lock-in: discard a tile that leaves the hand one tile from winning, then the hand cannot change.
@@ -2166,6 +2187,11 @@ export function MauveTableArena({
                 </div>
               )}
               {aids.handCheck && <HandCheckStrip result={handCheck} />}
+              {fourNeeds.map((t) => (
+                <div key={t} className="text-[11px] text-[#E6A735]">
+                  {t}
+                </div>
+              ))}
               {markWarnings.map((w) => (
                 <div key={w} className="text-[11px] font-semibold text-[#ff8a8a]">
                   {w}
@@ -2470,6 +2496,21 @@ export function MauveTableArena({
                     <span>Declare Win ({partition.totalSetPoints} pts)!</span>
                   </button>
                 )}
+
+                {exposeOptions.map((o) => (
+                  <button
+                    key={o.tiles.map((t) => t.id).join(',')}
+                    type="button"
+                    onClick={() => {
+                      soundFX.playTileClack(1.1);
+                      onExposeSet?.(o.tiles.map((t) => t.id));
+                    }}
+                    title="Expose this set from your hand, then draw a replacement tile."
+                    className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#C48A3F] hover:bg-[#D69C50] text-[#1C1C1C] font-bold text-sm transition-colors"
+                  >
+                    Expose {o.label} (+{o.points})
+                  </button>
+                ))}
 
                 {kongOption && (
                   <button

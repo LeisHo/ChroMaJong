@@ -292,6 +292,56 @@ export function deckQuadOptions(
   return out;
 }
 
+/** Sets of 4 the player holds in full and may expose on their own turn (set row "can be exposed on turn"), e.g. ALL SPECIALS. */
+export function deckExposeOptions(hand: MauveTile[]): Array<{ label: string; kind: MauveSetKind; points: number; tiles: MauveTile[] }> {
+  const out: Array<{ label: string; kind: MauveSetKind; points: number; tiles: MauveTile[] }> = [];
+  if (!ACTIVE || hand.length < 4) return out;
+  const seen = new Set<string>();
+  const n = hand.length;
+  for (let a = 0; a < n; a++)
+    for (let b = a + 1; b < n; b++)
+      for (let c = b + 1; c < n; c++)
+        for (let d = c + 1; d < n; d++) {
+          const keys = [hand[a].key, hand[b].key, hand[c].key, hand[d].key];
+          const sig = [...keys].sort().join('+');
+          if (seen.has(sig)) continue;
+          seen.add(sig);
+          const rule = deckFourRule(keys);
+          if (!rule || !rule.exposeOnTurn) continue;
+          out.push({
+            label: rule.name || 'Set of 4',
+            kind: keys.every((k) => k === keys[0]) ? 'pure_triple' : 'set_1same',
+            points: scoreTileGroups([keys], !!ACTIVE.allDiff).total,
+            tiles: [hand[a], hand[b], hand[c], hand[d]],
+          });
+        }
+  return out;
+}
+
+/** Sets of 4 the hand holds 3 tiles of (that can be exposed on turn or claimed): which tile completes them. */
+export function deckFourNeeds(hand: MauveTile[]): Array<{ label: string; have: TileTypeKey[]; need: TileTypeKey; claimable: boolean; exposable: boolean }> {
+  const out: Array<{ label: string; have: TileTypeKey[]; need: TileTypeKey; claimable: boolean; exposable: boolean }> = [];
+  if (!ACTIVE) return out;
+  const rules = (activeScoring().claimRules ?? []).filter((r) => slotSize(r.slot) === 4);
+  if (rules.length === 0) return out;
+  const seen = new Set<string>();
+  const n = hand.length;
+  for (let a = 0; a < n; a++)
+    for (let b = a + 1; b < n; b++)
+      for (let c = b + 1; c < n; c++) {
+        const have = [hand[a].key, hand[b].key, hand[c].key];
+        const sig = [...have].sort().join('+');
+        if (seen.has(sig)) continue;
+        seen.add(sig);
+        for (const m of TYPES) {
+          const rule = deckFourRule([...have, m.key]);
+          if (!rule) continue;
+          out.push({ label: rule.name || 'Set of 4', have, need: m.key, claimable: rule.scope !== 'none', exposable: !!rule.exposeOnTurn });
+        }
+      }
+  return out;
+}
+
 /** Rough usefulness of a hand for bots: the number of tiles that sit in or next to a set. */
 export function deckHandPotential(keys: TileTypeKey[]): number {
   let score = 0;

@@ -1,3 +1,4 @@
+import { deckExposeOptions } from '../../shared/deckGame.ts';
 import {
   applyMauvePayments,
   buildMauveWinBreakdown,
@@ -749,6 +750,53 @@ export function useLocalMauveGame() {
     });
   }, []);
 
+  // Expose a set of 4 held in hand on your own turn (set row "can be exposed on turn"), then draw a replacement tile.
+  const exposeSet = useCallback((ids: string[]) => {
+    const cur = stateRef.current;
+    if (!cur || cur.phase !== 'TURN_DISCARD' || wallRef.current.length === 0) return;
+    const active = cur.players[cur.activePlayerIndex];
+    if (active.locked) return;
+    const opt = deckExposeOptions(active.concealedHand).find(
+      (o) => o.tiles.length === ids.length && o.tiles.every((t) => ids.includes(t.id))
+    );
+    if (!opt) return;
+    const used = new Set(opt.tiles.map((t) => t.id));
+    const removed = new Set<number>();
+    active.concealedHand.forEach((t, i) => {
+      if (used.has(t.id)) removed.add(i);
+    });
+    const rest = active.concealedHand.filter((t) => !used.has(t.id));
+    const drawn = wallRef.current.pop()!;
+    const meld: MauveExposedMeld = {
+      id: makeId('mmeld'),
+      setKind: opt.kind,
+      label: opt.label,
+      points: opt.points,
+      tiles: opt.tiles,
+      claimedKey: opt.tiles[opt.tiles.length - 1].key,
+      fromPlayerId: active.id,
+      concealedKong: true,
+    };
+    const players = cur.players.map((p) =>
+      p.id === active.id
+        ? {
+            ...p,
+            concealedHand: [...rest, drawn],
+            concealedCount: rest.length + 1,
+            concealedBreaks: remapMauveBreaksAfterRemoval(p.concealedBreaks, p.concealedHand.length, removed),
+            exposedMelds: [...p.exposedMelds, meld],
+            newTileId: drawn.id,
+          }
+        : p
+    );
+    setState({
+      ...cur,
+      players,
+      wallCount: wallRef.current.length,
+      logs: addLog(cur.logs, `${active.name} exposed ${opt.label} and draws again.`, 'claim'),
+    });
+  }, []);
+
   const declareWin = useCallback(() => {
     const cur = stateRef.current;
     if (!cur || cur.phase !== 'TURN_DISCARD') return;
@@ -1119,6 +1167,7 @@ export function useLocalMauveGame() {
     performDiscard,
     declareWin,
     addKong,
+    exposeSet,
     claimWin,
     claimMeld,
     passClaim,

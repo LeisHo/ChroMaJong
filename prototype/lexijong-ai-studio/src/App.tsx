@@ -241,6 +241,7 @@ export default function App() {
               ? onlineGame.sendMessage({ type: 'mauve_declare_win' })
               : localMauveGame.declareWin()
           }
+          onExposeSet={isOnlineMauveActive ? undefined : (ids) => localMauveGame.exposeSet(ids)}
           onAddKong={() =>
             isOnlineMauveActive
               ? onlineGame.sendMessage({ type: 'mauve_add_kong' })
