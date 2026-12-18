@@ -202,7 +202,7 @@ export function FullDeckMatrix({ deck }: { deck: DeckGameDef | null }) {
     </div>
   );
   return (
-    <div className="space-y-2 pt-1">
+    <div data-tileplace="fullDeck" className="space-y-2 pt-1">
       {data.rows.map((row, i) => (
         <div key={i} className="flex flex-wrap gap-1.5">
           {row.map((t) => cell(t, data.copies))}

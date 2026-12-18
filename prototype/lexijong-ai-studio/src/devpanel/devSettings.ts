@@ -420,7 +420,7 @@ export function applyUiOverrides(): void {
     const r = Number(vals['sliderUiTile' + k]);
     if (Number.isFinite(r) && r > 0 && r !== 100) css.push(`[data-trole="${role}"]{zoom:${((baseTile * r) / 10000).toFixed(4)}}`);
   }
-  for (const [id, place, attr] of [['sliderUiTileDeckPanel', 'deckPanel', 'tgroup'], ['sliderUiTileDeckPanelB', 'deckPanel', 'tgroupb'], ['sliderUiTileHowTo', 'howTo', 'tgroup'], ['sliderUiTileHowToB', 'howTo', 'tgroupb']]) {
+  for (const [id, place, attr] of [['sliderUiTileDeckPanel', 'deckPanel', 'tgroup'], ['sliderUiTileDeckPanelB', 'deckPanel', 'tgroupb'], ['sliderUiTileHowTo', 'howTo', 'tgroup'], ['sliderUiTileHowToB', 'howTo', 'tgroupb'], ['sliderUiTileFullDeck', 'fullDeck', 'tgroup']]) {
     const r = Number.isFinite(Number(vals[id])) && Number(vals[id]) > 0 ? Number(vals[id]) : 100;
     // The startup panel's tiles start at half size (100% on this slider = that half size).
     // B (example) tiles start at half of that again.

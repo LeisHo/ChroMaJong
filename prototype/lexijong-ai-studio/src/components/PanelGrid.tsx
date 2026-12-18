@@ -101,6 +101,29 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
   }, [idKey, editing, boxW]);
   const free = enabled && wide && !!L && (editing || !!layout);
 
+  // A panel the saved layout does not know yet (added to the app later) is put into the layout: stacked above the Game rules
+  // panel's column (or the right-most panel), pushing what is below it down, with the same x and width, so it is always aligned.
+  const kidIds = kids.map((k) => k.props['data-panel-id']).filter((x): x is string => !!x);
+  const kidKey = kidIds.join(',');
+  useEffect(() => {
+    if (!free || !layout || draft) return;
+    const unknown = kidIds.filter((id) => !layout.rects.some((r) => r.id === id));
+    if (!unknown.length || unknown.some((id) => heights[id] === undefined)) return;
+    const anchor = layout.rects.find((r) => r.id === 'rules') ?? [...layout.rects].sort((a, b) => b.x + b.w - (a.x + a.w))[0];
+    if (!anchor) return;
+    const total = unknown.reduce((t, id) => t + (heights[id] ?? 200) + GAP_DEFAULT, 0);
+    const overlapX = (r: PanelRect) => r.x < anchor.x + anchor.w - 0.001 && r.x + r.w > anchor.x + 0.001;
+    let y = anchor.y;
+    const added: PanelRect[] = unknown.map((id) => {
+      const rect = { id, x: anchor.x, y, w: anchor.w, h: heights[id] ?? 200 };
+      y += rect.h + GAP_DEFAULT;
+      return rect;
+    });
+    const moved = layout.rects.map((r) => (overlapX(r) && r.y >= anchor.y - 1 ? { ...r, y: r.y + total } : r));
+    setPanelLayout({ ...layout, rects: [...moved, ...added] });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [free, layout, draft, heights, kidKey]);
+
   if (!free || !L) {
     return (
       <div ref={boxRef} className="w-full grid lg:grid-cols-12 items-stretch" style={{ gap: GAP }}>
