@@ -1340,3 +1340,39 @@
 
 /* ChroMaJong: keep the Tile style chip clear of the DEV button (bottom right). */
 .tile-style-fab { bottom: 56px !important; }
+
+    /* ================================================================
+       ChroMaJong: text family editor (App Look > "Text family editor")
+       ================================================================ */
+    .dev-txe-outline {
+        position: fixed;
+        display: none;
+        pointer-events: none;
+        z-index: 100000;
+        box-sizing: border-box;
+        border-radius: 3px;
+    }
+    .dev-txe-hover { border: 1px dashed var(--dev-accent-color, #0ff); }
+    .dev-txe-selected { border: 2px solid #ffd400; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.12); }
+    html.dev-txe-on body, html.dev-txe-on body * { cursor: crosshair; }
+    html.dev-txe-on .dev-panel, html.dev-txe-on .dev-panel *, html.dev-txe-on .dev-txe-box, html.dev-txe-on .dev-txe-box * { cursor: auto; }
+    .dev-txe-box {
+        position: fixed;
+        z-index: 100001;
+        width: 280px;
+        background: var(--dev-panel-bg-color, #000);
+        color: #fff;
+        border-left: 2px solid var(--dev-accent-color, #0ff);
+        padding: 10px;
+        font-family: var(--dev-panel-font-family, Helvetica, Arial, sans-serif);
+        font-size: 12px;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+    }
+    .dev-txe-title { font-weight: bold; font-size: 14px; margin-bottom: 6px; }
+    .dev-txe-text { opacity: 0.8; margin-bottom: 6px; word-break: break-word; }
+    .dev-txe-class { color: #5cc9ff; margin-bottom: 8px; }
+    .dev-txe-row { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+    .dev-txe-label { flex: 0 0 auto; }
+    .dev-txe-select { flex: 1 1 auto; min-width: 0; }
+    .dev-txe-new { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .dev-txe-input { flex: 1 1 100%; }

@@ -169,7 +169,7 @@
                 show.title = 'Show to players: unchecked = hidden from the startup page (the value here applies)';
                 show.className = (show.className ? show.className + ' ' : '') + 'chroma-show-dot';
                 var label = row.querySelector('.dev-label') || row.firstElementChild;
-                if (label && label.nextSibling) row.insertBefore(show, label.nextSibling); else row.appendChild(show);
+                if (label && label.parentNode) label.parentNode.insertBefore(show, label.nextSibling); else row.appendChild(show);
                 if (showRow) showRow.remove();
             });
         });
@@ -181,12 +181,14 @@
     // Families: the "Apply to all similar" button next to a font copies it to every type of the same family.
     var TEXT_TYPES = [
         { group: 'Game Title', key: 'GameTitle', family: 'title' },
+        // Subgroup names must be unique across the whole panel: the panel saves its layout by group name, so three
+        // groups all called "Sub title" got merged into one on reload (2026-12-18). label = the short name shown elsewhere.
         { group: 'Page header', key: 'PageHeader', family: 'page', subs: [
-            { group: 'Sub title', key: 'PageSub' }, { group: 'Tertiary title', key: 'PageTertiary' }, { group: 'Other text', key: 'PageOther' } ] },
+            { group: 'Page sub title', label: 'Sub title', key: 'PageSub' }, { group: 'Page tertiary title', label: 'Tertiary title', key: 'PageTertiary' }, { group: 'Page other text', label: 'Other text', key: 'PageOther' } ] },
         { group: 'Sub header', key: 'SubHeader', family: 'sub', subs: [
-            { group: 'Sub title', key: 'SubSub' }, { group: 'Tertiary title', key: 'SubTertiary' }, { group: 'Other text', key: 'SubOther' } ] },
+            { group: 'Sub header sub title', label: 'Sub title', key: 'SubSub' }, { group: 'Sub header tertiary title', label: 'Tertiary title', key: 'SubTertiary' }, { group: 'Sub header other text', label: 'Other text', key: 'SubOther' } ] },
         { group: 'Sub sub header', key: 'SubSubHeader', family: 'ssh', subs: [
-            { group: 'Sub title', key: 'SubSubSub' }, { group: 'Tertiary title', key: 'SubSubTertiary' }, { group: 'Other text', key: 'SubSubOther' } ] },
+            { group: 'Sub sub header sub title', label: 'Sub title', key: 'SubSubSub' }, { group: 'Sub sub header tertiary title', label: 'Tertiary title', key: 'SubSubTertiary' }, { group: 'Sub sub header other text', label: 'Other text', key: 'SubSubOther' } ] },
         { group: 'Body text', key: 'Body', family: 'body' },
         { group: 'Buttons', key: 'Buttons', family: 'buttons' },
         { group: 'Labels', key: 'Labels', family: 'labels' },
@@ -199,6 +201,8 @@
 
     var TEXT_ROOT = null;          // the Text subgroup's content
     var FAMILY_CONTENT = {};       // top text type key -> its subgroup content (new classes can go under it)
+    var SEC_CONTENT = {};          // every text type key -> its own subgroup content
+    var PARENT_CONTENT = {};       // every text type key -> the content its subgroup belongs in
     function typeControls(t) {
             return [
                 { id: 'selectUiFont' + t.key, type: 'select', label: 'Font:', value: '', options: FONT_OPTS },
@@ -236,10 +240,14 @@
         TEXT_TYPES.forEach(function (top) {
             var content = addSubgroup(textContent, top.group);
             FAMILY_CONTENT[top.key] = content;
+            SEC_CONTENT[top.key] = content;
+            PARENT_CONTENT[top.key] = textContent;
             addControls(typeControls(top), content, 'UI_TEXT_' + top.key.toUpperCase());
             addApplyButton('selectUiFont' + top.key, familyKeys(top));
             (top.subs || []).forEach(function (sub) {
                 var sc = addSubgroup(content, sub.group);
+                SEC_CONTENT[sub.key] = sc;
+                PARENT_CONTENT[sub.key] = content;
                 addControls(typeControls(sub), sc, 'UI_TEXT_' + sub.key.toUpperCase());
                 addApplyButton('selectUiFont' + sub.key, familyKeys(top));
             });
@@ -257,7 +265,7 @@
         var out = [];
         TEXT_TYPES.forEach(function (top) {
             out.push({ key: top.key, name: top.group });
-            (top.subs || []).forEach(function (sub) { out.push({ key: sub.key, name: top.group + ' / ' + sub.group }); });
+            (top.subs || []).forEach(function (sub) { out.push({ key: sub.key, name: top.group + ' / ' + (sub.label || sub.group) }); });
         });
         TXC.custom.forEach(function (c) {
             var parent = TEXT_TYPES.filter(function (t) { return t.key === c.parent; })[0];
@@ -274,6 +282,8 @@
         var where = FAMILY_CONTENT[c.parent] || TEXT_ROOT;
         var content = addSubgroup(where, c.name);
         CUSTOM_SECTIONS[c.key] = content.closest('.dev-section');
+        SEC_CONTENT[c.key] = content;
+        PARENT_CONTENT[c.key] = where;
         addControls(typeControls(c), content, 'UI_TEXT_' + c.key.toUpperCase());
     }
     // Load a saved state: build any new custom classes (with their saved values), drop ones no longer there.
@@ -283,7 +293,7 @@
         var keep = {};
         TXC.custom.forEach(function (c) { keep[c.key] = 1; });
         Object.keys(CUSTOM_SECTIONS).forEach(function (k) {
-            if (!keep[k]) { CUSTOM_SECTIONS[k].remove(); delete CUSTOM_SECTIONS[k]; }
+            if (!keep[k]) { CUSTOM_SECTIONS[k].remove(); delete CUSTOM_SECTIONS[k]; delete SEC_CONTENT[k]; delete PARENT_CONTENT[k]; }
         });
         var fresh = TXC.custom.filter(function (c) { return !CUSTOM_SECTIONS[c.key]; });
         fresh.forEach(buildCustomClass);
@@ -435,7 +445,11 @@
         placeOutline(EDITOR.selBox, EDITOR.selected);
         requestAnimationFrame(follow);
     }
+    function textEditButton() { return document.getElementById('devTextEditModeBtn'); }
     function setEditor(on) {
+        // Only one click tool at a time: the text family editor and the panel's text edit (in-app text editing).
+        var teb = textEditButton();
+        if (on && teb && teb.classList.contains('active')) teb.click();
         EDITOR.on = on;
         if (!EDITOR.box) {
             EDITOR.hoverBox = outline('hover');
@@ -464,8 +478,41 @@
         btn.title = 'Click any text on the page to see its text class, change it, or make a new class (Esc to stop)';
         btn.addEventListener('click', function () { setEditor(!EDITOR.on); });
         EDITOR.btn = btn;
+        EDITOR.row = row;
         row.appendChild(btn);
         uiContent.insertBefore(row, uiContent.firstChild);
+        var teb = textEditButton();
+        if (teb) new MutationObserver(function () { if (EDITOR.on && teb.classList.contains('active')) setEditor(false); }).observe(teb, { attributes: true, attributeFilter: ['class'] });
+    }
+
+    // The panel's layout restore (saved group order) can put text type rows into the wrong group (it matches groups by
+    // name) and re-creates groups that no longer exist, like the old empty "Font" group. Put every text type's rows
+    // back in its own group and drop the empty leftovers. Cheap when nothing is out of place, so it also runs on a timer.
+    function repairText() {
+        if (!TEXT_ROOT) return;
+        Object.keys(SEC_CONTENT).forEach(function (key) {
+            var content = SEC_CONTENT[key];
+            var sec = content.closest('.dev-section');
+            var parent = PARENT_CONTENT[key];
+            if (parent && sec && sec.parentElement !== parent) parent.appendChild(sec);
+            var rows = typeControls({ key: key }).map(function (c) {
+                var el = document.getElementById(c.id);
+                return el ? el.closest('.dev-row') : null;
+            }).filter(Boolean);
+            if (rows.every(function (r) { return r.parentElement === content; })) return;
+            var firstSub = content.querySelector(':scope > .dev-section');
+            rows.forEach(function (r) { content.insertBefore(r, firstSub); });
+        });
+        if (EDITOR.row && TEXT_ROOT.firstChild !== EDITOR.row) TEXT_ROOT.insertBefore(EDITOR.row, TEXT_ROOT.firstChild);
+        var known = [];
+        Object.keys(SEC_CONTENT).forEach(function (k) { known.push(SEC_CONTENT[k].closest('.dev-section')); });
+        TEXT_ROOT.querySelectorAll('.dev-section').forEach(function (sec) {
+            if (known.indexOf(sec) < 0 && !sec.querySelector('.dev-row')) sec.remove();
+        });
+        document.querySelectorAll('.dev-section > .dev-section-title[data-sid="Font"]').forEach(function (t) {
+            var sec = t.closest('.dev-section');
+            if (sec && !sec.querySelector('.dev-row')) sec.remove();
+        });
     }
 
     function buildUi() {
@@ -496,6 +543,9 @@
             { id: 'sliderUiTileLatest', type: 'slider', label: 'Most recent discard size (%):', value: 100, min: 40, max: 250, step: 1 },
             { id: 'sliderUiTileDrawn', type: 'slider', label: 'Drawn tile size (%):', value: 100, min: 40, max: 250, step: 1 },
             { id: 'sliderUiRadius', type: 'slider', label: 'Corner roundness (%):', value: 100, min: 0, max: 250, step: 5 },
+            { id: 'sliderUiTileDeckPanel', type: 'slider', label: 'Draw, discard, build sets panel tiles (%):', value: 100, min: 40, max: 250, step: 1 },
+            { id: 'sliderUiTileHowTo', type: 'slider', label: 'How to play tiles (%):', value: 100, min: 40, max: 250, step: 1 },
+            { id: 'sliderUiPanelGap', type: 'slider', label: 'Panel gap (px):', value: 20, min: 0, max: 80, step: 1 },
         ], addSubgroup(uiContent, 'Sizes'), 'UI_SIZES');
         addControls([
             { id: 'chkUiShowChroma', type: 'checkbox', label: 'Show ChroMaJong tab:', value: true },
@@ -503,7 +553,7 @@
             { id: 'chkUiPanelEdit', type: 'checkbox', label: 'Panel sizing mode (drag, resize, add, delete panels):', value: false },
         ], addSubgroup(uiContent, 'Startup page'), 'UI_STARTUP');
         buildTextTypes(uiContent);
-        buildEditorToggle(uiContent);
+        buildEditorToggle(TEXT_ROOT);
         // Classes added earlier: built now so the panel's restore below fills in their saved settings.
         var start = null;
         try { start = (JSON.parse(localStorage.getItem('chromajong.devpanel.v1') || '{}').extra || {}).textClasses; } catch (e) { /* none */ }
@@ -522,6 +572,7 @@
         };
         devSaveApplyExtra = function (extra) {
             if (extra && extra.textClasses) loadTxc(extra.textClasses, true);
+            repairText();
         };
         // Save also keeps the app text edits and the startup page panel layout (for everyone), next to the main deck.
         var prevCapture = devSaveCaptureExtra;
@@ -561,7 +612,7 @@
                 setValue(id, v);
             });
         }
-        setInterval(pushChanged, 200);
+        setInterval(function () { pushChanged(); repairText(); }, 200);
         // After the panel's own restore has run (it happens at the end of ensureDevPanelBuilt()).
         setTimeout(pushAll, 0);
         setTimeout(pushAll, 600);

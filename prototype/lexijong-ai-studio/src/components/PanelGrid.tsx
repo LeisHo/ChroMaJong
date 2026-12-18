@@ -3,7 +3,7 @@ import { Plus, X } from 'lucide-react';
 import { useDevValues } from '../devpanel/devSettings.ts';
 import { setPanelLayout, usePanelLayout, type PanelLayout, type PanelRect } from '../devpanel/panelLayout.ts';
 
-const GAP = 20; // the grid's own spacing (gap-5): panels snap to this distance from each other
+const GAP_DEFAULT = 20; // spacing between panels (dev panel App Look > Sizes > Panel gap): panels snap to this distance
 const SNAP = 12;
 const MIN_W = 0.1;
 const MIN_H = 80;
@@ -28,6 +28,8 @@ function snapValue(v: number, targets: number[]): number {
  */
 export function PanelGrid({ enabled, children }: { enabled: boolean; children: ReactNode }) {
   const dev = useDevValues();
+  const gapRaw = Number(dev.sliderUiPanelGap);
+  const GAP = Number.isFinite(gapRaw) && gapRaw >= 0 ? gapRaw : GAP_DEFAULT;
   const layout = usePanelLayout();
   const editing = enabled && dev.chkUiPanelEdit === true && typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode');
   const boxRef = useRef<HTMLDivElement>(null);
@@ -63,7 +65,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
 
   if (!free || !L) {
     return (
-      <div ref={boxRef} className="w-full grid lg:grid-cols-12 gap-5 items-stretch">
+      <div ref={boxRef} className="w-full grid lg:grid-cols-12 items-stretch" style={{ gap: GAP }}>
         {children}
         {enabled &&
           layout?.custom.map((c) => (
@@ -77,6 +79,17 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
   }
 
   const rectOf = (id: string): PanelRect | undefined => L.rects.find((r) => r.id === id);
+  // Saved layouts are spaced 20px apart; the panel gap slider widens or narrows that live by moving each panel's inner edges
+  // (edges on the outside of the layout stay put).
+  const bottomMost = Math.max(0, ...L.rects.map((r) => r.y + r.h));
+  const placeStyle = (r: PanelRect): React.CSSProperties => {
+    const d = (GAP - GAP_DEFAULT) / 2;
+    const dl = r.x > 0.001 ? d : 0;
+    const dr = r.x + r.w < 0.999 ? d : 0;
+    const dt = r.y > 1 ? d : 0;
+    const db = r.y + r.h < bottomMost - 1 ? d : 0;
+    return { left: `calc(${r.x * 100}% + ${dl}px)`, top: r.y + dt, width: `calc(${r.w * 100}% - ${dl + dr}px)`, height: Math.max(20, r.h - dt - db) };
+  };
   const height = Math.max(200, ...L.rects.map((r) => r.y + r.h)) + (editing ? 60 : 0);
   const commit = (next: PanelLayout) => setPanelLayout(next);
 
@@ -87,8 +100,8 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     if (!start) return;
     const others = L.rects.filter((r) => r.id !== id);
     const px = (r: PanelRect) => ({ l: r.x * boxW, t: r.y, r: (r.x + r.w) * boxW, b: r.y + r.h });
-    const xs = (extra: number[] = []) => [0, boxW, ...extra, ...others.flatMap((o) => [px(o).l, px(o).r, px(o).l - GAP, px(o).r + GAP])];
-    const ys = [0, ...others.flatMap((o) => [px(o).t, px(o).b, px(o).t - GAP, px(o).b + GAP])];
+    const xs = (extra: number[] = []) => [0, boxW, ...extra, ...others.flatMap((o) => [px(o).l, px(o).r, px(o).l - GAP_DEFAULT, px(o).r + GAP_DEFAULT])];
+    const ys = [0, ...others.flatMap((o) => [px(o).t, px(o).b, px(o).t - GAP_DEFAULT, px(o).b + GAP_DEFAULT])];
     const sx = e.clientX;
     const sy = e.clientY;
     const base = L;
@@ -132,7 +145,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
 
   const addPanel = () => {
     const id = `custom_${Date.now().toString(36)}`;
-    const y = Math.max(0, ...L.rects.map((r) => r.y + r.h)) + GAP;
+    const y = Math.max(0, ...L.rects.map((r) => r.y + r.h)) + GAP_DEFAULT;
     commit({ rects: [...L.rects, { id, x: 0, y, w: 0.3, h: 200 }], custom: [...L.custom, { id, title: '', body: '' }] });
   };
   const removePanel = (id: string) => commit({ rects: L.rects.filter((r) => r.id !== id), custom: L.custom.filter((c) => c.id !== id) });
@@ -163,7 +176,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
         const r = id ? rectOf(id) : undefined;
         if (!id || !r) return null;
         return (
-          <div key={id ?? i} data-panel-id={id} className="absolute" style={{ left: `${r.x * 100}%`, top: r.y, width: `${r.w * 100}%`, height: r.h }}>
+          <div key={id ?? i} data-panel-id={id} className="absolute" style={placeStyle(r)}>
             <div className={`h-full overflow-auto rounded-2xl ${editing ? 'outline outline-2 outline-dashed outline-[#C48A3F]/70' : ''}`}>{cloneElement(k as ReactElement<{ style?: React.CSSProperties }>, { style: { height: '100%' } })}</div>
             {chrome(id, false)}
           </div>
@@ -173,7 +186,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
         const r = rectOf(c.id);
         if (!r) return null;
         return (
-          <div key={c.id} data-panel-id={c.id} className="absolute" style={{ left: `${r.x * 100}%`, top: r.y, width: `${r.w * 100}%`, height: r.h }}>
+          <div key={c.id} data-panel-id={c.id} className="absolute" style={placeStyle(r)}>
             <div className={`h-full overflow-auto rounded-2xl bg-[#0C2A1D]/85 border border-white/10 p-5 ${editing ? 'pt-8 outline outline-2 outline-dashed outline-[#C48A3F]/70' : ''}`}>
               {editing ? (
                 <div className="space-y-2 h-full flex flex-col">

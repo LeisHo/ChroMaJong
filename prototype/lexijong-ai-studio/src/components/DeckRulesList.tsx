@@ -70,7 +70,7 @@ function useStudyResults(deck: DeckGameDef | null): Record<string, ConstructorRe
 }
 
 const groupBox = (g: string[], gi: number, size: 'dict' | 'sm') => (
-  <div key={gi} className="flex gap-0.5 p-0.5 rounded-md bg-[#12392A] border border-white/10">
+  <div key={gi} data-tgroup className="flex gap-0.5 p-0.5 rounded-md bg-[#12392A] border border-white/10">
     {g.map((k, ti) => (
       <SketchTile key={ti} tile={TILE_META[k]} size={size} />
     ))}
@@ -112,7 +112,8 @@ function SetExamples({ res }: { res?: ConstructorResult }) {
 }
 
 /** Set types and hand types of the selected deck (or the built-in game) with their points. */
-export function DeckRulesList({ deck }: { deck: DeckGameDef | null; allDifferentCountsPoints?: boolean }) {
+/** place: where the list sits (its tiles are sized by the dev panel's Sizes slider for that place). */
+export function DeckRulesList({ deck, place = 'deckPanel' }: { deck: DeckGameDef | null; allDifferentCountsPoints?: boolean; place?: 'deckPanel' | 'howTo' }) {
   const S = deck?.scoring;
   const results = useStudyResults(deck);
   const studies = (deck?.studies ?? []).filter((x) => !x.off);
@@ -122,7 +123,7 @@ export function DeckRulesList({ deck }: { deck: DeckGameDef | null; allDifferent
   const hands = S ? (S.customHandRules ?? []).filter((r) => r.points) : [];
   const hasStudies = studies.length > 0;
   return (
-    <div className="mt-6 pt-5 border-t border-white/10 space-y-5">
+    <div data-tileplace={place} className="mt-6 pt-5 border-t border-white/10 space-y-5">
       <div className="space-y-2">
         <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Set types</div>
         {deck ? (
@@ -181,7 +182,7 @@ export function HowToPlayModal({ open, onClose, deck }: { open: boolean; onClose
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-      <div className="w-full max-w-2xl rounded-2xl bg-[#0C2A1D] border border-white/15 shadow-2xl overflow-hidden">
+      <div data-tileplace="howTo" className="w-full max-w-2xl rounded-2xl bg-[#0C2A1D] border border-white/15 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
           <h1 className="text-2xl font-bold text-[#F5F0E1]">How to play</h1>
           <button type="button" onClick={onClose} aria-label="Close" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-[#BCD6C6] hover:text-white hover:bg-white/10">
@@ -207,7 +208,7 @@ export function HowToPlayModal({ open, onClose, deck }: { open: boolean; onClose
           </div>
           <div className="space-y-1.5">
             <h3 className="font-semibold text-[#F5F0E1]">Scoring{deck ? `: ${deck.name}` : ''}</h3>
-            <DeckRulesList deck={deck} />
+            <DeckRulesList deck={deck} place="howTo" />
           </div>
         </div>
       </div>
