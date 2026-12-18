@@ -382,14 +382,27 @@ export function MauveTableArena({
   );
   const [poolColorTab, setPoolColorTab] = useState<TileColor>('red');
   const [claimSecondsLeft, setClaimSecondsLeft] = useState<number>(0);
-  const [sortOrder, setSortOrder] = useState<[MauveSortAxis, MauveSortAxis, MauveSortAxis]>([
-    'color',
-    'count',
-    'shape',
-  ]);
+  // Sorting choices stay between rounds and games (saved in this browser).
+  const [sortOrder, setSortOrderRaw] = useState<[MauveSortAxis, MauveSortAxis, MauveSortAxis]>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem('chromajong.sort.order') ?? 'null');
+      if (Array.isArray(v) && v.length === 3 && new Set(v).size === 3 && v.every((x) => ['color', 'count', 'shape'].includes(x))) return v as [MauveSortAxis, MauveSortAxis, MauveSortAxis];
+    } catch { /* default */ }
+    return ['color', 'count', 'shape'];
+  });
+  const setSortOrder = (o: [MauveSortAxis, MauveSortAxis, MauveSortAxis]) => {
+    setSortOrderRaw(o);
+    try { localStorage.setItem('chromajong.sort.order', JSON.stringify(o)); } catch { /* ignore */ }
+  };
   const [autoSortActive, setAutoSortActive] = useState<boolean>(true);
   // "Specials right" is its own switch: on = special tiles sit at the right end whatever the sort buttons say; off = they sort like any tile.
-  const [specialsRight, setSpecialsRight] = useState<boolean>(false);
+  const [specialsRight, setSpecialsRightRaw] = useState<boolean>(() => {
+    try { return localStorage.getItem('chromajong.sort.specialsRight') === '1'; } catch { return false; }
+  });
+  const setSpecialsRight = (v: boolean) => {
+    setSpecialsRightRaw(v);
+    try { localStorage.setItem('chromajong.sort.specialsRight', v ? '1' : '0'); } catch { /* ignore */ }
+  };
   const [sortDrag, setSortDrag] = useState<SortDragState | null>(null);
   const [expandedGuideKind, setExpandedGuideKind] = useState<MauveSetKind | null>(null);
   const [expandedBonusId, setExpandedBonusId] = useState<string | null>(null);
