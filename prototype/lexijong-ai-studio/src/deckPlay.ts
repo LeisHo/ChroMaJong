@@ -14,7 +14,15 @@ type Variant = { id: string; name: string; workspace: Record<string, unknown> };
 export function deckFromVariant(v: Variant): DeckGameDef {
   const ws = v.workspace as { constructors?: NonNullable<DeckGameDef['studies']>; config?: typeof DEFAULT_CONFIG; scoring?: unknown; deck?: typeof DEFAULT_DECK; dealSize?: number };
   const config = ws.config ?? DEFAULT_CONFIG;
-  const scoring = scoringWithProps(normalizeScoring(ws.scoring as never), config.props);
+  const base = scoringWithProps(normalizeScoring(ws.scoring as never), config.props);
+  // A set of 4 whose "who can claim" is left on "Game default" can be claimed by anyone (older saves stored it as Nobody).
+  const rowsArr = ((ws as { rows?: Array<{ id: string; claim?: string }> }).rows ?? []);
+  const claimRules = (base.claimRules ?? []).map((r) => {
+    if (r.scope !== 'none' || !r.rowId || (r.slot?.size ?? 3) < 4) return r;
+    const explicit = r.rowId.startsWith('con:') ? (ws.constructors ?? []).find((c) => c.id === r.rowId.slice(4)) as { claim?: string } | undefined : rowsArr.find((x) => x.id === r.rowId);
+    return explicit && !explicit.claim ? { ...r, scope: 'any' as const } : r;
+  });
+  const scoring = { ...base, claimRules };
   return { id: v.id, name: v.name, cfg: config, scoring, deck: ws.deck ?? { ...DEFAULT_DECK }, dealSize: ws.dealSize ?? 12, allDiff: false, studies: ws.constructors };
 }
 

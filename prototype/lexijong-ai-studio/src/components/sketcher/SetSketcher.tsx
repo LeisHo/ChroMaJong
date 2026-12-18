@@ -608,13 +608,13 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
       const n = row.tiles.length;
       if (row.kind !== 'set' || n < 3 || (!row.claim && !(n >= 4 && (row.drawExtra || row.exposeOnTurn)))) continue;
       const r = slotFromKeys([...row.tiles].sort((a, b) => a.x - b.x).map((t) => t.key));
-      if (r) wantC.push({ id: `claim:${row.id}`, name: row.name || 'Set', slot: r.slot, scope: row.claim ?? 'none', rowId: row.id, ...(n >= 4 ? { drawExtra: !!row.drawExtra, exposeOnTurn: !!row.exposeOnTurn } : {}) });
+      if (r) wantC.push({ id: `claim:${row.id}`, name: row.name || 'Set', slot: r.slot, scope: row.claim ?? (n >= 4 ? 'any' : 'none'), rowId: row.id, ...(n >= 4 ? { drawExtra: !!row.drawExtra, exposeOnTurn: !!row.exposeOnTurn } : {}) });
     }
     for (const c of onCons) {
       const sl = c.spec.slots[0];
       const n = sl?.size ?? 3;
       if ((c.kind ?? 'hand') !== 'set' || !sl || n < 3 || (!c.claim && !(n >= 4 && (c.drawExtra || c.exposeOnTurn)))) continue;
-      wantC.push({ id: `claim:con:${c.id}`, name: c.name || 'Set type', slot: sl, scope: c.claim ?? 'none', rowId: `con:${c.id}`, ...(n >= 4 ? { drawExtra: !!c.drawExtra, exposeOnTurn: !!c.exposeOnTurn } : {}) });
+      wantC.push({ id: `claim:con:${c.id}`, name: c.name || 'Set type', slot: sl, scope: c.claim ?? (n >= 4 ? 'any' : 'none'), rowId: `con:${c.id}`, ...(n >= 4 ? { drawExtra: !!c.drawExtra, exposeOnTurn: !!c.exposeOnTurn } : {}) });
     }
     setScoring((prev) => {
       if (JSON.stringify(prev.claimRules ?? []) !== JSON.stringify(wantC)) prev = { ...prev, claimRules: wantC };
