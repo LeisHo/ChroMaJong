@@ -27,6 +27,7 @@ import type {
 import { handSetsLabel } from '../../shared/mauveTypes.ts';
 import { activeScoring } from '../../shared/mauveProbability.ts';
 import { MauveTileView } from './MauveTileView.tsx';
+import { describeHandProps, describeSetType } from './DeckRulesList.tsx';
 
 interface MauveTileBagModalProps {
   open: boolean;
@@ -465,7 +466,10 @@ export function DeckGuide({ minPts }: { minPts: number }) {
         <div className="space-y-0.5">
           <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Sets</div>
           {sets.map((r) => (
-            <div key={r.id} className="flex justify-between text-[11px] text-[#D0E4D8]"><span>{r.name || 'Set'}</span><span className="text-[#C48A3F] tabular-nums">+{r.points}</span></div>
+            <div key={r.id}>
+              <div className="flex justify-between text-[11px] text-[#D0E4D8]"><span>{r.name || 'Set'}</span><span className="text-[#C48A3F] tabular-nums">+{r.points}</span></div>
+              {describeSetType(r.slot) && <div className="text-[10px] text-[#8DB8A2] leading-tight">{describeSetType(r.slot)}</div>}
+            </div>
           ))}
         </div>
       )}
@@ -473,7 +477,10 @@ export function DeckGuide({ minPts }: { minPts: number }) {
         <div className="space-y-0.5">
           <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Hands</div>
           {hands.map((r) => (
-            <div key={r.id} className="flex justify-between text-[11px] text-[#D0E4D8]"><span>{r.name || 'Hand'}</span><span className="text-[#C48A3F] tabular-nums">+{r.points}</span></div>
+            <div key={r.id}>
+              <div className="flex justify-between text-[11px] text-[#D0E4D8]"><span>{r.name || 'Hand'}</span><span className="text-[#C48A3F] tabular-nums">+{r.points}</span></div>
+              {describeHandProps(r.hand) && <div className="text-[10px] text-[#8DB8A2] leading-tight">{describeHandProps(r.hand)}</div>}
+            </div>
           ))}
         </div>
       )}

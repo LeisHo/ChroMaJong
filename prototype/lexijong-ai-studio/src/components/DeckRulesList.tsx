@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { activateDeck, classifyTriple, estimateEnumeration, scoreTileGroups, type ConstructorResult } from '../../shared/mauveProbability.ts';
+import { activateDeck, classifyTriple, estimateEnumeration, scoreTileGroups, type ConstructorResult, type HandRule } from '../../shared/mauveProbability.ts';
 import { TILE_META, TYPES, TYPE_INDEX, PROPS, PROP_NAME, FILL_LABEL } from '../../shared/deckConfig.ts';
 import { calcKey, getCachedResult, putCachedResult } from './sketcher/resultCache.ts';
 import { SketchTile } from './sketcher/SketchTile.tsx';
@@ -106,7 +106,7 @@ function HandExample({ res, manual }: { res?: ConstructorResult; manual?: string
 }
 
 /** Plain wording for a set type from its rule, when its description is empty: "Color and Shape Match". */
-function describeSetType(slot?: { kinds?: string[]; props?: Record<string, { rel: string }> }): string {
+export function describeSetType(slot?: { kinds?: string[]; props?: Record<string, { rel: string }> }): string {
   if (!slot) return '';
   const kinds = slot.kinds ?? [];
   if (kinds.length === 1 && kinds[0] === 'pure_triple') return '3 Identical Tiles';
@@ -442,4 +442,26 @@ function HowToPlayInner({ onClose, deck }: { onClose: () => void; deck: DeckGame
       </div>
     </div>
   );
+}
+
+/** Plain wording for the property conditions of a hand type ("One Color, Two Shape values"), empty when it has none. */
+export function describeHandProps(hand?: HandRule): string {
+  if (!hand) return '';
+  const name = (p: string) => PROP_NAME[p as keyof typeof PROP_NAME] ?? p;
+  const parts: string[] = [];
+  for (const p of PROPS) {
+    const m = hand.props?.[p];
+    if (!m || m === 'any') continue;
+    const n = name(p);
+    parts.push(m === 'single' ? `One ${n}` : m === 'two' ? `Two ${n} values` : m === 'max_two' ? `${n}: 2 values or fewer` : m === 'three' ? `${n}: 3 values` : `${n}: not all the same`);
+  }
+  let out = '';
+  if (parts.length) out = hand.propsMin && hand.propsMin < parts.length ? `At least ${hand.propsMin} of: ${parts.join(', ')}` : parts.join(hand.propsOr ? ' or ' : ', ');
+  const extra: string[] = [];
+  if (hand.sameProp) extra.push('Every set matches on one property, the same in all sets');
+  if (hand.family) extra.push(hand.family === 'curved' ? 'All curves' : 'All straight lines');
+  if (hand.rainbow) extra.push(`${hand.rainbow.min}+ sets of one ${hand.rainbow.prop === 'any' ? 'property value' : name(hand.rainbow.prop)}, all different`);
+  if (hand.repeatSets) extra.push(`${hand.repeatSets} identical sets`);
+  if (hand.distinctSets) extra.push('All sets different');
+  return [out, ...extra].filter(Boolean).join(' · ');
 }
