@@ -147,7 +147,7 @@ type StudyResults = Record<string, ConstructorResult | undefined>;
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 /** A whole winning hand of the deck, its groups bracketed and named, with what it is worth. Click for another example. */
-export function ExampleHand({ deck, results }: { deck: DeckGameDef | null; results: StudyResults }) {
+export function ExampleHand({ deck, results, breakdown = true }: { deck: DeckGameDef | null; results: StudyResults; breakdown?: boolean }) {
   const [n, setN] = useState(0);
   const hands = useMemo(() => {
     if (!deck?.studies) return [] as Array<{ groups: string[][]; from: string }>;
@@ -233,6 +233,7 @@ export function ExampleHand({ deck, results }: { deck: DeckGameDef | null; resul
           </div>
         ))}
       </div>
+      {breakdown && (
       <div className="rounded-lg bg-[#0C2A1D] border border-white/10 px-2.5 py-1.5 text-[11px] text-[#BCD6C6] space-y-0.5">
         <div className="text-xs text-[#F5F0E1]">
           This hand is worth <strong className="text-emerald-300 tabular-nums">{total}</strong> {plural(total, 'point', 'points')}
@@ -247,6 +248,7 @@ export function ExampleHand({ deck, results }: { deck: DeckGameDef | null; resul
           </div>
         ))}
       </div>
+      )}
     </div>
   );
 }
@@ -340,7 +342,7 @@ function HowToPlayInner({ onClose, deck }: { onClose: () => void; deck: DeckGame
         <div className="p-5 space-y-5 text-sm text-[#DCEBE2] max-h-[78vh] overflow-y-auto leading-relaxed">
           <div className="space-y-1.5">
             <h3 className="font-semibold text-[#F5F0E1]">Goal</h3>
-            <ExampleHand deck={deck} results={results} />
+            <ExampleHand deck={deck} results={results} breakdown={false} />
             <p className="text-[#BCD6C6]">Reach the minimum points to win. Each turn you draw a tile, then discard one.</p>
           </div>
           <TileDeckSection deck={deck} results={results} hand={<ExampleHand deck={deck} results={results} />} />
