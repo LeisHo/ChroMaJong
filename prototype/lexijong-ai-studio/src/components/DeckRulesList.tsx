@@ -15,11 +15,11 @@ const KINDS = ['pure_triple', 'set_2same', 'set_1same', 'set_0same'] as const;
 export const dispName = (n: string): string => n.replace(/special pure triples?/gi, (m) => (/s$/i.test(m) ? 'Triples' : 'Triple')).replace(/pure triple/gi, (m) => (m[0] === 'P' ? 'Triple' : 'triple'));
 const capFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 
-function Row({ name: rawName, pts }: { name: string; pts?: number }) {
+function Row({ name: rawName, pts, upper }: { name: string; pts?: number; upper?: boolean }) {
   const name = dispName(rawName);
   return (
     <div className="flex justify-between gap-3 text-xs text-[#D0E4D8]">
-      <span>{name}</span>
+      <span className={upper ? 'uppercase' : undefined}>{name}</span>
       {pts !== undefined && <span className="text-[#C48A3F] tabular-nums font-mono">+{pts}</span>}
     </div>
   );
@@ -247,22 +247,22 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
           hasStudies ? (
             setTypes.map((st) => (
               <div key={st.id} className="space-y-1">
-                <Row name={st.name || 'Set'} pts={st.points ?? 0} />
+                <Row name={st.name || 'Set'} pts={st.points ?? 0} upper />
                 <SetExamples res={results[st.id]} />
               </div>
             ))
           ) : (
             <>
               {KINDS.filter((k) => (S?.setBasePoints[k] ?? 0) > 0).map((k) => (
-                <Row key={k} name={SET_RULES[k].label} pts={S?.setBasePoints[k]} />
+                <Row key={k} name={SET_RULES[k].label} pts={S?.setBasePoints[k]} upper />
               ))}
               {sets.map((r) => (
-                <Row key={r.id} name={r.name || 'Set'} pts={r.points} />
+                <Row key={r.id} name={r.name || 'Set'} pts={r.points} upper />
               ))}
             </>
           )
         ) : (
-          KINDS.filter((k) => k !== 'set_0same').map((k) => <Row key={k} name={SET_RULES[k].label} />)
+          KINDS.filter((k) => k !== 'set_0same').map((k) => <Row key={k} name={SET_RULES[k].label} upper />)
         )}
       </div>
       <div className="space-y-2">
