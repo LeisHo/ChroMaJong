@@ -30,7 +30,8 @@ import {
 } from './mauveScoring.ts';
 
 import { createDeckWall, deckClassify, deckEvaluate, deckHandPotential, deckMeldOptions, deckQuadOptions, deckTileFields, activeDeckGame, isDeckMode } from './deckGame.ts';
-import { TYPES as DECK_TYPES, TYPE_INDEX as DECK_INDEX, scoreTileGroups as deckScoreGroups } from './mauveProbability.ts';
+import { TYPES as DECK_TYPES, TYPE_INDEX as DECK_INDEX, PROPS as DECK_PROPS, scoreTileGroups as deckScoreGroups } from './mauveProbability.ts';
+import { VALUE_OPTIONS } from './deckConfig.ts';
 
 export { MAUVE_SCORING } from './mauveScoring.ts';
 
@@ -1684,10 +1685,29 @@ const SHAPE_SORT_RANK: Record<TileShape, number> = {
   sun: 5,
 };
 
+/** Rank of a tile's special / "no value" group on an axis; always last. */
+const SORT_LAST = 1000;
+
+/** A sketcher deck sorts by its own values; the "number" button sorts by fill when the deck has no number. */
+function deckAxisRank(tile: MauveTile, axis: MauveSortAxis): number {
+  const m = DECK_TYPES[DECK_INDEX[tile.key]];
+  if (!m) return SORT_LAST;
+  const idx = (p: string, v: string | undefined) => {
+    const i = v === undefined ? -1 : (VALUE_OPTIONS[p] ?? []).findIndex((o) => o.value === v);
+    return i < 0 ? (VALUE_OPTIONS[p]?.length ?? 0) : i;
+  };
+  if (axis === 'color') return idx('color', m.props.color);
+  if (axis === 'shape') return m.special ? SORT_LAST : idx('shape', m.props.shape);
+  if (DECK_PROPS.includes('count')) return m.special ? SORT_LAST : idx('count', m.props.count);
+  if (m.special) return m.specialFill && !m.fillWild ? idx('fill', m.specialFill) : SORT_LAST;
+  return idx('fill', m.props.fill);
+}
+
 function staticAxisRank(tile: MauveTile, axis: MauveSortAxis): number {
+  if (isDeckMode()) return deckAxisRank(tile, axis);
   if (axis === 'color') return COLOR_SORT_RANK[tile.color];
-  if (axis === 'count') return tile.special ? 3 : tile.count - 1;
-  return tile.special ? 3 : SHAPE_SORT_RANK[tile.shape];
+  if (axis === 'count') return tile.special ? SORT_LAST : tile.count - 1;
+  return tile.special ? SORT_LAST : SHAPE_SORT_RANK[tile.shape];
 }
 
 /**
@@ -1703,13 +1723,13 @@ function buildAxisRanks(tiles: MauveTile[]): Record<MauveSortAxis, Map<number, n
     const counts = new Map<number, number>();
     for (const t of tiles) {
       const r = staticAxisRank(t, axis);
-      if (axis !== 'color' && r === 3) continue;
+      if (axis !== 'color' && r === SORT_LAST) continue;
       counts.set(r, (counts.get(r) ?? 0) + 1);
     }
     const order = [...counts.keys()].sort((a, b) => (counts.get(b)! - counts.get(a)!) || a - b);
     const map = new Map<number, number>();
     order.forEach((r, i) => map.set(r, i));
-    if (axis !== 'color') map.set(3, 3);
+    if (axis !== 'color') map.set(SORT_LAST, SORT_LAST);
     out[axis] = map;
   }
   return out;
@@ -1763,10 +1783,15 @@ function sortMauveHandByPriorityInner(
   if (tiles.length <= 1) return tiles.map((t) => t.id);
 
   const [primaryAxis, secondaryAxis, tertiaryAxis] = sortOrder;
-  const buckets: [MauveTile[], MauveTile[], MauveTile[], MauveTile[]] = [[], [], [], []];
+  // One bucket per value of the primary axis (a deck can have any number of values), in rank order.
+  const bucketMap = new Map<number, MauveTile[]>();
   for (const tile of tiles) {
-    buckets[getAxisRank(tile, primaryAxis)].push(tile);
+    const r = getAxisRank(tile, primaryAxis);
+    const list = bucketMap.get(r);
+    if (list) list.push(tile);
+    else bucketMap.set(r, [tile]);
   }
+  const buckets = [...bucketMap.entries()].sort((a, b) => a[0] - b[0]).map((e) => e[1]);
 
   const orderedIds: string[] = [];
 

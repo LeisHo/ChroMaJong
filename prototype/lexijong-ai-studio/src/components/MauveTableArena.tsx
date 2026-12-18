@@ -2062,7 +2062,15 @@ export function MauveTableArena({
                   }`}
                 >
                   {sortOrder.map((axis, idx) => {
-                    const meta = SORT_AXIS_META[axis];
+                    const deckG = activeDeckGame();
+                    const meta =
+                      deckG && axis === 'count' && !deckG.cfg.props.includes('count')
+                        ? { ...SORT_AXIS_META.count, label: 'Fill', desc: 'Group by fill' }
+                        : deckG && axis === 'color'
+                          ? { ...SORT_AXIS_META.color, desc: 'Group by color' }
+                          : deckG && axis === 'shape'
+                            ? { ...SORT_AXIS_META.shape, desc: 'Group by shape' }
+                            : SORT_AXIS_META[axis];
                     const Icon = meta.Icon;
                     const isPrimary = idx === 0;
                     const isDragged = sortDrag?.active && sortDrag.axis === axis;
