@@ -362,6 +362,12 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
                   </div>
                 );
               })}
+              {(S?.customSetRules ?? []).filter((r) => r.id.startsWith('row:') && r.points && slotSize(r.slot) === 3).map((r) => (
+                <div key={r.id} className="space-y-1">
+                  <Row name={r.name || 'Set'} pts={r.points} hideZero upper />
+                  <SetExamples slot={r.slot} deck={deck} />
+                </div>
+              ))}
             </>
           ) : (
             <>

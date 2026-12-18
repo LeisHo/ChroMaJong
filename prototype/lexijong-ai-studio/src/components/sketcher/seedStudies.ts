@@ -96,3 +96,26 @@ export function zeroSpecialQuad(list: ConstructorStudy[]): ConstructorStudy[] {
   localStorage.setItem(FLAG_Q0, '1');
   return list.map((c) => (c.name === 'SPECIAL QUAD' && c.points ? { ...c, points: 0 } : c));
 }
+
+const FLAG_CQ = 'chromajong.seeded.cloverquad.v1';
+
+/**
+ * One time: Quad +1, Clover triple +1 (the CLOVERS row), Clover quad +2 (Quad plus a "CLOVER QUAD" +1 type).
+ * Other special triples and quads score like standard tiles: SPECIAL TRIPLE / SPECIAL QUAD are worth 0.
+ */
+export function seedCloverQuad(list: ConstructorStudy[], setRules: Array<{ name: string; slot: ConstructorStudy['spec']['slots'][number] }>): ConstructorStudy[] {
+  if (typeof localStorage === 'undefined' || localStorage.getItem(FLAG_CQ)) return list;
+  const quad = list.find((c) => c.name === 'QUAD' && c.kind === 'set');
+  const clover = setRules.find((r) => r.name === 'CLOVERS');
+  if (!quad || !clover) return list;
+  const zeroed = list.map((c) => ((c.name === 'SPECIAL TRIPLE' || c.name === 'SPECIAL QUAD') && c.points ? { ...c, points: 0 } : c));
+  if (zeroed.some((c) => c.name === 'CLOVER QUAD')) return zeroed;
+  const spec = JSON.parse(JSON.stringify(quad.spec)) as ConstructorStudy['spec'];
+  spec.slots = [{ ...JSON.parse(JSON.stringify(clover.slot)), size: 4, kinds: ['pure_triple'], specials: 'only', sharedCounts: quad.spec.slots[0].sharedCounts }];
+  const q: ConstructorStudy = { id: `c_cloverquad${list.length}`, name: 'CLOVER QUAD', kind: 'set', spec, points: 1, migrated4: true, claim: quad.claim, drawExtra: quad.drawExtra, exposeOnTurn: quad.exposeOnTurn, description: '' } as ConstructorStudy;
+  return [...zeroed, q];
+}
+
+export function markCloverQuadSeeded(list: ConstructorStudy[]): void {
+  if (typeof localStorage !== 'undefined' && list.some((c) => c.name === 'CLOVER QUAD')) localStorage.setItem(FLAG_CQ, '1');
+}

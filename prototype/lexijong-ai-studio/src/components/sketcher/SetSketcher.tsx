@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { applySaves, parseBundle } from './savesBundle.ts';
-import { markSamePropSeeded, markSpecialSetsSeeded, seedSamePropStudies, seedSpecialSets, switchOffPlusSpecials, bumpSpecialsTooPoints, zeroSpecialQuad } from './seedStudies.ts';
+import { markSamePropSeeded, markSpecialSetsSeeded, seedSamePropStudies, seedSpecialSets, switchOffPlusSpecials, bumpSpecialsTooPoints, zeroSpecialQuad, seedCloverQuad, markCloverQuadSeeded } from './seedStudies.ts';
 import {
   ArrowLeft,
   ChevronDown,
@@ -517,18 +517,19 @@ function prepareWorkspace(raw: Workspace): Workspace & { config: DeckConfig; sco
       return {
         ...r,
         ...(r.name === 'CLOVERS' && r.points && seedingSpecialSets(raw.constructors) ? { points: 0 } : {}),
+        ...(r.name === 'CLOVERS' && !r.points && typeof localStorage !== 'undefined' && !localStorage.getItem('chromajong.seeded.cloverquad.v1') ? { points: 1 } : {}),
         kind: r.kind ?? ((r.tiles.length > 3 ? 'hand' : 'set') as StudyKind),
         tiles,
         parked: parked.length ? parked : undefined,
       };
     }),
-    constructors: zeroSpecialQuad(bumpSpecialsTooPoints(switchOffPlusSpecials(seedSpecialSets(seedSamePropStudies((raw.constructors ?? []).map((c) => {
+    constructors: seedCloverQuad(zeroSpecialQuad(bumpSpecialsTooPoints(switchOffPlusSpecials(seedSpecialSets(seedSamePropStudies((raw.constructors ?? []).map((c) => {
       const kind = c.kind ?? ((c.spec.numSets > 1 ? 'hand' : 'set') as StudyKind);
       const spec = normalizeSpec(c.spec, config.props);
       // One time: the 4-tile set types that already exist get claiming, the extra draw and exposing on your turn switched on. Everything else stays unchecked.
       const four = kind === 'set' && (spec.slots[0]?.size ?? 3) === 4 && !c.migrated4;
       return { ...c, kind, spec, migrated4: true, ...(four ? { claim: c.claim ?? ('any' as const), drawExtra: true, exposeOnTurn: true } : {}) };
-    })))))),
+    })))))), scoring.customSetRules as never),
   };
 }
 
@@ -583,6 +584,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   const [constructors, setConstructors] = useState<ConstructorStudy[]>(initial.constructors);
   useEffect(() => markSamePropSeeded(constructors), [constructors]);
   useEffect(() => markSpecialSetsSeeded(constructors), [constructors]);
+  useEffect(() => markCloverQuadSeeded(constructors), [constructors]);
   useEffect(() => { try { localStorage.setItem('chromajong.seeded.nospecials0.v1', '1'); } catch { /* ignore */ } }, []);
   // New types made after the one-time 4-tile default stay unchecked: mark them as handled.
   useEffect(() => {
