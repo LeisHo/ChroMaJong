@@ -189,24 +189,26 @@ function NumInput({
 /** Countdown clock + pause settings (all in seconds in the UI). */
 function ClockSettings({
   clock,
+  shown = () => true,
   disabled = false,
   onChange,
 }: {
   clock: MauveClockConfig;
+  shown?: (key: string) => boolean;
   disabled?: boolean;
   onChange: (patch: Partial<MauveClockConfig>) => void;
 }) {
   return (
     <>
-      <SettingToggle
+      {shown('ClockEnabled') && <SettingToggle
         label="Countdown clock"
         checked={clock.enabled}
         disabled={disabled}
         onToggle={() => onChange({ enabled: !clock.enabled })}
-      />
+      />}
       {clock.enabled && (
         <>
-          <NumInput
+          {shown('TurnSeconds') && <NumInput
             label="Turn time limit"
             value={clock.turnSeconds}
             min={1}
@@ -214,8 +216,8 @@ function ClockSettings({
             suffix="s"
             disabled={disabled}
             onChange={(n) => onChange({ turnSeconds: n })}
-          />
-          <NumInput
+          />}
+          {shown('DrawSeconds') && <NumInput
             label="Draw time limit"
             value={clock.drawSeconds}
             min={1}
@@ -223,10 +225,10 @@ function ClockSettings({
             suffix="s"
             disabled={disabled}
             onChange={(n) => onChange({ drawSeconds: n })}
-          />
+          />}
         </>
       )}
-      <NumInput
+      {shown('ClaimSeconds') && <NumInput
         label="Claim time"
         value={clock.claimSeconds}
         min={1}
@@ -234,8 +236,8 @@ function ClockSettings({
         suffix="s"
         disabled={disabled}
         onChange={(n) => onChange({ claimSeconds: n })}
-      />
-      <NumInput
+      />}
+      {shown('PauseMs') && <NumInput
         label="Pause after discard"
         value={Math.round(clock.pauseMs) / 1000}
         min={0}
@@ -244,7 +246,7 @@ function ClockSettings({
         suffix="s"
         disabled={disabled}
         onChange={(n) => onChange({ pauseMs: Math.round(n * 1000) })}
-      />
+      />}
     </>
   );
 }
@@ -346,6 +348,8 @@ export function LobbyScreen({
 
   // Dev panel "Game Setup": its defaults become the lobby's starting values; a locked setting cannot be changed by players.
   const devVals = useDevValues();
+  /** A dev panel Game Setup setting whose "Show" box is unchecked is not offered to players (its dev panel value applies). */
+  const shown = (key: string) => devVals['chkGsShow' + key] !== false;
   const mainDeck = useMemo(() => resolveMainDeck(playableDecks, devVals), [playableDecks, devVals]);
   const helperFlags = useHelperFlags();
   const dev = useMemo(() => devGame(devVals), [devVals]);
@@ -1394,6 +1398,7 @@ export function LobbyScreen({
               {!(modeTab === 'online' && onlineActionTab === 'join') &&
                 (isMauve ? (
                   <div className="space-y-3">
+                    {shown('MinWinPoints') && (
                     <div>
                       <div className="flex items-center justify-between text-xs text-[#BCD6C6] mb-1.5">
                         <label htmlFor="setup-min-win-points">Minimum points</label>
@@ -1418,7 +1423,9 @@ export function LobbyScreen({
                         />
                       </div>
                     </div>
+                    )}
 
+                    {shown('MaxPoints') && (
                     <div>
                       <div className="flex items-center justify-between text-xs text-[#BCD6C6] mb-1.5">
                         <label htmlFor="setup-max-points">Maximum points</label>
@@ -1440,7 +1447,9 @@ export function LobbyScreen({
                         />
                       </div>
                     </div>
+                    )}
 
+                    {shown('SpecialCopies') && (
                     <div>
                       <div className="flex items-center justify-between text-xs text-[#BCD6C6] mb-1.5">
                         <span>Number of specials</span>
@@ -1462,6 +1471,7 @@ export function LobbyScreen({
                         ))}
                       </div>
                     </div>
+                    )}
 
                     <div className="rounded-xl bg-[#0C2A1D] border border-white/10 px-3.5 py-2.5 space-y-1">
                       {modeTab !== 'pass' && (
@@ -1471,39 +1481,49 @@ export function LobbyScreen({
                           onToggle={() => toggleSeatHelper(0)}
                         />
                       )}
+                      {shown('AllDifferentNextOnly') && (
                       <SettingToggle
                         label="Who can claim all-different set"
                         checked={allDifferentNextPlayerOnly}
                         onToggle={() => setAllDifferentNextPlayerOnly((v) => !v)}
                       />
+                      )}
+                      {shown('AllDifferentPoints') && (
                       <SettingToggle
                         label="All-different set allowed"
                         checked={allDifferentCountsPoints}
                         onToggle={() => setAllDifferentCountsPoints((v) => !v)}
                       />
+                      )}
+                      {shown('ShowGuide') && (
                       <SettingToggle
                         label="Scoring guide and tile counts"
                         checked={mauveShowGuide}
                         onToggle={() => setMauveShowGuide((v) => !v)}
                       />
+                      )}
+                      {shown('CenterDiscardPool') && (
                       <SettingToggle
                         label="Shared center discards"
                         checked={centerDiscardPool}
                         onToggle={() => setCenterDiscardPool((v) => !v)}
                       />
-                      {centerDiscardPool && (
+                      )}
+                      {centerDiscardPool && shown('CenterSorted') && (
                         <SettingToggle
                           label="Group center discards by type"
                           checked={mauveCenterSorted}
                           onToggle={() => setMauveCenterSorted((v) => !v)}
                         />
                       )}
+                      {shown('ColorCodeDiscards') && (
                       <SettingToggle
                         label="Color discards by player"
                         checked={colorCodeDiscardsByPlayer}
                         onToggle={() => setColorCodeDiscardsByPlayer((v) => !v)}
                       />
-                      {HELPER_KEYS.map((h) => (
+                      )}
+                      {HELPER_KEYS.filter((h) => shown(h.dev)).map((h) => (
                         <SettingToggle
                           key={h.key}
                           label={h.label}
@@ -1512,6 +1532,7 @@ export function LobbyScreen({
                         />
                       ))}
                       <ClockSettings
+                        shown={shown}
                         clock={mauveClock}
                         onChange={(patch) => setMauveClock((c) => ({ ...c, ...patch }))}
                       />

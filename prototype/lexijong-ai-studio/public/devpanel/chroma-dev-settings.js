@@ -131,6 +131,7 @@
                 if (g.type === 'select') c.options = g.options;
                 ctrls.push(c);
                 ctrls.push({ id: 'chkGsLock' + g.key, type: 'checkbox', label: 'Lock', value: false });
+                ctrls.push({ id: 'chkGsShow' + g.key, type: 'checkbox', label: 'Show to players', value: true });
             });
             addControls(ctrls, content, 'GAME_SETUP_' + sub.toUpperCase());
             // The lock checkbox goes to the left of its setting's title (no row of its own).

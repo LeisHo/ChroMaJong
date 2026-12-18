@@ -183,7 +183,7 @@ export function devGame(v: DevVals): DevGame {
     if (x === undefined) continue;
     if (key === 'Preset' && x !== 'standard_12' && x !== 'quick_9') continue;
     def[key] = x;
-    if (v['chkGsLock' + key] === true) lock[key] = true;
+    if (v['chkGsLock' + key] === true || v['chkGsShow' + key] === false) lock[key] = true;
   }
   return { def: def as DevGame['def'], lock };
 }
