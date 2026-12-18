@@ -1654,15 +1654,9 @@ export function MauveTableArena({
                     <MauveTileView tile={state.pendingDiscard.tile} size="xl" highlighted />
                   </div>
                   {claimSecondsLeft > 0 && (
-                    <div className="text-left">
-                      <div className="text-xs text-[#BCD6C6]">Claim window</div>
+                    <div className="text-left" title="Claim window">
                       <div className="text-xl font-mono tabular-nums font-bold text-[#C48A3F]">
                         {claimSecondsLeft}s
-                      </div>
-                      <div className="text-[11px] text-[#8DB8A2]">
-                        {claimOptions.isNextClockwise
-                          ? 'You are next clockwise (all set types open)'
-                          : 'Triple (Pong) claims open'}
                       </div>
                     </div>
                   )}

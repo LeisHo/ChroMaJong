@@ -572,7 +572,8 @@ export function MauveTileView({
   role,
 }: MauveTileViewProps) {
   const skin = useContext(TileSkinContext);
-  const skinGlyph = skin ? skin(tile) : null;
+  const skinGlyph = skin ? skin(tile, size) : null;
+  const skinNoBorder = Boolean(skinGlyph && skin?.noBorder?.(tile));
   const meta = TILE_META_BY_KEY[tile.key];
   const fullLabel = meta
     ? meta.label
@@ -643,6 +644,7 @@ export function MauveTileView({
       data-tsize={size}
       data-trole={role}
       aria-pressed={onClick ? selected : undefined}
+      style={skinNoBorder ? { borderWidth: 0 } : undefined}
       className={`relative select-none overflow-hidden inline-flex items-center justify-center ${borderWidthClass} ${SIZE_CLASSES[size]} ${surfaceClass} ${outlineBgClass} ${interactiveClass} ${ringClass} ${className}`}
     >
       {needsSpecialInnerFrame ? (

@@ -5,7 +5,7 @@ import { computeUnseenMauveCounts } from '../../../shared/mauveEngine.ts';
 import { DEFAULT_MAUVE_CLOCK } from '../../../shared/mauveClock.ts';
 import { TileSkinContext } from '../tileSkin.ts';
 import type { TileSkin } from '../tileSkin.ts';
-import { SketchGlyph } from './SketchTile.tsx';
+import { GameTileFace, SketchGlyph, tileHasHatchRing } from './SketchTile.tsx';
 import { useLocalMauveGame } from '../../hooks/useLocalMauveGame.ts';
 import { TYPES, TYPE_INDEX } from '../../../shared/deckConfig.ts';
 import type { DeckConfig } from '../../../shared/deckConfig.ts';
@@ -36,13 +36,19 @@ export function makeDeckGameDef(id: string, name: string, cfg: DeckConfig, scori
 
 export function buildDeckSkin(): TileSkin {
   const cache = new Map<string, ReturnType<TileSkin>>();
-  return (tile) => {
+  const skin: TileSkin = (tile, size) => {
     const m = tile ? TYPES[TYPE_INDEX[tile.key]] : undefined;
     if (!m) return null;
+    if (tileHasHatchRing(m)) return <GameTileFace tile={m} size={size} />;
     const k = m.key;
     if (!cache.has(k)) cache.set(k, <SketchGlyph tile={m} />);
     return cache.get(k) ?? null;
   };
+  skin.noBorder = (tile) => {
+    const m = tile ? TYPES[TYPE_INDEX[tile.key]] : undefined;
+    return Boolean(m) && tileHasHatchRing(m!);
+  };
+  return skin;
 }
 
 export function PlayGame({

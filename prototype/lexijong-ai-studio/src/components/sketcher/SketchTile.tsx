@@ -1053,3 +1053,57 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
     </Tag>
   );
 }
+
+
+/** Does this tile draw its border as a hatched ring (the hatched-border special fill, or the hatched border option)? */
+export function tileHasHatchRing(tile: ModelTile): boolean {
+  return (Boolean(tile.special) && tile.specialFill === 'hatchborder') || Boolean(resolveBorder(getTileLook(), tile).hatch);
+}
+
+/** The face of a deck tile inside the game's own tile frame: the glyph, plus the hatched border ring where the tile has one. */
+export function GameTileFace({ tile, size = 'md' }: { tile: ModelTile; size?: string }) {
+  const styleB = useTileStyle() === 'b';
+  const look = useTileLook();
+  const bord = resolveBorder(look, tile);
+  const ownHex = resolveColor(look, tile.color, Boolean(tile.special)) ?? COLOR_FILL[tile.color] ?? tile.color;
+  const isSpecial = Boolean(tile.special);
+  const small = size === 'dict' || size === 'xs' || size === 'ex';
+  const borderB = styleB && !isSpecial && (tile.fill === 'outlined' || tile.fill === 'hatched');
+  const baseBorder = isSpecial ? (small ? 3.5 : size === 'sm' ? 4.2 : 5.6) : borderB ? (small ? 2.6 : size === 'sm' ? 3.15 : 4.2) : small ? 2 : 2.5;
+  const isHBFill = isSpecial && tile.specialFill === 'hatchborder';
+  const isHB = isHBFill || Boolean(bord.hatch);
+  const hbL = isHBFill ? resolveLook(look, tile) : null;
+  const hbScale = isHBFill ? hbL?.patScale ?? 1 : bord.hatchS ?? 1;
+  const hbScale0 = styleB ? 1 : hbScale;
+  const hbWidth = baseBorder * (bord.mul ?? 1);
+  const hbInner = hbL?.inner && hbL.inner !== 'none' ? hbL.inner : undefined;
+  const glyphTile = isHBFill ? { ...tile, specialFill: hbInner } : tile;
+  const hbColor = isHBFill ? hbL?.lineColor ?? ownHex : bord.color === 'self' || !bord.color ? ownHex : bord.color;
+  const hbStripe = hbScale0 * 2 * (isHBFill ? hbL?.hatchW ?? 1 : bord.hatchW ?? 1);
+  const hbPitch = hbStripe + hbScale0 * 3.2 * (isHBFill ? hbL?.hatchPitch ?? 1 : bord.hatchP ?? 1);
+  const ringTile = isSpecial ? { ...tile, specialFill: 'hatched' } : { ...tile, fill: 'hatched', props: { ...tile.props, fill: 'hatched' } };
+  return (
+    <>
+      <SketchGlyph tile={glyphTile} />
+      {isHB && hbWidth > 0 && (
+        <span
+          aria-hidden="true"
+          className="absolute inset-0 pointer-events-none rounded-[inherit]"
+          style={{
+            padding: `${hbWidth.toFixed(2)}px`,
+            WebkitMask: 'linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)',
+            WebkitMaskComposite: 'xor',
+            mask: 'linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0)',
+            ...(styleB ? {} : { background: `repeating-linear-gradient(45deg, ${hbColor} 0 ${hbStripe.toFixed(2)}px, #F5EFE2 ${hbStripe.toFixed(2)}px ${hbPitch.toFixed(2)}px)` }),
+          }}
+        >
+          {styleB && (
+            <span className="absolute inset-0 flex items-center justify-center" style={hbScale !== 1 ? { transform: `scale(${hbScale})` } : undefined}>
+              <SketchGlyph tile={ringTile} lookAs={isHBFill ? 'hatchborder' : undefined} wide />
+            </span>
+          )}
+        </span>
+      )}
+    </>
+  );
+}
