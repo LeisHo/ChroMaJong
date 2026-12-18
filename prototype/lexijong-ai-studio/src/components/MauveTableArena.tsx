@@ -4,8 +4,11 @@ import { analyzeMarkedGroups, getMarkOptions } from '../../shared/mauveMarks.ts'
 import type { MarkedPair } from '../../shared/mauveMarks.ts';
 import type { TileTypeKey } from '../../shared/mauveTypes.ts';
 import { MAUVE_SCORING } from '../../shared/mauveScoring.ts';
+import { HandCheckStrip, describeResult, HelperToggles, OpponentWaitLine, useHandAnalysis } from './HandHelperPanel.tsx';
+import { analyzeHand, analyzeWithSet, explainLock, unwinnableText } from '../../shared/handHelper.ts';
+import { useHelperFlags } from '../devpanel/helperSettings.ts';
 import { MauveDiscardPool } from './MauveDiscardPool.tsx';
-import { MARK_COLORS, MarkPicker, MarkSummary, completionTile } from './MauveMarkedSets.tsx';
+import { MARK_COLORS, MARK_LETTERS, MarkPicker, MarkSummary, completionTile } from './MauveMarkedSets.tsx';
 import {
   ArrowLeft,
   ArrowRight,
@@ -165,7 +168,11 @@ function MauveOpponentSeat({
   flyingTileId,
   targetTiles,
   secondsLeft,
+  showSetLabels,
+  waitResult,
 }: {
+  showSetLabels?: boolean;
+  waitResult?: import('../../shared/handHelper.ts').HelperResult | null;
   targetTiles: number;
   secondsLeft: number | null;
   player: MauvePlayerState;
@@ -282,9 +289,11 @@ function MauveOpponentSeat({
             {sortTilesAscending(meld.tiles).map((t) => (
               <MauveTileView key={t.id} tile={t} size="ex" role="oppExposed" locked showCode={false} />
             ))}
+            {showSetLabels && <span className="text-[9px] text-emerald-300 px-0.5 whitespace-nowrap">{meld.label}</span>}
           </div>
         ))}
       </div>
+      {waitResult && <OpponentWaitLine result={waitResult} />}
 
       {/* Discards summary or individual river (fixed height) */}
       {centerDiscardPool ? (
@@ -401,6 +410,7 @@ export function MauveTableArena({
   const viewerBreaks = viewer.concealedBreaks || [];
   const viewerBreakSet = useMemo(() => new Set(viewerBreaks), [viewerBreaks]);
   const helperEnabled = state.helperByPlayer?.[viewer.id] ?? true;
+  const aids = useHelperFlags();
 
   // Order opponents clockwise starting after viewer
   const opponents = useMemo(() => {
@@ -458,6 +468,22 @@ export function MauveTableArena({
       ),
     [viewer.concealedHand, viewer.exposedMelds, state.ruleConfig, unseenCounts]
   );
+
+  const handCheck = useHandAnalysis(aids.handCheck, viewer.concealedHand, viewer.exposedMelds, state.ruleConfig, unseenCounts);
+
+  // Opponents: use their real hand when this client has it (local game); online hands are hidden.
+  const oppResults = useMemo(() => {
+    const out: Record<string, ReturnType<typeof analyzeHand> | null> = {};
+    if (!aids.oppWaits) return out;
+    for (const p of state.players) {
+      if (p.id === viewer.id) continue;
+      out[p.id] =
+        p.concealedHand.length === p.concealedCount && p.concealedCount > 0
+          ? analyzeHand(p.concealedHand, p.exposedMelds, state.ruleConfig, computeUnseenMauveCounts(state, p.id))
+          : null;
+    }
+    return out;
+  }, [aids.oppWaits, state, viewer.id]);
 
   const maxMarkGroups = Math.floor(
     (state.ruleConfig.targetTiles + mauveKongCount(viewer.exposedMelds) - viewer.exposedMelds.reduce((n, m) => n + m.tiles.length, 0)) / 3
@@ -617,6 +643,39 @@ export function MauveTableArena({
         : null,
     [markGroups, viewer.concealedHand, viewer.exposedMelds, state.ruleConfig, unseenCounts]
   );
+  const markWarnings = useMemo(() => {
+    if (!aids.handCheck || !markAnalysis || markAnalysis.groups.length !== markGroups.length) return [] as string[];
+    const out: string[] = [];
+    markAnalysis.groups.forEach((g, gi) => {
+      if (!g.completionKey || !g.setKind) return;
+      const meta = TILE_META_BY_KEY[g.completionKey];
+      const comp = { id: `need_mark_${gi}`, color: meta.color, count: meta.count, shape: meta.shape, special: meta.special, key: g.completionKey } as MauveTile;
+      const r = analyzeWithSet(viewer.concealedHand, viewer.exposedMelds, state.ruleConfig, unseenCounts, {
+        tiles: [...g.tiles, comp],
+        usedConcealedIds: g.tiles.map((t) => t.id),
+        label: g.setLabel ?? 'Set',
+        setKind: g.setKind,
+        concealed: true,
+      });
+      const w = unwinnableText(r);
+      if (w) out.push(`Set ${MARK_LETTERS[gi] ?? gi + 1}: ${w}`);
+    });
+    return out;
+  }, [aids.handCheck, markAnalysis, markGroups.length, viewer.concealedHand, viewer.exposedMelds, state.ruleConfig, unseenCounts]);
+  const claimWarn = (opt: { tiles: MauveTile[]; usedConcealedIds: string[]; label: string; setKind: MauveSetKind }): { text: string; bad: boolean } | null => {
+    if (!aids.handCheck) return null;
+    const r = analyzeWithSet(viewer.concealedHand, viewer.exposedMelds, state.ruleConfig, unseenCounts, { ...opt, concealed: false });
+    const w = unwinnableText(r);
+    if (w) return { text: `${w}. Claim anyway to block an opponent if you like.`, bad: true };
+    if (r.status === 'winnable' && r.away != null && r.away > 0) {
+      const d = describeResult(r);
+      if (d.detail && d.detail.length > 0) {
+        return { text: `Unwinnable unless you later get: ${d.detail.slice(0, 4).join(' or ')}`, bad: true };
+      }
+      return { text: `After this: ${r.away} tiles from winning.`, bad: false };
+    }
+    return null;
+  };
   const markStyle = (tileId: string): React.CSSProperties => {
     if (!draftIds.includes(tileId)) return {};
     return { outline: `3px solid ${MARK_COLORS[0]}`, outlineOffset: 2, borderRadius: 12 };
@@ -1197,7 +1256,7 @@ export function MauveTableArena({
     : null;
   useEffect(() => {
     if (!lockMessage) return;
-    const t = setTimeout(() => setLockMessage(null), 3500);
+    const t = setTimeout(() => setLockMessage(null), 8000);
     return () => clearTimeout(t);
   }, [lockMessage]);
   useEffect(() => {
@@ -1363,6 +1422,8 @@ export function MauveTableArena({
               <MauveOpponentSeat
                 key={opp.id}
                 player={opp}
+                showSetLabels={aids.oppSetLabels}
+                waitResult={aids.oppWaits ? oppResults[opp.id] ?? null : null}
                 centerDiscardPool={state.centerDiscardPool}
                 colorCodeDiscardsByPlayer={state.colorCodeDiscardsByPlayer}
                 latestDiscardTileId={latestDiscardTileId}
@@ -1633,6 +1694,12 @@ export function MauveTableArena({
                           </span>
                           <span>
                             {opt.label} (+{opt.points}pt)
+                            {(() => {
+                              const cw = claimWarn(opt);
+                              return cw ? (
+                                <span className={`block text-[10px] font-semibold max-w-[260px] whitespace-normal ${cw.bad ? 'text-[#FFD2D2]' : 'text-[#FFE3A3]'}`}>{cw.text}</span>
+                              ) : null;
+                            })()}
                           </span>
                         </button>
                       ))}
@@ -2041,6 +2108,17 @@ export function MauveTableArena({
               </div>
             </div>
 
+            {/* Play aids: switch on/off while playing */}
+            <div className="flex flex-col gap-1">
+              <HelperToggles flags={aids} />
+              {aids.handCheck && <HandCheckStrip result={handCheck} />}
+              {markWarnings.map((w) => (
+                <div key={w} className="text-[11px] font-semibold text-[#ff8a8a]">
+                  {w}
+                </div>
+              ))}
+            </div>
+
             {/* Your exposed sets: row always reserved so the panel never changes height */}
             <div className="flex flex-wrap items-center content-start gap-2 h-[50px] overflow-hidden mm-hand-melds">
               {viewer.exposedMelds.length > 0 && (
@@ -2054,7 +2132,9 @@ export function MauveTableArena({
                   {sortTilesAscending(meld.tiles).map((t) => (
                     <MauveTileView key={t.id} tile={t} size="xs" role="playerExposed" locked showCode={false} />
                   ))}
-                  <span className="text-[11px] font-mono text-emerald-300 ml-1">+{meld.points}pt</span>
+                  <span className="text-[11px] font-mono text-emerald-300 ml-1">
+                    {aids.setLabels ? `${meld.label} ` : ''}+{meld.points}pt
+                  </span>
                 </div>
               ))}
             </div>
@@ -2286,7 +2366,7 @@ export function MauveTableArena({
                       return;
                     }
                     if (lockableIds.length === 0) {
-                      setLockMessage("Can't lock: your hand is not one tile from winning.");
+                      setLockMessage(aids.handCheck ? explainLock(viewer.concealedHand, viewer.exposedMelds, state.ruleConfig) : "Can't lock: your hand is not one tile from winning.");
                       return;
                     }
                     setLockMessage(null);
