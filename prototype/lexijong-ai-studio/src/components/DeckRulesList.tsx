@@ -71,7 +71,7 @@ export function useStudyResults(deck: DeckGameDef | null): Record<string, Constr
 }
 
 const groupBox = (g: string[], gi: number, size: 'dict' | 'sm') => (
-  <div key={gi} data-tgroup className="flex gap-0.5 p-0.5 rounded-md bg-[#12392A] border border-white/10">
+  <div key={gi} data-tgroupb className="flex gap-0.5 p-0.5 rounded-md bg-[#12392A] border border-white/10">
     {g.map((k, ti) => (
       <SketchTile key={ti} tile={TILE_META[k]} size={size} />
     ))}

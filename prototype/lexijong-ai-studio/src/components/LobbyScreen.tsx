@@ -23,6 +23,7 @@ import { MauveTileView } from './MauveTileView.tsx';
 import { GameRulesList } from './GameRulesList.tsx';
 import { DeckRulesList, HowToPlayModal } from './DeckRulesList.tsx';
 import { PanelGrid } from './PanelGrid.tsx';
+import { FullDeckMatrix } from './TileDeck.tsx';
 import { TileView } from './TileView.tsx';
 
 export type GameEdition = 'mauve' | 'lexijong';
@@ -353,6 +354,7 @@ export function LobbyScreen({
   const shown = (key: string) => key === 'MaxPoints' || devVals['chkGsShow' + key] === true;
   const mainDeck = useMemo(() => resolveMainDeck(playableDecks, devVals), [playableDecks, devVals]);
   const helperFlags = useHelperFlags();
+  const hintsMaster = devVals.chkGsHints !== false;
   const dev = useMemo(() => devGame(devVals), [devVals]);
   const devDefKey = JSON.stringify(dev.def);
   useEffect(() => {
@@ -392,7 +394,7 @@ export function LobbyScreen({
     if (L.ShowGuide && d.ShowGuide !== undefined && mauveShowGuide !== d.ShowGuide) setMauveShowGuide(d.ShowGuide);
     if (L.CenterDiscardPool && d.CenterDiscardPool !== undefined && centerDiscardPool !== d.CenterDiscardPool) setCenterDiscardPool(d.CenterDiscardPool);
     if (L.CenterSorted && d.CenterSorted !== undefined && mauveCenterSorted !== d.CenterSorted) setMauveCenterSorted(d.CenterSorted);
-    if (L.ColorCodeDiscards && d.ColorCodeDiscards !== undefined && colorCodeDiscardsByPlayer !== d.ColorCodeDiscards) setColorCodeDiscardsByPlayer(d.ColorCodeDiscards);
+    if (hintsMaster && L.ColorCodeDiscards && d.ColorCodeDiscards !== undefined && colorCodeDiscardsByPlayer !== d.ColorCodeDiscards) setColorCodeDiscardsByPlayer(d.ColorCodeDiscards);
     const fix: Partial<MauveClockConfig> = {};
     if (L.ClockEnabled && d.ClockEnabled !== undefined && mauveClock.enabled !== d.ClockEnabled) fix.enabled = d.ClockEnabled;
     if (L.TurnSeconds && d.TurnSeconds !== undefined && mauveClock.turnSeconds !== d.TurnSeconds) fix.turnSeconds = d.TurnSeconds;
@@ -400,7 +402,19 @@ export function LobbyScreen({
     if (L.PauseMs && d.PauseMs !== undefined && mauveClock.pauseMs !== d.PauseMs) fix.pauseMs = d.PauseMs;
     if (L.ClaimSeconds && d.ClaimSeconds !== undefined && mauveClock.claimSeconds !== d.ClaimSeconds) fix.claimSeconds = d.ClaimSeconds;
     if (Object.keys(fix).length) setMauveClock((c) => ({ ...c, ...fix }));
-  }, [dev, playerCount, botFill, mauvePreset, minWinPoints, specialCopies, allDifferentNextPlayerOnly, allDifferentCountsPoints, mauveShowGuide, centerDiscardPool, mauveCenterSorted, colorCodeDiscardsByPlayer, mauveClock]);
+  }, [hintsMaster, dev, playerCount, botFill, mauvePreset, minWinPoints, specialCopies, allDifferentNextPlayerOnly, allDifferentCountsPoints, mauveShowGuide, centerDiscardPool, mauveCenterSorted, colorCodeDiscardsByPlayer, mauveClock]);
+
+  // Master Hints off in the dev panel: every hint is off and unavailable; back on: hints return to on.
+  useEffect(() => {
+    if (!hintsMaster) {
+      setColorCodeDiscardsByPlayer(false);
+      setHelperBySeat((h) => h.map(() => false));
+    } else {
+      setHelperBySeat((h) => (h.some(Boolean) ? h : h.map(() => true)));
+      if (dev.def.ColorCodeDiscards !== undefined) setColorCodeDiscardsByPlayer(dev.def.ColorCodeDiscards);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hintsMaster]);
 
   const showChromaTab = devVals.chkUiShowChroma !== false;
   const showLexiTab = devVals.chkUiShowLexi === true;
@@ -1463,7 +1477,7 @@ export function LobbyScreen({
                     )}
 
                     <div className="rounded-xl bg-[#0C2A1D] border border-white/10 px-3.5 py-2.5 space-y-1">
-                      {modeTab !== 'pass' && (
+                      {modeTab !== 'pass' && shown('Hints') && hintsMaster && (
                         <SettingToggle
                           label="Hints"
                           checked={helperBySeat[0]}
@@ -1505,14 +1519,14 @@ export function LobbyScreen({
                           onToggle={() => setMauveCenterSorted((v) => !v)}
                         />
                       )}
-                      {shown('ColorCodeDiscards') && (
+                      {hintsMaster && helperBySeat[0] && shown('ColorCodeDiscards') && (
                       <SettingToggle
                         label="Color discards by player"
                         checked={colorCodeDiscardsByPlayer}
                         onToggle={() => setColorCodeDiscardsByPlayer((v) => !v)}
                       />
                       )}
-                      {HELPER_KEYS.filter((h) => shown(h.dev)).map((h) => (
+                      {hintsMaster && helperBySeat[0] && HELPER_KEYS.filter((h) => shown(h.dev)).map((h) => (
                         <SettingToggle
                           key={h.key}
                           label={h.label}
@@ -1723,7 +1737,14 @@ export function LobbyScreen({
           </div>
 
           {isMauve && (
-            <div data-panel-id="rules" className="lg:col-span-3 rounded-2xl bg-[#0C2A1D]/85 border border-white/10 p-5 sm:p-6">
+            <div data-panel-id="fulldeck" className="lg:col-span-3 lg:col-start-10 lg:row-start-1 rounded-2xl bg-[#0C2A1D]/85 border border-white/10 p-5 sm:p-6">
+              <h2 className="text-sm font-bold text-[#F5F0E1] mb-3">Full deck</h2>
+              <FullDeckMatrix deck={mainDeck} />
+            </div>
+          )}
+
+          {isMauve && (
+            <div data-panel-id="rules" className="lg:col-span-3 lg:col-start-10 lg:row-start-2 rounded-2xl bg-[#0C2A1D]/85 border border-white/10 p-5 sm:p-6">
               <h2 className="text-sm font-bold text-[#F5F0E1] mb-3">Game rules</h2>
               <GameRulesList className="text-xs" />
             </div>

@@ -5,16 +5,11 @@
  */
 import { getDevValues } from './devSettings.ts';
 
-const KEY = 'chromajong.apptext.v1';
 type TextMap = Record<string, string>;
 
 let local: TextMap = {};
 let remote: TextMap = {};
-try {
-  local = JSON.parse(localStorage.getItem(KEY) ?? '{}') as TextMap;
-} catch {
-  local = {};
-}
+// Edits live in memory only: they are lost on reload unless the dev panel Save button uploads them.
 const originals = new WeakMap<Text, { orig: string; shown: string }>();
 let scheduled = false;
 
@@ -27,11 +22,7 @@ export function setRemoteAppText(m: unknown): void {
   }
 }
 function persist() {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(local));
-  } catch {
-    /* ignore */
-  }
+  /* in memory only until the dev panel Save */
 }
 const inDevPanel = (n: Node) => {
   const el = n.nodeType === 1 ? (n as Element) : n.parentElement;

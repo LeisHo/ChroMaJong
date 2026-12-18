@@ -22,16 +22,9 @@ export interface PanelLayout {
   custom: CustomPanel[];
 }
 
-const KEY = 'chromajong.panelLayout.v1';
 let local: PanelLayout | null = null;
 let remote: PanelLayout | null = null;
 const subs = new Set<() => void>();
-try {
-  const raw = localStorage.getItem(KEY);
-  if (raw) local = JSON.parse(raw) as PanelLayout;
-} catch {
-  local = null;
-}
 const valid = (l: unknown): l is PanelLayout => !!l && typeof l === 'object' && Array.isArray((l as PanelLayout).rects) && Array.isArray((l as PanelLayout).custom);
 const emit = () => subs.forEach((f) => f());
 
@@ -46,12 +39,7 @@ export function setRemotePanelLayout(l: unknown): void {
 }
 export function setPanelLayout(l: PanelLayout | null): void {
   local = l;
-  try {
-    if (l) localStorage.setItem(KEY, JSON.stringify(l));
-    else localStorage.removeItem(KEY);
-  } catch {
-    /* ignore */
-  }
+  // In memory only: lost on reload unless the dev panel Save uploads it.
   emit();
 }
 export function usePanelLayout(): PanelLayout | null {

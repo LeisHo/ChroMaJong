@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { setRemotePanelLayout } from './panelLayout.ts';
 import { setRemoteAppText } from './appText.ts';
+import { setRemoteRulesList } from './rulesList.ts';
 
 /**
  * The app's side of the dev panel (public/devpanel/). The panel keeps its settings as a flat map of control id -> value
@@ -103,6 +104,7 @@ async function fetchRemote(url: string): Promise<DevVals | null> {
       remoteTextClasses = normTextClasses(p.extra.textClasses);
       setRemotePanelLayout(p.extra.panelLayout);
       setRemoteAppText(p.extra.appText);
+      setRemoteRulesList(p.extra.rulesList);
     }
     return p && p.controls && typeof p.controls === 'object' ? (p.controls as DevVals) : null;
   } catch {
@@ -177,6 +179,7 @@ export interface DevGame {
     CenterDiscardPool: boolean;
     CenterSorted: boolean;
     ColorCodeDiscards: boolean;
+    Hints: boolean;
   }>;
   /** Settings players cannot change (the lock checkbox is on). */
   lock: Record<string, boolean>;
@@ -199,9 +202,10 @@ const GAME_KEYS: Array<[keyof DevGame['def'], 'sliderGs' | 'selectGs' | 'chkGs']
   ['CenterDiscardPool', 'chkGs'],
   ['CenterSorted', 'chkGs'],
   ['ColorCodeDiscards', 'chkGs'],
+  ['Hints', 'chkGs'],
 ];
 
-const GATED = new Set<string>(['MinWinPoints', 'SpecialCopies', 'AllDifferentNextOnly', 'AllDifferentPoints', 'ShowGuide', 'CenterDiscardPool', 'CenterSorted', 'ColorCodeDiscards', 'ClockEnabled', 'TurnSeconds', 'DrawSeconds', 'ClaimSeconds', 'PauseMs']);
+const GATED = new Set<string>(['MinWinPoints', 'SpecialCopies', 'AllDifferentNextOnly', 'AllDifferentPoints', 'ShowGuide', 'CenterDiscardPool', 'CenterSorted', 'ColorCodeDiscards', 'Hints', 'HandCheck', 'SetLabels', 'OppSetLabels', 'OppWaits', 'ClockEnabled', 'TurnSeconds', 'DrawSeconds', 'ClaimSeconds', 'PauseMs']);
 
 export function devGame(v: DevVals): DevGame {
   const def: Record<string, unknown> = {};
@@ -416,11 +420,12 @@ export function applyUiOverrides(): void {
     const r = Number(vals['sliderUiTile' + k]);
     if (Number.isFinite(r) && r > 0 && r !== 100) css.push(`[data-trole="${role}"]{zoom:${((baseTile * r) / 10000).toFixed(4)}}`);
   }
-  for (const [id, place] of [['sliderUiTileDeckPanel', 'deckPanel'], ['sliderUiTileHowTo', 'howTo']]) {
+  for (const [id, place, attr] of [['sliderUiTileDeckPanel', 'deckPanel', 'tgroup'], ['sliderUiTileDeckPanelB', 'deckPanel', 'tgroupb'], ['sliderUiTileHowTo', 'howTo', 'tgroup'], ['sliderUiTileHowToB', 'howTo', 'tgroupb']]) {
     const r = Number.isFinite(Number(vals[id])) && Number(vals[id]) > 0 ? Number(vals[id]) : 100;
     // The startup panel's tiles start at half size (100% on this slider = that half size).
-    const z = place === 'deckPanel' ? r / 200 : r / 100;
-    if (z !== 1) css.push(`[data-tileplace="${place}"] [data-tgroup]{zoom:${z.toFixed(4)}}`);
+    // B (example) tiles start at half of that again.
+    const z = (place === 'deckPanel' ? r / 200 : r / 100) / (attr === 'tgroupb' ? 2 : 1);
+    if (z !== 1) css.push(`[data-tileplace="${place}"] [data-${attr}]{zoom:${z.toFixed(4)}}`);
   }
   const round = Number(vals.sliderUiRadius);
   if (Number.isFinite(round) && round !== 100) {

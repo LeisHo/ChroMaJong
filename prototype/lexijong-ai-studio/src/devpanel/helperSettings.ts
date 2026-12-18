@@ -57,6 +57,8 @@ export function useHelperFlags(): HelperFlags {
     getLocal
   );
   const out = {} as HelperFlags;
-  for (const { key, dev: d } of HELPER_KEYS) out[key] = l[key] ?? dev['chkGs' + d] === true;
+  // The dev panel's master Hints switch off disables every helper.
+  const master = dev.chkGsHints !== false;
+  for (const { key, dev: d } of HELPER_KEYS) out[key] = master && (l[key] ?? dev['chkGs' + d] === true);
   return out;
 }

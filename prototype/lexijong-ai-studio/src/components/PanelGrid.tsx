@@ -243,7 +243,8 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     <div ref={boxRef} className="w-full relative" style={{ height }}>
       {kids.map((k, i) => {
         const id = k.props['data-panel-id'];
-        const r = id ? rectOf(id) : undefined;
+        // A panel added after the layout was saved has no rect yet: it goes under the others until it is placed.
+        const r = id ? rectOf(id) ?? { id, x: 0.7, y: bottomMost + GAP_DEFAULT, w: 0.3, h: 200 } : undefined;
         if (!id || !r) return null;
         return (
           <div key={id ?? i} data-panel-id={id} className="absolute" style={placeStyle(r)}>

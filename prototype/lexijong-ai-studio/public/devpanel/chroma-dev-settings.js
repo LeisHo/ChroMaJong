@@ -71,6 +71,9 @@
             { key: 'ShowGuide', label: 'Show rules guide', type: 'checkbox', value: true },
             { key: 'CenterDiscardPool', label: 'Discards in the center', type: 'checkbox', value: true },
             { key: 'CenterSorted', label: 'Center discards sorted', type: 'checkbox', value: false },
+        ],
+        Hints: [
+            { key: 'Hints', label: 'Hints (master)', type: 'checkbox', value: true },
             { key: 'ColorCodeDiscards', label: 'Color-code discards by player', type: 'checkbox', value: true },
             { key: 'HandCheck', label: 'Hand check: can I still win?', type: 'checkbox', value: false },
             { key: 'SetLabels', label: 'Label my exposed sets', type: 'checkbox', value: false },
@@ -543,8 +546,10 @@
             { id: 'sliderUiTileLatest', type: 'slider', label: 'Most recent discard size (%):', value: 100, min: 40, max: 250, step: 1 },
             { id: 'sliderUiTileDrawn', type: 'slider', label: 'Drawn tile size (%):', value: 100, min: 40, max: 250, step: 1 },
             { id: 'sliderUiRadius', type: 'slider', label: 'Corner roundness (%):', value: 100, min: 0, max: 250, step: 5 },
-            { id: 'sliderUiTileDeckPanel', type: 'slider', label: 'Draw, discard, build sets panel tiles (%):', value: 100, min: 40, max: 250, step: 1 },
+            { id: 'sliderUiTileDeckPanel', type: 'slider', label: 'Draw, discard, build sets: hand display tiles (%):', value: 100, min: 40, max: 250, step: 1 },
+            { id: 'sliderUiTileDeckPanelB', type: 'slider', label: 'Draw, discard, build sets: example tiles (B) (%):', value: 100, min: 40, max: 250, step: 1 },
             { id: 'sliderUiTileHowTo', type: 'slider', label: 'How to play tiles (%):', value: 100, min: 40, max: 250, step: 1 },
+            { id: 'sliderUiTileHowToB', type: 'slider', label: 'How to play tiles (B) (%):', value: 100, min: 40, max: 250, step: 1 },
             { id: 'sliderUiPanelGap', type: 'slider', label: 'Panel gap (px):', value: 20, min: 0, max: 80, step: 1 },
             { id: 'sliderUiPanelSnap', type: 'slider', label: 'Panel grid snap (px, 0 = off):', value: 10, min: 0, max: 100, step: 1 },
         ], addSubgroup(uiContent, 'Sizes'), 'UI_SIZES');
@@ -580,6 +585,7 @@
         devSaveCaptureExtra = function () {
             var out = prevCapture ? prevCapture() : {};
             if (window.chromaAppText) { var t = window.chromaAppText.get(); if (Object.keys(t).length) out.appText = t; }
+            if (window.chromaRulesList) { var rl = window.chromaRulesList.get(); if (rl) out.rulesList = rl; }
             if (window.chromaPanelLayout) { var l = window.chromaPanelLayout.get(); if (l) out.panelLayout = l; }
             return out;
         };

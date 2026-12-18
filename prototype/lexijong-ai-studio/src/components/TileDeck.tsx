@@ -29,7 +29,7 @@ function demo(deck: DeckGameDef, over: Partial<ModelTile> & { color?: string; sh
 function Labeled({ tile, label, sub, bare = false }: { tile: ModelTile; label: string; sub?: string; bare?: boolean }) {
   return (
     <div className="flex flex-col items-center gap-1">
-      <div data-tgroup className={bare ? 'tile-shapeonly' : ''}>
+      <div data-tgroupb className={bare ? 'tile-shapeonly' : ''}>
         <SketchTile tile={tile} size="sm" />
       </div>
       <div className="text-[10px] font-semibold tracking-wide text-[#F5F0E1] text-center leading-tight">{label}</div>
@@ -55,7 +55,7 @@ function SetKind({ name, text, groups }: { name: string; text: string; groups: s
   return (
     <div className={`flex flex-col items-center gap-1 ${groups.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={groups.length > 1 ? 'Click for another example' : undefined}>
       {g ? (
-        <div data-tgroup className="flex gap-0.5">
+        <div data-tgroupb className="flex gap-0.5">
           {g.map((k, i) => (
             <SketchTile key={i} tile={TILE_META[k]} size="sm" />
           ))}
@@ -174,6 +174,43 @@ export function TileDeckSection({ deck, results, hand }: { deck: DeckGameDef | n
       )}
       <p className="text-[#BCD6C6]">Combine different tiles to create different sets. Combine sets to create hands. Rare hands are worth more points!</p>
       {hand}
+    </div>
+  );
+}
+
+/** Every distinct tile of the deck in a matrix (rows: color and fill, columns: shape and count), each with its copy count in the corner. */
+export function FullDeckMatrix({ deck }: { deck: DeckGameDef | null }) {
+  const data = useMemo(() => {
+    if (!deck) return null;
+    activateDeck(deck.cfg, deck.scoring);
+    const std = TYPES.filter((t) => !t.special);
+    const specials = TYPES.filter((t) => t.special);
+    const rowKey = (t: ModelTile) => `${t.props.color ?? ''}|${t.props.fill ?? ''}`;
+    const rows = new Map<string, ModelTile[]>();
+    for (const t of std) {
+      const k = rowKey(t);
+      if (!rows.has(k)) rows.set(k, []);
+      rows.get(k)!.push(t);
+    }
+    return { rows: Array.from(rows.values()), specials, copies: deck.deck.copiesPerTile, spCopies: deck.deck.specialCopies };
+  }, [deck]);
+  if (!deck || !data) return null;
+  const cell = (t: ModelTile, n: number) => (
+    <div key={t.key} className="relative" data-tgroup>
+      <SketchTile tile={t} size="sm" />
+      <span className="absolute top-0 right-0 translate-x-1/4 -translate-y-1/4 rounded-full bg-[#C48A3F] text-[#17211E] text-[9px] font-bold leading-none px-1 py-0.5">x{n}</span>
+    </div>
+  );
+  return (
+    <div className="space-y-2 pt-1">
+      {data.rows.map((row, i) => (
+        <div key={i} className="flex flex-wrap gap-1.5">
+          {row.map((t) => cell(t, data.copies))}
+        </div>
+      ))}
+      {data.specials.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 pt-1 border-t border-white/10">{data.specials.map((t) => cell(t, data.spCopies))}</div>
+      )}
     </div>
   );
 }
