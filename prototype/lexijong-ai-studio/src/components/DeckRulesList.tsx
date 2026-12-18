@@ -502,6 +502,8 @@ export function describeHandProps(hand?: HandRule): string {
   if (parts.length) out = hand.propsMin && hand.propsMin < parts.length ? `At least ${hand.propsMin} of: ${parts.join(', ')}` : parts.join(hand.propsOr ? ' or ' : ', ');
   const extra: string[] = [];
   if (hand.sameProp) extra.push('Every set matches on one property, the same in all sets');
+  if (hand.matchTypes) extra.push('The same properties match in every set');
+  if (hand.matchValues) extra.push(`Matched values: ${({ one: '1 value', two: '2 values', max_two: '1 or 2 values', diff: 'different (3)' } as const)[hand.matchValues]}`);
   if (hand.family) extra.push(hand.family === 'curved' ? 'All curves' : 'All straight lines');
   if (hand.rainbow) extra.push(`${hand.rainbow.min}+ sets of one ${hand.rainbow.prop === 'any' ? 'property value' : name(hand.rainbow.prop)}, all different`);
   if (hand.repeatSets) extra.push(`${hand.repeatSets} identical sets`);

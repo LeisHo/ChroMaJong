@@ -19,6 +19,7 @@ import {
   binom,
   deriveSharedSlots,
   defaultHandRule,
+  type HandRule,
   defaultSlot,
   deckSize,
   estimateEnumeration,
@@ -1011,6 +1012,58 @@ function StudyCard({
                 })}
               </div>
             )}
+            {kind === 'hand' && m > 1 && (() => {
+              const triples = spec.slots.slice(0, spec.uniform ? 1 : m).filter((x) => slotSize(x) === 3);
+              const levels: Array<{ kind: MauveSetKind; label: string }> = [
+                { kind: 'set_1same' as MauveSetKind, label: '1 property' },
+                { kind: 'set_2same' as MauveSetKind, label: '2 properties' },
+                { kind: 'pure_triple' as MauveSetKind, label: '3 (identical)' },
+              ];
+              const has = (k: MauveSetKind) => triples.length > 0 && triples.every((x) => x.kinds.includes(k));
+              const toggle = (k: MauveSetKind) => {
+                const next = !has(k);
+                setSpec({
+                  slots: spec.slots.map((x) => {
+                    if (slotSize(x) !== 3) return x;
+                    const kinds = next ? [...new Set([...x.kinds, k])] : x.kinds.filter((y) => y !== k);
+                    return kinds.length ? { ...x, kinds } : x;
+                  }),
+                });
+              };
+              const across = spec.hand.matchTypes === 'same' ? 'same' : spec.hand.sameProp ? 'one' : 'any';
+              const setAcross = (v: 'any' | 'one' | 'same') => setSpec({ hand: { ...spec.hand, sameProp: v === 'one' || undefined, matchTypes: v === 'same' ? 'same' : undefined } });
+              const vals: Array<{ v: HandRule['matchValues'] | undefined; label: string }> = [
+                { v: undefined, label: 'Any' },
+                { v: 'one', label: '1 value' },
+                { v: 'two', label: '2 values' },
+                { v: 'max_two', label: '1 or 2 values' },
+                { v: 'diff', label: 'Different (3)' },
+              ];
+              return (
+                <div className="rounded-lg bg-[#0C2A1D] border border-white/10 p-2.5 space-y-2" title="How the sets of this hand match: inside each set, across the sets, and in the values">
+                  <div className="text-[11px] font-semibold text-[#DCEBE2]">How the sets match</div>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="text-[11px] text-[#8DB8A2] w-40">1 · Each set matches in</span>
+                    {levels.map((l) => (
+                      <Chip key={l.kind} on={has(l.kind)} onClick={() => toggle(l.kind)}>{l.label}</Chip>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="text-[11px] text-[#8DB8A2] w-40">2 · Across the hand</span>
+                    <Chip on={across === 'any'} onClick={() => setAcross('any')}>Any properties</Chip>
+                    <Chip on={across === 'one'} onClick={() => setAcross('one')}>One property in common</Chip>
+                    <Chip on={across === 'same'} onClick={() => setAcross('same')}>Same properties in every set</Chip>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="text-[11px] text-[#8DB8A2] w-40">3 · Values of those properties</span>
+                    {vals.map((x) => (
+                      <Chip key={x.label} on={spec.hand.matchValues === x.v} onClick={() => setSpec({ hand: { ...spec.hand, matchValues: x.v } })}>{x.label}</Chip>
+                    ))}
+                  </div>
+                  <div className="text-[10px] text-[#5F8F77]">Levels build on each other: how many properties each set matches, then whether the same properties match in every set, then how many different values those properties take across the hand.</div>
+                </div>
+              );
+            })()}
             {kind === 'hand' && m > 1 && (
               <div className="rounded-lg bg-[#0C2A1D] border border-white/10 p-2.5 space-y-2">
                 <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-[#DCEBE2]">
@@ -1220,7 +1273,7 @@ function StudyCard({
             {slots.map((r, i) => (
               <SlotSummary key={i} rule={r} index={i} uniform={spec.uniform} numSets={m} />
             ))}
-            {m > 1 && (PROPS.some((p) => spec.hand.props[p] !== 'any') || spec.hand.pureMin > 0 || spec.hand.pureMax < m || spec.hand.specialTriplesMin > 0 || spec.hand.distinctSets || spec.hand.rainbow || spec.hand.repeatSets || spec.hand.sameProp || spec.hand.specialsFree || spec.hand.allSpecials || spec.hand.quadsAsTriples || spec.hand.family) ? (
+            {m > 1 && (PROPS.some((p) => spec.hand.props[p] !== 'any') || spec.hand.pureMin > 0 || spec.hand.pureMax < m || spec.hand.specialTriplesMin > 0 || spec.hand.distinctSets || spec.hand.rainbow || spec.hand.repeatSets || spec.hand.sameProp || spec.hand.matchTypes || spec.hand.matchValues || spec.hand.specialsFree || spec.hand.allSpecials || spec.hand.quadsAsTriples || spec.hand.family) ? (
               <div className="rounded-xl bg-[#0C2A1D] border border-white/10 p-2 text-[11px] text-[#BCD6C6] space-y-0.5">
                 <div className="text-[10px] uppercase tracking-wide text-[#C48A3F] font-semibold">Whole hand</div>
                 {PROPS.filter((p) => spec.hand.props[p] !== 'any').map((p, i) => (
@@ -1236,6 +1289,8 @@ function StudyCard({
                 {spec.hand.specialTriplesMin > 0 && <div>Special triples: at least {spec.hand.specialTriplesMin}</div>}
                 {spec.hand.distinctSets && <div>No set repeated</div>}
                 {spec.hand.sameProp && <div>Every set matches on the same property</div>}
+                {spec.hand.matchTypes && <div>The same properties match in every set</div>}
+                {spec.hand.matchValues && <div>Values of the matched properties: {({ one: '1 value', two: '2 values', max_two: '1 or 2 values', diff: 'different (3)' } as const)[spec.hand.matchValues]}</div>}
                 {spec.hand.repeatSets && <div>At least {spec.hand.repeatSets} identical sets</div>}
                 {spec.hand.rainbow && <div>At least {spec.hand.rainbow.min} sets each one value of {spec.hand.rainbow.prop === 'any' ? 'a property' : spec.hand.rainbow.prop}, all different values</div>}
                 {spec.hand.family && <div>Only {spec.hand.family === 'straight' ? 'straight lines' : 'curves'}: every shape in the hand</div>}

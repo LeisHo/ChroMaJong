@@ -322,6 +322,10 @@ export interface HandRule {
   repeatSets?: number;
   /** Every set (group of 3 or more) matches on one property, and it is the same property in every set (the values may differ). Pairs are ignored. */
   sameProp?: boolean;
+  /** 'same': the properties each set matches on are the same properties in every set (e.g. every set matches on color and shape). */
+  matchTypes?: 'same';
+  /** Values of the matched properties across the sets: 'one' = one value, 'two' = exactly two, 'max_two' = one or two, 'diff' = three or more. */
+  matchValues?: 'one' | 'two' | 'max_two' | 'diff';
   /** The hand holds every special tile (Clover, Moon, Sun...) in a group of any size ('any'), but never as the pair ('notPair'). */
   allSpecials?: 'any' | 'notPair';
   /** A quad (4 identical tiles) counts as a Triple: a hand of quads and triples still counts as all triples. */
@@ -865,7 +869,7 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
     //    states how each set matches (all 1-match sets, all pure triples...): the whole-hand one is the more specific claim.
     // 3) An all-curves hand replaces a type with a whole-hand condition on shape (it already fixes the shape).
     const wholeProp = (r: CustomHandRule) => !!r.hand && PROPS.some((p) => (r.hand!.props[p] ?? 'any') !== 'any');
-    const setLevelOnly = (r: CustomHandRule) => !wholeProp(r) && !r.hand?.family && !r.hand?.sameProp && !specialsContent(r) && handRuleLevels(r).sets !== undefined;
+    const setLevelOnly = (r: CustomHandRule) => !wholeProp(r) && !r.hand?.family && !r.hand?.sameProp && !r.hand?.matchTypes && !r.hand?.matchValues && !specialsContent(r) && handRuleLevels(r).sets !== undefined;
     const wholePropMatched = matchedHand.some(wholeProp);
     const curvesMatched = matchedHand.some((r) => r.hand?.family === 'curved');
     const shapeCond = (r: CustomHandRule) => (r.hand?.props.shape ?? 'any') !== 'any' && !r.hand?.family;
@@ -1060,6 +1064,7 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolea
   if (JSON.stringify(a.rainbow ?? null) !== JSON.stringify(b.rainbow ?? null)) return false;
   if ((a.repeatSets ?? 0) !== (b.repeatSets ?? 0)) return false;
   if (b.sameProp && !a.sameProp) return false;
+  if ((b.matchTypes && !a.matchTypes) || (b.matchValues && a.matchValues !== b.matchValues)) return false;
   // Holding every special (never as the pair) is stricter than holding every special, which is stricter than no condition.
   const spRank = (x: HandRule) => (x.allSpecials === 'notPair' ? 2 : x.allSpecials ? 1 : 0);
   if (spRank(a) < spRank(b)) return false;
@@ -1072,7 +1077,7 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolea
     return cx.need - (cx.props.length - cy.props.length) >= cy.need;
   };
   if (!implies(a, b)) return false;
-  const extrasEqual = a.pureMin === b.pureMin && a.pureMax === b.pureMax && a.specialTriplesMin === b.specialTriplesMin && !!a.distinctSets === !!b.distinctSets && spRank(a) === spRank(b) && !!a.quadsAsTriples === !!b.quadsAsTriples && spMode(hi) === spMode(lo) && !!a.sameProp === !!b.sameProp;
+  const extrasEqual = a.pureMin === b.pureMin && a.pureMax === b.pureMax && a.specialTriplesMin === b.specialTriplesMin && !!a.distinctSets === !!b.distinctSets && spRank(a) === spRank(b) && !!a.quadsAsTriples === !!b.quadsAsTriples && spMode(hi) === spMode(lo) && !!a.sameProp === !!b.sameProp && a.matchTypes === b.matchTypes && a.matchValues === b.matchValues;
   // Same hand type twice: no replacing.
   return !(slotsEq && implies(b, a) && extrasEqual);
 }
@@ -1313,6 +1318,32 @@ function wholePropsHold(v: number[], h: HandRule): boolean {
   return true;
 }
 
+
+/** The sets' match levels across the hand (same properties match in every set; the values of those properties). Returns why not, or null when fine. */
+function matchLevelProblem(h: HandRule, groups: GroupType[]): string | null {
+  if (!h.matchTypes && !h.matchValues) return null;
+  const sets = groups.filter((g) => g.size >= 3 && !(h.specialsFree && isSpecialTriple(g)));
+  if (sets.length === 0) return null;
+  const ms = sets.map((g) => PROPS.filter((p) => groupSameOn(g, p)));
+  if (h.matchTypes === 'same') {
+    const k = ms[0].join(',');
+    if (!ms.every((m) => m.join(',') === k)) return 'The sets do not all match on the same properties.';
+  }
+  if (h.matchValues) {
+    for (const p of PROPS) {
+      const vals = new Set<string>();
+      sets.forEach((g, i) => {
+        if (ms[i].includes(p)) vals.add(String(propVal(TYPES[g.tiles[0]], p)));
+      });
+      const n = vals.size;
+      if (n === 0) continue;
+      const ok = h.matchValues === 'one' ? n === 1 : h.matchValues === 'two' ? n === 2 : h.matchValues === 'max_two' ? n <= 2 : n >= 3;
+      if (!ok) return `The matched ${PROP_NAME[p] ?? p} values do not fit (${n} different).`;
+    }
+  }
+  return null;
+}
+
 function handOk(vIn: number[], groups: GroupType[], spec: ConstructorSpec): boolean {
   const h = spec.hand;
   let v = vIn;
@@ -1357,6 +1388,7 @@ function handOk(vIn: number[], groups: GroupType[], spec: ConstructorSpec): bool
     const sets = groups.filter((g) => g.size >= 3 && !(h.specialsFree && isSpecialTriple(g)));
     if (sets.length > 0 && !PROPS.some((p) => sets.every((g) => groupSameOn(g, p)))) return false;
   }
+  if (matchLevelProblem(h, groups)) return false;
   if (h.rainbow && h.rainbow.min > 0) {
     const props = h.rainbow.prop === 'any' ? PROPS : [h.rainbow.prop];
     let okAny = false;
@@ -1412,6 +1444,8 @@ export function runConstructor(
     !spec.hand.distinctSets &&
     !spec.hand.rainbow &&
     !spec.hand.sameProp &&
+    !spec.hand.matchTypes &&
+    !spec.hand.matchValues &&
     !(spec.hand.repeatSets && spec.hand.repeatSets > 1) &&
     !spec.hand.family &&
     !spec.hand.allSpecials &&
@@ -2121,6 +2155,10 @@ export function explainHandMismatch(specIn: ConstructorSpec, groupsIn: string[][
   if (h.sameProp) {
     const sets = gts.filter((g) => g.size >= 3 && !(h.specialsFree && isSpecialTriple(g)));
     if (sets.length > 0 && !PROPS.some((p) => sets.every((g) => groupSameOn(g, p)))) return 'The sets do not all match on the same property.';
+  }
+  {
+    const why = matchLevelProblem(h, gts);
+    if (why) return why;
   }
   if (h.allSpecials) {
     const have = new Set<number>();
