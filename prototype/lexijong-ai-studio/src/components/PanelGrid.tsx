@@ -8,8 +8,8 @@ const SNAP = 12;
 const MIN_W = 0.1;
 const MIN_H = 80;
 
-/** Snap a moving/resizing rect (in px) to the edges of the other panels, at the grid spacing. */
-function snapValue(v: number, targets: number[]): number {
+/** Snap a coordinate to the edges of the other panels (within SNAP px), else to the grid (0 = no grid). */
+function snapValue(v: number, targets: number[], grid = 0): number {
   let best = v;
   let bd = SNAP + 1;
   for (const t of targets) {
@@ -19,8 +19,17 @@ function snapValue(v: number, targets: number[]): number {
       best = t;
     }
   }
-  return bd <= SNAP ? best : v;
+  if (bd <= SNAP) return best;
+  return grid > 0 ? Math.round(v / grid) * grid : v;
 }
+
+type Edges = { n?: boolean; s?: boolean; e?: boolean; w?: boolean };
+
+/** Resize handles: the left and right edges (a panel's height always follows its content). */
+const HANDLES: Array<{ k: string; e: Edges; cls: string; cur: string }> = [
+  { k: 'w', e: { w: true }, cls: 'left-[-4px] top-3 bottom-3 w-2', cur: 'ew-resize' },
+  { k: 'e', e: { e: true }, cls: 'right-[-4px] top-3 bottom-3 w-2', cur: 'ew-resize' },
+];
 
 /**
  * Container of the startup page panels. Without a saved layout (and outside panel sizing mode) it is the original responsive
@@ -30,12 +39,16 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
   const dev = useDevValues();
   const gapRaw = Number(dev.sliderUiPanelGap);
   const GAP = Number.isFinite(gapRaw) && gapRaw >= 0 ? gapRaw : GAP_DEFAULT;
+  const gridRaw = Number(dev.sliderUiPanelSnap);
+  const GRID = Number.isFinite(gridRaw) && gridRaw >= 0 ? gridRaw : 10;
   const layout = usePanelLayout();
   const editing = enabled && dev.chkUiPanelEdit === true && typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode');
   const boxRef = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 1024);
   const [draft, setDraft] = useState<PanelLayout | null>(null);
   const [boxW, setBoxW] = useState(1200);
+  // Real heights of the panels: a panel's bottom edge follows its content.
+  const [heights, setHeights] = useState<Record<string, number>>({});
   useEffect(() => {
     const on = () => {
       setWide(window.innerWidth >= 1024);
@@ -61,6 +74,31 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
   }, [editing, layout]);
 
   const L = draft ?? layout;
+  const idKey = L ? L.rects.map((r) => r.id).join(',') : '';
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box || !L) return;
+    const els = Array.from(box.querySelectorAll<HTMLElement>(':scope > [data-panel-id]'));
+    const read = () =>
+      setHeights((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const el of els) {
+          const id = el.dataset.panelId as string;
+          const h = Math.round(el.getBoundingClientRect().height);
+          if (h > 0 && next[id] !== h) {
+            next[id] = h;
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    read();
+    const ro = new ResizeObserver(read);
+    els.forEach((el) => ro.observe(el));
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idKey, editing, boxW]);
   const free = enabled && wide && !!L && (editing || !!layout);
 
   if (!free || !L) {
@@ -78,58 +116,88 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     );
   }
 
-  const rectOf = (id: string): PanelRect | undefined => L.rects.find((r) => r.id === id);
+  const rectOf = (id: string): PanelRect | undefined => {
+    const r = L.rects.find((x) => x.id === id);
+    return r ? { ...r, h: heights[id] ?? r.h } : undefined;
+  };
+  const effRects = L.rects.map((r) => ({ ...r, h: heights[r.id] ?? r.h }));
   // Saved layouts are spaced 20px apart; the panel gap slider widens or narrows that live by moving each panel's inner edges
   // (edges on the outside of the layout stay put).
-  const bottomMost = Math.max(0, ...L.rects.map((r) => r.y + r.h));
+  const bottomMost = Math.max(0, ...effRects.map((r) => r.y + r.h));
   const placeStyle = (r: PanelRect): React.CSSProperties => {
     const d = (GAP - GAP_DEFAULT) / 2;
     const dl = r.x > 0.001 ? d : 0;
     const dr = r.x + r.w < 0.999 ? d : 0;
     const dt = r.y > 1 ? d : 0;
-    const db = r.y + r.h < bottomMost - 1 ? d : 0;
-    return { left: `calc(${r.x * 100}% + ${dl}px)`, top: r.y + dt, width: `calc(${r.w * 100}% - ${dl + dr}px)`, height: Math.max(20, r.h - dt - db) };
+    // Height is automatic: the bottom edge follows the panel's content.
+    return { left: `calc(${r.x * 100}% + ${dl}px)`, top: r.y + dt, width: `calc(${r.w * 100}% - ${dl + dr}px)` };
   };
-  const height = Math.max(200, ...L.rects.map((r) => r.y + r.h)) + (editing ? 60 : 0);
+  const height = Math.max(200, ...effRects.map((r) => r.y + r.h)) + (editing ? 60 : 0);
   const commit = (next: PanelLayout) => setPanelLayout(next);
 
-  const startDrag = (e: React.PointerEvent, id: string, mode: 'move' | 'resize') => {
+  const startDrag = (e: React.PointerEvent, id: string, mode: 'move' | Edges) => {
     e.preventDefault();
     e.stopPropagation();
     const start = rectOf(id);
     if (!start) return;
-    const others = L.rects.filter((r) => r.id !== id);
-    const px = (r: PanelRect) => ({ l: r.x * boxW, t: r.y, r: (r.x + r.w) * boxW, b: r.y + r.h });
-    const xs = (extra: number[] = []) => [0, boxW, ...extra, ...others.flatMap((o) => [px(o).l, px(o).r, px(o).l - GAP_DEFAULT, px(o).r + GAP_DEFAULT])];
-    const ys = [0, ...others.flatMap((o) => [px(o).t, px(o).b, px(o).t - GAP_DEFAULT, px(o).b + GAP_DEFAULT])];
+    const others = effRects.filter((r) => r.id !== id).map((r) => ({ l: r.x * boxW, t: r.y, r: (r.x + r.w) * boxW, b: r.y + r.h }));
+    const xs = others.flatMap((o) => [o.l, o.r, o.l - GAP_DEFAULT, o.r + GAP_DEFAULT]);
+    const ys = others.flatMap((o) => [o.t, o.b, o.t - GAP_DEFAULT, o.b + GAP_DEFAULT]);
     const sx = e.clientX;
     const sy = e.clientY;
     const base = L;
+    const minW = MIN_W * boxW;
     const update = (ev: PointerEvent) => {
       const dx = ev.clientX - sx;
       const dy = ev.clientY - sy;
-      let nx = start.x * boxW;
-      let ny = start.y;
-      let nw = start.w * boxW;
-      let nh = start.h;
+      let left = start.x * boxW;
+      let top = start.y;
+      let right = left + start.w * boxW;
+      let bottom = top + start.h;
       if (mode === 'move') {
-        nx += dx;
-        ny += dy;
-        // Snap the left or right edge, whichever is closer to a target.
-        const sl = snapValue(nx, xs());
-        const sr = snapValue(nx + nw, xs()) - nw;
-        nx = Math.abs(sl - nx) <= Math.abs(sr - nx) ? sl : sr;
-        const st = snapValue(ny, ys);
-        const sb = snapValue(ny + nh, ys) - nh;
-        ny = Math.abs(st - ny) <= Math.abs(sb - ny) ? st : sb;
-        nx = Math.max(0, Math.min(boxW - nw, nx));
-        ny = Math.max(0, ny);
+        const w = right - left;
+        const h = bottom - top;
+        left += dx;
+        top += dy;
+        // Snap the left or right edge (top or bottom edge), whichever is closer to a target. No other limits.
+        const sl = snapValue(left, xs, GRID);
+        const sr = snapValue(left + w, xs, GRID) - w;
+        left = Math.abs(sl - left) <= Math.abs(sr - left) ? sl : sr;
+        const st = snapValue(top, ys, GRID);
+        const sb = snapValue(top + h, ys, GRID) - h;
+        top = Math.abs(st - top) <= Math.abs(sb - top) ? st : sb;
+        right = left + w;
+        bottom = top + h;
       } else {
-        nw = Math.max(MIN_W * boxW, snapValue(nx + nw + dx, xs()) - nx);
-        nh = Math.max(MIN_H, snapValue(ny + nh + dy, ys) - ny);
-        nw = Math.min(nw, boxW - nx);
+        const overlapX = (o: { l: number; r: number }) => o.l < right && o.r > left;
+        const overlapY = (o: { t: number; b: number }) => o.t < bottom && o.b > top;
+        // Vertical edges first (the horizontal span they use is the panel's own), then horizontal ones.
+        if (mode.s) {
+          let v = snapValue(bottom + dy, ys, GRID);
+          const lim = Math.min(Infinity, ...others.filter((o) => overlapX(o) && o.t >= start.y + start.h - 1).map((o) => o.t - GAP_DEFAULT));
+          v = Math.min(v, lim);
+          bottom = Math.max(top + MIN_H, v);
+        }
+        if (mode.n) {
+          let v = snapValue(top + dy, ys, GRID);
+          const lim = Math.max(-Infinity, ...others.filter((o) => overlapX(o) && o.b <= start.y + 1).map((o) => o.b + GAP_DEFAULT));
+          v = Math.max(v, lim);
+          top = Math.min(bottom - MIN_H, v);
+        }
+        if (mode.e) {
+          let v = snapValue(right + dx, xs, GRID);
+          const lim = Math.min(Infinity, ...others.filter((o) => overlapY(o) && o.l >= start.x * boxW + start.w * boxW - 1).map((o) => o.l - GAP_DEFAULT));
+          v = Math.min(v, lim);
+          right = Math.max(left + minW, v);
+        }
+        if (mode.w) {
+          let v = snapValue(left + dx, xs, GRID);
+          const lim = Math.max(-Infinity, ...others.filter((o) => overlapY(o) && o.r <= start.x * boxW + 1).map((o) => o.r + GAP_DEFAULT));
+          v = Math.max(v, lim);
+          left = Math.min(right - minW, v);
+        }
       }
-      setDraft({ ...base, rects: base.rects.map((r) => (r.id === id ? { ...r, x: nx / boxW, y: ny, w: nw / boxW, h: nh } : r)) });
+      setDraft({ ...base, rects: base.rects.map((r) => (r.id === id ? { ...r, x: left / boxW, y: top, w: (right - left) / boxW, h: bottom - top } : r)) });
     };
     const done = () => {
       window.removeEventListener('pointermove', update);
@@ -145,7 +213,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
 
   const addPanel = () => {
     const id = `custom_${Date.now().toString(36)}`;
-    const y = Math.max(0, ...L.rects.map((r) => r.y + r.h)) + GAP_DEFAULT;
+    const y = Math.max(0, ...effRects.map((r) => r.y + r.h)) + GAP_DEFAULT;
     commit({ rects: [...L.rects, { id, x: 0, y, w: 0.3, h: 200 }], custom: [...L.custom, { id, title: '', body: '' }] });
   };
   const removePanel = (id: string) => commit({ rects: L.rects.filter((r) => r.id !== id), custom: L.custom.filter((c) => c.id !== id) });
@@ -165,7 +233,9 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
             </button>
           )}
         </div>
-        <div onPointerDown={(e) => startDrag(e, id, 'resize')} className="absolute bottom-0 right-0 w-5 h-5 z-20 cursor-nwse-resize bg-[#C48A3F] rounded-tl select-none touch-none" title="Drag to resize" />
+        {HANDLES.map((h) => (
+          <div key={h.k} onPointerDown={(e) => startDrag(e, id, h.e)} className={`absolute z-30 select-none touch-none ${h.cls}`} style={{ cursor: h.cur }} title="Drag to resize" />
+        ))}
       </>
     );
 
@@ -177,7 +247,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
         if (!id || !r) return null;
         return (
           <div key={id ?? i} data-panel-id={id} className="absolute" style={placeStyle(r)}>
-            <div className={`h-full overflow-auto rounded-2xl ${editing ? 'outline outline-2 outline-dashed outline-[#C48A3F]/70' : ''}`}>{cloneElement(k as ReactElement<{ style?: React.CSSProperties }>, { style: { height: '100%' } })}</div>
+            <div className={`rounded-2xl ${editing ? 'outline outline-2 outline-dashed outline-[#C48A3F]/70' : ''}`}>{cloneElement(k as ReactElement<{ style?: React.CSSProperties }>, {})}</div>
             {chrome(id, false)}
           </div>
         );
@@ -187,11 +257,11 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
         if (!r) return null;
         return (
           <div key={c.id} data-panel-id={c.id} className="absolute" style={placeStyle(r)}>
-            <div className={`h-full overflow-auto rounded-2xl bg-[#0C2A1D]/85 border border-white/10 p-5 ${editing ? 'pt-8 outline outline-2 outline-dashed outline-[#C48A3F]/70' : ''}`}>
+            <div className={`rounded-2xl bg-[#0C2A1D]/85 border border-white/10 p-5 ${editing ? 'pt-8 outline outline-2 outline-dashed outline-[#C48A3F]/70' : ''}`}>
               {editing ? (
-                <div className="space-y-2 h-full flex flex-col">
+                <div className="space-y-2 flex flex-col">
                   <input value={c.title} onChange={(e) => patchCustom(c.id, { title: e.target.value })} placeholder="Title" className="w-full rounded-lg bg-black/30 border border-white/15 px-2.5 py-1.5 text-sm text-[#F5F0E1]" />
-                  <textarea value={c.body} onChange={(e) => patchCustom(c.id, { body: e.target.value })} placeholder="Body text" className="w-full flex-1 min-h-[60px] rounded-lg bg-black/30 border border-white/15 px-2.5 py-1.5 text-xs text-[#DCEBE2]" />
+                  <textarea value={c.body} onChange={(e) => patchCustom(c.id, { body: e.target.value })} placeholder="Body text" className="w-full h-32 rounded-lg bg-black/30 border border-white/15 px-2.5 py-1.5 text-xs text-[#DCEBE2]" />
                 </div>
               ) : (
                 <>

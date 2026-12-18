@@ -546,6 +546,7 @@
             { id: 'sliderUiTileDeckPanel', type: 'slider', label: 'Draw, discard, build sets panel tiles (%):', value: 100, min: 40, max: 250, step: 1 },
             { id: 'sliderUiTileHowTo', type: 'slider', label: 'How to play tiles (%):', value: 100, min: 40, max: 250, step: 1 },
             { id: 'sliderUiPanelGap', type: 'slider', label: 'Panel gap (px):', value: 20, min: 0, max: 80, step: 1 },
+            { id: 'sliderUiPanelSnap', type: 'slider', label: 'Panel grid snap (px, 0 = off):', value: 10, min: 0, max: 100, step: 1 },
         ], addSubgroup(uiContent, 'Sizes'), 'UI_SIZES');
         addControls([
             { id: 'chkUiShowChroma', type: 'checkbox', label: 'Show ChroMaJong tab:', value: true },
