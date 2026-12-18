@@ -1030,6 +1030,26 @@ function StudyCard({
                   }),
                 });
               };
+              type Preset = { label: string; kind: MauveSetKind; same: boolean; values?: HandRule['matchValues'] };
+              const presets: Preset[] = [
+                { label: '1 property per set', kind: 'set_1same', same: false },
+                { label: '2 properties per set', kind: 'set_2same', same: false },
+                { label: 'Same 1 property in all sets', kind: 'set_1same', same: true },
+                { label: 'Same 2 properties in all sets', kind: 'set_2same', same: true },
+                { label: 'Same 1 property, 2 values', kind: 'set_1same', same: true, values: 'two' },
+                { label: 'Same 2 properties, 2 values', kind: 'set_2same', same: true, values: 'two' },
+              ];
+              const isPreset = (pr: Preset) =>
+                triples.length > 0 &&
+                triples.every((x) => x.kinds.length === 1 && x.kinds[0] === pr.kind) &&
+                (spec.hand.matchTypes === 'same') === pr.same &&
+                !spec.hand.sameProp &&
+                spec.hand.matchValues === pr.values;
+              const applyPreset = (pr: Preset) =>
+                setSpec({
+                  slots: spec.slots.map((x) => (slotSize(x) === 3 ? { ...x, kinds: [pr.kind] } : x)),
+                  hand: { ...spec.hand, sameProp: undefined, matchTypes: pr.same ? 'same' : undefined, matchValues: pr.values },
+                });
               const across = spec.hand.matchTypes === 'same' ? 'same' : spec.hand.sameProp ? 'one' : 'any';
               const setAcross = (v: 'any' | 'one' | 'same') => setSpec({ hand: { ...spec.hand, sameProp: v === 'one' || undefined, matchTypes: v === 'same' ? 'same' : undefined } });
               const vals: Array<{ v: HandRule['matchValues'] | undefined; label: string }> = [
@@ -1042,6 +1062,12 @@ function StudyCard({
               return (
                 <div className="rounded-lg bg-[#0C2A1D] border border-white/10 p-2.5 space-y-2" title="How the sets of this hand match: inside each set, across the sets, and in the values">
                   <div className="text-[11px] font-semibold text-[#DCEBE2]">How the sets match</div>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="text-[11px] text-[#8DB8A2] w-40">Quick pick</span>
+                    {presets.map((pr) => (
+                      <Chip key={pr.label} on={isPreset(pr)} onClick={() => applyPreset(pr)}>{pr.label}</Chip>
+                    ))}
+                  </div>
                   <div className="flex flex-wrap items-center gap-1">
                     <span className="text-[11px] text-[#8DB8A2] w-40">1 · Each set matches in</span>
                     {levels.map((l) => (
