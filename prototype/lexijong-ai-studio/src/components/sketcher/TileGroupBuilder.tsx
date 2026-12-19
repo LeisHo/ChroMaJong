@@ -106,7 +106,7 @@ export function TileGroupBuilder({
           );
         })}
       </div>
-      {hp && (
+      {hp && sizes && (
         <div className="text-[11px] text-[#BCD6C6] space-y-0.5">
           {hp.bonuses.map((b, i) => (
             <div key={i}>
