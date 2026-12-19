@@ -3,6 +3,7 @@ import { ChevronDown } from 'lucide-react';
 import { scoreTileGroups, type DeckSpec } from '../../../shared/mauveProbability.ts';
 import type { DeckScoring } from '../../../shared/deckScoring.ts';
 import { TileGroupBuilder } from './TileGroupBuilder.tsx';
+import { Breakdown } from './RankHands.tsx';
 
 /** Section 4: build any groups of tiles by hand and see exactly how the deck's rules score them. Nothing here is saved to the deck. */
 export function ScoreBench({
@@ -54,6 +55,13 @@ export function ScoreBench({
             <label className="inline-flex items-center gap-1"><input type="checkbox" checked={concealed} onChange={(e) => setConcealed(e.target.checked)} /> Fully concealed</label>
             <label className="inline-flex items-center gap-1"><input type="checkbox" checked={locked} onChange={(e) => setLocked(e.target.checked)} /> Locked hand</label>
           </div>
+          {filled.length > 0 && (
+            <div className="rounded-lg bg-[#12392A] border border-white/10 px-2 py-1.5 text-[11px] text-[#BCD6C6]">
+              <div className="text-[#DCEBE2] font-semibold">What you built</div>
+              <Breakdown groups={filled} allDiff={allDiff} />
+              <div className="mt-1 text-[10px] text-[#8DB8A2]">{filled.length} group{filled.length === 1 ? '' : 's'}, {filled.reduce((n, g) => n + g.length, 0)} tiles. Shown even if the hand can't win yet.</div>
+            </div>
+          )}
           {hp && (
             <div className="rounded-lg bg-[#12392A] border border-white/10 px-2 py-1.5 text-[11px] text-[#BCD6C6] space-y-0.5">
               {hp.setPoints ? <div>Sets: <strong className="text-emerald-300 tabular-nums">+{hp.setPoints}</strong></div> : null}

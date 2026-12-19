@@ -37,7 +37,7 @@ const load = (): Saved => {
 
 
 /** "Exclusive Set", "1 Property (Shape)", "Triple", "Quad", "Pair" for one group of tiles. */
-function groupName(keys: string[]): string {
+export function groupName(keys: string[]): string {
   const ix = keys.map((k) => TYPE_INDEX[k]);
   if (ix.some((i) => i === undefined)) return 'Group';
   const sp = ix.some((i) => TYPES[i].special);
@@ -54,7 +54,7 @@ function groupName(keys: string[]): string {
 
 const handKey = (g: string[][]) => g.map((x) => [...x].sort().join(',')).sort().join('|');
 
-function Breakdown({ groups, allDiff }: { groups: string[][]; allDiff: boolean }) {
+export function Breakdown({ groups, allDiff }: { groups: string[][]; allDiff: boolean }) {
   const r = useMemo(() => scoreTileGroups(groups.filter((g) => g.length), allDiff), [groups, allDiff]);
   const paid = new Set(r.paidTypes ?? []);
   const matched = r.matchedTypes ?? [];
