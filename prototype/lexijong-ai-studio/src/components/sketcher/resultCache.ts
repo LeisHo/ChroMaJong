@@ -26,9 +26,10 @@ export function calcKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean,
  * independent of the study itself: deleting the hand type keeps its result, and adding the same one again
  * brings it back instantly.
  */
-const KEY = 'mauvejaune.sketcher.results.v4';
-const MAX_ENTRIES = 80;
-const MAX_CHARS = 3_000_000;
+export const RESULTS_KEY = 'mauvejaune.sketcher.results.v4';
+const KEY = RESULTS_KEY;
+const MAX_ENTRIES = 150;
+const MAX_CHARS = 2_000_000;
 
 interface Entry {
   t: number;
@@ -96,4 +97,30 @@ export function putCachedResult(specJson: string, result: ConstructorResult, sig
   } catch {
     // storage full or unavailable: the in-memory copy still lasts for this visit
   }
+}
+
+/**
+ * Joins two saved result caches (this browser's and another copy's) so neither side's calculations are lost:
+ * every entry from both, the newest copy of an entry that is in both, trimmed to the usual limits.
+ */
+export function mergeResultCaches(a: string | null | undefined, b: string | null | undefined): string {
+  const parse = (x: string | null | undefined): Record<string, Entry> => {
+    try {
+      const v = JSON.parse(x ?? '{}') as Record<string, Entry>;
+      return v && typeof v === 'object' ? v : {};
+    } catch {
+      return {};
+    }
+  };
+  const all = parse(a);
+  for (const [k, e] of Object.entries(parse(b))) if (!all[k] || (e?.t ?? 0) > (all[k].t ?? 0)) all[k] = e;
+  const keys = Object.keys(all).filter((k) => typeof all[k]?.r === 'string').sort((x, y) => (all[y].t ?? 0) - (all[x].t ?? 0));
+  const keep: Record<string, Entry> = {};
+  let total = 0;
+  for (const key of keys.slice(0, MAX_ENTRIES)) {
+    total += all[key].r.length;
+    if (total > MAX_CHARS) continue;
+    keep[key] = all[key];
+  }
+  return JSON.stringify(keep);
 }

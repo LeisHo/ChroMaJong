@@ -1,3 +1,4 @@
+import { mergeResultCaches, RESULTS_KEY } from './resultCache.ts';
 /** Everything the sketcher keeps in the browser (decks, studies, tile looks and styles, results), as one JSON bundle. */
 export const BUNDLE_APP = 'chromajong-saves';
 export interface SavesBundle {
@@ -31,7 +32,8 @@ export function applySaves(b: SavesBundle): number {
   let n = 0;
   for (const [k, v] of Object.entries(b.keys)) {
     if (!isSaveKey(k) || typeof v !== 'string') continue;
-    localStorage.setItem(k, v);
+    // The result cache is only ever added to: calculations from both copies are kept.
+    localStorage.setItem(k, k === RESULTS_KEY ? mergeResultCaches(localStorage.getItem(k), v) : v);
     n++;
   }
   return n;

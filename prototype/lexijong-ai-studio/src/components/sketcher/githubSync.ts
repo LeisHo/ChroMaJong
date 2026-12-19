@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { mergeResultCaches, RESULTS_KEY } from './resultCache.ts';
 import { applySaves, collectSaves, isSaveKey, SYNC_KEY, type SavesBundle } from './savesBundle.ts';
 
 /**
@@ -108,17 +109,31 @@ export function setPasscode(p: string): void {
 
 const hasLocalSaves = () => Object.keys(collectSaves().keys).length > 0;
 
-export async function pushNow(): Promise<void> {
+export async function pushNow(): Promise<boolean> {
   const cur = state;
   set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null, busy: true });
+  // Calculations only accumulate: fold GitHub's results in first so this upload never drops ones made on another device.
+  try {
+    const g = await call('GET');
+    const rr = g.json?.bundle?.keys?.[RESULTS_KEY];
+    if (rr) {
+      const merged = mergeResultCaches(localStorage.getItem(RESULTS_KEY), rr);
+      if (merged !== localStorage.getItem(RESULTS_KEY)) localStorage.setItem(RESULTS_KEY, merged);
+    }
+  } catch { /* upload goes on without the merge */ }
   const b = collectSaves();
   const r = await call('PUT', b);
-  if (r.status === 401) return set({ kind: 'needs-passcode' });
+  if (r.status === 401) {
+    set({ kind: 'needs-passcode' });
+    return false;
+  }
   if (r.status === 200 && r.json?.configured) {
     writeMeta({ ...readMeta(), synced: b.exportedAt, dirty: false });
-    return set({ kind: 'ok', savedAt: b.exportedAt });
+    set({ kind: 'ok', savedAt: b.exportedAt });
+    return true;
   }
   set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null, error: r.json?.error ?? (r.status === 413 ? 'save is too big for the server (4.5 MB)' : `could not save to GitHub (status ${r.status})`) });
+  return false;
 }
 
 /** The browser's own copy, kept just before GitHub's copy replaces it (one backup, outside the synced keys). */
@@ -163,6 +178,11 @@ export async function initSync(): Promise<void> {
   if (r.status !== 200 || !r.json?.configured) return set(r.status >= 500 || r.status === 413 ? { kind: 'ok', savedAt: readMeta().synced ?? null, error: r.json?.error ?? `GitHub read failed (status ${r.status})` } : { kind: 'off' });
   const remote = r.json.bundle ?? null;
   const meta = readMeta();
+  // Calculated results only ever accumulate: whichever copy wins below, the other copy's calculations are folded in first.
+  if (remote?.keys?.[RESULTS_KEY] && hasLocalSaves()) {
+    const merged = mergeResultCaches(localStorage.getItem(RESULTS_KEY), remote.keys[RESULTS_KEY]);
+    if (merged !== localStorage.getItem(RESULTS_KEY)) localStorage.setItem(RESULTS_KEY, merged);
+  }
   if (!remote) {
     if (hasLocalSaves()) return void (await pushNow());
     return set({ kind: 'ok', savedAt: null });

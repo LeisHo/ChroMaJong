@@ -52,6 +52,7 @@ import { RankHands } from './RankHands.tsx';
 import { PlayTest } from './PlayTest.tsx';
 import { PlayGame, whyNotPlayable } from './PlayGame.tsx';
 import { AllSavesButtons } from './AllSavesButtons.tsx';
+import { pushNow } from './githubSync.ts';
 import { clearExploreCache, exploreHand, isJackpotKeys } from './handExplorer.ts';
 import { CopyHandButton } from './CopyHandButton.tsx';
 import { analyzeChange, migrateWorkspace, normalizeSpec, scoringWithProps } from './deckMigrate.ts';
@@ -1075,7 +1076,9 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
     setStudies(next);
     saveStudies(next);
     setStudyName(name);
-    setNotice(existing ? `Updated "${name}"` : `Saved "${name}"`);
+    setNotice(existing ? `Updated "${name}", saving to GitHub...` : `Saved "${name}", saving to GitHub...`);
+    // Always upload to GitHub on Save study (dev mode or not), including the calculated results.
+    void pushNow().then((ok) => setNotice(ok ? `${existing ? 'Updated' : 'Saved'} "${name}" and uploaded to GitHub` : `${existing ? 'Updated' : 'Saved'} "${name}" here, but the GitHub upload failed (see the Saves button, bottom left)`));
   };
   const deleteStudy = (id: string) => {
     const next = studies.filter((s) => s.id !== id);
