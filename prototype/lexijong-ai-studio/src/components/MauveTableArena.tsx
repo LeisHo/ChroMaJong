@@ -1532,14 +1532,15 @@ export function MauveTableArena({
             ))}
           </section>
 
+          <div className="contents mm-right">
           {/* Compact Mobile Guide Strip (below xl) */}
           {pinGuide && (
-            <div className="md:hidden fixed inset-0 z-40 bg-black/55" onClick={() => setPinGuide(false)} aria-hidden="true" />
+            <div className="md:hidden fixed inset-0 z-40 bg-black/55 mm-guide-backdrop" onClick={() => setPinGuide(false)} aria-hidden="true" />
           )}
           {pinGuide && (
             <section
               aria-label="Scoring Guide and Tile Pool"
-              className="xl:hidden rounded-xl bg-[#0C2A1D]/88 border border-white/10 p-3.5 space-y-3 max-md:fixed max-md:inset-x-2 max-md:top-12 max-md:bottom-2 max-md:z-50 max-md:overflow-y-auto max-md:bg-[#0C2A1D] max-md:shadow-2xl"
+              className="mm-guide xl:hidden rounded-xl bg-[#0C2A1D]/88 border border-white/10 p-3.5 space-y-3 max-md:fixed max-md:inset-x-2 max-md:top-12 max-md:bottom-2 max-md:z-50 max-md:overflow-y-auto max-md:bg-[#0C2A1D] max-md:shadow-2xl"
             >
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-sm gap-2 flex-wrap">
@@ -2199,7 +2200,7 @@ export function MauveTableArena({
             </div>
 
             {/* Play aids: switch on/off while playing */}
-            <div className={`flex flex-col gap-1 ${aids.handCheck ? 'h-[104px] overflow-y-auto' : 'min-h-[46px]'}`}>
+            <div className={`mm-aids flex flex-col gap-1 ${aids.handCheck ? 'h-[104px] overflow-y-auto' : 'min-h-[46px]'}`}>
               <HelperToggles flags={aids} />
               {devVals.chkUiGameStateCopy === true && typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode') && (
                 <div data-no-apptext className="flex items-center gap-2">
@@ -2619,6 +2620,7 @@ export function MauveTableArena({
               </div>
             </div>
           </section>
+          </div>
         </div>
 
         {/* Desktop Docked Set Guide & 84-Tile Pool Counts (xl+) */}

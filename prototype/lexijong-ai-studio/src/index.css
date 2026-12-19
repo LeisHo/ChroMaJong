@@ -97,10 +97,11 @@ body.tile-picking .mahjong-tile-face, body.tile-picking [aria-label] .mahjong-ti
 body.tile-picking { cursor: crosshair; }
 
 /* ---- Phone layout: the table fits one screen, no scrolling. Tile sizes are set by data-tsize / data-tback. ---- */
-@media (max-width: 767px) {
+@media (max-width: 767px), (orientation: landscape) and (max-height: 520px) and (max-width: 1100px) {
   .mm-root { height: 100dvh; min-height: 0 !important; overflow: hidden; }
   .mm-header { min-height: 38px !important; padding: 3px 8px !important; gap: 6px !important; }
-  .mm-title { font-size: 20px !important; }
+  .mm-title { font-size: 15px !important; white-space: nowrap; }
+  .mm-aids { height: auto !important; min-height: 0 !important; max-height: 70px; overflow-y: auto; }
   .mm-header button { min-height: 30px !important; min-width: 30px !important; padding: 3px 7px !important; }
   .mm-strip { padding-top: 2px !important; padding-bottom: 2px !important; font-size: 10px !important; }
   .mm-main { padding: 4px !important; gap: 4px !important; min-height: 0; flex: 1 1 0 !important; overflow: hidden; }
@@ -111,7 +112,7 @@ body.tile-picking { cursor: crosshair; }
   .mm-seat [data-tback] { width: 8px !important; height: 13px !important; border-radius: 2px !important; }
   .mm-seat .mm-backs > div { margin-left: 0 !important; }
   .mm-seat .mm-backs > .mauve-new-tile { margin-left: 3px !important; }
-  .mm-seat .mm-exposed { height: 44px !important; gap: 2px !important; padding-top: 2px !important; }
+  .mm-seat .mm-exposed { height: auto !important; min-height: 44px; overflow: visible !important; gap: 2px !important; padding-top: 2px !important; }
   .mm-seat .mm-exposed > div { height: 20px !important; padding: 1px !important; gap: 1px !important; }
   .mm-seat [data-tsize="ex"] { width: 12px !important; height: 16px !important; border-width: 1px !important; border-radius: 2px !important; }
   .mm-seat .mm-disc { display: none !important; }
@@ -133,7 +134,7 @@ body.tile-picking { cursor: crosshair; }
   .mm-hand-head > div:last-child { gap: 4px !important; flex-wrap: wrap; }
   .mm-hand-head button { min-height: 28px !important; min-width: 28px !important; font-size: 11px !important; padding-left: 6px !important; padding-right: 6px !important; }
   .mm-hand-head [role="group"] { padding: 2px !important; gap: 2px !important; }
-  .mm-hand-melds { height: 26px !important; gap: 4px !important; }
+  .mm-hand-melds { height: auto !important; min-height: 26px; max-height: 84px; overflow: visible !important; gap: 4px !important; }
   .mm-hand-melds [data-tsize] { width: 16px !important; height: 21px !important; border-width: 1px !important; border-radius: 3px !important; }
   .mm-actions { min-height: 0 !important; padding-top: 3px !important; gap: 4px !important; font-size: 11px; }
   .mm-actions > div:first-child { gap: 6px !important; }
@@ -158,6 +159,29 @@ body.tile-picking { cursor: crosshair; }
   .mm-score ul { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; row-gap: 0; }
   .mm-score { padding: 4px 10px !important; }
   body:has(.mm-root) .sync-fab { display: none !important; }
+}
+
+/* Phone in landscape: opponents in a column on the left, discards + your hand on the right. Everything fits one screen. */
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 1100px) {
+  .mm-col { display: grid !important; grid-template-columns: minmax(150px, 27%) minmax(0, 1fr); column-gap: 4px !important; row-gap: 0 !important; height: 100%; }
+  .mm-opps { grid-column: 1; display: flex !important; flex-direction: column; grid-auto-flow: row; gap: 3px !important; min-height: 0; overflow: hidden; }
+  .mm-opps > * { flex: 1 1 0; min-height: 0; }
+  .mm-seat .mm-backs { height: 14px !important; }
+  .mm-seat .mm-exposed { min-height: 22px; }
+  .mm-right { display: flex !important; flex-direction: column; gap: 3px; grid-column: 2; min-width: 0; min-height: 0; height: 100%; }
+  .mm-hand { overflow: hidden; }
+  .mm-aids { height: auto !important; min-height: 0 !important; max-height: 44px; overflow-y: auto; }
+  .mm-aids button { min-height: 22px !important; padding: 1px 9px !important; font-size: 11px !important; }
+  .mm-center { min-height: 46px !important; flex: 1 1 46px !important; }
+  .mm-guide-backdrop { display: block !important; position: fixed; inset: 0; z-index: 40; }
+  .mm-guide { position: fixed !important; left: 6px; right: 6px; top: 42px; bottom: 6px; z-index: 50; overflow-y: auto; background: #0C2A1D !important; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
+  .mm-turn { height: 14px !important; font-size: 11px !important; line-height: 14px; }
+  .mm-hand-head > div:first-child, .mm-hand-head > div:first-child > span { font-size: 11px !important; }
+  .mm-hand-head button { min-height: 24px !important; }
+  .mm-rack { padding-top: 2px !important; }
+  .mm-rack [data-tsize="rack"] { width: min(calc((72vw - 36px) / 12.8), 38px) !important; height: min(calc((72vw - 36px) / 12.8 * 1.32), 50px) !important; }
+  .mm-hand button { min-height: 26px !important; }
+  .mm-actions button { padding: 2px 10px !important; }
 }
 
 
