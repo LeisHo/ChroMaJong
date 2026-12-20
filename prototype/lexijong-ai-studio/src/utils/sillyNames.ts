@@ -117,7 +117,7 @@ const BASE_MODIFIERS: NameModifier[] = [
   { id: 'o', label: '-o after the first syllable', role: 'first', rule: 'Adds -o to the first syllable (Bob → Bobbo, Benjamin → Benjo). Skipped when the first syllable ends in a vowel sound.', apply: nickO },
   { id: 'o-whole', label: '-o on the whole name', role: 'first', rule: 'Adds -o to the end of the whole name when it has more than one syllable and ends in a consonant (Donald → Donaldo, Benjamin → Benjamino). Skipped for names ending in a vowel sound.', apply: (n) => (single(n) || /[aeiouy]$/i.test(n.full) ? null : n.full + 'o') },
   { id: 's', label: '-s after the first syllable', role: 'both', rule: 'One-syllable names only: adds -s (Bob → Bobs).', apply: (n) => (single(n) && !/s$/i.test(n.full) ? n.full + 's' : null) },
-  { id: 'ster', label: '-ster', role: 'first', rule: 'Adds -ster to the first syllable.', apply: suffixOnStem('ster') },
+  { id: 'ster', label: '-ster', role: 'first', rule: 'Adds -ster to the first syllable; a first syllable already ending in s keeps just one s there (Tess → Tesster).', apply: (n) => { const stem = stemOf(n); return /s$/i.test(stem) ? stem + 'ter' : grow(stem, 'ster'); } },
   { id: 'erino', label: '-erino', role: 'first', rule: 'Adds -erino to the first syllable.', apply: suffixOnStem('erino') },
   { id: 'ino', label: '-ino', role: 'first', rule: 'Adds -ino to the first syllable (Bob → Bobbino, Jen → Jennino, Tom → Tommino).', apply: suffixOnStem('ino') },
   { id: 'ius', label: '-ius', role: 'first', rule: 'Adds -ius to the first syllable, like a Roman emperor.', apply: suffixOnStem('ius') },

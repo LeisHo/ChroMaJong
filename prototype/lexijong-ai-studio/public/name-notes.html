@@ -172,7 +172,7 @@
     'o': nickO,
     'o-whole': function (n) { return single(n) || /[aeiouy]$/i.test(n.full) ? null : n.full + 'o'; },
     's': function (n) { return single(n) && !/s$/i.test(n.full) ? n.full + 's' : null; },
-    'ster': onStem('ster'), 'erino': onStem('erino'), 'ino': onStem('ino'), 'ius': onStem('ius'),
+    'ster': function (n) { var stem = stemOf(n); return /s$/i.test(stem) ? stem + 'ter' : grow(stem, 'ster'); }, 'erino': onStem('erino'), 'ino': onStem('ino'), 'ius': onStem('ius'),
     'son': function (n) { return /s$/i.test(n.full) ? null : n.full + 'son'; },
     'vson': vowelSon, 'ington': onStem('ington'), 'ton': onStem('ton'), 'erton': onStem('erton'), 'stein': onStem('stein'), 'ski': onStem('ski'),
     'worth': onStem('worth'), 'man': onStem('man'), 'ford': onStem('ford'),
