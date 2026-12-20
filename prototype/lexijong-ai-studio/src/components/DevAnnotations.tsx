@@ -154,7 +154,34 @@ export function AnnotationButton({ btn }: { btn: (on: boolean) => string }) {
   const s = useUI();
   usePageSync();
   const [msg, setMsg] = useState('');
+  // The tool panel can be dragged by its grip; the spot is remembered.
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(() => {
+    try {
+      const p = JSON.parse(localStorage.getItem('chromajong.annotoolbar') || 'null');
+      return p && typeof p.x === 'number' && typeof p.y === 'number' ? p : null;
+    } catch {
+      return null;
+    }
+  });
   if (!isDevMode()) return null;
+  const startMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const box = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect();
+    const dx = e.clientX - box.left;
+    const dy = e.clientY - box.top;
+    let last = { x: box.left, y: box.top };
+    const mv = (ev: PointerEvent) => {
+      last = { x: Math.max(0, Math.min(window.innerWidth - 80, ev.clientX - dx)), y: Math.max(0, Math.min(window.innerHeight - 40, ev.clientY - dy)) };
+      setPos(last);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', mv);
+      window.removeEventListener('pointerup', up);
+      try { localStorage.setItem('chromajong.annotoolbar', JSON.stringify(last)); } catch { /* ignore */ }
+    };
+    window.addEventListener('pointermove', mv);
+    window.addEventListener('pointerup', up);
+  };
   const toolBtn = (t: AnnoType, label: string) => (
     <button key={t} type="button" className={btn(s.tool === t)} onClick={() => setUI({ tool: s.tool === t ? null : t, selected: null })} title={t === 'dot' ? 'Click the page to place a dot' : `Drag on the page to draw a ${t}`}>
       {label}
@@ -177,7 +204,8 @@ export function AnnotationButton({ btn }: { btn: (on: boolean) => string }) {
         Annotation mode: {s.on ? 'ON' : 'OFF'}
       </button>
       {s.on && (
-        <div data-no-apptext className="fixed z-50 flex flex-wrap items-center gap-2 rounded-xl border border-[#F5F0E1] bg-[#1C1C1C]/95 px-3 py-2 shadow-xl" style={{ left: '1rem', bottom: '4.2rem', maxWidth: 'calc(100vw - 2rem)' }}>
+        <div data-no-apptext className="fixed z-50 flex flex-wrap items-center gap-2 rounded-xl border border-[#F5F0E1] bg-[#1C1C1C]/95 px-3 py-2 shadow-xl" style={pos ? { left: pos.x, top: pos.y, maxWidth: 'calc(100vw - 2rem)' } : { left: '1rem', bottom: '4.2rem', maxWidth: 'calc(100vw - 2rem)' }}>
+          <div onPointerDown={startMove} title="Drag to move this panel" className="cursor-move select-none touch-none px-1 text-[#C48A3F] text-base leading-none">⠿</div>
           {toolBtn('box', 'Box')}
           {toolBtn('dot', 'Dot')}
           {toolBtn('arrow', 'Arrow')}

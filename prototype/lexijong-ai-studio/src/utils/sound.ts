@@ -42,31 +42,90 @@ class TabletopAudio {
     osc.stop(t + dur + 0.02);
   }
 
-  /** A mahjong tile on a table: a short burst of filtered noise plus a low knock. */
-  private tile(ctx: AudioContext, t: number, opts: { freq?: number; vol?: number; decay?: number; knock?: number } = {}): void {
-    const { freq = 2200, vol = 0.35, decay = 0.05, knock = 170 } = opts;
+  private noiseBuf(ctx: AudioContext): AudioBuffer {
     if (!this.noise) {
-      const len = Math.floor(ctx.sampleRate * 0.12);
+      const len = Math.floor(ctx.sampleRate * 0.5);
       const buf = ctx.createBuffer(1, len, ctx.sampleRate);
       const d = buf.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       this.noise = buf;
     }
+    return this.noise;
+  }
+
+  /**
+   * One mahjong tile hitting a table, built from synthesized layers (no recorded samples):
+   * a very short bright click, a few damped inharmonic resonances (the hard resin/bone body of the tile),
+   * and a low dull thud from the table. `size` scales loudness and the weight of the thud.
+   */
+  private tile(ctx: AudioContext, t: number, opts: { pitch?: number; vol?: number; size?: number } = {}): void {
+    const { pitch = 1, vol = 0.5, size = 1 } = opts;
+    const out = ctx.createGain();
+    out.gain.value = vol;
+    out.connect(ctx.destination);
+    // 1. Click: ~4 ms of high-passed noise.
+    const click = ctx.createBufferSource();
+    click.buffer = this.noiseBuf(ctx);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 2500 * pitch;
+    const cg = ctx.createGain();
+    cg.gain.setValueAtTime(1, t);
+    cg.gain.exponentialRampToValueAtTime(0.001, t + 0.006);
+    click.connect(hp);
+    hp.connect(cg);
+    cg.connect(out);
+    click.start(t, Math.random() * 0.3);
+    click.stop(t + 0.01);
+    // 2. Body: damped resonances, slightly random so no two tiles sound the same.
+    [[1650, 0.55, 0.035], [2780, 0.4, 0.028], [4300, 0.28, 0.02], [6100, 0.12, 0.012]].forEach(([f, a, d]) => {
+      const fr = f * pitch * (0.96 + Math.random() * 0.08);
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = fr;
+      g.gain.setValueAtTime(a, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + d * (0.8 + 0.4 * size));
+      osc.connect(g);
+      g.connect(out);
+      osc.start(t);
+      osc.stop(t + d * 1.5 + 0.02);
+    });
+    // 3. Table thud: low band-passed noise plus a quick low sine drop.
+    const th = ctx.createBufferSource();
+    th.buffer = this.noiseBuf(ctx);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 500;
+    const tg = ctx.createGain();
+    tg.gain.setValueAtTime(0.5 * size, t);
+    tg.gain.exponentialRampToValueAtTime(0.001, t + 0.05 + 0.03 * size);
+    th.connect(lp);
+    lp.connect(tg);
+    tg.connect(out);
+    th.start(t, Math.random() * 0.3);
+    th.stop(t + 0.12);
+    this.tone(ctx, t, 180, 0.06, 0.4 * size, 'sine', 90);
+  }
+
+  /** A tile sliding on the table: short band-passed noise sweep. */
+  private slide(ctx: AudioContext, t: number, dur: number, vol: number): void {
     const src = ctx.createBufferSource();
-    src.buffer = this.noise;
+    src.buffer = this.noiseBuf(ctx);
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.value = freq;
-    bp.Q.value = 1.4;
+    bp.Q.value = 0.8;
+    bp.frequency.setValueAtTime(1200, t);
+    bp.frequency.linearRampToValueAtTime(2600, t + dur);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + decay);
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(vol, t + dur * 0.4);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     src.connect(bp);
     bp.connect(g);
     g.connect(ctx.destination);
-    src.start(t);
-    src.stop(t + decay + 0.02);
-    this.tone(ctx, t, knock * 1.6, decay * 1.2, vol * 0.55, 'sine', knock);
+    src.start(t, Math.random() * 0.2);
+    src.stop(t + dur + 0.02);
   }
 
   private seq(ctx: AudioContext, t: number, notes: number[], gap: number, dur: number, vol: number, type: OscillatorType = 'sine'): void {
@@ -115,7 +174,7 @@ class TabletopAudio {
     const t = ctx.currentTime;
     this.seq(ctx, t, [659.25, 587.33, 493.88], 0.14, 0.4, 0.1, 'triangle');
     if (onMyDiscard) {
-      this.tile(ctx, t + 0.5, { freq: 900, vol: 0.4, decay: 0.09, knock: 110 });
+      this.tile(ctx, t + 0.5, { vol: 0.6, size: 2, pitch: 0.7 });
       this.tone(ctx, t + 0.5, 130, 0.5, 0.14, 'sine', 80);
     }
   }
@@ -125,20 +184,20 @@ class TabletopAudio {
     if (!ctx) return;
     const t = ctx.currentTime;
     if (!mine) {
-      this.tile(ctx, t, { freq: 2600, vol: 0.3, decay: 0.04 });
-      this.tile(ctx, t + 0.07, { freq: 2000, vol: 0.34, decay: 0.05 });
-      this.tone(ctx, t + 0.14, 880, 0.22, 0.09);
+      this.tile(ctx, t, { vol: 0.45, pitch: 1.1 });
+      this.tile(ctx, t + 0.09, { vol: 0.5, pitch: 1 });
+      this.tone(ctx, t + 0.16, 880, 0.22, 0.07);
       if (set) {
-        this.tile(ctx, t + 0.17, { freq: 1700, vol: 0.34, decay: 0.05 });
-        this.seq(ctx, t + 0.24, [1108.7, 1318.5], 0.08, 0.3, 0.08);
+        this.tile(ctx, t + 0.18, { vol: 0.5, pitch: 0.95 });
+        this.seq(ctx, t + 0.26, [1108.7, 1318.5], 0.08, 0.3, 0.07);
       }
     } else {
       // Lower and softer: it was your tile.
-      this.tile(ctx, t, { freq: 1400, vol: 0.34, decay: 0.07, knock: 130 });
-      this.seq(ctx, t + 0.08, [440, 349.23], 0.12, 0.28, 0.09, 'triangle');
+      this.tile(ctx, t, { vol: 0.4, pitch: 0.8, size: 1.3 });
+      this.seq(ctx, t + 0.1, [440, 349.23], 0.12, 0.28, 0.08, 'triangle');
       if (set) {
-        this.tile(ctx, t + 0.2, { freq: 1200, vol: 0.34, decay: 0.07, knock: 120 });
-        this.tone(ctx, t + 0.34, 261.63, 0.4, 0.1, 'triangle');
+        this.tile(ctx, t + 0.2, { vol: 0.4, pitch: 0.75, size: 1.3 });
+        this.tone(ctx, t + 0.34, 261.63, 0.4, 0.09, 'triangle');
       }
     }
   }
@@ -165,34 +224,36 @@ class TabletopAudio {
     this.seq(ctx, t, [1174.7, 1568, 1976, 2349.3], 0.065, 0.3, 0.07, 'sine');
   }
 
-  /** Shuffling the wall: many tiles clacking against each other. */
+  /** Shuffling the wall: tiles washing around on the table, many overlapping clacks and slides. */
   public playRoundStart(): void {
     const ctx = this.getContext('RoundStart');
     if (!ctx) return;
     const t = ctx.currentTime;
-    for (let i = 0; i < 26; i++) {
-      this.tile(ctx, t + i * 0.045 + Math.random() * 0.035, {
-        freq: 1500 + Math.random() * 1800,
-        vol: 0.12 + Math.random() * 0.14,
-        decay: 0.03 + Math.random() * 0.03,
-        knock: 130 + Math.random() * 90,
-      });
+    const total = 1.5;
+    for (let i = 0; i < 6; i++) this.slide(ctx, t + i * 0.22 + Math.random() * 0.1, 0.35, 0.09);
+    for (let i = 0; i < 48; i++) {
+      const at = t + Math.pow(Math.random(), 0.8) * total;
+      this.tile(ctx, at, { vol: 0.1 + Math.random() * 0.16, pitch: 0.8 + Math.random() * 0.5, size: 0.6 });
     }
-    this.tile(ctx, t + 1.35, { freq: 1800, vol: 0.3, decay: 0.06 });
+    this.tile(ctx, t + total + 0.1, { vol: 0.4, pitch: 1 });
+    this.tile(ctx, t + total + 0.18, { vol: 0.35, pitch: 1.1 });
   }
 
+  /** Drawing: a tile slides out of the wall and is picked up. */
   public playDraw(): void {
     const ctx = this.getContext('Draw');
     if (!ctx) return;
     const t = ctx.currentTime;
-    this.tile(ctx, t, { freq: 2800, vol: 0.2, decay: 0.035, knock: 200 });
+    this.slide(ctx, t, 0.09, 0.12);
+    this.tile(ctx, t + 0.1, { vol: 0.2, pitch: 1.15, size: 0.5 });
   }
 
+  /** Discarding: a tile slapped down on the table. */
   public playDiscard(): void {
     const ctx = this.getContext('Discard');
     if (!ctx) return;
     const t = ctx.currentTime;
-    this.tile(ctx, t, { freq: 1500, vol: 0.5, decay: 0.07, knock: 120 });
+    this.tile(ctx, t, { vol: 0.75, pitch: 0.95, size: 1.6 });
   }
 }
 

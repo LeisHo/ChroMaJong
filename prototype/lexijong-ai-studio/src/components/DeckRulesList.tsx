@@ -156,12 +156,16 @@ function SetExamples({ res, manual, slot, deck }: { res?: ConstructorResult; man
           }
           for (let i = start; i < n; i++) {
             if (cur.filter((x) => x === i).length >= copies[i]) continue;
+            if (slot.specials === 'only' && !TYPES[i].special) continue;
+            if (slot.specials === 'exclude' && TYPES[i].special) continue;
             cur.push(i);
             rec(i);
             cur.pop();
           }
         };
         rec(0);
+        // Fallback for 4-tile rules: identical fours the deck has copies of (a quad), when the search found none.
+        if (!found.length && size === 4) for (let i = 0; i < n; i++) if (copies[i] >= 4 && groupMatchesSlot(makeGroup([i, i, i, i]), slot)) found.push([TYPES[i].key, TYPES[i].key, TYPES[i].key, TYPES[i].key]);
         // Deterministic spread: take evenly spaced groups so the examples differ.
         const step = Math.max(1, Math.floor(found.length / Math.max(WANT_EXAMPLES, 1)));
         for (let i = 0; i < found.length && out.length < Math.max(WANT_EXAMPLES, mine.length); i += step) add(found[i]);
@@ -182,11 +186,10 @@ function SetExamples({ res, manual, slot, deck }: { res?: ConstructorResult; man
         return (
           <div key={i} className="flex flex-wrap items-center gap-2">
             {groupBox(g, i, 'sm')}
-            {cap && <div className="text-[11px] text-[#BCD6C6] leading-snug flex-1 min-w-[160px]">{cap}</div>}
+            {cap && <div className="text-[13px] text-[#BCD6C6] leading-snug flex-1 min-w-[160px] self-center">{cap}</div>}
           </div>
         );
       })}
-      {pages > 1 && <div className="text-[10px] text-[#8DB8A2]">{p + 1} / {pages} · click for more</div>}
     </div>
   );
 }
@@ -306,7 +309,7 @@ export function ExampleHand({ deck, results, breakdown = true, plainLabels = fal
               ))}
             </div>
             <div className="w-full h-2 mt-0.5 border-x-2 border-b-2 border-[#C48A3F]/80 rounded-b-md" />
-            <div className="text-[10px] text-[#8DB8A2] text-center leading-tight mt-0.5">{label(g)}</div>
+            <div className="text-xs text-[#8DB8A2] text-center leading-tight mt-0.5">{label(g)}</div>
           </div>
         ))}
       </div>
@@ -372,7 +375,7 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
                   </div>
                 ));
               })}
-              {(S?.customSetRules ?? []).filter((r) => r.id.startsWith('row:') && r.points && slotSize(r.slot) === 3).map((r) => (
+              {(S?.customSetRules ?? []).filter((r) => r.id.startsWith('row:') && r.points && (slotSize(r.slot) === 3 || slotSize(r.slot) === 4)).map((r) => (
                 <div key={r.id} className="space-y-1">
                   <Row name={r.name || 'Set'} pts={r.points} hideZero upper />
                   <SetExamples slot={r.slot} deck={deck} />

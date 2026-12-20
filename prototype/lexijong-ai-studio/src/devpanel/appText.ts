@@ -72,26 +72,37 @@ function onClick(e: MouseEvent) {
   }
   if (!node || node.nodeType !== 3 || !(node.nodeValue ?? '').trim()) return;
   const textNode = node as Text;
-  const el = textNode.parentElement;
-  if (!el || el.childNodes.length !== 1) return; // only text-only elements are edited (mixed content is left alone)
+  const host = textNode.parentElement;
+  if (!host) return;
   e.preventDefault();
   e.stopPropagation();
   const shownBefore = textNode.nodeValue ?? '';
   const prevO = originals.get(textNode);
   const orig = prevO && shownBefore === prevO.shown ? prevO.orig : shownBefore;
+  // Text next to other things (an icon beside "Deal", a number in the same button) is edited through a temporary wrapper,
+  // so every button works, not only those holding nothing but text.
+  const wrapped = host.childNodes.length !== 1;
+  let el: HTMLElement = host;
+  if (wrapped) {
+    el = document.createElement('span');
+    host.replaceChild(el, textNode);
+    el.appendChild(textNode);
+  }
   el.contentEditable = 'true';
   el.style.outline = '2px dashed #C48A3F';
   el.focus();
   const finish = () => {
     el.removeEventListener('blur', finish);
     el.removeEventListener('keydown', onKey);
+    el.removeEventListener('keyup', onKeyUp);
     el.contentEditable = 'false';
     el.style.outline = '';
     const typed = (el.textContent ?? '').trim();
     const key = orig.trim();
     // Put the DOM back the way React left it (only this one text node), then record the edit.
     el.textContent = '';
-    el.appendChild(textNode);
+    if (wrapped) host.replaceChild(textNode, el);
+    else el.appendChild(textNode);
     if (typed && typed !== key) local[key] = typed;
     else if (remote[key] !== undefined) local[key] = key; // back to the original: overrides a saved edit
     else delete local[key];
@@ -100,20 +111,46 @@ function onClick(e: MouseEvent) {
     persist();
     apply();
   };
+  // A <button> treats Space as a click, so a space could not be typed into button text: type it ourselves.
   const onKey = (ev: KeyboardEvent) => {
     if (ev.key === 'Enter') {
       ev.preventDefault();
       el.blur();
+    } else if (ev.key === ' ') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (!document.execCommand('insertText', false, ' ')) {
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount) {
+          const r = sel.getRangeAt(0);
+          r.deleteContents();
+          const sp = document.createTextNode(' ');
+          r.insertNode(sp);
+          r.setStartAfter(sp);
+          r.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(r);
+        }
+      }
     }
+  };
+  const onKeyUp = (ev: KeyboardEvent) => {
+    if (ev.key === ' ') ev.preventDefault();
   };
   el.addEventListener('blur', finish);
   el.addEventListener('keydown', onKey);
+  el.addEventListener('keyup', onKeyUp);
 }
 
 export function initAppText(): void {
   if (typeof document === 'undefined') return;
   (window as unknown as { chromaAppText: unknown }).chromaAppText = { get: () => effective() };
   document.addEventListener('click', onClick, true);
+  // A disabled button swallows clicks; while text edit is on, let them fall through to the page (the text is found by position).
+  const st = document.createElement('style');
+  st.textContent = 'html.chroma-textedit button:disabled, html.chroma-textedit [aria-disabled="true"] { pointer-events: none !important; }';
+  document.head.appendChild(st);
+  window.setInterval(() => document.documentElement.classList.toggle('chroma-textedit', editing()), 300);
   new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
   schedule();
 }

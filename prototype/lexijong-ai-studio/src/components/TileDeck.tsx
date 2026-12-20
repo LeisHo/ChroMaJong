@@ -300,7 +300,7 @@ export function FullDeckMatrix({ deck }: { deck: DeckGameDef | null }) {
   const cell = (t: ModelTile, n: number) => (
     <div key={t.key} className="relative" data-tgroup>
       <SketchTile tile={t} size="sm" />
-      <span className="absolute top-0 right-0 translate-x-1/4 -translate-y-1/4 rounded-full bg-[#C48A3F] text-white text-[9px] font-extrabold leading-none px-1 py-0.5">x{n}</span>
+      <span className="absolute top-0 right-0 translate-x-1/4 -translate-y-1/4 rounded-full bg-[#0C2A1D] text-white text-[9px] font-normal leading-none px-1 py-0.5">x{n}</span>
     </div>
   );
   return (
