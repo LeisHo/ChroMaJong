@@ -61,14 +61,17 @@ export function markSpecialSetsSeeded(list: ConstructorStudy[]): void {
   if (typeof localStorage !== 'undefined' && list.some((c) => c.name === 'SPECIAL TRIPLE')) localStorage.setItem(FLAG_SP, '1');
 }
 
-const FLAG_OFF = 'chromajong.seeded.specialsoff.v1';
+const FLAG_ON = 'chromajong.seeded.specialson.v1';
 
-/** One time: the "+ Specials" hand types (specials allowed, ignored by the property rule) are switched off. The "+ Specials Too" ones stay as they are. */
-export function switchOffPlusSpecials(list: ConstructorStudy[]): ConstructorStudy[] {
-  if (typeof localStorage === 'undefined' || localStorage.getItem(FLAG_OFF)) return list;
+/**
+ * One time: the "+ Specials" hand types (specials allowed, ignored by the property rule) are switched back ON
+ * (an earlier version had switched them off). The "+ Specials Too" twins stay on; the two never stack.
+ */
+export function switchOnPlusSpecials(list: ConstructorStudy[]): ConstructorStudy[] {
+  if (typeof localStorage === 'undefined' || localStorage.getItem(FLAG_ON)) return list;
   if (!list.some((c) => (c.kind ?? 'hand') === 'hand' && c.name.startsWith('Across Hand'))) return list;
-  localStorage.setItem(FLAG_OFF, '1');
-  return list.map((c) => ((c.kind ?? 'hand') === 'hand' && /\+\s*Specials\s*$/.test(c.name) && c.spec.hand?.specialsFree && !c.off ? { ...c, off: true } : c));
+  localStorage.setItem(FLAG_ON, '1');
+  return list.map((c) => ((c.kind ?? 'hand') === 'hand' && /\+\s*Specials\s*$/.test(c.name) && c.spec.hand?.specialsFree && c.off ? { ...c, off: false } : c));
 }
 
 const FLAG_TOO = 'chromajong.seeded.toopoints.v1';

@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { applySaves, parseBundle } from './savesBundle.ts';
-import { markSamePropSeeded, markSpecialSetsSeeded, seedSamePropStudies, seedSpecialSets, switchOffPlusSpecials, bumpSpecialsTooPoints, zeroSpecialQuad, seedCloverQuad, markCloverQuadSeeded, countQuadsInHandTypes } from './seedStudies.ts';
+import { markSamePropSeeded, markSpecialSetsSeeded, seedSamePropStudies, seedSpecialSets, switchOnPlusSpecials, bumpSpecialsTooPoints, zeroSpecialQuad, seedCloverQuad, markCloverQuadSeeded, countQuadsInHandTypes } from './seedStudies.ts';
 import {
   ArrowLeft,
   ChevronDown,
@@ -525,7 +525,7 @@ function prepareWorkspace(raw: Workspace): Workspace & { config: DeckConfig; sco
         parked: parked.length ? parked : undefined,
       };
     }),
-    constructors: countQuadsInHandTypes(seedCloverQuad(zeroSpecialQuad(bumpSpecialsTooPoints(switchOffPlusSpecials(seedSpecialSets(seedSamePropStudies((raw.constructors ?? []).map((c) => {
+    constructors: countQuadsInHandTypes(seedCloverQuad(zeroSpecialQuad(bumpSpecialsTooPoints(switchOnPlusSpecials(seedSpecialSets(seedSamePropStudies((raw.constructors ?? []).map((c) => {
       const kind = c.kind ?? ((c.spec.numSets > 1 ? 'hand' : 'set') as StudyKind);
       const spec = normalizeSpec(c.spec, config.props);
       // One time: the 4-tile set types that already exist get claiming, the extra draw and exposing on your turn switched on. Everything else stays unchecked.
