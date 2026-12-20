@@ -140,10 +140,26 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     // order added, or randomly after Randomize, so Randomize never lets a commoner hand push out a rarer one.
     const pts = new Map((ready?.types ?? []).map((t) => [t.id, t.points]));
     const tier = (id: string) => Math.max(-1, ...(quals.get(id)?.linked ?? []).map((x) => pts.get(x) ?? -1));
-    const ordered = viz.hands
+    const ranked = viz.hands
       .map((h, i) => ({ h, i, t: tier(h.id), r: rndKey.get(h.id) ?? 0 }))
-      .sort((a, b) => b.t - a.t || (seed ? a.r - b.r : a.i - b.i))
-      .map((x) => x.h);
+      .sort((a, b) => b.t - a.t || (seed ? a.r - b.r : a.i - b.i));
+    // Inside one rarity tier hands are taken round-robin across the color/shape/fill groups, so a limit (Max units per hand type)
+    // never fills up with one color just because those hands were added first.
+    const cellKey = (h: VizHand) => axisOrder.slice(0, 3).map((p) => dominantValue(h, p)).join('|');
+    const ordered: VizHand[] = [];
+    for (let a = 0; a < ranked.length; ) {
+      let b = a;
+      while (b < ranked.length && ranked[b].t === ranked[a].t) b++;
+      const lists = new Map<string, VizHand[]>();
+      for (const x of ranked.slice(a, b)) {
+        const k = cellKey(x.h);
+        if (!lists.has(k)) lists.set(k, []);
+        lists.get(k)!.push(x.h);
+      }
+      const cols = [...lists.entries()].sort((p, q) => (seed ? (rndKey.get(p[1][0].id) ?? 0) - (rndKey.get(q[1][0].id) ?? 0) : p[0].localeCompare(q[0]))).map((e) => e[1]);
+      for (let k = 0; ordered.length < b; k++) for (const col of cols) if (k < col.length) ordered.push(col[k]);
+      a = b;
+    }
     // A group = one combination of the three sort properties (up to 3x3x3 = 27).
     const cellOf = (h: VizHand) => axisOrder.slice(0, 3).map((p) => dominantValue(h, p)).join('|');
     const counts = new Map<string, number>();

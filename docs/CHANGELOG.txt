@@ -1013,3 +1013,10 @@ pushed yet when written.
   block "No hand type" next to "Outside the matrix" in the same 3D scene (never faded
   by highlighting; they do not count toward a type group's minimum). This replaces
   the 7b1873c "All on fades nothing" approach. Files: viz/HandVisualizer.tsx, viz/vizScene.ts.
+
+2026-12-20 11:50 AM EST  Hand visualizer: no red bias in filtering
+  Two code-side red biases removed: (1) the "dominant value" of a hand with tied counts
+  was the value of the first tile (red sorts first); ties now pick by a hash of the hand.
+  (2) Within one rarity tier, hands were taken in the order added, so a limit filled up
+  with whichever color came first; they are now taken round-robin across the
+  color/shape/fill groups. Files: viz/HandVisualizer.tsx, viz/vizModel.ts.

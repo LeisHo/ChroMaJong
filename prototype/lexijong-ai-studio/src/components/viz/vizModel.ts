@@ -97,10 +97,15 @@ export function dominantValue(hand: VizHand, prop: string): string {
     const v = t && !t.special ? String(t.props[prop] ?? '') : '';
     if (v) n.set(v, (n.get(v) ?? 0) + 1);
   }
-  let best = '';
   let c = 0;
-  for (const [v, k] of n) if (k > c) { best = v; c = k; }
-  return best;
+  for (const k of n.values()) if (k > c) c = k;
+  // Equal counts: pick one of the tied values by a hash of the hand, not the first tile's value (that always favoured the
+  // value that sorts first, i.e. red).
+  const tied = [...n.entries()].filter(([, k]) => k === c).map(([v]) => v).sort();
+  if (tied.length <= 1) return tied[0] ?? '';
+  let hsh = 7;
+  for (const ch of [...hand.groups.flat(), ...hand.left].join(',')) hsh = (hsh * 31 + ch.charCodeAt(0)) | 0;
+  return tied[Math.abs(hsh) % tied.length];
 }
 
 export const isSpecialKey = (k: string): boolean => !!TYPES[TYPE_INDEX[k]]?.special;
