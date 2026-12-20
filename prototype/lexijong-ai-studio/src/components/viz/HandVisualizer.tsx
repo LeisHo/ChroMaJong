@@ -554,7 +554,8 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
   const relIds = rel && rel.sig === JSON.stringify(viz.active) ? rel.ids : [];
   // The hand types of the selected unit are lit too (markers and lines), without turning their units on.
   const selLinked = selected ? qualIds(quals.get(selected), viz.lesser) : [];
-  const lit = useMemo(() => (viz.active === null && selLinked.length === 0 ? null : [...(viz.active ?? []), ...relIds, ...selLinked]), [viz.active, relIds.join('|'), selLinked.join('|')]);
+  // A selected unit takes over the marker/line highlight (so it also shows when every type is switched on): only the types it qualifies for stay lit.
+  const lit = useMemo(() => (selLinked.length > 0 ? selLinked : viz.active === null ? null : [...viz.active, ...relIds]), [viz.active, relIds.join('|'), selLinked.join('|')]);
   const relatedOf = (id: string): string[] => {
     const hands = new Set(links.list.filter((l) => l.typeId === id && l.style !== 'grey').map((l) => l.handId));
     const out = new Set<string>([id]);
@@ -863,7 +864,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
               const on = lit === null || lit.includes(t.id);
               return (
                 <div key={t.id} className="absolute flex flex-col items-center cursor-pointer select-none" onClick={() => toggleType(t.id)} onContextMenu={(e) => { e.preventDefault(); const r = bandRef.current?.getBoundingClientRect(); setPicker({ id: t.id, x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) }); }} style={{ opacity: on ? 1 : 0.3, left: `${p.x * 100}%`, top: `${p.y * 100}%`, transform: 'translate(-50%, -50%)' }}>
-                  <div ref={(el) => { if (el) markerEls.current.set(t.id, el); else markerEls.current.delete(t.id); }} className={`rounded-full border-2 ${viz.active?.includes(t.id) ? 'border-white ring-2 ring-[#F4B942]' : 'border-[#06120c]'}`} style={{ width: size, height: size, background: color, boxShadow: `inset -${size / 6}px -${size / 6}px 0 rgba(0,0,0,0.22)` }} />
+                  <div ref={(el) => { if (el) markerEls.current.set(t.id, el); else markerEls.current.delete(t.id); }} className={`rounded-full border-2 ${selLinked.includes(t.id) ? 'border-white ring-2 ring-white' : viz.active?.includes(t.id) ? 'border-white ring-2 ring-[#F4B942]' : 'border-[#06120c]'}`} style={{ width: size, height: size, background: color, boxShadow: `inset -${size / 6}px -${size / 6}px 0 rgba(0,0,0,0.22)` }} />
                   <div className={`mt-1 w-[130px] text-center text-[11px] leading-tight font-semibold ${greyed ? 'text-[#98a49d]' : 'text-white'}`}>{t.name}</div>
                   <div className="text-[10px] text-[#BCD6C6]">{t.points} pts · {n} unit{n === 1 ? '' : 's'}</div>
                 </div>

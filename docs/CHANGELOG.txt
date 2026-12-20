@@ -1069,3 +1069,6 @@ pushed yet when written.
 2026-12-20 4:30 PM EST - Hand visualizer: lesser (not scored) hand types, units above lines (HandVisualizer.tsx, vizModel.ts, vizScene.ts)
 - "Qualifies" can now include the lesser hand types a hand meets but that are not scored (outranked by, or not stacking with, a scored type). New checkbox "Include lesser (not scored) types" (replaces "Show replaced types", default ON, saved with the visualizer state). When on: dashed lines to those types, marker sizes/counts, unit outlines, type highlights, the "Qualifies for" filter, the hand list, the unit panel ("Also meets, not scored ...") and the Copy hand text include them. Points still count only scored types; the "max units per type" cap still counts only scored links.
 - Faded (dimmed) units are opaque, darkened toward the background, instead of see-through, so the 3D units always cover the connecting lines.
+
+2026-12-20 4:45 PM EST - Hand visualizer: selected unit highlight fix (HandVisualizer.tsx)
+- With every hand type switched on ("All on"), clicking a unit showed no marker highlight because every marker was already lit. A selected unit now takes over the marker and line highlight: only the types it qualifies for (scored, plus lesser ones when the checkbox is on) stay lit, with a white ring, and they match the panel list.
