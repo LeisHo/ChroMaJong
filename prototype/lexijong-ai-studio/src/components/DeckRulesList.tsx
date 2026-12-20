@@ -90,14 +90,51 @@ const groupBox = (g: string[], gi: number, size: 'dict' | 'sm') => (
 /** Hands typed in by hand in the sketcher (Add example), kept when every tile is in the deck. They come first in the example lists. */
 const validManual = (manual?: string[][][]): string[][][] => (manual ?? []).filter((h) => h.length > 0 && h.every((g) => g.length > 0 && g.every((k) => TYPE_INDEX[k] !== undefined)));
 
-function HandExample({ res, manual }: { res?: ConstructorResult; manual?: string[][][] }) {
+/** A hand built straight from a hand type's set rules when no example was counted: one group per slot that fits the rule and the copies in the deck. Only for hand types with no whole-hand conditions. */
+function buildHands(study: Study, deck: DeckGameDef): string[][][] {
+  const spec = study.spec;
+  const slots = spec.uniform ? Array.from({ length: spec.numSets }, () => spec.slots[0]) : spec.slots.slice(0, spec.numSets);
+  const hp = spec.hand;
+  if (hp && (PROPS.some((p) => (hp.props?.[p] ?? 'any') !== 'any') || hp.family || hp.rainbow || hp.sameProp || hp.matchTypes || hp.matchValues || hp.repeatSets)) return [];
+  const cands = slots.map((sl) => groupsForSlot(sl, deck, 600));
+  if (cands.some((c) => !c.length)) return [];
+  const copies = new Map<string, number>(TYPES.map((t, i) => [t.key, copiesOf(i, deck.deck)]));
+  const out: string[][][] = [];
+  for (let h = 0; h < 8 && out.length < 6; h++) {
+    const left = new Map(copies);
+    const hand: string[][] = [];
+    let fail = false;
+    for (let si = 0; si < slots.length && !fail; si++) {
+      const c = cands[si];
+      let placed = false;
+      for (let t = 0; t < c.length && !placed; t++) {
+        const g = c[(t + h * 7 + si * 3) % c.length];
+        const need = new Map<string, number>();
+        g.forEach((k) => need.set(k, (need.get(k) ?? 0) + 1));
+        if ([...need].every(([k, v]) => (left.get(k) ?? 0) >= v)) {
+          need.forEach((v, k) => left.set(k, (left.get(k) ?? 0) - v));
+          hand.push(g);
+          placed = true;
+        }
+      }
+      if (!placed) fail = true;
+    }
+    if (!fail) {
+      const id = JSON.stringify(hand);
+      if (!out.some((x) => JSON.stringify(x) === id)) out.push(hand);
+    }
+  }
+  return out;
+}
+
+function HandExample({ res, manual, study, deck }: { res?: ConstructorResult; manual?: string[][][]; study?: Study; deck?: DeckGameDef | null }) {
   const [n, setN] = useState(0);
   const list = useMemo(() => {
     const mine = validManual(manual);
-    if (!res) return mine;
-    const all = [...mine, ...(res.diverseExample ? [res.diverseExample] : []), ...(res.examples ?? [])] as string[][][];
+    const all = [...mine, ...(res?.diverseExample ? [res.diverseExample] : []), ...(res?.examples ?? [])] as string[][][];
+    if (!all.length && study && deck) return buildHands(study, deck);
     return all;
-  }, [res, manual]);
+  }, [res, manual, study, deck]);
   if (!list.length) return <div className="text-[11px] text-[#8DB8A2]">{res ? 'No example' : 'Finding an example...'}</div>;
   return (
     <div className={`flex flex-wrap gap-1 ${list.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={list.length > 1 ? 'Click for another example' : undefined}>
@@ -122,50 +159,80 @@ export function describeSetType(slot?: { kinds?: string[]; props?: Record<string
   return '';
 }
 
+/** A 3-tile group must be a real set (each property all the same or all different) of one of the slot's kinds; other sizes follow the slot rule. */
+function fitsSlot(keys: string[], slot: SlotRule): boolean {
+  const ix = keys.map((k) => TYPE_INDEX[k]);
+  if (ix.some((x) => x === undefined)) return false;
+  if (ix.length === 3) {
+    const c = classifyTriple(keys, true);
+    if (!c) return false;
+    if (slot.kinds.length > 0 && !slot.kinds.includes(c.kind) && c.kind !== ('custom' as typeof c.kind)) return false;
+  }
+  return groupMatchesSlot(makeGroup(ix), slot);
+}
+
+/** Every group of the right size (2 to 4 tiles) that fits a slot rule, found straight from the rule (limited). Identical fours stand in for a quad when nothing else fits. */
+function groupsForSlot(slot: SlotRule, deck: DeckGameDef, cap = 4000): string[][] {
+  activateDeck(deck.cfg, deck.scoring);
+  const size = slotSize(slot);
+  if (size < 2 || size > 4) return [];
+  const n = TYPES.length;
+  const copies = TYPES.map((_, i) => copiesOf(i, deck.deck));
+  const found: string[][] = [];
+  const cur: number[] = [];
+  const rec = (start: number) => {
+    if (found.length >= cap) return;
+    if (cur.length === size) {
+      const ks = cur.map((i) => TYPES[i].key);
+      if (fitsSlot(ks, slot)) found.push(ks);
+      return;
+    }
+    for (let i = start; i < n; i++) {
+      if (cur.filter((x) => x === i).length >= copies[i]) continue;
+      if (slot.specials === 'only' && !TYPES[i].special) continue;
+      if (slot.specials === 'exclude' && TYPES[i].special) continue;
+      cur.push(i);
+      rec(i);
+      cur.pop();
+    }
+  };
+  rec(0);
+  if (!found.length && size === 4) for (let i = 0; i < n; i++) if (copies[i] >= 4 && groupMatchesSlot(makeGroup([i, i, i, i]), slot)) found.push([TYPES[i].key, TYPES[i].key, TYPES[i].key, TYPES[i].key]);
+  return found;
+}
+
 const PER_PAGE = 3;
 const WANT_EXAMPLES = 30;
 
 /** Examples of a set type: at least 30 when the deck has them, found straight from the rule. Click to see the next ones. */
 function SetExamples({ res, manual, slot, deck }: { res?: ConstructorResult; manual?: string[][][]; slot?: SlotRule; deck: DeckGameDef | null }) {
   const [page, setPage] = useState(0);
-  const sets = useMemo(() => {
+  const pagesList = useMemo(() => {
     const mine = validManual(manual);
     const seen = new Set<string>();
     const out: string[][] = [];
+    // A "N properties match" type shows standard tiles only, and every example must really be that kind (no rarer set, no other kind).
+    const plainMatch = !!slot && slot.kinds.length > 0 && slot.kinds.every((k) => /^set_\d+same$/.test(k));
+    const ok = (g: string[]): boolean => {
+      const ix = g.map((k) => TYPE_INDEX[k]);
+      if (ix.some((x) => x === undefined)) return false;
+      if (plainMatch && ix.some((x) => TYPES[x].special)) return false;
+      if (slot && g.length === slotSize(slot)) return fitsSlot(g, slot);
+      return true;
+    };
     const add = (g: string[]) => {
       const id = [...g].sort().join(',');
-      if (seen.has(id)) return;
+      if (seen.has(id) || !ok(g)) return;
       seen.add(id);
       out.push(g);
     };
+    if (deck) activateDeck(deck.cfg, deck.scoring);
     for (const ex of mine) for (const g of ex) add(g);
     // Found by rule: every group of the right size that fits (limited), spread out through the list.
     if (slot && deck) {
-      activateDeck(deck.cfg, deck.scoring);
       const size = slotSize(slot);
       if (size >= 3 && size <= 4) {
-        const n = TYPES.length;
-        const copies = TYPES.map((_, i) => copiesOf(i, deck.deck));
-        const found: string[][] = [];
-        const cur: number[] = [];
-        const rec = (start: number) => {
-          if (found.length >= 4000) return;
-          if (cur.length === size) {
-            if (groupMatchesSlot(makeGroup(cur), slot)) found.push(cur.map((i) => TYPES[i].key));
-            return;
-          }
-          for (let i = start; i < n; i++) {
-            if (cur.filter((x) => x === i).length >= copies[i]) continue;
-            if (slot.specials === 'only' && !TYPES[i].special) continue;
-            if (slot.specials === 'exclude' && TYPES[i].special) continue;
-            cur.push(i);
-            rec(i);
-            cur.pop();
-          }
-        };
-        rec(0);
-        // Fallback for 4-tile rules: identical fours the deck has copies of (a quad), when the search found none.
-        if (!found.length && size === 4) for (let i = 0; i < n; i++) if (copies[i] >= 4 && groupMatchesSlot(makeGroup([i, i, i, i]), slot)) found.push([TYPES[i].key, TYPES[i].key, TYPES[i].key, TYPES[i].key]);
+        const found = groupsForSlot(slot, deck).filter(ok);
         // Deterministic spread: take evenly spaced groups so the examples differ.
         const step = Math.max(1, Math.floor(found.length / Math.max(WANT_EXAMPLES, 1)));
         for (let i = 0; i < found.length && out.length < Math.max(WANT_EXAMPLES, mine.length); i += step) add(found[i]);
@@ -173,14 +240,38 @@ function SetExamples({ res, manual, slot, deck }: { res?: ConstructorResult; man
       }
     }
     for (const ex of [...(res?.diverseExample ? [res.diverseExample] : []), ...(res?.examples ?? [])] as string[][][]) for (const g of ex) add(g);
-    return out;
+    // The three examples on a page must not share a matched shape, color or fill value.
+    const sig = (g: string[]): string[] => {
+      const ix = g.map((k) => TYPE_INDEX[k]);
+      return PROPS.filter((p) => new Set(ix.map((x) => TYPES[x].props[p])).size === 1).map((p) => `${p}:${TYPES[ix[0]].props[p]}`);
+    };
+    const rest = [...out];
+    const pages: string[][][] = [];
+    while (rest.length) {
+      const pg = [rest.shift()!];
+      const used = new Set(sig(pg[0]));
+      const usedTiles = new Set(pg[0]);
+      for (let k = 0; k < rest.length && pg.length < PER_PAGE; ) {
+        const sg = sig(rest[k]);
+        if (sg.every((x) => !used.has(x)) && rest[k].every((t) => !usedTiles.has(t))) {
+          const g = rest.splice(k, 1)[0];
+          pg.push(g);
+          sg.forEach((x) => used.add(x));
+          g.forEach((t) => usedTiles.add(t));
+        } else k++;
+      }
+      while (pg.length < PER_PAGE && rest.length) pg.push(rest.shift()!);
+      pages.push(pg);
+    }
+    return pages;
   }, [res, manual, slot, deck]);
-  if (!sets.length) return <div className="text-[11px] text-[#8DB8A2]">{res ? 'No example' : 'Finding examples...'}</div>;
-  const pages = Math.max(1, Math.ceil(sets.length / PER_PAGE));
+  if (!pagesList.length) return <div className="text-[11px] text-[#8DB8A2]">{res ? 'No example' : 'Finding examples...'}</div>;
+  const pages = pagesList.length;
+  const total = pagesList.reduce((a, b) => a + b.length, 0);
   const p = page % pages;
-  const shown = sets.slice(p * PER_PAGE, p * PER_PAGE + PER_PAGE);
+  const shown = pagesList[p];
   return (
-    <div className={`space-y-1.5 ${pages > 1 ? 'cursor-pointer' : ''}`} onClick={() => setPage((x) => x + 1)} title={pages > 1 ? `Click for other examples (${sets.length} in all)` : undefined}>
+    <div className={`space-y-2 ${pages > 1 ? 'cursor-pointer' : ''}`} onClick={() => setPage((x) => x + 1)} title={pages > 1 ? `Click for other examples (${total} in all)` : undefined}>
       {shown.map((g, i) => {
         const cap = g.length >= 3 ? matchCaption(g) : '';
         return (
@@ -369,14 +460,14 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
               {setTypes.map((st) => {
                 const only0 = (st.spec?.slots?.[0]?.kinds ?? []).length === 1 && st.spec.slots[0].kinds[0] === 'set_0same';
                 return B(`deck.set.${st.id}`, (
-                  <div key={st.id} className="space-y-1">
+                  <div key={st.id} className="space-y-2">
                     <Row name={only0 ? 'Exclusive Set' : st.name || 'Set'} pts={st.points ?? 0} hideZero upper desc={/identical/i.test(st.description ?? '') ? describeSetType(st.spec?.slots?.[0]) : st.description?.trim() || describeSetType(st.spec?.slots?.[0])} />
                     <SetExamples res={results[st.id]} manual={st.manual} slot={st.spec?.slots?.[0]} deck={deck} />
                   </div>
                 ));
               })}
               {(S?.customSetRules ?? []).filter((r) => r.id.startsWith('row:') && r.points && (slotSize(r.slot) === 3 || slotSize(r.slot) === 4)).map((r) => (
-                <div key={r.id} className="space-y-1">
+                <div key={r.id} className="space-y-2 pt-3">
                   <Row name={r.name || 'Set'} pts={r.points} hideZero upper />
                   <SetExamples slot={r.slot} deck={deck} />
                 </div>
@@ -402,10 +493,10 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
           hasStudies ? (
             handTypes.map((st) =>
               B(`deck.hand.${st.id}`, (
-                <div key={st.id} className="space-y-1">
+                <div key={st.id} className="space-y-2">
                   <Row name={st.name || 'Hand'} pts={st.points ?? 0} />
                   {st.description?.trim() && <p className="text-[11px] text-[#BCD6C6] leading-snug whitespace-pre-line">{st.description.trim()}</p>}
-                  <HandExample res={results[st.id]} manual={st.manual} />
+                  <HandExample res={results[st.id]} manual={st.manual} study={st} deck={deck} />
                 </div>
               ))
             )

@@ -11,7 +11,7 @@ type StudyResults = Record<string, ConstructorResult | undefined>;
 function shapeName(v: string): string {
   if (v === 'circle_small') return 'POINT';
   if (v.startsWith('line')) return 'LINE';
-  if (v === 'square_large') return 'FACE';
+  if (v === 'square_large') return 'SQUARE';
   return (SHAPE_NAME[v] ?? SYMBOL_LABEL[v] ?? v.charAt(0).toUpperCase() + v.slice(1)).toUpperCase();
 }
 const FILL_NAME: Record<string, string> = { filled: 'SOLID', outlined: 'FILL', hatched: 'HATCH' };
@@ -27,14 +27,14 @@ function demo(deck: DeckGameDef, over: Partial<ModelTile> & { color?: string; sh
   return { key: `demo_${color}_${shape}_${fill}_${count}`, props: { color, shape, fill, count: String(count) }, color, count, shape, fill, triple: false, label: '', shortCode: '', ...over } as ModelTile;
 }
 
-function Labeled({ tile, label, sub, bare = false, lines, times }: { tile: ModelTile; label: string; sub?: string; bare?: boolean; lines?: string[]; times?: number }) {
+function Labeled({ tile, label, sub, bare = false, lines, times, legend = false }: { tile: ModelTile; label: string; sub?: string; bare?: boolean; lines?: string[]; times?: number; legend?: boolean }) {
   return (
     <div className="flex flex-col items-center gap-1">
-      <div data-tgroupb className={bare ? 'tile-shapeonly' : ''}>
+      <div data-tgroupb className={`${bare ? 'tile-shapeonly' : ''} ${legend ? 'invisible' : ''}`}>
         <SketchTile tile={tile} size="sm" />
       </div>
       {lines ? (
-        <div className="text-[10px] font-semibold tracking-wide text-[#F5F0E1] text-center leading-tight space-y-0.5">
+        <div className={`text-[10px] font-semibold tracking-wide text-center leading-tight space-y-0.5 ${legend ? 'text-[#8DB8A2] uppercase text-right self-end' : 'text-[#F5F0E1]'}`}>
           {lines.map((l, i) => (
             <div key={i}>{l}</div>
           ))}
@@ -43,7 +43,7 @@ function Labeled({ tile, label, sub, bare = false, lines, times }: { tile: Model
         <div className="text-[10px] font-semibold tracking-wide text-[#F5F0E1] text-center leading-tight">{label}</div>
       )}
       {sub && <div className="text-[10px] text-[#8DB8A2] text-center leading-tight">{sub}</div>}
-      {times !== undefined && <div className="text-[11px] font-mono text-[#C48A3F]">×{times}</div>}
+      {times !== undefined && <div className={`text-[11px] font-mono font-bold text-[#C48A3F] ${legend ? 'invisible' : ''}`}>×{times}</div>}
     </div>
   );
 }
@@ -120,21 +120,23 @@ export function TileTypesBlock({ deck }: { deck: DeckGameDef | null }) {
       <p className="text-xs text-[#BCD6C6] leading-snug">
         Every tile has {info.props.length} properties: {propNames}. There are {info.copies} of each unique variation.
       </p>
-      <div className="space-y-1.5">
+      <div className="space-y-3">
         <div className="text-xs font-semibold text-[#F5F0E1]">Standard Tiles</div>
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap gap-x-[72px] gap-y-3">
+          {info.std[0] && <Labeled legend tile={TILE_META[info.std[0].key] ?? info.std[0]} label="" lines={info.props.map((p) => title(PROP_NAME[p as BaseProp] ?? p))} times={0} />}
           {info.std.map((t) => (
             <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label={linesOf(t).join(', ')} lines={linesOf(t)} times={copiesOf(TYPE_INDEX[t.key], deck.deck)} />
           ))}
         </div>
       </div>
       {info.specials.length > 0 && (
-        <div className="space-y-1.5">
+        <div className="space-y-3">
           <div className="text-xs font-semibold text-[#F5F0E1]">Special Tiles</div>
           <p className="text-xs text-[#BCD6C6] leading-snug">
             {info.specials.length} Special tiles with no variations. {info.spCopies} of each per deck.
           </p>
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap gap-x-[72px] gap-y-3">
+            {info.specials[0] && <Labeled legend tile={TILE_META[info.specials[0].key] ?? info.specials[0]} label="" lines={['Shape', 'Color', 'Fill']} times={0} />}
             {info.specials.map((t) => (
               <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label="" lines={[title(specialName(t.special as string)), title(String(t.color ?? '')), title(fillWord(t.specialFill, t.fillWild))].filter(Boolean)} times={copiesOf(TYPE_INDEX[t.key], deck.deck)} />
             ))}
@@ -315,7 +317,7 @@ export function FullDeckMatrix({ deck }: { deck: DeckGameDef | null }) {
         ))}
       </div>
       <div className={wide ? 'space-y-3' : 'flex gap-4 items-start'}>
-        <div className={wide ? 'space-y-1' : 'min-w-0 flex-1 space-y-2'}>
+        <div className={wide ? 'space-y-3' : 'min-w-0 flex-1 space-y-3'}>
           <div className="text-xs font-bold uppercase tracking-wide text-[#BCD6C6]">Standard tiles</div>
           {wide ? (
             <div className="flex flex-nowrap gap-3">
@@ -336,7 +338,7 @@ export function FullDeckMatrix({ deck }: { deck: DeckGameDef | null }) {
           )}
         </div>
         {data.specials.length > 0 && (
-          <div className={wide ? 'space-y-1 pt-2 border-t border-white/10' : 'shrink-0 max-w-[45%] space-y-2 pl-4 border-l border-white/10'}>
+          <div className={wide ? 'space-y-3 pt-3 border-t border-white/10' : 'shrink-0 max-w-[45%] space-y-3 pl-4 border-l border-white/10'}>
             <div className="text-xs font-bold uppercase tracking-wide text-[#BCD6C6]">Special tiles</div>
             <div className="flex flex-wrap gap-1.5">{data.specials.map((t) => cell(t, data.spCopies))}</div>
           </div>
