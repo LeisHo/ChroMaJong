@@ -22,6 +22,8 @@ export interface HelperNeed {
   /** Hand type, e.g. "SINGLE COLOR + 2 NUMBERS" (capitals), and the properties/values behind whole-hand types. */
   handType: string;
   propNotes: string[];
+  /** The hand reaches the minimum only when the last tile is self-drawn (a claimed discard would fall short). */
+  selfDrawOnly?: boolean;
 }
 
 const PLAIN_LINES = new Set(['Win', 'Concealed', 'Self-draw', 'Locked in', 'Dealt a winning hand']);
@@ -186,6 +188,7 @@ export function analyzeHand(
             .map((x) => ({ keys: x.tiles.map((t) => t.key), isNew: x.tiles.some((t) => t.id.startsWith('need_')) }))
             .sort((a, b) => Number(b.isNew) - Number(a.isNew)),
           ...describeHandType(res),
+          selfDrawOnly: meets ? !findWinningMauvePartition(hand, melds, rule, { selfDraw: false })?.meetsThreshold : false,
         });
       };
       if (dropN === 0) evalDrop([]);

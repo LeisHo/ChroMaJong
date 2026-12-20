@@ -135,6 +135,7 @@ export function HandCheckStrip({
             </div>
             <div className="text-[11px] text-[#BCD6C6]">
               {n.points} {n.points === 1 ? 'Point' : 'Points'}
+              {n.selfDrawOnly && <span className="ml-2 font-bold tracking-wide text-[#E6A735]">SELF-DRAW ONLY</span>}
             </div>
           </div>
         );
