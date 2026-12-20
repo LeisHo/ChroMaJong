@@ -108,9 +108,11 @@
         <h2>Blend two names</h2>
         <div class="pick"><select id="selA"></select><span>+</span><select id="selB"></select><button class="plain" id="swap" type="button">Swap</button><button class="plain" id="rand" type="button" title="Pick two random names that blend">Randomize</button></div>
         <div class="auto" id="auto"></div>
-        <div class="pick"><input type="text" class="big" id="mine" placeholder="Your version of the blend"><button class="plain" id="saveBlend" type="button">Save this blend</button></div>
+        <div class="pick"><input type="text" class="big" id="mine" placeholder="Your version of the blend"><button class="plain" id="saveBlend" type="button">Save this blend</button><button class="plain" id="noBlend" type="button" title="These two names should never be blended">Remove blend</button></div>
+        <textarea id="blendNote" rows="2" placeholder="Comment on this pair: why you changed it or removed it"></textarea>
         <div class="auto">Pick two names, fix the blend to how you want it, then save. Each saved blend is kept so the pattern can be learned from all of them.</div>
       </div>
+      <div class="card"><h2>Removed blends (<span id="nr">0</span>)</h2><div class="auto">Pairs you said should not be blended. Randomize skips them.</div><div id="removedBlends"></div></div>
       <div class="card"><h2>Saved blends (<span id="nb">0</span>)</h2><table class="saved" id="saved"></table></div>
     </div>
   </section>
@@ -127,7 +129,7 @@
   var KEY = 'chromajong.names';
   var OLD_NOTES = 'chromajong.namenotes', OLD_MATRIX = 'chromajong.namematrix';
   var PASS = 'PkrbMti03M6xm3FEThYXa8gGW_08BOGj';
-  var state = { v: 2, updated: '', general: '', notes: {}, other: {}, edits: {}, blends: [], added: { m: [], f: [] }, removed: {} };
+  var state = { v: 2, updated: '', general: '', notes: {}, other: {}, edits: {}, blends: [], noblend: [], blendNotes: {}, added: { m: [], f: [] }, removed: {} };
   var view = 'n', gender = 'm', timer = null;
   var $ = function (id) { return document.getElementById(id); };
   function setStatus(t, err) { var s = $('status'); s.textContent = t; s.className = err ? 'err' : ''; }
@@ -225,7 +227,7 @@
     if (!s || typeof s !== 'object') return null;
     s.notes = s.notes || {}; s.other = s.other || {}; s.edits = s.edits || {}; s.blends = s.blends || [];
     s.added = s.added || { m: [], f: [] }; s.added.m = s.added.m || []; s.added.f = s.added.f || [];
-    s.removed = s.removed || {}; s.general = s.general || ''; s.v = 2;
+    s.removed = s.removed || {}; s.noblend = s.noblend || []; s.blendNotes = s.blendNotes || {}; s.general = s.general || ''; s.v = 2;
     return s;
   }
   function parse(raw) { try { return JSON.parse(raw); } catch (e) { return null; } }
@@ -416,6 +418,17 @@
     });
   }
   function pairKey() { return $('selA').value + ' + ' + $('selB').value; }
+  function isRemoved(k) { return state.noblend.indexOf(k) >= 0; }
+  function renderRemovedBlends() {
+    var box = $('removedBlends'); box.textContent = '';
+    $('nr').textContent = String(state.noblend.length);
+    state.noblend.forEach(function (k) {
+      var bt = document.createElement('button'); bt.className = 'plain'; bt.type = 'button'; bt.style.margin = '2px 4px 2px 0';
+      bt.textContent = k.replace(/[mf]:/g, '') + '  (restore)' + (state.blendNotes[k] ? '  \u2014 ' + state.blendNotes[k] : '');
+      bt.addEventListener('click', function () { state.noblend.splice(state.noblend.indexOf(k), 1); touched(); renderRemovedBlends(); refreshBlend(); });
+      box.appendChild(bt);
+    });
+  }
   function findSaved() { var k = pairKey(); for (var i = 0; i < state.blends.length; i++) if (state.blends[i].pair === k) return state.blends[i]; return null; }
   function refreshBlend() {
     var a = entry($('selA').value), b = entry($('selB').value), auto = autoBlend(a, b);
@@ -423,12 +436,16 @@
     var sv = findSaved();
     $('mine').value = sv ? sv.text : auto;
     $('saveBlend').textContent = sv ? 'Update saved blend' : 'Save this blend';
+    $('blendNote').value = state.blendNotes[pairKey()] || '';
+    var rm = isRemoved(pairKey());
+    $('noBlend').textContent = rm ? 'Restore blend' : 'Remove blend';
+    if (rm) $('auto').textContent = 'You removed this blend: these two names will not be blended.';
   }
   function renderSaved() {
     var t = $('saved'); t.textContent = '';
     $('nb').textContent = String(state.blends.length);
     var hr = document.createElement('tr');
-    ['Names', 'Automatic', 'Your version', ''].forEach(function (h) { var th = document.createElement('th'); th.textContent = h; hr.appendChild(th); });
+    ['Names', 'Automatic', 'Your version', 'Comment', ''].forEach(function (h) { var th = document.createElement('th'); th.textContent = h; hr.appendChild(th); });
     t.appendChild(hr);
     state.blends.forEach(function (bl, i) {
       var tr = document.createElement('tr');
@@ -437,15 +454,32 @@
       var c3 = document.createElement('td'), inp = document.createElement('input'); inp.type = 'text'; inp.value = bl.text;
       inp.addEventListener('input', function () { bl.text = inp.value; touched(); });
       c3.appendChild(inp);
+      var cn = document.createElement('td'), ci = document.createElement('input'); ci.type = 'text'; ci.value = state.blendNotes[bl.pair] || ''; ci.placeholder = 'Comment';
+      ci.addEventListener('input', function () { if (ci.value.trim()) state.blendNotes[bl.pair] = ci.value; else delete state.blendNotes[bl.pair]; touched(); if ($('selA') && pairKey() === bl.pair) $('blendNote').value = ci.value; });
+      cn.appendChild(ci);
       var c4 = document.createElement('td'), del = document.createElement('button'); del.className = 'plain'; del.textContent = 'Delete';
       del.addEventListener('click', function () { state.blends.splice(i, 1); touched(); renderSaved(); refreshBlend(); });
       c4.appendChild(del);
-      [c1, c2, c3, c4].forEach(function (c) { tr.appendChild(c); });
+      [c1, c2, c3, cn, c4].forEach(function (c) { tr.appendChild(c); });
       t.appendChild(tr);
     });
   }
   $('selA').addEventListener('change', refreshBlend);
   $('selB').addEventListener('change', refreshBlend);
+  $('blendNote').addEventListener('input', function () {
+    var k = pairKey(), v = $('blendNote').value;
+    if (v.trim()) state.blendNotes[k] = v; else delete state.blendNotes[k];
+    touched(); renderSaved(); renderRemovedBlends();
+  });
+  $('noBlend').addEventListener('click', function () {
+    var k = pairKey(), i = state.noblend.indexOf(k);
+    if (i >= 0) state.noblend.splice(i, 1);
+    else {
+      state.noblend.push(k);
+      state.blends = state.blends.filter(function (b) { return b.pair !== k; });
+    }
+    touched(); renderSaved(); renderRemovedBlends(); refreshBlend();
+  });
   $('swap').addEventListener('click', function () { var a = $('selA').value; $('selA').value = $('selB').value; $('selB').value = a; refreshBlend(); });
   // Blendable = the first name's first syllable sounds like the second name's (Jim + Timothy, Bob + Robert), or a pair picked by hand.
   var PAIRS = ['Jim+Timothy', 'Tom+Timothy', 'Bill+William', 'Bob+Robert', 'Dan+Jonathan', 'Ron+Jonathan', 'Nick+Nicholas', 'Ted+Edward', 'Rick+Richard', 'Liz+Elizabeth', 'Ann+Elizabeth', 'Kate+Catherine', 'Bess+Elizabeth', 'Pam+Samantha', 'Kim+Samantha', 'Jill+Julia'];
@@ -464,6 +498,8 @@
     var pairs = [];
     all.forEach(function (a) { all.forEach(function (b) { if (blendable(a.e, b.e)) pairs.push([a, b]); }); });
     if (!pairs.length) return;
+    pairs = pairs.filter(function (r) { return !isRemoved(r[0].g + ':' + r[0].e.full + ' + ' + r[1].g + ':' + r[1].e.full); });
+    if (!pairs.length) return;
     var fresh = pairs.filter(function (r) { var key = r[0].g + ':' + r[0].e.full + ' + ' + r[1].g + ':' + r[1].e.full; return !state.blends.some(function (s) { return s.pair === key; }); });
     var pool = fresh.length ? fresh : pairs;
     var r = pool[Math.floor(Math.random() * pool.length)];
@@ -473,6 +509,7 @@
   });
   $('saveBlend').addEventListener('click', function () {
     var a = entry($('selA').value), b = entry($('selB').value), sv = findSaved();
+    var ri = state.noblend.indexOf(pairKey()); if (ri >= 0) state.noblend.splice(ri, 1);
     if (sv) sv.text = $('mine').value; else state.blends.push({ pair: pairKey(), auto: autoBlend(a, b), text: $('mine').value });
     touched(); renderSaved(); refreshBlend();
   });
@@ -492,7 +529,7 @@
   function renderAll() {
     $('gen').value = state.general || '';
     count();
-    if (view === 'n') renderNames(); else if (view === 'm') renderMatrix(); else { fillSelects(); refreshBlend(); renderSaved(); }
+    if (view === 'n') renderNames(); else if (view === 'm') renderMatrix(); else { fillSelects(); refreshBlend(); renderSaved(); renderRemovedBlends(); }
   }
   $('vN').addEventListener('click', function () { setView('n'); });
   $('vM').addEventListener('click', function () { setView('m'); });
