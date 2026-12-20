@@ -1749,7 +1749,7 @@ export function MauveTableArena({
                             ))}
                           </span>
                           <span>
-                            {opt.label} (+{opt.points}pt)
+                            {opt.label}{opt.points !== 0 ? ` (+${opt.points}pt)` : ''}
                             {(() => {
                               const cw = claimWarn(opt);
                               return cw ? (
@@ -2223,9 +2223,6 @@ export function MauveTableArena({
 
             {/* Your exposed sets: row always reserved so the panel never changes height */}
             <div className="flex flex-wrap items-center content-start gap-2 h-[50px] overflow-hidden mm-hand-melds">
-              {viewer.exposedMelds.length > 0 && (
-                <span className="text-[11px] text-emerald-300 font-medium">Locked sets:</span>
-              )}
               {viewer.exposedMelds.map((meld) => (
                 <div
                   key={meld.id}
@@ -2234,9 +2231,13 @@ export function MauveTableArena({
                   {sortTilesAscending(meld.tiles).map((t) => (
                     <MauveTileView key={t.id} tile={t} size="xs" role="playerExposed" locked showCode={false} />
                   ))}
-                  <span className="text-[11px] font-mono text-emerald-300 ml-1">
-                    {aids.setLabels ? `${meld.label} ` : ''}+{meld.points}pt
-                  </span>
+                  {(aids.setLabels || meld.points !== 0) && (
+                    <span className="text-[11px] font-mono text-emerald-300 ml-1">
+                      {aids.setLabels ? meld.label : ''}
+                      {aids.setLabels && meld.points !== 0 ? ' ' : ''}
+                      {meld.points !== 0 ? `+${meld.points}pt` : ''}
+                    </span>
+                  )}
                 </div>
               ))}
             </div>
