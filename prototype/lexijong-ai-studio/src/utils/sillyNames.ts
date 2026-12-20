@@ -11,36 +11,38 @@ const entry = (s: string): NameEntry => ({ full: s.replace(/\|/g, ''), parts: s.
 
 export const MALE_NAMES = [
   'Bob', 'Jim', 'Tim', 'Tom', 'Dan', 'Don', 'Ron', 'Ted', 'Fred', 'Greg', 'Doug', 'Chad', 'Brad', 'Rob', 'Bill', 'Will', 'Phil', 'Sam', 'Max',
-  'Hank', 'Carl', 'Walt', 'Gus', 'Stan', 'Lou', 'Moe', 'Ned', 'Hugh', 'Kyle', 'Dale', 'Earl', 'Glen', 'Jack', 'Joe', 'Ken', 'Lee', 'Mike', 'Pete',
-  'Rick', 'Seth', 'Tim|o|thy', 'Don|ald', 'Rob|ert', 'Wil|liam', 'Jon|a|than', 'Rich|ard', 'Chris|to|pher', 'Ben|ja|min', 'Al|bert', 'Mi|chael',
-  'Ste|ven', 'Ken|neth', 'An|drew', 'Nich|o|las', 'Ger|ald', 'Ray|mond', 'Der|ek', 'Ed|ward', 'Wal|ter', 'Gor|don', 'Ar|thur', 'Gil|bert',
-  'Her|bert', 'Fran|cis', 'Lar|ry', 'Ter|ry', 'Ger|ry', 'Bar|ry', 'Har|ry', 'Pat|rick', 'Law|rence', 'Mal|colm', 'Nor|man', 'Ron|ald', 'Vin|cent',
-  'Zach|a|ry', 'Abe', 'Al', 'Art', 'Axel', 'Bart', 'Ben', 'Bert', 'Boyd', 'Burt', 'Cal', 'Cass', 'Chip', 'Clay', 'Clyde', 'Cole', 'Cliff', 'Curt',
-  'Dave', 'Dean', 'Drew', 'Dirk', 'Dwight', 'Ed', 'Eli', 'Evan', 'Finn', 'Floyd', 'Gabe', 'Gary', 'Gene', 'Hal', 'Hans', 'Herb', 'Hugo', 'Ian',
-  'Ike', 'Ivan', 'Jake', 'Jay', 'Jeff', 'Jed', 'Jon', 'Josh', 'Karl', 'Kirk', 'Lance', 'Lars', 'Leo', 'Lyle', 'Mark', 'Matt', 'Mel', 'Milo', 'Nate',
-  'Neil', 'Nick', 'Norm', 'Otis', 'Owen', 'Paul', 'Perry', 'Ray', 'Reed', 'Rex', 'Rudy', 'Russ', 'Ryan', 'Saul', 'Scott', 'Sid', 'Stu', 'Todd',
-  'Troy', 'Vern', 'Wade', 'Wes', 'Zeke', 'Zane', 'Aa|ron', 'Al|an', 'Al|fred', 'Am|brose', 'Ant|o|ny', 'Au|gus|tus', 'Ben|ny', 'Cal|vin',
-  'Cam|er|on', 'Clar|ence', 'Clif|ford', 'Co|lin', 'Cor|nel|ius', 'Dan|iel', 'Dav|id', 'Den|nis', 'Dun|can', 'El|vis', 'El|mer', 'Ern|est',
-  'Eu|gene', 'Ev|er|ett', 'Fer|di|nand', 'Flet|cher', 'Fran|klin', 'Fred|er|ick', 'Gar|rett', 'Geof|frey', 'Gra|ham', 'Gre|go|ry', 'Hor|ace',
-  'Ho|ward', 'Hum|phrey', 'Ja|cob', 'Ja|son', 'Jer|e|my', 'Jo|seph', 'Jus|tin', 'Ke|vin', 'Lamb|ert', 'Leon|ard', 'Lew|is', 'Lin|coln', 'Lu|ther',
-  'Mar|tin', 'Mat|thew',
+  'Hank', 'Carl', 'Walt', 'Stan', 'Ken', 'Mike', 'Pete', 'Rick', 'Seth', 'Jack', 'Mark', 'Matt', 'Nick', 'Paul', 'Scott', 'Todd', 'Dave', 'Dean',
+  'Neil', 'Kirk', 'Kyle', 'Wade', 'Brent', 'Blake', 'Chuck', 'Craig', 'Grant', 'Jeff', 'Josh', 'Kurt', 'Lance', 'Luke', 'Mitch', 'Rod', 'Ross',
+  'Zack', 'Jake', 'Gene', 'Bruce', 'Cole', 'Vince', 'Wes', 'John', 'James', 'Charles', 'Frank', 'Ralph', 'Steve', 'Glenn', 'Lloyd', 'Shawn', 'Sean',
+  'Wayne', 'Keith', 'Jess', 'Russ', 'Cory', 'Tim|o|thy', 'Don|ald', 'Rob|ert', 'Wil|liam', 'Jon|a|than', 'Rich|ard', 'Chris|to|pher', 'Ben|ja|min',
+  'Al|bert', 'Mi|chael', 'Ste|ven', 'Ken|neth', 'An|drew', 'Nich|o|las', 'Ger|ald', 'Ray|mond', 'Der|ek', 'Ed|ward', 'Wal|ter', 'Gor|don', 'Ar|thur',
+  'Lar|ry', 'Ter|ry', 'Ger|ry', 'Bar|ry', 'Har|ry', 'Pat|rick', 'Law|rence', 'Nor|man', 'Ron|ald', 'Vin|cent', 'Zach|a|ry', 'Aa|ron', 'Al|an',
+  'Al|fred', 'Ant|o|ny', 'Ben|ny', 'Cal|vin', 'Cam|er|on', 'Dan|iel', 'Dav|id', 'Den|nis', 'Dun|can', 'Eu|gene', 'Fred|er|ick', 'Geof|frey',
+  'Gra|ham', 'Gre|go|ry', 'Ho|ward', 'Ja|cob', 'Ja|son', 'Jer|e|my', 'Jo|seph', 'Jus|tin', 'Ke|vin', 'Leon|ard', 'Lew|is', 'Mar|tin', 'Mat|thew',
+  'Ste|phen', 'Ty|ler', 'Bran|don', 'Eth|an', 'Lo|gan', 'Dy|lan', 'Tra|vis', 'Ev|an', 'Ad|am', 'A|lex', 'Aus|tin', 'Bry|an', 'Cur|tis', 'Dar|ren',
+  'Der|rick', 'Doug|las', 'Dus|tin', 'Er|ic', 'Jar|ed', 'Jes|se', 'Jor|dan', 'Ju|li|an', 'Mar|cus', 'Mel|vin', 'Na|than', 'Nel|son', 'Pe|ter',
+  'Rod|ney', 'Ro|ger', 'Rus|sell', 'Vic|tor', 'War|ren', 'Lu|cas', 'Hun|ter', 'Ma|son', 'Jo|el', 'Ri|ley', 'Mar|shall', 'Os|car', 'Quen|tin',
+  'Ev|er|ett', 'Cor|ey', 'Mor|gan', 'Ja|vi|er', 'Xa|vi|er', 'Hen|ry', 'Ker|ry', 'Ad|rian', 'Cal|eb', 'Co|dy', 'Col|in', 'Con|nor', 'Da|mon',
+  'Mar|vin', 'Ol|i|ver', 'To|ny', 'An|dy', 'Ber|nard', 'Chris', 'Si|mon', 'Thom|as', 'E|li|jah', 'I|saac', 'Ro|land', 'Ar|nold',
 ].map(entry);
 
 export const FEMALE_NAMES = [
-  'Sue', 'Ann', 'Amy', 'Meg', 'Kim', 'Liz', 'Pam', 'Deb', 'Jan', 'Joy', 'Pat', 'Gail', 'Jill', 'Kate', 'Jane', 'Jess', 'Beth', 'Fay', 'Rose', 'Dot',
-  'Peg', 'Lil', 'Nan', 'Tess', 'Dawn', 'Faith', 'Gwen', 'Hope', 'Iris', 'June', 'Kay', 'Lynn', 'Mae', 'Nell', 'Ruth', 'Tina', 'Vera', 'Zoe',
-  'Eliz|a|beth', 'Jen|ni|fer', 'Sa|man|tha', 'Mar|ga|ret', 'Cath|er|ine', 'Vic|to|ri|a', 'Ste|pha|nie', 'Bar|ba|ra', 'Pa|tri|cia', 'Deb|o|rah',
-  'Nat|a|lie', 'Re|bec|ca', 'Mi|chelle', 'Jac|que|line', 'Chris|tine', 'Ka|ren', 'Sa|rah', 'Han|nah', 'Ju|li|a', 'Hen|ri|et|ta', 'Ger|trude',
-  'Phyl|lis', 'Mil|dred', 'Bet|ty', 'Pol|ly', 'Sal|ly', 'Dol|ly', 'Mol|ly', 'Lau|ra', 'Al|ice', 'Em|i|ly', 'Ol|i|via', 'Wil|ma', 'Abby', 'Ada',
-  'Aggie', 'Alma', 'Anna', 'Avis', 'Bea', 'Bree', 'Cara', 'Cass', 'Cleo', 'Clio', 'Cora', 'Cyd', 'Dee', 'Di', 'Edna', 'Elsa', 'Emma', 'Enid', 'Erin',
-  'Eve', 'Gert', 'Gina', 'Ida', 'Ina', 'Ivy', 'Jade', 'Jean', 'Jo', 'Lana', 'Lea', 'Lena', 'Lisa', 'Lola', 'Lori', 'Lucy', 'Lulu', 'Mia', 'Mimi',
-  'Nora', 'Opal', 'Pearl', 'Penny', 'Pia', 'Rae', 'Rena', 'Rhea', 'Rita', 'Rona', 'Sky', 'Sara', 'Tara', 'Una', 'Uma', 'Val', 'Viv', 'Wynn', 'Yoko',
-  'Zelda', 'A|bi|gail', 'Ag|nes', 'A|da|line', 'Al|ex|an|dra', 'A|man|da', 'An|drea', 'An|ge|la', 'An|ge|li|ca', 'An|toi|nette', 'Ar|i|el',
-  'Au|drey', 'Beat|rice', 'Be|ver|ly', 'Bri|an|na', 'Bri|dget', 'Brit|ta|ny', 'Cam|i|lla', 'Car|o|line', 'Car|rie', 'Char|lotte', 'Cher|yl',
-  'Clau|dette', 'Con|stance', 'Cyn|thi|a', 'Dai|sy', 'Di|a|na', 'Do|ris', 'Dor|o|thy', 'E|dith', 'El|ea|nor', 'El|la', 'El|o|ise', 'Es|ther',
-  'Eu|ni|ce', 'Flo|ra', 'Flor|ence', 'Fran|ces', 'Gen|e|vieve', 'Geor|gi|a', 'Gla|dys', 'Gra|ce', 'Gre|ta', 'Hel|en', 'Hil|da', 'Ing|rid', 'Ir|ene',
-  'Is|a|bel', 'Jo|an|na', 'Jo|sie', 'Ju|dith', 'Kath|leen', 'Lil|ian', 'Lin|da', 'Lo|ret|ta', 'Lu|cille', 'Ma|bel', 'Mar|i|lyn', 'Mar|tha',
-  'Mau|reen', 'Mel|is|sa', 'Mi|ran|da', 'Mo|ni|ca', 'Na|o|mi', 'Ni|co|la', 'Nor|ma', 'Oc|ta|vi|a', 'Pa|me|la', 'Pau|line', 'Pru|dence',
+  'Ann', 'Meg', 'Kim', 'Liz', 'Pam', 'Deb', 'Jan', 'Pat', 'Jill', 'Kate', 'Jane', 'Jess', 'Beth', 'Rose', 'Peg', 'Nan', 'Tess', 'Dawn', 'Faith',
+  'Gwen', 'Hope', 'June', 'Lynn', 'Ruth', 'Jean', 'Joan', 'Claire', 'Blair', 'Paige', 'Grace', 'Jade', 'Kris', 'Trish', 'Jen', 'Fern', 'Bess',
+  'Nell', 'Brooke', 'Pearl', 'Eliz|a|beth', 'Jen|ni|fer', 'Sa|man|tha', 'Mar|ga|ret', 'Cath|er|ine', 'Vic|to|ri|a', 'Ste|pha|nie', 'Bar|ba|ra',
+  'Pa|tri|cia', 'Deb|o|rah', 'Nat|a|lie', 'Re|bec|ca', 'Mi|chelle', 'Jac|que|line', 'Chris|tine', 'Ka|ren', 'Sa|rah', 'Han|nah', 'Ju|li|a', 'Lau|ra',
+  'Al|ice', 'Em|i|ly', 'Ol|i|via', 'Mel|is|sa', 'A|man|da', 'An|drea', 'An|ge|la', 'Ash|ley', 'Ni|cole', 'Ra|chel', 'Ka|tie', 'A|me|lia',
+  'Ab|i|gail', 'Em|ma', 'So|phi|a', 'Is|a|bel|la', 'Mad|i|son', 'Ma|ri|a', 'Mon|i|ca', 'Lin|da', 'Su|san', 'Bet|ty', 'Dor|o|thy', 'San|dra',
+  'Don|na', 'Car|ol', 'Shar|on', 'Kim|ber|ly', 'Lau|ren', 'Dan|i|elle', 'Bri|an|na', 'Hai|ley', 'Jes|si|ca', 'Brit|ta|ny', 'Tif|fa|ny', 'Heath|er',
+  'Am|ber', 'Meg|an', 'Kel|ly', 'Er|in', 'Ja|net', 'Joy|ce', 'Ju|dy', 'Ka|thy', 'Li|sa', 'Lo|ri', 'Mar|tha', 'Nan|cy', 'Pol|ly', 'Sal|ly',
+  'Shir|ley', 'Te|re|sa', 'Di|ane', 'Chris|ti|na', 'Cin|dy', 'Con|nie', 'Den|ise', 'Glo|ri|a', 'Pe|nel|o|pe', 'Va|ler|ie', 'Vi|o|let', 'Wen|dy',
+  'Bev|er|ly', 'Car|rie', 'Hel|en', 'Ju|lie', 'Dai|sy', 'Lu|cy', 'Rob|in', 'Bon|nie', 'Mar|i|lyn', 'Ir|ene', 'Ju|dith', 'Kath|leen', 'Lil|ian',
+  'Car|o|line', 'Char|lotte', 'Con|stance', 'Cyn|thi|a', 'Es|ther', 'Flor|ence', 'Fran|ces', 'Gen|e|vieve', 'Geor|gi|a', 'Ro|ber|ta', 'Rox|anne',
+  'Sab|ri|na', 'Sheil|a', 'Syl|vi|a', 'Va|nes|sa', 'Yvonne', 'Hen|ri|et|ta', 'Cam|i|lla', 'Al|ex|an|dra', 'Ar|i|el', 'Au|drey', 'Beat|rice',
+  'Tra|cy', 'Ja|mie', 'Hol|ly', 'Lau|rie', 'Bren|da', 'Deb|bie', 'Su|zan|ne', 'Ka|ri|na', 'Ja|nice', 'Al|li|son', 'Ev|e|lyn', 'Ga|brielle',
+  'Ar|i|an|na', 'Ma|ya', 'Syd|ney', 'Le|ah', 'Ni|na', 'Re|gi|na', 'Lo|is', 'Lou|ise', 'Ta|ma|ra', 'Lind|sey', 'Court|ney', 'Ca|ro|lyn', 'Kris|ten',
+  'Ros|a|lie', 'Jo|an|na', 'Ja|ne|tte', 'Mar|ga|ri|ta', 'Pat|sy', 'Ter|ri', 'Dar|lene', 'Ron|da', 'Tam|my', 'Wan|da', 'Mar|cia', 'Ma|rie', 'Stel|la',
+  'Viv|i|an', 'Ka|tri|na', 'Ab|by', 'Ma|ri|sa', 'Na|o|mi', 'Cas|sie',
 ].map(entry);
 
 /** "Bob" + vowel suffix -> "Bobb": the last consonant is doubled after a single vowel (not after "ll", "ss", ...). */
@@ -50,7 +52,8 @@ const grow = (stem: string, suffix: string): string => {
   if (m && /[aeiouy]/i.test(suffix[0]) && stem[stem.length - 2].toLowerCase() !== m[1].toLowerCase()) return stem + m[1] + suffix;
   return stem + suffix;
 };
-const stemOf = (n: NameEntry) => n.parts[0];
+/** The first syllable (the first two when the first is a bare 1-2 letters, like the "A" in Amanda). */
+const stemOf = (n: NameEntry) => (n.parts[0].length < 3 && n.parts.length > 1 ? n.parts[0] + n.parts[1] : n.parts[0]);
 const single = (n: NameEntry) => n.parts.length === 1;
 const endsY = (s: string) => /(y|ie|ey)$/i.test(s);
 const cap = (s: string) => s.replace(/(.)\1{2,}/gi, '$1$1').replace(/(^|[ '-])([a-z])/g, (_, a, b) => a + b.toUpperCase());
@@ -69,8 +72,8 @@ export interface NameModifier {
 const suffixOnStem = (suffix: string) => (n: NameEntry) => grow(stemOf(n), suffix);
 
 export const MODIFIERS: NameModifier[] = [
-  { id: 'y', label: '-y after the first syllable', role: 'first', rule: 'Adds -y to the first syllable and drops the rest (Donald → Donny, Timothy → Timmy); the last consonant doubles after one short vowel. Used most of the time. Names already ending in -y/-ie are skipped.', apply: (n) => (endsY(n.full) ? null : grow(stemOf(n).length < 3 ? n.full : stemOf(n), 'y')) },
-  { id: 'y-whole', label: '-y on the whole name (rare)', role: 'first', rule: 'Adds -y to the end of the whole name (Donald → Donaldy). Picked far less often than the first-syllable -y.', apply: (n) => (endsY(n.full) || single(n) ? null : grow(n.full, 'y')) },
+  { id: 'y', label: '-y after the first syllable', role: 'first', rule: 'Adds -y to the first syllable and drops the rest (Donald → Donny, Timothy → Timmy); the last consonant doubles after one short vowel. Used most of the time. Names already ending in -y/-ie are skipped.', apply: (n) => (endsY(n.full) || (n.parts[0].length < 3 && n.parts.length > 1) ? null : grow(n.parts[0], 'y')) },
+  { id: 'y-whole', label: '-y on the whole name (rare)', role: 'first', rule: 'Adds -y to the end of the whole name when it ends in a consonant (Donald → Donaldy). Picked far less often than the first-syllable -y.', apply: (n) => (endsY(n.full) || single(n) || /[aeiou]$/i.test(n.full) ? null : grow(n.full, 'y')) },
   { id: 'o', label: '-o after the first syllable', role: 'first', rule: 'One-syllable names only: adds -o (Bob → Bobbo).', apply: (n) => (single(n) ? grow(n.full, 'o') : null) },
   { id: 's', label: '-s after the first syllable', role: 'both', rule: 'One-syllable names only: adds -s (Bob → Bobs).', apply: (n) => (single(n) && !/s$/i.test(n.full) ? n.full + 's' : null) },
   { id: 'rep', label: 'Syllable repetition', role: 'both', rule: 'One-syllable names only: the name is said twice with a hyphen (Bob → Bob-Bob).', apply: (n) => (single(n) ? `${n.full}-${n.full}` : null) },
@@ -90,14 +93,28 @@ export const MODIFIERS: NameModifier[] = [
   { id: 'mc', label: 'Mc- prefix', role: 'surname', rule: 'Puts Mc in front. Stackable: it also goes on top of -son, -s, -ington, -erton, -stein and the plain name (McBob, McBobson, McBobs).', apply: (n) => 'Mc' + n.full },
 ];
 
-/** Bill + William = Billiam: the first syllable of A, then B without its first syllable. B needs two or more syllables. */
-export const blend = (a: NameEntry, b: NameEntry): string | null => {
-  if (a.full === b.full || b.parts.length < 2) return null;
-  const rest = b.parts.slice(1).join('');
-  if (rest.length < 3 || !/[aeiou]/i.test(rest)) return null;
+/** Bill + William = Billiam: the first syllable of A, then B without its first syllable (a shared letter is written once). */
+const mix = (a: NameEntry, b: NameEntry): string => {
   const stem = stemOf(a);
-  // Bill + William: the shared letter is written once (Billiam).
+  const rest = b.parts.slice(1).join('');
   return stem[stem.length - 1].toLowerCase() === rest[0].toLowerCase() ? stem + rest.slice(1) : stem + rest;
+};
+/**
+ * Only blends that read like a real silly name are used, so every pair is picked by hand. A free-for-all mix gives things like "Jondinand".
+ * Each pair is [short name, long name]: Jim + Timothy = Jimothy.
+ */
+export const BLEND_PAIRS: { male: boolean; a: string; b: string }[] = [
+  ['Jim', 'Timothy'], ['Tom', 'Timothy'], ['Bill', 'William'], ['Bob', 'Robert'], ['Dan', 'Jonathan'], ['Ron', 'Jonathan'], ['Nick', 'Nicholas'],
+  ['Ted', 'Edward'], ['Rick', 'Richard'],
+].map(([a, b]) => ({ male: true, a, b })).concat(
+  [['Liz', 'Elizabeth'], ['Ann', 'Elizabeth'], ['Kate', 'Catherine'], ['Bess', 'Elizabeth'], ['Pam', 'Samantha'], ['Kim', 'Samantha'], ['Jill', 'Julia']].map(([a, b]) => ({ male: false, a, b }))
+);
+/** The blended name of a hand-picked pair whose two names are both in the index, or null. */
+export const blendOf = (pair: { male: boolean; a: string; b: string }): string | null => {
+  const pool = pair.male ? MALE_NAMES : FEMALE_NAMES;
+  const a = pool.find((n) => n.full === pair.a);
+  const b = pool.find((n) => n.full === pair.b);
+  return a && b && b.parts.length > 1 ? mix(a, b) : null;
 };
 
 type Rng = () => number;
@@ -113,44 +130,54 @@ const FIRST_MODS = (() => {
 const SURNAME_BASE = MODIFIERS.filter((m) => m.role !== 'first' && m.id !== 'mc' && m.id !== 'o-prefix');
 const MC_BASE = ['son', 's', 'ington', 'erton', 'stein'].map(byId);
 
-function sillyFirst(pool: NameEntry[], r: Rng): string {
-  for (let tries = 0; tries < 40; tries++) {
-    if (r() < 0.35) {
-      const v = blend(pick(pool, r), pick(pool, r));
-      if (v) return cap(v);
+const startsWith = (v: string, letter: string) => v.charAt(0).toUpperCase() === letter;
+
+/** A silly first (or middle) name starting with `letter`. */
+function sillyFirst(pool: NameEntry[], r: Rng, letter: string): string {
+  const byLetter = pool.filter((n) => n.full[0].toUpperCase() === letter);
+  const pairs = BLEND_PAIRS.filter((p) => (pool === MALE_NAMES) === p.male);
+  for (let tries = 0; tries < 80; tries++) {
+    if (r() < 0.15) {
+      const v = blendOf(pick(pairs, r));
+      if (v && startsWith(v, letter)) return cap(v);
     }
-    const v = pick(FIRST_MODS, r).apply(pick(pool, r));
-    if (v) return cap(v);
+    const v = pick(FIRST_MODS, r).apply(pick(byLetter, r));
+    if (v && startsWith(cap(v), letter)) return cap(v);
   }
-  return pick(pool, r).full;
+  return pick(byLetter, r).full;
 }
 
-function sillySurname(pool: NameEntry[], r: Rng): string {
-  for (let tries = 0; tries < 40; tries++) {
-    const n = pick(pool, r);
+/** A silly surname starting with `letter` (Mc- only fits M, O'- only O). */
+function sillySurname(any: NameEntry[], r: Rng, letter: string): string {
+  const byLetter = any.filter((n) => n.full[0].toUpperCase() === letter);
+  for (let tries = 0; tries < 80; tries++) {
     const roll = r();
-    let v: string | null;
+    let v: string | null = null;
     if (roll < 0.35) {
-      const base = pick(MC_BASE, r).apply(n);
+      if (letter !== 'M') continue;
+      const base = pick(MC_BASE, r).apply(pick(any, r));
       v = base ? 'Mc' + base : null;
     } else if (roll < 0.4) {
+      if (letter !== 'O') continue;
+      const n = pick(any, r);
       v = "O'" + (pick(SURNAME_BASE, r).apply(n) ?? n.full);
-    } else if (roll < 0.5) {
-      v = blend(n, pick(pool, r));
     } else {
-      v = pick(SURNAME_BASE, r).apply(n);
+      v = pick(SURNAME_BASE, r).apply(pick(byLetter, r));
     }
-    if (v) return cap(v);
+    if (v && startsWith(cap(v), letter)) return cap(v);
   }
-  return 'McBobson';
+  return cap(pick(SURNAME_BASE, r).apply(pick(byLetter, r)) ?? pick(byLetter, r).full);
 }
 
-/** A fresh silly full name: first and surname, sometimes with a middle name. */
+/** A fresh silly full name: first and surname, sometimes with a middle name, all starting with the same letter ("Billy Bobbington"). */
 export function randomSillyName(r: Rng = Math.random): string {
   const pool = r() < 0.5 ? MALE_NAMES : FEMALE_NAMES;
   const any = [...MALE_NAMES, ...FEMALE_NAMES];
-  const first = sillyFirst(pool, r);
-  const last = sillySurname(any, r);
-  if (r() < 0.25) return `${first} ${sillyFirst(pool, r)} ${last}`;
+  const count = (l: NameEntry[], c: string) => l.filter((n) => n.full[0].toUpperCase() === c).length;
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').filter((c) => count(pool, c) >= 3 && count(any, c) >= 3);
+  const letter = pick(letters, r);
+  const first = sillyFirst(pool, r, letter);
+  const last = sillySurname(any, r, letter);
+  if (r() < 0.25) return `${first} ${sillyFirst(pool, r, letter)} ${last}`;
   return `${first} ${last}`;
 }

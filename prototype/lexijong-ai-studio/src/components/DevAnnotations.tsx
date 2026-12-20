@@ -101,6 +101,14 @@ const remove = (id: string) => {
 const newId = () => 'a' + Math.random().toString(36).slice(2, 9);
 
 let loaded = false;
+/**
+ * Claude's side of the pickup, shipped with the app (public/devpanel/annotations-archive.json): ids of annotations that were applied
+ * (hidden from now on) and notes for ones that were not fully resolved (shown under the comment as "Claude: ...").
+ */
+let archive: { archived: Set<string>; replies: Record<string, string> } = { archived: new Set(), replies: {} };
+let archiveAsked = false;
+const applyArchive = (list: Anno[]): Anno[] =>
+  list.filter((a) => !archive.archived.has(a.id)).map((a) => (archive.replies[a.id] && a.reply !== archive.replies[a.id] ? { ...a, reply: archive.replies[a.id] } : a));
 /** Loads the annotations of the page being shown (startup / game / sketcher) and follows page changes. */
 function usePageSync() {
   useEffect(() => {
@@ -112,9 +120,20 @@ function usePageSync() {
         writePage(ui.page, ui.list);
       }
       loaded = true;
-      setUI({ page, list: readStore().pages[page] ?? [], selected: null, tool: null });
+      setUI({ page, list: applyArchive(readStore().pages[page] ?? []), selected: null, tool: null });
     };
     load();
+    if (!archiveAsked) {
+      archiveAsked = true;
+      fetch('/devpanel/annotations-archive.json', { cache: 'no-store' })
+        .then((r) => (r.ok && (r.headers.get('content-type') ?? '').includes('json') ? r.json() : null))
+        .then((j: { archived?: string[]; replies?: Record<string, string> } | null) => {
+          if (!j) return;
+          archive = { archived: new Set(j.archived ?? []), replies: j.replies ?? {} };
+          window.dispatchEvent(new Event('chroma:annotations-loaded'));
+        })
+        .catch(() => undefined);
+    }
     const t = window.setInterval(load, 400);
     window.addEventListener('hashchange', load);
     const reload = () => {
