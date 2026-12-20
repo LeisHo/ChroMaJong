@@ -156,6 +156,13 @@ export const blendOf = (pair: { male: boolean; a: string; b: string }): string |
 type Rng = () => number;
 const pick = <T,>(a: T[], r: Rng): T => a[Math.floor(r() * a.length)];
 
+/** A modifier's result; a result written with commas lists variants that are all fine ("Johnnie, Johny"), and one is picked. */
+const applyMod = (m: NameModifier, n: NameEntry, r: Rng = Math.random): string | null => {
+  const v = m.apply(n);
+  if (!v || !v.includes(',')) return v;
+  const opts = v.split(',').map((x) => x.trim()).filter(Boolean);
+  return opts.length ? pick(opts, r) : null;
+};
 const byId = (id: string) => MODIFIERS.find((m) => m.id === id)!;
 // -y after the first syllable is the common silly first name: it is listed three times so it is drawn about three times as often.
 const FIRST_MODS = (() => {
@@ -184,7 +191,7 @@ function sillyFirst(pool: NameEntry[], r: Rng, letter: string, used: Set<string>
       // Mc works as a first name too: McBobby, McTim.
       const b2 = pick(pool, r);
       const m2 = r() < 0.5 ? pick(FIRST_MODS.filter((x) => x.id !== 'y-whole' && !used.has(x.id)), r) : null;
-      const inner = m2 ? m2.apply(b2) : b2.full;
+      const inner = m2 ? applyMod(m2, b2, r) : b2.full;
       if (inner) {
         if (m2) used.add(m2.id);
         return 'Mc' + cap(inner);
@@ -193,7 +200,7 @@ function sillyFirst(pool: NameEntry[], r: Rng, letter: string, used: Set<string>
     const m = pick(FIRST_MODS, r);
     const base = pick(byLetter, r);
     if (used.has(m.id) || (rhyme && !keepsRhyme(m.id, base))) continue;
-    const v = m.apply(base);
+    const v = applyMod(m, base, r);
     if (v && startsWith(cap(v), letter)) {
       used.add(m.id);
       return cap(v);
@@ -214,7 +221,7 @@ function stackUnder(base: NameEntry, r: Rng, used: Set<string>, ends?: string[])
   const ok = FIRST_MODS.filter((x) => x.id !== 'y-whole' && !used.has(x.id) && (!ends || ends.some((e) => STACKS[x.id]?.includes(e))));
   if (!ok.length) return null;
   const m = pick(ok, r);
-  const v = m.apply(base);
+  const v = applyMod(m, base, r);
   return v ? { id: m.id, entry: { full: cap(v), parts: [cap(v)] } } : null;
 }
 
@@ -233,7 +240,7 @@ function sillySurname(any: NameEntry[], r: Rng, letter: string, used: Set<string
       if (rhyme) {
         const mod = pick(MC_BASE, r);
         if (used.has(mod.id) || !keepsRhyme(mod.id, base)) continue;
-        const inner = mod.apply(base);
+        const inner = applyMod(mod, base, r);
         v = inner ? 'Mc' + inner : null;
         ids.push(mod.id);
       } else {
@@ -243,7 +250,7 @@ function sillySurname(any: NameEntry[], r: Rng, letter: string, used: Set<string
         const mods = SURNAME_BASE.filter((x) => !used.has(x.id) && ends.includes(x.id) && x.id !== 'ton');
         const mod = r() < 0.6 && mods.length ? pick(mods, r) : null;
         if (mod && under?.id === 'o' && mod.id === 'worth') entry = { full: entry.full + 's', parts: [entry.full + 's'] };
-        const inner = mod ? mod.apply(entry) : entry.full;
+        const inner = mod ? applyMod(mod, entry, r) : entry.full;
         v = inner ? 'Mc' + inner : null;
         if (under) ids.push(under.id);
         if (mod) ids.push(mod.id);
@@ -256,7 +263,7 @@ function sillySurname(any: NameEntry[], r: Rng, letter: string, used: Set<string
       const under = r() < 0.25 && !rhyme ? stackUnder(base, r, used, [mod.id]) : null;
       let entry = under ? under.entry : base;
       if (under?.id === 'o' && mod.id === 'worth') entry = { full: entry.full + 's', parts: [entry.full + 's'] }; // Bobbosworth
-      v = mod.apply(entry);
+      v = applyMod(mod, entry, r);
       if (under) ids.push(under.id);
       ids.push(mod.id);
     }
@@ -265,7 +272,7 @@ function sillySurname(any: NameEntry[], r: Rng, letter: string, used: Set<string
       return cap(v);
     }
   }
-  return cap(pick(SURNAME_BASE, r).apply(pick(byLetter, r)) ?? pick(byLetter, r).full);
+  return cap((() => { const m = pick(SURNAME_BASE, r); return applyMod(m, pick(byLetter, r), r); })() ?? pick(byLetter, r).full);
 }
 
 /**
