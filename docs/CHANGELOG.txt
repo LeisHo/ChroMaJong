@@ -1072,3 +1072,6 @@ pushed yet when written.
 
 2026-12-20 4:45 PM EST - Hand visualizer: selected unit highlight fix (HandVisualizer.tsx)
 - With every hand type switched on ("All on"), clicking a unit showed no marker highlight because every marker was already lit. A selected unit now takes over the marker and line highlight: only the types it qualifies for (scored, plus lesser ones when the checkbox is on) stay lit, with a white ring, and they match the panel list.
+
+2026-12-20 5:00 PM EST - Hand visualizer: deselect on type off (HandVisualizer.tsx)
+- Turning off a hand type (marker click, or All off) while a unit is selected deselects the unit and closes its panel when the unit qualifies for that type.

@@ -564,6 +564,8 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
   };
   const toggleType = (id: string) => {
     const cur = viz.active;
+    // Turning off a type the selected unit qualifies for deselects the unit.
+    if (selected && cur?.includes(id) && qualIds(quals.get(selected), viz.lesser).includes(id)) setSelected(null);
     patch({ active: cur === null ? [id] : cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] });
   };
   const [importText, setImportText] = useState('');
@@ -681,7 +683,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
         <div className="inline-flex items-center gap-1 text-xs" title="Click hand type markers to highlight them and their hands">
           <span>Hand types:</span>
           <button type="button" className={btn} onClick={() => patch({ active: (ready?.types ?? []).map((t) => t.id) })}>All on</button>
-          <button type="button" className={btn} onClick={() => patch({ active: [] })}>All off</button>
+          <button type="button" className={btn} onClick={() => { if (selected && qualIds(quals.get(selected), viz.lesser).length) setSelected(null); patch({ active: [] }); }}>All off</button>
           {viz.active !== null && <button type="button" className={btn} onClick={() => patch({ active: null })}>Clear</button>}
         </div>
       </div>
