@@ -347,7 +347,7 @@ function performMauveDraw(room: InternalMauveRoom, player: MauvePlayerState): vo
         );
         return;
       }
-      if (!player.locked && findMauveKongOption(player) && performMauveKong(room, player)) return;
+      if (findMauveKongOption(player, room.state.ruleConfig) && performMauveKong(room, player)) return;
       if (player.locked) {
         const tile = player.concealedHand.find((t) => isLockedHandDiscard(player, t.id)) ?? drawn;
         performMauveDiscard(room, player, tile.id);
@@ -363,7 +363,7 @@ function performMauveDraw(room: InternalMauveRoom, player: MauvePlayerState): vo
 /** Adds the self-drawn 4th tile to a Pure Triple (+1 point) and draws a replacement tile. */
 function performMauveKong(room: InternalMauveRoom, player: MauvePlayerState): boolean {
   if (room.state.phase !== 'TURN_DISCARD' || room.wall.length === 0) return false;
-  const next = applyMauveKong(player, () => makeId('mmeld'));
+  const next = applyMauveKong(player, () => makeId('mmeld'), room.state.ruleConfig);
   if (!next) return false;
   Object.assign(player, next);
   addLog(room, `${player.name} added a 4th tile to a Pure Triple (+${MAUVE_SCORING.kongBonus}pt) and draws again.`, 'claim');

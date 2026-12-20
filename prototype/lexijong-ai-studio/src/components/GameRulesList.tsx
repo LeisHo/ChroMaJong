@@ -12,7 +12,7 @@ export const GAME_RULES: string[] = [
   `Hand types stack unless their rules contradict. Set-kind tiers (1-match, 2-match, triples, quads) never stack with each other.`,
   `An "Any" hand type replaces "All" ones. "w/o Special Tiles" replaces "+ Special Tiles". A type switched off is ignored.`,
   `A hand dealt complete wins at once for the max points.`,
-  `Locking in: no meld claims, only a winning draw ends it.`,
+  `Locking in: no set claims, and the hand cannot change. A locked hand may still make or claim a quad (drawn 4th tile, 4th tile on an exposed Triple, or a discard) if its winning tiles stay the same. It keeps the quad points and draws a replacement tile.`,
   `Lock within your first few draws (3 by default, the lock turn's draw counts) and winning earns an extra bonus point.`,
   `A claimed or drawn 4th tile follows the 4-tile set type: draw a replacement if it says so.`,
   `Points are whole numbers. Totals are clamped to Max points allowable.`,

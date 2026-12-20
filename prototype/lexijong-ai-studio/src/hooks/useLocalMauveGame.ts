@@ -16,6 +16,8 @@ import {
   findValidMauveMeldsForDiscard,
   findMauveLockDiscardIds,
   applyMauveKong,
+  findLockedQuadClaims,
+  lockedKeysAfterQuad,
   findMauveKongOption,
   isLockedHandDiscard,
   lockState,
@@ -467,7 +469,7 @@ export function useLocalMauveGame() {
         );
         const canWin = Boolean(winRes && winRes.meetsThreshold);
         const melds = other.locked
-          ? []
+          ? findLockedQuadClaims(other, discarded, isNext, cur.ruleConfig)
           : findValidMauveMeldsForDiscard(other.concealedHand, discarded, isNext, cur.ruleConfig);
         if (canWin || melds.length > 0) {
           eligible.push(other);
@@ -673,7 +675,7 @@ export function useLocalMauveGame() {
           );
           return;
         }
-        if (!bot.locked && findMauveKongOption(bot) && wallRef.current.length > 0) {
+        if (findMauveKongOption(bot, cur.ruleConfig) && wallRef.current.length > 0) {
           addKong();
           return;
         }
@@ -738,7 +740,7 @@ export function useLocalMauveGame() {
     const cur = stateRef.current;
     if (!cur || cur.phase !== 'TURN_DISCARD' || wallRef.current.length === 0) return;
     const active = cur.players[cur.activePlayerIndex];
-    const next = applyMauveKong(active, () => makeId('mmeld'));
+    const next = applyMauveKong(active, () => makeId('mmeld'), cur.ruleConfig);
     if (!next) return;
     const drawn = wallRef.current.pop()!;
     const players = cur.players.map((p) =>
@@ -916,13 +918,11 @@ export function useLocalMauveGame() {
         }
       }
 
-      if (claimer.locked) return;
       const isNext = cur.pendingDiscard.nextClockwisePlayerId === claimer.id;
-      const valid = findValidMauveMeldsForDiscard(
-        claimer.concealedHand,
-        cur.pendingDiscard.tile,
-        isNext,
-        cur.ruleConfig
+      // A locked hand may only claim a quad (its wait must stay the same).
+      const valid = (claimer.locked
+        ? findLockedQuadClaims(claimer, cur.pendingDiscard.tile, isNext, cur.ruleConfig)
+        : findValidMauveMeldsForDiscard(claimer.concealedHand, cur.pendingDiscard.tile, isNext, cur.ruleConfig)
       ).find(
         (m) =>
           m.setKind === setKind &&
@@ -962,6 +962,9 @@ export function useLocalMauveGame() {
               concealedCount: nextHand.length + (extra ? 1 : 0),
               concealedBreaks: nextBreaks,
               exposedMelds: [...p.exposedMelds, meld],
+              ...(p.locked && p.lockedKeys
+                ? { lockedKeys: lockedKeysAfterQuad(p, valid.usedConcealedIds.map((id) => p.concealedHand.find((t) => t.id === id)!.key), [...p.exposedMelds, meld], cur.ruleConfig) ?? p.lockedKeys }
+                : {}),
               ...(extra ? { newTileId: extra.id, draws: (p.draws ?? 0) + 1 } : {}),
             }
           : p

@@ -48,6 +48,7 @@ import {
   findMauveWaitsForHand,
   findMauveLockDiscardIds,
   findMauveKongOption,
+  findLockedQuadClaims,
   mauveKongCount,
   sortTilesAscending,
   compareTilesAscending,
@@ -786,12 +787,10 @@ export function MauveTableArena({
     const winClaimConcealedIds = winSet
       ? winSet.tiles.filter((t) => t.id !== discard.id).map((t) => t.id)
       : [];
-    const melds = findValidMauveMeldsForDiscard(
-      viewer.concealedHand,
-      discard,
-      isNextClockwise,
-      state.ruleConfig
-    );
+    // A locked hand can only claim a quad, and only if its wait stays the same.
+    const melds = viewer.locked
+      ? findLockedQuadClaims(viewer, discard, isNextClockwise, state.ruleConfig)
+      : findValidMauveMeldsForDiscard(viewer.concealedHand, discard, isNextClockwise, state.ruleConfig);
     return {
       canWin,
       winPoints: winRes?.totalSetPoints ?? 0,
@@ -1305,7 +1304,7 @@ export function MauveTableArena({
     () => (isMyDiscardTurn && onExposeSet && !viewer.locked && state.wallCount > 0 ? deckExposeOptions(viewer.concealedHand) : []),
     [isMyDiscardTurn, onExposeSet, viewer.locked, state.wallCount, viewer.concealedHand]
   );
-  const kongOption = isMyDiscardTurn && state.wallCount > 0 ? findMauveKongOption(viewer) : null;
+  const kongOption = isMyDiscardTurn && state.wallCount > 0 ? findMauveKongOption(viewer, state.ruleConfig) : null;
 
   // Lock-in: discard a tile that leaves the hand one tile from winning, then the hand cannot change.
   const lockableIds = useMemo(

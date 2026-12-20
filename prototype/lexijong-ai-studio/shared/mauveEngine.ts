@@ -1080,14 +1080,92 @@ export interface MauveKongOption {
   tileId: string;
 }
 
+/** Removes one copy of each key in `used` from `keys`; null if one is missing. */
+function removeKeys(keys: string[], used: string[]): string[] | null {
+  const rest = [...keys];
+  for (const k of used) {
+    const i = rest.indexOf(k);
+    if (i < 0) return null;
+    rest.splice(i, 1);
+  }
+  return rest;
+}
+
+function waitSignature(keys: string[], melds: MauveExposedMeld[], ruleConfig: MauveRuleConfig): string {
+  const tiles: MauveTile[] = keys.map((k, i) => {
+    const m = TILE_META_BY_KEY[k as TileTypeKey];
+    return { id: `lk_${i}`, color: m.color, count: m.count, shape: m.shape, special: m.special, key: m.key } as MauveTile;
+  });
+  const plenty = Object.fromEntries(allMauveTileTypes().map((t) => [t.key, 99])) as Record<TileTypeKey, number>;
+  return findMauveWaitsForHand(tiles, melds, ruleConfig, plenty)
+    .filter((w) => w.meetsThreshold)
+    .map((w) => w.key)
+    .sort()
+    .join('|');
+}
+
+/**
+ * A locked hand may still make a quad (exposed or claimed). The lock stays valid only if the winning tiles (the wait)
+ * do not change: `usedKeys` are the concealed tiles that leave the locked hand, `afterMelds` the exposed sets afterwards.
+ * Returns the new lockedKeys, or null when the quad would change the wait.
+ */
+export function lockedKeysAfterQuad(
+  player: Pick<MauvePlayerState, 'lockedKeys' | 'exposedMelds'>,
+  usedKeys: string[],
+  afterMelds: MauveExposedMeld[],
+  ruleConfig: MauveRuleConfig
+): string[] | null {
+  if (!player.lockedKeys) return null;
+  const rest = removeKeys(player.lockedKeys, usedKeys);
+  if (!rest) return null;
+  const before = waitSignature(player.lockedKeys, player.exposedMelds, ruleConfig);
+  if (!before) return null;
+  return waitSignature(rest, afterMelds, ruleConfig) === before ? rest : null;
+}
+
+/** Quad claims a locked player may still make from a discard (the wait must stay the same). */
+export function findLockedQuadClaims(
+  player: MauvePlayerState,
+  discardTile: MauveTile,
+  isNextClockwise: boolean,
+  ruleConfig: MauveRuleConfig
+): MauveMeldOption[] {
+  return findValidMauveMeldsForDiscard(player.concealedHand, discardTile, isNextClockwise, ruleConfig).filter((m) => {
+    if (m.tiles.length < 4) return false;
+    const usedKeys = m.usedConcealedIds.map((id) => player.concealedHand.find((t) => t.id === id)!.key);
+    const exposed: MauveExposedMeld = { id: 'lk_q', setKind: m.setKind, label: m.label, points: m.points, tiles: m.tiles, claimedKey: discardTile.key, fromPlayerId: '' };
+    return lockedKeysAfterQuad(player, usedKeys, [...player.exposedMelds, exposed], ruleConfig) !== null;
+  });
+}
+
 /**
  * A 4th identical tile can be added to an exposed Triple on any of the player's turns, drawn this turn or held earlier.
  * A concealed Triple only becomes a quad with the tile just drawn.
+ * A locked hand may do this only with the tile it just drew and only if its wait stays the same (pass ruleConfig).
  */
 export function findMauveKongOption(
-  player: Pick<MauvePlayerState, 'concealedHand' | 'exposedMelds' | 'newTileId' | 'locked'>
+  player: Pick<MauvePlayerState, 'concealedHand' | 'exposedMelds' | 'newTileId' | 'locked' | 'lockedKeys'>,
+  ruleConfig?: MauveRuleConfig
 ): MauveKongOption | null {
-  if (player.locked) return null;
+  if (player.locked) {
+    if (!ruleConfig || !player.newTileId) return null;
+    const d = player.concealedHand.find((t) => t.id === player.newTileId);
+    if (!d) return null;
+    const meld = player.exposedMelds.find((m) => m.setKind === 'pure_triple' && m.tiles.length === 3 && m.tiles.every((x) => x.key === d.key));
+    if (meld) {
+      const after = player.exposedMelds.map((m) => (m.id === meld.id ? { ...m, tiles: [...m.tiles, d] } : m));
+      if (lockedKeysAfterQuad(player, [], after, ruleConfig)) return { meldId: meld.id, tileIds: [], tileId: d.id };
+    }
+    const twins = player.concealedHand.filter((t) => t.id !== d.id && t.key === d.key);
+    if (twins.length >= 3) {
+      const three = twins.slice(0, 3);
+      const q: MauveExposedMeld = { id: 'lk_k', setKind: 'pure_triple', label: SET_RULES.pure_triple.label, points: SET_RULES.pure_triple.points, tiles: [...three, d], claimedKey: d.key, fromPlayerId: '', kong: true, concealedKong: true };
+      if (lockedKeysAfterQuad(player, three.map((t) => t.key), [...player.exposedMelds, q], ruleConfig)) {
+        return { meldId: null, tileIds: three.map((t) => t.id), tileId: d.id };
+      }
+    }
+    return null;
+  }
   // Prefer the newly drawn tile if it fits, else any held tile.
   const ordered = [...player.concealedHand].sort((a, b) => Number(b.id === player.newTileId) - Number(a.id === player.newTileId));
   for (const t of ordered) {
@@ -1106,9 +1184,10 @@ export function findMauveKongOption(
 /** Moves the new tile (and, for a concealed triple, its three twins) into a 4-tile Triple. Returns null if not allowed. */
 export function applyMauveKong(
   player: MauvePlayerState,
-  makeMeldId: () => string
+  makeMeldId: () => string,
+  ruleConfig?: MauveRuleConfig
 ): MauvePlayerState | null {
-  const opt = findMauveKongOption(player);
+  const opt = findMauveKongOption(player, ruleConfig);
   if (!opt) return null;
   const drawn = player.concealedHand.find((t) => t.id === opt.tileId)!;
   const used = new Set([drawn.id, ...opt.tileIds]);
@@ -1147,6 +1226,10 @@ export function applyMauveKong(
     concealedBreaks: remapMauveBreaksAfterRemoval(player.concealedBreaks, oldLen, removed),
     exposedMelds,
     newTileId: null,
+    // A locked hand keeps its lock: the three tiles that became a quad leave the locked hand (the wait is unchanged).
+    ...(player.locked && player.lockedKeys && opt.tileIds.length
+      ? { lockedKeys: removeKeys(player.lockedKeys, player.concealedHand.filter((t) => opt.tileIds.includes(t.id)).map((t) => t.key)) ?? player.lockedKeys }
+      : {}),
   };
 }
 
