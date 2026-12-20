@@ -56,16 +56,22 @@ let base: string | null = null;
 
 type Reply = { status: number; json: { configured?: boolean; bundle?: SavesBundle | null; error?: string } | null };
 async function rawCallWith(url: string, method: 'GET' | 'PUT', pass: string, body?: SavesBundle): Promise<Reply> {
+  // A request that never answers must not hang sync forever (it used to leave the state on "uploading"): give up after a while.
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), method === 'PUT' ? 40000 : 20000);
   try {
     const r = await fetch(url, {
       method,
       headers: { 'Content-Type': 'application/json', 'x-saves-passcode': pass },
       body: body ? JSON.stringify(body) : undefined,
+      signal: ctl.signal,
     });
     const ct = r.headers.get('content-type') ?? '';
     return { status: r.status, json: ct.includes('json') ? await r.json() : null };
   } catch {
     return { status: 0, json: null };
+  } finally {
+    clearTimeout(timer);
   }
 }
 async function rawCall(url: string, method: 'GET' | 'PUT', body?: SavesBundle): Promise<Reply> {
@@ -109,7 +115,36 @@ export function setPasscode(p: string): void {
 
 const hasLocalSaves = () => Object.keys(collectSaves().keys).length > 0;
 
-export async function pushNow(): Promise<boolean> {
+/** Counts every change of a save key, so an upload can tell whether more changed while it was on its way. */
+let changeSeq = 0;
+let inflight: Promise<boolean> | null = null;
+let again = false;
+
+/** Uploads the saves. Only one upload runs at a time; a request made meanwhile makes it run once more afterwards. */
+export function pushNow(): Promise<boolean> {
+  if (inflight) {
+    again = true;
+    return inflight;
+  }
+  inflight = (async () => {
+    let ok = false;
+    try {
+      do {
+        again = false;
+        ok = await pushOnce();
+      } while (again && ok);
+    } catch {
+      set({ kind: 'ok', savedAt: readMeta().synced ?? null, error: 'could not save to GitHub (unexpected error)' });
+      ok = false;
+    } finally {
+      inflight = null;
+    }
+    return ok;
+  })();
+  return inflight;
+}
+
+async function pushOnce(): Promise<boolean> {
   const cur = state;
   set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null, busy: true });
   // Calculations only accumulate: fold GitHub's results in first so this upload never drops ones made on another device.
@@ -121,6 +156,7 @@ export async function pushNow(): Promise<boolean> {
       if (merged !== localStorage.getItem(RESULTS_KEY)) localStorage.setItem(RESULTS_KEY, merged);
     }
   } catch { /* upload goes on without the merge */ }
+  const seq = changeSeq;
   const b = collectSaves();
   const r = await call('PUT', b);
   if (r.status === 401) {
@@ -128,11 +164,14 @@ export async function pushNow(): Promise<boolean> {
     return false;
   }
   if (r.status === 200 && r.json?.configured) {
-    writeMeta({ ...readMeta(), synced: b.exportedAt, dirty: false });
+    // Anything saved while this upload was running is still waiting: keep it marked, and upload again.
+    const changedMeanwhile = changeSeq !== seq;
+    writeMeta({ ...readMeta(), synced: b.exportedAt, dirty: changedMeanwhile });
     set({ kind: 'ok', savedAt: b.exportedAt });
+    if (changedMeanwhile) again = true;
     return true;
   }
-  set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null, error: r.json?.error ?? (r.status === 413 ? 'save is too big for the server (4.5 MB)' : `could not save to GitHub (status ${r.status})`) });
+  set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null, error: r.json?.error ?? (r.status === 413 ? 'save is too big for the server (4.5 MB)' : r.status === 0 ? 'GitHub did not answer (will retry)' : `could not save to GitHub (status ${r.status})`) });
   return false;
 }
 
@@ -208,6 +247,7 @@ export function startSync(): void {
     const changed = this === localStorage && isSaveKey(k) && this.getItem(k) !== v;
     orig.call(this, k, v);
     if (changed) {
+      changeSeq++;
       writeMeta({ ...readMeta(), dirty: true });
       scheduleSync();
     }
@@ -215,7 +255,7 @@ export function startSync(): void {
   void initSync();
   // Safety net: if an edit landed while sync was busy, offline or locked out, try again until it is through.
   setInterval(() => {
-    if (!readMeta().dirty || state.kind === 'conflict' || (state.kind === 'ok' && state.busy)) return;
+    if (!readMeta().dirty || state.kind === 'conflict' || inflight) return;
     if (state.kind === 'ok') void pushNow();
     else if (state.kind !== 'checking') void initSync();
   }, 30000);

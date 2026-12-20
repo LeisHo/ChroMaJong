@@ -24,7 +24,7 @@ module.exports = async function handler(req, res) {
   const api = `https://api.github.com/repos/${repo}`;
   const apiUrl = `${api}/contents/${path}`;
   const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'chromajong-dev-panel', 'X-GitHub-Api-Version': '2022-11-28' };
-  const gh = (url, init) => fetch(url, { ...init, headers: { ...headers, ...((init && init.headers) || {}) } });
+  const gh = (url, init) => fetch(url, { signal: AbortSignal.timeout(9000), ...init, headers: { ...headers, ...((init && init.headers) || {}) } });
   try {
     if (req.method === 'GET') {
       const r = await gh(`${apiUrl}?ref=${encodeURIComponent(branch)}`);

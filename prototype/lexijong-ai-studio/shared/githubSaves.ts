@@ -31,7 +31,7 @@ export async function handleSaves(method: string, passcode: string | undefined, 
   if (savePass && passcode !== savePass) return { status: 401, body: { configured: true, error: 'passcode' } };
   const api = `https://api.github.com/repos/${repo}`;
   const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'chromajong-saves', 'X-GitHub-Api-Version': '2022-11-28' };
-  const gh = (url: string, init?: RequestInit) => fetch(url, { ...init, headers: { ...headers, ...(init?.headers as Record<string, string> | undefined) } });
+  const gh = (url: string, init?: RequestInit) => fetch(url, { signal: AbortSignal.timeout(20000), ...init, headers: { ...headers, ...(init?.headers as Record<string, string> | undefined) } });
 
   // The contents API only returns inline content up to 1 MB; the raw media type serves up to 100 MB. The sha comes from the plain call.
   const read = async (withText = true) => {
