@@ -191,6 +191,11 @@ const reserved = () => {
   }
   return (reservedCache = { names, set });
 };
+/** Whether a stacked blend equals a real name or an index name + modifier, or is one letter off an index name. */
+const stackTaken = (w: string): boolean => {
+  const r = reserved(), low = w.toLowerCase();
+  return r.set.has(low) || r.names.some((n) => lev(n, w) <= 1);
+};
 const blendOk = (out: string, a: NameEntry, b: NameEntry, overlap: boolean): boolean => {
   const low = out.toLowerCase(), la = a.full.toLowerCase(), lb = b.full.toLowerCase();
   if (!out || low === la || low === lb) return false;
@@ -252,19 +257,24 @@ function sillyFirst(pool: NameEntry[], r: Rng, letter: string, used: Set<string>
   const byLetter = only ? [only] : pool.filter((n) => n.full[0].toUpperCase() === letter);
   for (let tries = 0; tries < 120; tries++) {
     if (!only && r() < 0.5 && !used.has('blend')) {
-      const first = pick(byLetter, r), second = pick(pool, r);
-      const v = autoBlend(first, second) || null;
+      // Search for a pair that actually blends (most random pairs fail the blend rules).
+      let v: string | null = null;
+      for (let k = 0; k < 150 && !v; k++) v = autoBlend(pick(byLetter, r), pick(pool, r)) || null;
       if (v && startsWith(v, letter)) {
         used.add('blend');
-        // A blend takes modifiers like any other name (Billiam -> Billiamson, Jimothy -> Jimothyo).
-        if (r() < 0.35) {
-          const stackable = ['y-whole', 'o-whole', 'son', 'ton', 'ford', 'man'].map(byId).filter((x) => !used.has(x.id));
-          const m = pick(stackable, r);
-          const w = applyMod(m, { full: cap(v), parts: [cap(v)] }, r);
-          if (w) {
-            used.add(m.id);
-            return cap(w);
-          }
+        // A blend takes modifiers like any other name (Billiam -> Billiamson), but only a stacked result that isn't already an existing name + modifier.
+        // The options are filtered first, then the stacking roll is made.
+        const blendEntry = { full: cap(v), parts: [cap(v)] };
+        const stackable: { id: string; w: string }[] = [];
+        for (const id of ['y-whole', 'o-whole', 'son', 'ton', 'ford', 'man']) {
+          if (used.has(id)) continue;
+          const w = applyMod(byId(id), blendEntry, r);
+          if (w && !stackTaken(w)) stackable.push({ id, w });
+        }
+        if (stackable.length && r() < 0.35) {
+          const st = pick(stackable, r);
+          used.add(st.id);
+          return cap(st.w);
         }
         return cap(v);
       }

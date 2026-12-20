@@ -435,19 +435,31 @@ details.card>summary{cursor:pointer}
   }
   function doubledJoin(x) { return x.parts.length > 1 && x.parts[0].slice(-1).toLowerCase() === x.parts[1].charAt(0).toLowerCase(); }
   function cap1(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+  var lastInfo = null;
+  // Predicted rating 1-5 learned from Leis's ratings: smooth joins that share a sound score high, awkward clusters low.
+  function predict(out, info) {
+    var l = out.toLowerCase(), sc = 4;
+    if (info && info.shared) sc += 1;
+    if (/[bcdfghjklmnpqrstvwxz]{3,}/.test(l.replace(/(sh|ch|th|ck|ng|ph|st|tch)/g, 'x'))) sc -= 1;
+    if (/aa|ii|uu|oo(?!d)/.test(l) && !/oo/.test(info ? info.a.full.toLowerCase() + info.b.full.toLowerCase() : '')) sc -= 1;
+    if (info && (out.length < 5 || out.length < info.a.full.length * 0.6 || out.length < info.b.full.length * 0.6)) sc -= 1;
+    return Math.max(1, Math.min(5, sc));
+  }
   function autoBlend(a, b) {
     if (!a || !b || b.parts.length < 2 || a.full === b.full) return '';
     if (lev(a.full, b.full) <= 2) return ''; // very similar names
     var stem = stemOf(a), rest = b.parts.slice(1).join(''), c = [];
     var same = stem.slice(-1).toLowerCase() === rest.charAt(0).toLowerCase();
-    c.push({ t: same && !doubledJoin(a) && !doubledJoin(b) ? stem + rest.slice(1) : stem + rest });
+    var classic = { t: same && !doubledJoin(a) && !doubledJoin(b) ? stem + rest.slice(1) : stem + rest, shared: same };
     if (b.parts[0].length > 1) { // B's first syllable sits inside A: overlap them (Marg + Ariel)
       var at = a.full.toLowerCase().indexOf(b.parts[0].toLowerCase(), 1);
-      while (at > 0) { c.push({ t: a.full.slice(0, at) + b.full, ov: 1 }); at = a.full.toLowerCase().indexOf(b.parts[0].toLowerCase(), at + 1); }
+      while (at > 0) { c.push({ t: a.full.slice(0, at) + b.full, ov: 1, shared: true }); at = a.full.toLowerCase().indexOf(b.parts[0].toLowerCase(), at + 1); }
     }
+    if (classic.t.toLowerCase().indexOf(a.full.toLowerCase()) >= 0) c.push(classic); else c.unshift(classic); // the classic join that just contains the whole first name loses to an overlap (Cory + Orfeo = Corfeo)
     var on = a.parts.length > 1 && /^[^aeiouy]/i.test(a.parts[1]) ? a.parts[1].charAt(0) : ''; // reach one letter further into A
     if (on) c.push({ t: stem + on + rest });
-    for (var i = 0; i < c.length; i++) { var o = cap1(c[i].t.replace(/(.)\1{2,}/gi, '$1$1').toLowerCase()); if (blendOk(o, a, b, c[i].ov)) return o; }
+    for (var i = 0; i < c.length; i++) { var o = cap1(c[i].t.replace(/(.)\1{2,}/gi, '$1$1').toLowerCase()); if (blendOk(o, a, b, c[i].ov)) { lastInfo = { shared: !!c[i].shared, a: a, b: b }; return o; }
+    }
     return '';
   }
   function fillSelects() {
@@ -481,7 +493,9 @@ details.card>summary{cursor:pointer}
     var out = [];
     DATA.mods.forEach(function (m) {
       if (m.id === 'o' || m.id === 'y' || m.id === 'ster' || m.id === 'erino' || m.id === 'ino' || m.id === 'ius' || m.id === 's' || m.id === 'vson') { /* first-syllable ones work on the blend's own first syllable */ }
-      var v = RULES[m.id](ent);
+      var v = RULES[m.id](ent), rs = reserved();
+      // a stacked blend that is already an existing name + modifier (or a real name, or one letter off an index name) is left out
+      if (v) v = String(v).split(',').map(function (x) { return x.trim(); }).filter(function (x) { return x && !rs.mods[x.toLowerCase()] && !realSet[x.toLowerCase()] && !rs.names.some(function (n) { return lev(n, x) <= 1; }); }).join(', ');
       if (v) out.push(m.label.replace(/ after the first syllable| on the whole name| \(rare\)| \(last vowel \+ son\)/g, '') + ': ' + v);
     });
     box.textContent = 'With modifiers: ' + (out.length ? out.join(' \u00b7 ') : 'none apply');
@@ -508,7 +522,7 @@ details.card>summary{cursor:pointer}
   }
   function refreshBlend() {
     var a = entry($('selA').value), b = entry($('selB').value), auto = autoBlend(a, b);
-    $('auto').textContent = !auto ? 'Automatic blend: none (the second name needs 2+ syllables, or this pair fails your blend rules). Type your own if one works.' : 'Automatic blend: ' + auto + ' (first syllable of the first name + the second name without its first syllable)';
+    $('auto').textContent = !auto ? 'Automatic blend: none (the second name needs 2+ syllables, or this pair fails your blend rules). Type your own if one works.' : 'Automatic blend: ' + auto + '';
     var sv = findSaved();
     $('mine').value = sv ? sv.text : auto;
     $('saveBlend').textContent = sv ? 'Update saved blend' : 'Save this blend';
