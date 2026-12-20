@@ -214,6 +214,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
       maxCols: viz.maxCols,
       maxRows: viz.maxRows,
       unitSize: viz.unitSize,
+      outlineW: viz.outlineW,
       hands: viz.hands
         .filter((h) => shown.visible.has(h.id))
         .map((h) => ({
@@ -225,7 +226,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
           outline: (quals.get(h.id)?.linked ?? []).filter((id) => typeIds.has(id)).map((id) => typeColor.get(id) ?? '#888888'),
         })),
     };
-  }, [ready, axisOrder, viz.ext, viz.colSp, viz.rowSp, viz.unitSp, viz.groupSp, viz.shell, viz.maxCols, viz.maxRows, viz.unitSize, viz.active, viz.hands, shown, selected, quals, typeIds, typeColor]);
+  }, [ready, axisOrder, viz.ext, viz.colSp, viz.rowSp, viz.unitSp, viz.groupSp, viz.shell, viz.maxCols, viz.maxRows, viz.unitSize, viz.outlineW, viz.active, viz.hands, shown, selected, quals, typeIds, typeColor]);
   useEffect(() => {
     const s = sceneRef.current;
     if (!s || !sceneModel) return;
@@ -353,8 +354,8 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
       <div className="flex-1 min-h-0 flex">
         <div className="w-[340px] shrink-0 flex flex-col border-r border-white/10 min-h-0">
         <div className="shrink-0 p-2 border-b border-white/10 space-y-1 text-[11px] bg-[#0C2A1D]/60">
-          <div className="flex items-center"><span className="font-semibold text-xs flex-1">Spacing and extrusion</span><button type="button" className="text-[10px] text-[#8DB8A2] hover:text-white" onClick={() => { const d = defaultViz(); patch({ unitSp: d.unitSp, groupSp: d.groupSp, ext: d.ext, shell: d.shell, maxCols: 0, maxRows: 0, unitSize: 1, gradFrom: d.gradFrom, gradTo: d.gradTo, typeColors: {} }); }}>Reset</button></div>
-          {([['unitSize', 'Unit size', 0.3, 3, 0.05], ['unitSp', 'Unit spacing', 0.9, 2.5, 0.05], ['groupSp', 'Group spacing', 0.2, 4, 0.05], ['ext', 'Extrusion amount', 0.2, 3, 0.05], ['shell', 'Shell thickness', 0.3, 3, 0.05]] as const).map(([key, label, min, max, step]) => (
+          <div className="flex items-center"><span className="font-semibold text-xs flex-1">Spacing and extrusion</span><button type="button" className="text-[10px] text-[#8DB8A2] hover:text-white" onClick={() => { const d = defaultViz(); patch({ unitSp: d.unitSp, groupSp: d.groupSp, ext: d.ext, shell: d.shell, maxCols: 0, maxRows: 0, unitSize: 1, outlineW: d.outlineW, gradFrom: d.gradFrom, gradTo: d.gradTo, typeColors: {} }); }}>Reset</button></div>
+          {([['unitSize', 'Unit size', 0.3, 3, 0.05], ['outlineW', 'Outline thickness', 0.5, 10, 0.1], ['unitSp', 'Unit spacing', 0.9, 2.5, 0.05], ['groupSp', 'Group spacing', 0.2, 4, 0.05], ['ext', 'Extrusion amount', 0.2, 3, 0.05], ['shell', 'Shell thickness', 0.3, 3, 0.05]] as const).map(([key, label, min, max, step]) => (
             <label key={key} className="flex items-center gap-2">
               <span className="w-28">{label}</span>
               <input type="range" min={min} max={max} step={step} value={viz[key]} onChange={(e) => patch({ [key]: Number(e.target.value) } as Partial<VizState>)} className="flex-1" />

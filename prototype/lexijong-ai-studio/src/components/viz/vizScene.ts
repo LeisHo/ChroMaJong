@@ -36,6 +36,7 @@ export interface SceneModel {
   maxRows: number;
   /** Unit size multiplier (the text labels keep their size). */
   unitSize: number;
+  outlineW: number;
   hands: SceneHand[];
 }
 export interface SceneCallbacks {
@@ -350,7 +351,7 @@ export class VizScene {
             arr.push(cc.r, cc.g, cc.b, cc.r, cc.g, cc.b);
           }
           eg.setColors(arr);
-          const lm = new LineMaterial({ linewidth: 2.4, vertexColors: true, transparent: !!it.hand.dim, opacity: it.hand.dim ? 0.2 : 1, resolution: new THREE.Vector2(w, h) });
+          const lm = new LineMaterial({ linewidth: m.outlineW || 2.4, vertexColors: true, transparent: !!it.hand.dim, opacity: it.hand.dim ? 0.2 : 1, resolution: new THREE.Vector2(w, h) });
           this.lineMats.push(lm);
           const ol = new LineSegments2(eg, lm);
           ol.position.z = z;
