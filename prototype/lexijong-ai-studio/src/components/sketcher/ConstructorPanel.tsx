@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TileGroupBuilder } from './TileGroupBuilder.tsx';
-import { CopyHandButton, type buildHandReport } from './CopyHandButton.tsx';
+import { CopyHandButton, CopyExampleButton, type buildHandReport } from './CopyHandButton.tsx';
 import { ArrowUpDown, ChevronDown, Copy, Minus, Play, Plus } from 'lucide-react';
 import { TILE_META as TILE_META_BY_KEY, PROP_NAME, COLOR_HEX, type DeckConfig } from '../../../shared/deckConfig.ts';
 import type { DeckScoring } from '../../../shared/deckScoring.ts';
@@ -107,7 +107,10 @@ function ExampleBreakdown({ groups, allDiff, ctx }: { groups: string[][]; allDif
       <div className="border-t border-white/10 pt-0.5">
         Total <strong className="text-emerald-300 tabular-nums">{hp.total}</strong> pts
       </div>
-      <CopyHandButton groups={groups} allDiff={allDiff} ctx={ctx} />
+      <div className="flex flex-wrap gap-1">
+        <CopyHandButton groups={groups} allDiff={allDiff} ctx={ctx} />
+        <CopyExampleButton groups={groups} title={ctx?.typeName} />
+      </div>
     </div>
   );
 }

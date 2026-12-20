@@ -54,7 +54,7 @@ import { PlayGame, whyNotPlayable } from './PlayGame.tsx';
 import { AllSavesButtons } from './AllSavesButtons.tsx';
 import { pushNow } from './githubSync.ts';
 import { clearExploreCache, exploreHand, isJackpotKeys } from './handExplorer.ts';
-import { CopyHandButton } from './CopyHandButton.tsx';
+import { CopyHandButton, CopyExampleButton } from './CopyHandButton.tsx';
 import { analyzeChange, migrateWorkspace, normalizeSpec, scoringWithProps } from './deckMigrate.ts';
 import {
   downloadJson,
@@ -2003,7 +2003,10 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                         Win +{scoring.baseWinPoints} · concealed +{scoring.concealed} · self-draw +{scoring.selfDraw} · locked +{scoring.lockedWin} · locked early +{scoring.earlyLock ?? 1} (first {scoring.earlyLockDraws ?? 3} draws)
                       </div>
                       {a.complete && <div className="font-sans text-[#B0D0BE]">{a.complete}</div>}
-                      <CopyHandButton groups={a.groups.map((g) => g.keys)} allDiff={allDiff} ctx={{ dealSize }} />
+                      <div className="flex flex-wrap gap-1">
+                        <CopyHandButton groups={a.groups.map((g) => g.keys)} allDiff={allDiff} ctx={{ dealSize }} />
+                        <CopyExampleButton groups={a.groups.map((g) => g.keys)} />
+                      </div>
                     </div>
                   )}
                   {kind === 'set' && nTiles > 0 && a.groups[0] && (

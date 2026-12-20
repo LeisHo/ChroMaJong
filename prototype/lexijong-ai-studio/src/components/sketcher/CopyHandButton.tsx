@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Copy } from 'lucide-react';
+import { buildHandExport } from './handShare.ts';
 import { activeScoring, classifyTriple, explainHandMismatch, scoreTileGroups, type ConstructorSpec } from '../../../shared/mauveProbability.ts';
 
 /** A plain-text report of a hand and how it scored, to paste into a chat when the scoring looks wrong. */
@@ -35,7 +36,7 @@ export function buildHandReport(groups: string[][], allDiff: boolean, ctx?: { ty
   return lines.join('\n');
 }
 
-async function copyText(text: string): Promise<boolean> {
+export async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     return true;
@@ -66,6 +67,27 @@ export function CopyHandButton({ groups, allDiff, ctx }: { groups: string[][]; a
       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] border border-white/20 text-[#D0E4D8] hover:bg-white/10"
     >
       <Copy className="w-3 h-3" /> {done ? 'Copied' : 'Copy hand'}
+    </button>
+  );
+}
+
+/** Copies the hand in the format the hand visualizer page imports (paste it there with "Import"). */
+export function CopyExampleButton({ groups, title, left }: { groups: string[][]; title?: string; left?: string[] }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={async (e) => {
+        e.stopPropagation();
+        if (await copyText(buildHandExport(groups, title, left))) {
+          setDone(true);
+          setTimeout(() => setDone(false), 1500);
+        }
+      }}
+      title="Copy this hand so it can be pasted into the hand visualizer page"
+      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] border border-emerald-400/40 text-emerald-300 hover:bg-white/10"
+    >
+      <Copy className="w-3 h-3" /> {done ? 'Copied' : 'Copy example'}
     </button>
   );
 }

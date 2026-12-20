@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Shapes } from 'lucide-react';
+import { Shapes, Orbit } from 'lucide-react';
 import { computeUnseenLetterCounts } from '../shared/gameEngine.ts';
 import { computeUnseenMauveCounts } from '../shared/mauveEngine.ts';
 import type { LexiconThemeId } from '../shared/types.ts';
@@ -14,6 +14,7 @@ import { MauveTableArena } from './components/MauveTableArena.tsx';
 import { LexiconModal, RulesModal, TileBagModal } from './components/Modals.tsx';
 import { TableArena } from './components/TableArena.tsx';
 import { SetSketcher } from './components/sketcher/SetSketcher.tsx';
+import { HandVisualizer } from './components/viz/HandVisualizer.tsx';
 import { useLocalGame } from './hooks/useLocalGame.ts';
 import { TileSkinContext } from './components/tileSkin.ts';
 import { isDeckMode } from '../shared/deckGame.ts';
@@ -48,6 +49,18 @@ export default function App() {
   const closeSketcher = () => {
     history.pushState('', document.title, window.location.pathname + window.location.search);
     setShowSketcher(false);
+  };
+  const [showViz, setShowViz] = useState(
+    () => typeof window !== 'undefined' && window.location.hash === '#visualizer'
+  );
+  useEffect(() => {
+    const onHash = () => setShowViz(window.location.hash === '#visualizer');
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  const closeViz = () => {
+    history.pushState('', document.title, window.location.pathname + window.location.search);
+    setShowViz(false);
   };
   const [muted, setMuted] = useState(false);
   const [tilesModalOpen, setTilesModalOpen] = useState(false);
@@ -205,6 +218,9 @@ export default function App() {
   if (showSketcher) {
     return <SetSketcher onBack={closeSketcher} />;
   }
+  if (showViz) {
+    return <HandVisualizer onBack={closeViz} />;
+  }
 
   return (
     <TileSkinContext.Provider value={deckSkin}>
@@ -217,6 +233,16 @@ export default function App() {
         className="fixed bottom-4 left-4 z-40 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#F4B942] text-[#1C1226] text-xs font-semibold shadow-lg hover:bg-[#f7c763]"
       >
         <Shapes className="w-4 h-4" /> Set sketcher
+      </button>
+      )}
+      {!activeMauveState && !activeLexiState && (
+      <button
+        type="button"
+        onClick={() => { window.location.hash = 'visualizer'; }}
+        title="Open the 3D hand visualizer"
+        className="fixed bottom-4 left-44 z-40 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#F4B942] text-[#1C1226] text-xs font-semibold shadow-lg hover:bg-[#f7c763]"
+      >
+        <Orbit className="w-4 h-4" /> Hand visualizer
       </button>
       )}
       {activeMauveState ? (

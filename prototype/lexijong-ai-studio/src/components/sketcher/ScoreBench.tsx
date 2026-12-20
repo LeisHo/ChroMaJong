@@ -2,13 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { scoreTileGroups, classifyTriple, copiesOf, PROPS, TYPES, TYPE_INDEX, type DeckSpec } from '../../../shared/mauveProbability.ts';
 import type { DeckScoring } from '../../../shared/deckScoring.ts';
+import { CopyExampleButton } from './CopyHandButton.tsx';
 import { Breakdown, groupName } from './RankHands.tsx';
 import { SketchTile } from './SketchTile.tsx';
 import { TILE_META, PROP_NAME, FILL_LABEL, SHAPE_NAME } from '../../../shared/deckConfig.ts';
 
 
 /** Best way to cut a pile of tiles into sets (triples, identical fours) and at most one pair, by the deck's own points. */
-function bestSplit(keys: string[], allDiff: boolean): { groups: string[][]; left: string[] } {
+export function bestSplit(keys: string[], allDiff: boolean): { groups: string[][]; left: string[] } {
   const seen = new Set<string>();
   let best: { groups: string[][]; left: string[]; score: number } | null = null;
   let evals = 0;
@@ -222,7 +223,7 @@ function paysFour(q: string[], allDiff: boolean): boolean {
   return v;
 }
 /** Does this group of tiles make a set (triple, identical pair, identical or rule-paid four)? */
-function validGroup(g: string[], allDiff: boolean): boolean {
+export function validGroup(g: string[], allDiff: boolean): boolean {
   if (g.some((k) => TYPE_INDEX[k] === undefined)) return false;
   if (g.length === 2) return g[0] === g[1];
   if (g.length === 3) return !!classifyTriple(g, allDiff);
@@ -718,6 +719,7 @@ export function ScoreBench({
                     {it?.locked && (
                       <button type="button" onClick={() => { setHands((p) => p.map((x) => (x.id === it.id ? { ...x, locked: false } : x))); setOpenIds((p) => new Set(p).add(it.id)); }} className="text-[11px] text-emerald-300 hover:underline" title="Edit this hand's sets and tiles">Edit</button>
                     )}
+                    <CopyExampleButton groups={h.groups} left={h.left} title={h.title} />
                     <button type="button" onClick={h.remove} className="text-[11px] text-red-300 hover:underline" title="Delete this hand from the scoring test">Delete</button>
                   </span>
                 </div>
