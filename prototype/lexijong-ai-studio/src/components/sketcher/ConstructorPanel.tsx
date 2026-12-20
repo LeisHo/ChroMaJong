@@ -83,7 +83,7 @@ const HAND_MODES: Array<{ mode: HandPropMode; label: string }> = [
 
 const AUTO_RUN_LIMIT = 400_000;
 /** A type keeps at most this many saved examples; Recalculate adds new ones up to it. */
-export const MAX_EXAMPLES = 30;
+export const MAX_EXAMPLES = 50;
 /** Recalculate all skips types needing more group combinations than this. */
 const RECALC_LIMIT = 300_000_000;
 
