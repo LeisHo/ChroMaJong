@@ -268,7 +268,14 @@ export function FullDeckMatrix({ deck }: { deck: DeckGameDef | null }) {
       if (!rows.has(k)) rows.set(k, []);
       rows.get(k)!.push(t);
     }
-    return { rows: Array.from(rows.values()), specials, copies: deck.deck.copiesPerTile, spCopies: deck.deck.specialCopies };
+    // One matrix per color (rows: fill, columns: shape): three of them fit side by side when the panel is wide enough.
+    const mats = new Map<string, ModelTile[][]>();
+    for (const row of rows.values()) {
+      const c = row[0]?.props.color ?? '';
+      if (!mats.has(c)) mats.set(c, []);
+      mats.get(c)!.push(row);
+    }
+    return { rows: Array.from(rows.values()), mats: Array.from(mats.values()), specials, copies: deck.deck.copiesPerTile, spCopies: deck.deck.specialCopies };
   }, [deck]);
   const boxRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLDivElement>(null);
@@ -292,21 +299,35 @@ export function FullDeckMatrix({ deck }: { deck: DeckGameDef | null }) {
   );
   return (
     <div data-tileplace="fullDeck" ref={boxRef} className="pt-1 relative">
-      <div ref={probeRef} aria-hidden className="absolute left-0 top-0 invisible pointer-events-none flex flex-nowrap gap-4 w-max">
-        {data.rows.map((row, i) => (
-          <div key={i} className="flex flex-nowrap gap-1.5">{row.map((t) => cell(t, data.copies))}</div>
+      <div ref={probeRef} aria-hidden className="absolute left-0 top-0 invisible pointer-events-none flex flex-nowrap gap-3 w-max">
+        {data.mats.map((m, mi) => (
+          <div key={mi} className="space-y-1.5">
+            {m.map((row, i) => (
+              <div key={i} className="flex flex-nowrap gap-1.5">{row.map((t) => cell(t, data.copies))}</div>
+            ))}
+          </div>
         ))}
       </div>
       <div className={wide ? 'space-y-3' : 'flex gap-4 items-start'}>
         <div className={wide ? 'space-y-1' : 'min-w-0 flex-1 space-y-2'}>
           <div className="text-xs font-bold uppercase tracking-wide text-[#BCD6C6]">Standard tiles</div>
-          <div className={wide ? 'flex flex-nowrap gap-4' : 'space-y-2'}>
-            {data.rows.map((row, i) => (
-              <div key={i} className={wide ? 'flex flex-nowrap gap-1.5' : 'flex flex-wrap gap-1.5'}>
-                {row.map((t) => cell(t, data.copies))}
-              </div>
-            ))}
-          </div>
+          {wide ? (
+            <div className="flex flex-nowrap gap-3">
+              {data.mats.map((m, mi) => (
+                <div key={mi} className="space-y-1.5">
+                  {m.map((row, i) => (
+                    <div key={i} className="flex flex-nowrap gap-1.5">{row.map((t) => cell(t, data.copies))}</div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {data.rows.map((row, i) => (
+                <div key={i} className="flex flex-wrap gap-1.5">{row.map((t) => cell(t, data.copies))}</div>
+              ))}
+            </div>
+          )}
         </div>
         {data.specials.length > 0 && (
           <div className={wide ? 'space-y-1 pt-2 border-t border-white/10' : 'shrink-0 max-w-[45%] space-y-2 pl-4 border-l border-white/10'}>
