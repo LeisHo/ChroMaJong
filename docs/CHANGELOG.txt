@@ -893,3 +893,13 @@ pushed yet when written.
   hand list, hand builder and spacing sliders stay in the left sidebar.
   Files: viz/HandVisualizer.tsx, viz/vizScene.ts, viz/vizModel.ts (new saved
   fields mpos, maxPer; the old pos field from 2c6768e is no longer used).
+
+2026-12-20 10:25 AM EST  Hand visualizer: one unit per hand, labels on top, controls
+  Every shown hand is its own unit (ragged blocks grouped by the first two sort
+  properties, each with its own extrusion by the third). 3D text labels now draw
+  above the connecting lines (transparent canvas over the SVG lines). New fixed
+  (non-scrolling) left panel with sliders: unit spacing, group spacing, extrusion
+  amount, shell thickness (all saved). Click hand type markers to highlight them
+  (other types, hands and lines fade); All on / All off / Clear buttons.
+  Files: viz/HandVisualizer.tsx, viz/vizScene.ts, viz/vizModel.ts (new saved
+  fields unitSp, groupSp, shell, active).

@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
-import { COLOR_HEX, FILL_LABEL, SHAPE_NAME, type ModelTile } from '../../../shared/deckConfig.ts';
+import { FILL_LABEL, SHAPE_NAME, type ModelTile } from '../../../shared/deckConfig.ts';
 
 /**
  * The three.js side of the hand visualizer (toon shaded): the property grid (X, Y = first two properties, Z = third as
@@ -17,6 +17,10 @@ export interface SceneHand {
   selected: boolean;
   /** Colors (hex) of the hand types it pays: the unit's outline. */
   outline: string[];
+  /** Fill color of the unit. */
+  color: string;
+  /** Not part of the highlighted hand types: drawn faded. */
+  dim?: boolean;
 }
 export interface SceneModel {
   tiles: ModelTile[];
@@ -25,6 +29,9 @@ export interface SceneModel {
   ext: number;
   colSp: number;
   rowSp: number;
+  unitSp: number;
+  groupSp: number;
+  shell: number;
   hands: SceneHand[];
 }
 export interface SceneCallbacks {
@@ -35,14 +42,13 @@ export interface SceneCallbacks {
   onFrame: () => void;
 }
 
-const TILE_W = 1;
-const TILE_H = 1.3;
-const THICK = 0.2;
-const WALL = 0.14;
-const UNIT = 0.2;
-const PITCH = 0.23;
-const COLS = 3;
-const ROWS = 4;
+/** One unit (a hand): footprint, slab thickness, tube wall, and the distance between neighbours. */
+const U_W = 0.62;
+const U_H = 0.8;
+const U_THICK = 0.12;
+const PITCH_X0 = 0.78;
+const PITCH_Y0 = 1.0;
+const GAP0 = 0.9;
 
 const cap1 = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
 export function valueName(prop: string, v: string): string {
@@ -117,14 +123,14 @@ export class VizScene {
   private downAt: { x: number; y: number } | null = null;
 
   constructor(private host: HTMLElement, private cb: SceneCallbacks) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    this.renderer.setClearColor(0x000000, 0);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     host.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
-    this.scene.background = new THREE.Color('#0d241b');
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 400);
     this.camera.position.set(-3, -9, 16);
     this.camera.up.set(0, 1, 0);
@@ -221,112 +227,137 @@ export class VizScene {
     const vx = px ? axisValues(m.tiles, px) : [''];
     const vy = py ? axisValues(m.tiles, py) : [''];
     const vz = pz ? axisValues(m.tiles, pz) : [''];
-    const ext = THICK * 5 * m.ext;
+    const ext = U_THICK * 5 * m.ext;
+    const PITCH_X = PITCH_X0 * m.unitSp;
+    const PITCH_Y = PITCH_Y0 * m.unitSp;
+    const GAP = GAP0 * m.groupSp;
+    const U_WALL = Math.min(U_W / 2 - 0.02, 0.08 * m.shell);
+    // Every hand is its own unit: a slab (base) with a hollow tube up or down by its value of the third property.
     const outer = new THREE.Shape();
-    outer.moveTo(-TILE_W / 2, -TILE_H / 2);
-    outer.lineTo(TILE_W / 2, -TILE_H / 2);
-    outer.lineTo(TILE_W / 2, TILE_H / 2);
-    outer.lineTo(-TILE_W / 2, TILE_H / 2);
+    outer.moveTo(-U_W / 2, -U_H / 2);
+    outer.lineTo(U_W / 2, -U_H / 2);
+    outer.lineTo(U_W / 2, U_H / 2);
+    outer.lineTo(-U_W / 2, U_H / 2);
     outer.closePath();
     const hole = new THREE.Path();
-    const iw = TILE_W / 2 - WALL;
-    const ih = TILE_H / 2 - WALL;
+    const iw = U_W / 2 - U_WALL;
+    const ih = U_H / 2 - U_WALL;
     hole.moveTo(-iw, -ih);
     hole.lineTo(-iw, ih);
     hole.lineTo(iw, ih);
     hole.lineTo(iw, -ih);
     hole.closePath();
     outer.holes.push(hole);
-    const slabGeo = new THREE.BoxGeometry(TILE_W, TILE_H, THICK);
+    const slabGeo = new THREE.BoxGeometry(U_W, U_H, U_THICK);
     const tubeGeo = new THREE.ExtrudeGeometry(outer, { depth: ext, bevelEnabled: false });
-    const edgeMat = new THREE.LineBasicMaterial({ color: '#06120c' });
     const slabEdges = new THREE.EdgesGeometry(slabGeo);
     const tubeEdges = new THREE.EdgesGeometry(tubeGeo, 20);
-    const cellAt = (ix: number, iy: number) => ({
-      x: (ix - (vx.length - 1) / 2) * m.colSp,
-      y: ((vy.length - 1) / 2 - iy) * m.rowSp,
-    });
-    const seen = new Set<string>();
-    for (const t of m.tiles) {
-      if (t.special) continue;
-      const ix = Math.max(0, vx.indexOf(String(t.props[px] ?? '')));
-      const iy = Math.max(0, vy.indexOf(String(t.props[py] ?? '')));
-      const iz = Math.max(0, vz.indexOf(String(t.props[pz] ?? '')));
-      const cellId = `${ix}.${iy}.${iz}`;
-      if (seen.has(cellId)) continue;
-      seen.add(cellId);
-      const { x: wx, y: wy } = cellAt(ix, iy);
-      const hex = COLOR_HEX[t.color] ?? '#cccccc';
-      const grp = new THREE.Group();
-      grp.position.set(wx, wy, 0);
-      const slab = new THREE.Mesh(slabGeo, this.toon(hex));
-      slab.position.z = THICK / 2;
-      grp.add(slab, new THREE.LineSegments(slabEdges, edgeMat).translateZ(THICK / 2));
-      if (iz > 0) {
-        const tube = new THREE.Mesh(tubeGeo, this.toon(hex, THREE.DoubleSide));
-        const z0 = iz === 1 ? THICK : -ext;
-        tube.position.z = z0;
-        const edges = new THREE.LineSegments(tubeEdges, edgeMat);
-        edges.position.z = z0;
-        grp.add(tube, edges);
-      }
-      this.deckGroup.add(grp);
-    }
-    // Axis labels.
-    const top = ((vy.length - 1) / 2) * m.rowSp + TILE_H / 2 + 0.7;
-    vx.forEach((v, i) => {
-      const s = labelSprite(valueName(px, v), { size: 0.34 });
-      s.position.set(cellAt(i, 0).x, top, 0.3);
-      this.deckGroup.add(s);
-    });
-    vy.forEach((v, i) => {
-      const s = labelSprite(valueName(py, v), { size: 0.34 });
-      s.position.set(-((vx.length - 1) / 2) * m.colSp - TILE_W / 2 - 1.1, cellAt(0, i).y, 0.3);
-      this.deckGroup.add(s);
-    });
-    const title = labelSprite(`X ${px ? cap1(px) : ''} · Y ${py ? cap1(py) : ''} · Z ${pz ? cap1(pz) : ''}`, { size: 0.4, color: '#F4B942', sub: pz ? vz.map((v, i) => `${valueName(pz, v)} = ${i === 0 ? 'base' : i === 1 ? 'up' : 'down'}`).join(' · ') : undefined });
-    title.position.set(0, top + 1.1, 0.3);
-    this.deckGroup.add(title);
-
-    // Hands: one small unit each, in the cell of the values it mostly uses; a cell fills 3 x 4 per layer, layers grow along the extrusion.
-    const counts = new Map<string, number>();
+    const darkEdge = new THREE.LineBasicMaterial({ color: '#06120c' });
     const w = this.host.clientWidth;
     const h = this.host.clientHeight;
-    const unitGeo = new THREE.BoxGeometry(UNIT, UNIT, UNIT);
-    const unitEdges = new THREE.EdgesGeometry(unitGeo);
-    for (const hand of m.hands) {
-      const ix = Math.max(0, vx.indexOf(hand.vals[0] ?? ''));
-      const iy = Math.max(0, vy.indexOf(hand.vals[1] ?? ''));
-      const iz = Math.max(0, vz.indexOf(hand.vals[2] ?? ''));
-      const key = `${ix}.${iy}.${iz}`;
-      const j = counts.get(key) ?? 0;
-      counts.set(key, j + 1);
-      const c = cellAt(ix, iy);
-      const col = j % COLS;
-      const row = Math.floor(j / COLS) % ROWS;
-      const layer = Math.floor(j / (COLS * ROWS));
-      const x = c.x + (col - (COLS - 1) / 2) * PITCH;
-      const y = c.y + (row - (ROWS - 1) / 2) * PITCH;
-      const z = iz === 2 ? -(UNIT / 2 + 0.03 + layer * PITCH) : THICK + UNIT / 2 + 0.03 + layer * PITCH;
-      const mesh = new THREE.Mesh(unitGeo, this.toon(hand.selected ? '#F4B942' : '#e6eee9'));
-      mesh.position.set(x, y, z);
-      mesh.userData = { id: hand.id };
-      // Outline in the colors of the hand types it pays (several types alternate along the edges).
-      const colors = hand.outline.length ? hand.outline : ['#7d8a83'];
-      const eg = new LineSegmentsGeometry().fromEdgesGeometry(unitEdges);
-      const arr: number[] = [];
-      const segs = unitEdges.attributes.position.count / 2;
-      for (let s = 0; s < segs; s++) {
-        const cc = new THREE.Color(colors[s % colors.length]);
-        arr.push(cc.r, cc.g, cc.b, cc.r, cc.g, cc.b);
-      }
-      eg.setColors(arr);
-      const lm = new LineMaterial({ linewidth: 2.4, vertexColors: true, resolution: new THREE.Vector2(w, h) });
-      this.lineMats.push(lm);
-      mesh.add(new LineSegments2(eg, lm));
-      this.handGroup.add(mesh);
-      this.unitPos.set(hand.id, new THREE.Vector3(x, y, z));
+
+    // Group the hands by the values of the first two properties; each group is a block of units. Blocks differ in size, so the
+    // layout is ragged: a column of blocks is as wide as its widest block, a row of blocks as tall as its tallest.
+    type Item = { hand: SceneHand; ix: number; iy: number; iz: number };
+    const items: Item[] = m.hands.map((hand) => ({
+      hand,
+      ix: Math.max(0, vx.indexOf(hand.vals[0] ?? '')),
+      iy: Math.max(0, vy.indexOf(hand.vals[1] ?? '')),
+      iz: Math.max(0, vz.indexOf(hand.vals[2] ?? '')),
+    }));
+    const blocks = new Map<string, Item[]>();
+    for (const it of items) {
+      const k = `${it.ix}.${it.iy}`;
+      if (!blocks.has(k)) blocks.set(k, []);
+      blocks.get(k)!.push(it);
     }
+    const bw = (n: number) => Math.max(1, Math.ceil(Math.sqrt(n)));
+    const colW = vx.map((_v, i) => Math.max(1, ...vy.map((_w, j) => bw(blocks.get(`${i}.${j}`)?.length ?? 0))));
+    const rowH = vy.map((_v, j) => Math.max(1, ...vx.map((_w, i) => Math.ceil((blocks.get(`${i}.${j}`)?.length ?? 0) / bw(blocks.get(`${i}.${j}`)?.length ?? 1)))));
+    const colX: number[] = [];
+    let cx = 0;
+    colW.forEach((cw) => {
+      colX.push(cx);
+      cx += cw * PITCH_X + GAP;
+    });
+    const rowY: number[] = [];
+    let cy = 0;
+    rowH.forEach((rh) => {
+      rowY.push(cy);
+      cy += rh * PITCH_Y + GAP;
+    });
+    const totalW = cx - GAP;
+    const totalH = cy - GAP;
+    const ox = -totalW / 2;
+    const oy = totalH / 2;
+
+    for (const [key, list] of blocks) {
+      const [ix, iy] = key.split('.').map(Number);
+      const n = list.length;
+      const cols = bw(n);
+      list.sort((a, b) => a.iz - b.iz);
+      list.forEach((it, j) => {
+        const x = ox + colX[ix] + (j % cols) * PITCH_X + PITCH_X / 2;
+        const y = oy - rowY[iy] - Math.floor(j / cols) * PITCH_Y - PITCH_Y / 2;
+        const grp = new THREE.Group();
+        grp.position.set(x, y, 0);
+        const fill = it.hand.selected ? '#F4B942' : it.hand.color;
+        const dimMat = (mt: THREE.MeshToonMaterial) => { if (it.hand.dim) { mt.transparent = true; mt.opacity = 0.16; mt.depthWrite = false; } return mt; };
+        const slab = new THREE.Mesh(slabGeo, dimMat(this.toon(fill)));
+        slab.position.z = U_THICK / 2;
+        slab.userData = { id: it.hand.id };
+        grp.add(slab);
+        // Outline in the colors of the hand types it pays (several types alternate along the edges).
+        const colors = it.hand.outline.length ? it.hand.outline : ['#7d8a83'];
+        const eg = new LineSegmentsGeometry().fromEdgesGeometry(slabEdges);
+        const arr: number[] = [];
+        const segs = slabEdges.attributes.position.count / 2;
+        for (let s2 = 0; s2 < segs; s2++) {
+          const cc = new THREE.Color(colors[s2 % colors.length]);
+          arr.push(cc.r, cc.g, cc.b, cc.r, cc.g, cc.b);
+        }
+        eg.setColors(arr);
+        const lm = new LineMaterial({ linewidth: 2.4, vertexColors: true, transparent: !!it.hand.dim, opacity: it.hand.dim ? 0.2 : 1, resolution: new THREE.Vector2(w, h) });
+        this.lineMats.push(lm);
+        const ol = new LineSegments2(eg, lm);
+        ol.position.z = U_THICK / 2;
+        grp.add(ol);
+        if (it.iz > 0) {
+          const tube = new THREE.Mesh(tubeGeo, dimMat(this.toon(fill, THREE.DoubleSide)));
+          const z0 = it.iz === 1 ? U_THICK : -ext;
+          tube.position.z = z0;
+          tube.userData = { id: it.hand.id };
+          const te = new THREE.LineSegments(tubeEdges, darkEdge);
+          te.position.z = z0;
+          grp.add(tube, te);
+        }
+        this.handGroup.add(grp);
+        this.unitPos.set(it.hand.id, new THREE.Vector3(x, y, U_THICK / 2));
+      });
+    }
+
+    // Axis labels.
+    vx.forEach((v, i) => {
+      const s2 = labelSprite(valueName(px, v), { size: 0.4 });
+      s2.position.set(ox + colX[i] + (colW[i] * PITCH_X) / 2, oy + 0.8, 0.3);
+      this.deckGroup.add(s2);
+    });
+    vy.forEach((v, j) => {
+      const s2 = labelSprite(valueName(py, v), { size: 0.4 });
+      s2.position.set(ox - 1.4, oy - rowY[j] - (rowH[j] * PITCH_Y) / 2, 0.3);
+      this.deckGroup.add(s2);
+    });
+    const title = labelSprite(`X ${px ? cap1(px) : ''} · Y ${py ? cap1(py) : ''} · Z ${pz ? cap1(pz) : ''}`, { size: 0.46, color: '#F4B942', sub: pz ? vz.map((v, i) => `${valueName(pz, v)} = ${i === 0 ? 'base' : i === 1 ? 'up' : 'down'}`).join(' · ') : undefined });
+    title.position.set(0, oy + 2.2, 0.3);
+    this.deckGroup.add(title);
+    this.bounds = { left: ox - 2.5, right: ox + totalW + 1, bottom: oy - totalH - 1, top: oy + 3.2 };
+  }
+
+  private bounds = { left: -6, right: 6, bottom: -5, top: 6 };
+  /** Frames the whole grid. */
+  fit() {
+    const b = this.bounds;
+    this.frame(b.left, b.right, b.bottom, b.top);
   }
 
   // ---- picking ----------------------------------------------------------------------------------------------------------

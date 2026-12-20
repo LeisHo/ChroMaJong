@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ChevronDown, GripVertical } from 'lucide-react';
 import { activateDeck, copiesOf, scoreTileGroups } from '../../../shared/mauveProbability.ts';
-import { PROP_NAME, TILE_META, TYPES, TYPE_INDEX } from '../../../shared/deckConfig.ts';
+import { COLOR_HEX, PROP_NAME, TILE_META, TYPES, TYPE_INDEX } from '../../../shared/deckConfig.ts';
 import type { DeckGameDef } from '../../../shared/deckGame.ts';
 import { loadPlayableDecks, resolveMainDeck } from '../../deckPlay.ts';
 import { useDevValues } from '../../devpanel/devSettings.ts';
@@ -208,34 +208,43 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
       ext: viz.ext,
       colSp: viz.colSp,
       rowSp: viz.rowSp,
+      unitSp: viz.unitSp,
+      groupSp: viz.groupSp,
+      shell: viz.shell,
       hands: viz.hands
         .filter((h) => shown.visible.has(h.id))
         .map((h) => ({
           id: h.id,
           vals: axisOrder.map((p) => dominantValue(h, p)),
           selected: h.id === selected,
+          color: (axisOrder.includes('color') || ready.props.includes('color')) ? COLOR_HEX[dominantValue(h, 'color')] ?? '#e6eee9' : '#e6eee9',
+          dim: viz.active !== null && !(quals.get(h.id)?.linked ?? []).some((id) => viz.active!.includes(id)),
           outline: (quals.get(h.id)?.linked ?? []).filter((id) => typeIds.has(id)).map((id) => typeColor.get(id) ?? '#888888'),
         })),
     };
-  }, [ready, axisOrder, viz.ext, viz.colSp, viz.rowSp, viz.hands, shown, selected, quals, typeIds, typeColor]);
+  }, [ready, axisOrder, viz.ext, viz.colSp, viz.rowSp, viz.unitSp, viz.groupSp, viz.shell, viz.active, viz.hands, shown, selected, quals, typeIds, typeColor]);
   useEffect(() => {
     const s = sceneRef.current;
     if (!s || !sceneModel) return;
     s.update(sceneModel);
-    if (!framedRef.current && sceneModel.tiles.length) {
+    if (!framedRef.current && sceneModel.hands.length) {
       framedRef.current = true;
-      s.frame(-6, 6, -5, 6);
+      s.fit();
     }
   }, [sceneModel]);
 
   // ---- hand-type markers: a flat row along the bottom ----
   const markerPos = (id: string, i: number, n: number) => viz.mpos[id] ?? { x: (i + 0.5) / n, y: 0.42 };
+  const dragMoved = useRef(false);
   const dragMarker = (id: string, e: React.PointerEvent) => {
     const band = bandRef.current;
     if (!band) return;
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
+    dragMoved.current = false;
+    const x0 = e.clientX, y0 = e.clientY;
     const move = (ev: PointerEvent) => {
+      if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) > 4) dragMoved.current = true;
       const r = band.getBoundingClientRect();
       const x = Math.min(0.97, Math.max(0.03, (ev.clientX - r.left) / r.width));
       const y = Math.min(0.62, Math.max(0.1, (ev.clientY - r.top) / r.height));
@@ -252,6 +261,11 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
   };
 
   // ---- adding hands ----
+  const toggleType = (id: string) => {
+    if (dragMoved.current) return;
+    const cur = viz.active;
+    patch({ active: cur === null ? [id] : cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] });
+  };
   const [importText, setImportText] = useState('');
   const [msg, setMsg] = useState('');
   const doImport = () => {
@@ -310,6 +324,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
         </button>
         <h1 className="font-semibold text-sm">Hand visualizer</h1>
         <span className="text-[11px] text-[#8DB8A2]">{deck ? `Deck: ${deck.name}` : 'No main deck found yet'}</span>
+        <button type="button" onClick={() => sceneRef.current?.fit()} className="text-xs px-2 py-1 rounded-lg border border-white/15 hover:bg-white/10" title="Frame the whole grid">Fit view</button>
         <span className="ml-auto text-[11px] text-[#8DB8A2]">Hover a unit to see its hand · drag to rotate · right-drag to pan · scroll to zoom · drag a marker to move it · saved to GitHub</span>
       </header>
       {/* Fixed top panel: import, limit and sorting stay in view while the hand list scrolls. */}
@@ -350,9 +365,27 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
         <label className="inline-flex items-center gap-1 text-xs" title="Also draw, faintly, hand types a hand meets that a stricter type replaced">
           <input type="checkbox" checked={viz.showReplaced} onChange={(e) => patch({ showReplaced: e.target.checked })} /> Show replaced types
         </label>
+        <div className="inline-flex items-center gap-1 text-xs" title="Click hand type markers to highlight them and their hands">
+          <span>Hand types:</span>
+          <button type="button" className={btn} onClick={() => patch({ active: (ready?.types ?? []).map((t) => t.id) })}>All on</button>
+          <button type="button" className={btn} onClick={() => patch({ active: [] })}>All off</button>
+          {viz.active !== null && <button type="button" className={btn} onClick={() => patch({ active: null })}>Clear</button>}
+        </div>
       </div>
       <div className="flex-1 min-h-0 flex">
-        <aside className="w-[340px] shrink-0 overflow-y-auto p-2 space-y-2 border-r border-white/10">
+        <div className="w-[340px] shrink-0 flex flex-col border-r border-white/10 min-h-0">
+        <div className="shrink-0 p-2 border-b border-white/10 space-y-1 text-[11px] bg-[#0C2A1D]/60">
+          <div className="flex items-center"><span className="font-semibold text-xs flex-1">Spacing and extrusion</span><button type="button" className="text-[10px] text-[#8DB8A2] hover:text-white" onClick={() => { const d = defaultViz(); patch({ unitSp: d.unitSp, groupSp: d.groupSp, ext: d.ext, shell: d.shell }); }}>Reset</button></div>
+          {([['unitSp', 'Unit spacing', 0.9, 2.5, 0.05], ['groupSp', 'Group spacing', 0.2, 4, 0.05], ['ext', 'Extrusion amount', 0.2, 3, 0.05], ['shell', 'Shell thickness', 0.3, 3, 0.05]] as const).map(([key, label, min, max, step]) => (
+            <label key={key} className="flex items-center gap-2">
+              <span className="w-28">{label}</span>
+              <input type="range" min={min} max={max} step={step} value={viz[key]} onChange={(e) => patch({ [key]: Number(e.target.value) } as Partial<VizState>)} className="flex-1" />
+              <span className="w-9 text-right tabular-nums">{viz[key].toFixed(2)}</span>
+            </label>
+          ))}
+          <div className="text-[10px] text-[#8DB8A2]">Group spacing = gap between the property blocks. Z: first value = base slab, second = tube up, third = tube down (Fill: Solid = base, Hatch = up, Fill = down).</div>
+        </div>
+        <aside className="flex-1 min-h-0 overflow-y-auto p-2 space-y-2">
           {builder && ready && (
             <div className="rounded-lg bg-[#12392A] border border-[#C48A3F]/50 p-2 space-y-1.5">
               <div className="flex items-center gap-2">
@@ -419,21 +452,10 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
               );
             })}
           </Section>
-          <Section title="Spacing" open={open.grid} onToggle={() => setOpen((o) => ({ ...o, grid: !o.grid }))} right={<button type="button" className="text-[10px] text-[#8DB8A2] hover:text-white" onClick={() => { const d = defaultViz(); patch({ ext: d.ext, colSp: d.colSp, rowSp: d.rowSp }); }}>Reset</button>}>
-            <div className="space-y-1.5 text-[11px]">
-              {([['ext', 'Extrusion scale', 0.3, 2.5, 0.05], ['colSp', 'Column spacing', 1.2, 3.5, 0.05], ['rowSp', 'Row spacing', 1.5, 4, 0.05]] as const).map(([key, label, min, max, step]) => (
-                <label key={key} className="flex items-center gap-2">
-                  <span className="w-28">{label}</span>
-                  <input type="range" min={min} max={max} step={step} value={viz[key]} onChange={(e) => patch({ [key]: Number(e.target.value) } as Partial<VizState>)} className="flex-1" />
-                  <span className="w-9 text-right tabular-nums">{viz[key].toFixed(2)}</span>
-                </label>
-              ))}
-            </div>
-            <div className="text-[10px] text-[#8DB8A2]">Z: first value = base slab, second = hollow tube up, third = hollow tube down (Fill: Solid = base, Hatch = up, Fill = down). Units sit inside their cell.</div>
-          </Section>
         </aside>
-        <div ref={containerRef} className="flex-1 min-w-0 relative flex flex-col" onContextMenu={(e) => e.preventDefault()}>
-          <div ref={hostRef} className="flex-1 min-h-0 relative">
+        </div>
+        <div ref={containerRef} className="flex-1 min-w-0 relative flex flex-col bg-[#0d241b]" onContextMenu={(e) => e.preventDefault()}>
+          <div ref={hostRef} className="flex-1 min-h-0 relative z-[1]">
             {!deck && <div className="absolute inset-0 flex items-center justify-center text-sm text-[#8DB8A2] pointer-events-none">Waiting for the main deck (the saved "Pair copy" deck)…</div>}
             {hover && (() => {
               const h = viz.hands.find((x) => x.id === hover.id);
@@ -455,23 +477,24 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
             })()}
           </div>
           {/* Flat row of hand types along the bottom: not part of the 3D, so it never pans, zooms or rotates. */}
-          <div ref={bandRef} className="relative h-[190px] shrink-0 border-t border-white/15 bg-[#0A1F16]">
+          <div ref={bandRef} className="relative z-[2] h-[190px] shrink-0 border-t border-white/15">
             {(ready?.types ?? []).map((t, i) => {
               const p = markerPos(t.id, i, nTypes);
               const n = shown.counts.get(t.id) ?? 0;
               const greyed = !n && links.hadLost.has(t.id);
               const size = Math.min(64, 20 + 3.4 * n);
               const color = greyed ? '#6d7a73' : typeColor.get(t.id) ?? '#888';
+              const on = viz.active === null || viz.active.includes(t.id);
               return (
-                <div key={t.id} onPointerDown={(e) => dragMarker(t.id, e)} className="absolute flex flex-col items-center cursor-grab select-none touch-none" style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%`, transform: 'translate(-50%, -50%)' }}>
-                  <div ref={(el) => { if (el) markerEls.current.set(t.id, el); else markerEls.current.delete(t.id); }} className="rounded-full border-2 border-[#06120c]" style={{ width: size, height: size, background: color, boxShadow: `inset -${size / 6}px -${size / 6}px 0 rgba(0,0,0,0.22)` }} />
+                <div key={t.id} onPointerDown={(e) => dragMarker(t.id, e)} className="absolute flex flex-col items-center cursor-grab select-none touch-none" onClick={() => toggleType(t.id)} style={{ opacity: on ? 1 : 0.3, left: `${p.x * 100}%`, top: `${p.y * 100}%`, transform: 'translate(-50%, -50%)' }}>
+                  <div ref={(el) => { if (el) markerEls.current.set(t.id, el); else markerEls.current.delete(t.id); }} className={`rounded-full border-2 ${viz.active?.includes(t.id) ? 'border-white ring-2 ring-[#F4B942]' : 'border-[#06120c]'}`} style={{ width: size, height: size, background: color, boxShadow: `inset -${size / 6}px -${size / 6}px 0 rgba(0,0,0,0.22)` }} />
                   <div className={`mt-1 w-[130px] text-center text-[11px] leading-tight font-semibold ${greyed ? 'text-[#98a49d]' : 'text-white'}`}>{t.name}</div>
                   <div className="text-[10px] text-[#BCD6C6]">{t.points} pts · {n} unit{n === 1 ? '' : 's'}</div>
                 </div>
               );
             })}
           </div>
-          <svg className="absolute inset-0 w-full h-full pointer-events-none overflow-visible">
+          <svg className="absolute inset-0 z-0 w-full h-full pointer-events-none overflow-visible">
             {links.list.map((l) => {
               const sel = selected === l.handId;
               return (
@@ -481,7 +504,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
                   fill="none"
                   stroke={l.style === 'grey' ? '#6d7a73' : typeColor.get(l.typeId) ?? '#888'}
                   strokeWidth={sel ? 3 : 1.4}
-                  opacity={l.style === 'normal' ? (selected && !sel ? 0.25 : 0.85) : 0.35}
+                  opacity={(viz.active !== null && !viz.active.includes(l.typeId) ? 0.06 : 1) * (l.style === 'normal' ? (selected && !sel ? 0.25 : 0.85) : 0.35)}
                 />
               );
             })}

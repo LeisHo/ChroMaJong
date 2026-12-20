@@ -30,9 +30,15 @@ export interface VizState {
   specials: boolean;
   /** Also draw (faintly) the hand types a hand meets but that a stricter type replaced. */
   showReplaced: boolean;
+  /** Gap between units (x1), gap between property groups (x1), wall thickness of the extrusion tubes (x1). */
+  unitSp: number;
+  groupSp: number;
+  shell: number;
+  /** Hand types switched on (highlighted). null = nothing highlighted yet, everything shows normally. */
+  active: string[] | null;
 }
 
-export const defaultViz = (): VizState => ({ version: 1, hands: [], mpos: {}, maxPer: 30, hues: {}, ext: 1, colSp: 1.8, rowSp: 1.8, axisOrder: ['color', 'shape', 'fill'], specials: true, showReplaced: false });
+export const defaultViz = (): VizState => ({ version: 1, hands: [], mpos: {}, maxPer: 30, hues: {}, ext: 1, colSp: 1.8, rowSp: 1.8, axisOrder: ['color', 'shape', 'fill'], specials: true, showReplaced: false, unitSp: 1, groupSp: 1, shell: 1, active: null });
 
 export function loadViz(): VizState {
   try {
