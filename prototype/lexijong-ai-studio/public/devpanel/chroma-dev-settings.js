@@ -102,7 +102,12 @@
             var id = sel ? sel.value : '';
             var v = (id && list.filter(function (x) { return x.id === id; })[0]) ||
                 list.filter(function (x) { return String(x.name).trim().toLowerCase() === 'pair copy'; })[0];
-            return v ? { id: v.id, name: v.name, workspace: v.workspace } : null;
+            if (!v) return null;
+            var ex = null;
+            try { ex = window.chromaMainDeckExamples ? window.chromaMainDeckExamples() : null; } catch (e) { /* none */ }
+            var deckOut = { id: v.id, name: v.name, workspace: v.workspace };
+            if (ex) deckOut.examples = ex;
+            return deckOut;
         } catch (e) { return null; }
     }
 

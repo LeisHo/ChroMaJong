@@ -18,7 +18,7 @@ const CACHE_KEY = 'chromajong.synccache.devsettings'; // "chromajong.sync*" keys
 const REMOTE = 'https://chromajong.vercel.app/api/save-settings';
 
 let vals: DevVals = {};
-type RemoteDeck = { id: string; name: string; workspace: Record<string, unknown> };
+type RemoteDeck = { id: string; name: string; workspace: Record<string, unknown>; examples?: Record<string, { examples: string[][][]; diverse?: string[][] }> };
 const DECK_CACHE_KEY = 'chromajong.synccache.maindeck';
 let remoteMainDeck: RemoteDeck | null = null;
 /** The main deck saved with the dev panel settings on GitHub (null until loaded or if none was saved). */

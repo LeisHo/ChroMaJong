@@ -58,6 +58,7 @@ export function useStudyResults(deck: DeckGameDef | null): Record<string, Constr
       const key = calcKey(st.spec, deck.deck, deck.allDiff, deck.dealSize, deck.cfg, deck.scoring);
       const hit = getCachedResult(key);
       if (hit) initial[st.id] = hit.result;
+      else if (st.savedExamples) initial[st.id] = { examples: st.savedExamples.examples, diverseExample: st.savedExamples.diverse } as unknown as ConstructorResult; // saved with the deck: no search
       else if (estimateEnumeration(st.spec, deck.deck) <= AUTO_LIMIT) todo.push({ study: st, key });
     }
     setOut(initial);

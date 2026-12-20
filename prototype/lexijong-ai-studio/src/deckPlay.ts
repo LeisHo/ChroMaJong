@@ -4,11 +4,13 @@ import { normalizeScoring } from '../shared/deckScoring.ts';
 import type { DeckGameDef } from '../shared/deckGame.ts';
 import { getRemoteMainDeck } from './devpanel/devSettings.ts';
 import { scoringWithProps } from './components/sketcher/deckMigrate.ts';
+import { calcKey, getCachedResult } from './components/sketcher/resultCache.ts';
+import { getDevValues } from './devpanel/devSettings.ts';
 
 const VARIANTS_KEY = 'mauvejaune.sketcher.variants.v1';
 export const MAIN_DECK_KEY = 'chromajong.mainDeckId';
 
-type Variant = { id: string; name: string; workspace: Record<string, unknown> };
+type Variant = { id: string; name: string; workspace: Record<string, unknown>; examples?: Record<string, { examples: string[][][]; diverse?: string[][] }> };
 
 /** A saved sketcher deck as the main game's deck definition. */
 export function deckFromVariant(v: Variant): DeckGameDef {
@@ -23,7 +25,9 @@ export function deckFromVariant(v: Variant): DeckGameDef {
     return explicit && !explicit.claim ? { ...r, scope: 'any' as const } : r;
   });
   const scoring = { ...base, claimRules };
-  return { id: v.id, name: v.name, cfg: config, scoring, deck: ws.deck ?? { ...DEFAULT_DECK }, dealSize: ws.dealSize ?? 12, allDiff: true, studies: ws.constructors };
+  // Examples saved with the main deck (from the sketcher's calculated results), so a browser that never calculated them shows them at once.
+  const studies = ws.constructors?.map((st) => (v.examples?.[st.id] ? { ...st, savedExamples: v.examples[st.id] } : st));
+  return { id: v.id, name: v.name, cfg: config, scoring, deck: ws.deck ?? { ...DEFAULT_DECK }, dealSize: ws.dealSize ?? 12, allDiff: true, studies };
 }
 
 /** Decks saved in the Set Sketcher, ready for the main game (rules, tiles and deal size as saved). */
@@ -66,3 +70,31 @@ export function resolveMainDeck(decks: DeckGameDef[], devVals: Record<string, st
   if (remote) return deckFromVariant(remote);
   return pair ?? null;
 }
+
+
+/**
+ * The few examples of each set type and hand type of the main deck, taken from this browser's calculated results. The dev panel
+ * Save uploads them with the main deck, so players see examples at once instead of searching for them.
+ */
+export function mainDeckExamples(): Record<string, { examples: string[][][]; diverse?: string[][] }> | null {
+  try {
+    const deck = resolveMainDeck(loadPlayableDecks(), getDevValues());
+    if (!deck?.studies) return null;
+    const out: Record<string, { examples: string[][][]; diverse?: string[][] }> = {};
+    for (const st of deck.studies) {
+      if (st.off) continue;
+      const hit = getCachedResult(calcKey(st.spec, deck.deck, deck.allDiff, deck.dealSize, deck.cfg, deck.scoring));
+      const r = hit?.result;
+      if (!r) {
+        if (st.savedExamples) out[st.id] = st.savedExamples; // keep what was saved before
+        continue;
+      }
+      const examples = (r.examples ?? []).slice(0, 6) as string[][][];
+      if (examples.length || r.diverseExample) out[st.id] = { examples, diverse: r.diverseExample as string[][] | undefined };
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+if (typeof window !== 'undefined') (window as unknown as { chromaMainDeckExamples: unknown }).chromaMainDeckExamples = mainDeckExamples;
