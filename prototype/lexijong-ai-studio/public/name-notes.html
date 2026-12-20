@@ -132,8 +132,8 @@
   function plain(raw) { return raw.replace(/\|/g, ''); }
   function mkEntry(raw) { var p = raw.split('|'); return { raw: raw, parts: p, full: p.join('') }; }
   function grow(stem, suffix) {
-    if (/e$/i.test(stem) && /[aeiou]/i.test(suffix[0])) return stem.slice(0, -1) + suffix;
-    var m = /^[^aeiou]+[aeiou]([^aeiouwxy])$/i.exec(stem);
+    if (/e$/i.test(stem) && /[aeiouy]/i.test(suffix[0])) return stem.slice(0, -1) + suffix;
+    var m = /^[^aeiou]+[aeiou]([^aeiouwxyv])$/i.exec(stem);
     if (m && /[aeiouy]/i.test(suffix[0]) && stem[stem.length - 2].toLowerCase() !== m[1].toLowerCase()) return stem + m[1] + suffix;
     return stem + suffix;
   }
@@ -141,10 +141,24 @@
   function single(n) { return n.parts.length === 1; }
   function endsY(s) { return /(y|ie|ey)$/i.test(s); }
   function onStem(suf) { return function (n) { return grow(stemOf(n), suf); }; }
+  function onsetOf(n) { var m = n.parts.length > 1 ? /^[bdfgjklmnprstvz](?=[aeiouylr])/i.exec(n.parts[1]) : null; return m ? m[0] : ''; }
+  function nickY(n) {
+    var p0 = n.parts[0], out;
+    if (single(n)) out = endsY(n.full) ? '' : grow(p0, 'y');
+    else if (/[aeiouy]$/i.test(p0)) return null;
+    else if (p0.length >= 3) out = grow(p0, 'y');
+    else { var on = onsetOf(n); out = on ? p0 + on + 'y' : /^[aeiou][^aeiouwxyv]$/i.test(p0) ? p0 + p0[1] + 'y' : p0 + 'y'; }
+    return !out || out.toLowerCase() === n.full.toLowerCase() ? null : out;
+  }
+  function nickO(n) {
+    if (single(n)) return grow(n.full, 'o');
+    if (/[aeiouy]$/i.test(n.parts[0])) return null;
+    return grow(n.parts[0] + onsetOf(n), 'o');
+  }
   var RULES = {
-    'y': function (n) { return endsY(n.full) || (n.parts[0].length < 3 && n.parts.length > 1) ? null : grow(n.parts[0], 'y'); },
+    'y': nickY,
     'y-whole': function (n) { return endsY(n.full) || single(n) || /[aeiou]$/i.test(n.full) ? null : grow(n.full, 'y'); },
-    'o': function (n) { return single(n) ? grow(n.full, 'o') : null; },
+    'o': nickO,
     's': function (n) { return single(n) && !/s$/i.test(n.full) ? n.full + 's' : null; },
     'rep': function (n) { return single(n) ? n.full + '-' + n.full : null; },
     'ster': onStem('ster'), 'erino': onStem('erino'), 'ino': onStem('ino'), 'ius': onStem('ius'),

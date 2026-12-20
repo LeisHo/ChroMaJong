@@ -47,8 +47,8 @@ export const FEMALE_NAMES = [
 
 /** "Bob" + vowel suffix -> "Bobb": the last consonant is doubled after a single vowel (not after "ll", "ss", ...). */
 const grow = (stem: string, suffix: string): string => {
-  if (/e$/i.test(stem) && /[aeiou]/i.test(suffix[0])) return stem.slice(0, -1) + suffix; // Sue + erino = Suerino
-  const m = /^[^aeiou]+[aeiou]([^aeiouwxy])$/i.exec(stem);
+  if (/e$/i.test(stem) && /[aeiouy]/i.test(suffix[0])) return stem.slice(0, -1) + suffix; // Sue + erino = Suerino
+  const m = /^[^aeiou]+[aeiou]([^aeiouwxyv])$/i.exec(stem);
   if (m && /[aeiouy]/i.test(suffix[0]) && stem[stem.length - 2].toLowerCase() !== m[1].toLowerCase()) return stem + m[1] + suffix;
   return stem + suffix;
 };
@@ -69,12 +69,34 @@ export interface NameModifier {
   apply: (n: NameEntry) => string | null;
 }
 
+/** First consonant of the second syllable when it is a single one before a vowel (Al|fred -> f, Ben|ja|min -> j), else ''. */
+const onsetOf = (n: NameEntry): string => (n.parts.length > 1 ? (/^[bdfgjklmnprstvz](?=[aeiouylr])/i.exec(n.parts[1])?.[0] ?? '') : '');
+/** -y after the first syllable: Donny, Timmy, Alfy (a short first syllable borrows the next consonant), Eddy. Null when the first syllable ends in a vowel sound. */
+const nickY = (n: NameEntry): string | null => {
+  const p0 = n.parts[0];
+  let out: string;
+  if (single(n)) out = endsY(n.full) ? '' : grow(p0, 'y');
+  else if (/[aeiouy]$/i.test(p0)) return null;
+  else if (p0.length >= 3) out = grow(p0, 'y');
+  else {
+    const on = onsetOf(n);
+    out = on ? p0 + on + 'y' : /^[aeiou][^aeiouwxyv]$/i.test(p0) ? p0 + p0[1] + 'y' : p0 + 'y';
+  }
+  return !out || out.toLowerCase() === n.full.toLowerCase() ? null : out;
+};
+/** -o after the first syllable for names of any length (Bobbo, Benjo for Benjamin); null when the first syllable ends in a vowel sound. */
+const nickO = (n: NameEntry): string | null => {
+  if (single(n)) return grow(n.full, 'o');
+  if (/[aeiouy]$/i.test(n.parts[0])) return null;
+  return grow(n.parts[0] + onsetOf(n), 'o');
+};
+
 const suffixOnStem = (suffix: string) => (n: NameEntry) => grow(stemOf(n), suffix);
 
 export const MODIFIERS: NameModifier[] = [
-  { id: 'y', label: '-y after the first syllable', role: 'first', rule: 'Adds -y to the first syllable and drops the rest (Donald → Donny, Timothy → Timmy); the last consonant doubles after one short vowel. Used most of the time. Names already ending in -y/-ie are skipped.', apply: (n) => (endsY(n.full) || (n.parts[0].length < 3 && n.parts.length > 1) ? null : grow(n.parts[0], 'y')) },
+  { id: 'y', label: '-y after the first syllable', role: 'first', rule: 'Adds -y to the first syllable and drops the rest (Donald → Donny, Timothy → Timmy, Alfred → Alfy); the last consonant doubles after one short vowel. Skipped when the first syllable ends in a vowel sound or the result is the name itself (Benny).', apply: nickY },
   { id: 'y-whole', label: '-y on the whole name (rare)', role: 'first', rule: 'Adds -y to the end of the whole name when it ends in a consonant (Donald → Donaldy). Picked far less often than the first-syllable -y.', apply: (n) => (endsY(n.full) || single(n) || /[aeiou]$/i.test(n.full) ? null : grow(n.full, 'y')) },
-  { id: 'o', label: '-o after the first syllable', role: 'first', rule: 'One-syllable names only: adds -o (Bob → Bobbo).', apply: (n) => (single(n) ? grow(n.full, 'o') : null) },
+  { id: 'o', label: '-o after the first syllable', role: 'first', rule: 'Adds -o to the first syllable (Bob → Bobbo, Benjamin → Benjo). Skipped when the first syllable ends in a vowel sound.', apply: nickO },
   { id: 's', label: '-s after the first syllable', role: 'both', rule: 'One-syllable names only: adds -s (Bob → Bobs).', apply: (n) => (single(n) && !/s$/i.test(n.full) ? n.full + 's' : null) },
   { id: 'rep', label: 'Syllable repetition', role: 'both', rule: 'One-syllable names only: the name is said twice with a hyphen (Bob → Bob-Bob).', apply: (n) => (single(n) ? `${n.full}-${n.full}` : null) },
   { id: 'ster', label: '-ster', role: 'first', rule: 'Adds -ster to the first syllable.', apply: suffixOnStem('ster') },
