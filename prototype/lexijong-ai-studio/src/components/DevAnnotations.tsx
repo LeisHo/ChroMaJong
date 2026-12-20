@@ -268,9 +268,16 @@ export function AnnotationLayer() {
   }, [s.on]);
 
   if (!isDevMode()) return null;
-  // How to play is a fixed overlay: its annotations use window (not page) coordinates and sit above it.
+  // How to play: its annotations live inside the panel's scrolling content (coordinates measured from the top left of that content), so they scroll with it.
   const fixedPage = s.page === 'howto';
-  const pg = (e: { clientX: number; clientY: number }) => (fixedPage ? { x: e.clientX, y: e.clientY } : { x: e.clientX + window.scrollX, y: e.clientY + window.scrollY });
+  const howtoEl = fixedPage ? (document.querySelector('[data-howto-scroll]') as HTMLElement | null) : null;
+  const pg = (e: { clientX: number; clientY: number }) => {
+    if (howtoEl) {
+      const r = howtoEl.getBoundingClientRect();
+      return { x: e.clientX - r.left + howtoEl.scrollLeft, y: e.clientY - r.top + howtoEl.scrollTop };
+    }
+    return { x: e.clientX + window.scrollX, y: e.clientY + window.scrollY };
+  };
 
   const finishDraw = (d: Extract<Drag, { kind: 'draw' }>) => {
     let w = d.cx - d.sx;
@@ -329,7 +336,7 @@ export function AnnotationLayer() {
   const ghost = drag?.kind === 'draw' ? drag : null;
 
   const node = (
-    <div data-no-apptext style={{ position: fixedPage ? 'fixed' : 'absolute', left: 0, top: 0, width: 0, height: 0, overflow: 'visible', zIndex: fixedPage ? 60 : 38 }} onPointerMove={onMove} onPointerUp={onUp}>
+    <div data-no-apptext style={{ position: 'absolute', left: 0, top: 0, width: 0, height: 0, overflow: 'visible', zIndex: fixedPage ? 60 : 38 }} onPointerMove={onMove} onPointerUp={onUp}>
       {s.list.map((a, i) => (
         <AnnoView key={a.id} a={a} n={i + 1} live={live} selected={s.selected === a.id} autoFocus={focusId === a.id} onFocused={() => setFocusId(null)} start={start} />
       ))}
@@ -344,7 +351,7 @@ export function AnnotationLayer() {
       )}
     </div>
   );
-  return createPortal(node, document.body);
+  return createPortal(node, howtoEl ?? document.body);
 }
 
 function AnnoShape({ a, n, live, selected, start }: { a: Anno; n: number; live: boolean; selected: boolean; start: (k: 'move' | 'label' | 'resize', id: string) => (e: React.PointerEvent) => void }) {

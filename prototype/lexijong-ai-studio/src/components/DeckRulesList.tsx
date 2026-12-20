@@ -580,7 +580,7 @@ function HowToPlayInner({ onClose, deck }: { onClose: () => void; deck: DeckGame
             <X className="w-5 h-5" />
           </button>
         </div>
-        <div className="p-5 space-y-5 text-sm text-[#DCEBE2] max-h-[78vh] overflow-y-auto leading-relaxed">
+        <div data-howto-scroll className="relative p-5 space-y-5 text-sm text-[#DCEBE2] max-h-[78vh] overflow-y-auto leading-relaxed">
           <div className="space-y-1.5">
             <h3 className="font-semibold text-[#F5F0E1]">Goal</h3>
             <ExampleHand deck={deck} results={results} breakdown={false} plainLabels />

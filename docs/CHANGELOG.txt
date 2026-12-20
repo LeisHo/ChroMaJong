@@ -783,3 +783,18 @@ Changed (Leis, typed):
   (the Full deck panel was smaller than its display). Only panels whose height
   was dragged squeeze; panels that just sit on the grid follow their content.
   PanelGrid.tsx.
+
+--------------------------------------------------------------------------------
+2026-12-20  -  8:10 AM EST
+
+Changed (Leis, annotations + typed):
+- The tile properties are now three displays side by side, with centered
+  titles: SHAPE (the shapes alone, no tile or background), COLOR (a whole tile
+  in each color with a white outline, no shape) and FILL (each fill drawn with
+  the color and shape of the same position in the other two). Used in How to
+  play (Tile Deck) and, replacing the Standard Tiles display, in the startup
+  page's Tile types section (Special Tiles unchanged). TileDeck.tsx
+  (PropDisplays).
+- How to play annotations now live inside the panel's scrolling content, so
+  they scroll with it. DevAnnotations.tsx, DeckRulesList.tsx.
+- Annotations airw0l6z, afbkty4g, a0g3uoon archived.
