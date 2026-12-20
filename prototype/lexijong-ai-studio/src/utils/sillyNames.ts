@@ -79,6 +79,7 @@ export const MODIFIERS: NameModifier[] = [
   { id: 'rep', label: 'Syllable repetition', role: 'both', rule: 'One-syllable names only: the name is said twice with a hyphen (Bob → Bob-Bob).', apply: (n) => (single(n) ? `${n.full}-${n.full}` : null) },
   { id: 'ster', label: '-ster', role: 'first', rule: 'Adds -ster to the first syllable.', apply: suffixOnStem('ster') },
   { id: 'erino', label: '-erino', role: 'first', rule: 'Adds -erino to the first syllable.', apply: suffixOnStem('erino') },
+  { id: 'ino', label: '-ino', role: 'first', rule: 'Adds -ino to the first syllable (Bob → Bobbino, Jen → Jennino, Tom → Tommino).', apply: suffixOnStem('ino') },
   { id: 'ius', label: '-ius', role: 'first', rule: 'Adds -ius to the first syllable, like a Roman emperor.', apply: suffixOnStem('ius') },
   { id: 'son', label: '-son', role: 'surname', rule: 'Adds -son to the whole name (Donald → Donaldson). Names ending in s are skipped.', apply: (n) => (/s$/i.test(n.full) ? null : n.full + 'son') },
   { id: 'ington', label: '-ington', role: 'surname', rule: 'Adds -ington to the first syllable (the last consonant doubles after one short vowel).', apply: suffixOnStem('ington') },
