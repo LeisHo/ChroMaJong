@@ -279,13 +279,14 @@ export class VizScene {
       if (!blocks.has(k)) blocks.set(k, []);
       blocks.get(k)!.push(it);
     }
-    const bw = (n: number) => {
-      let c = Math.max(1, Math.ceil(Math.sqrt(n)));
-      if (m.maxCols > 0 && m.maxRows <= 0) c = Math.min(m.maxCols, Math.max(1, n));
-      else if (m.maxRows > 0 && m.maxCols <= 0) c = Math.max(1, Math.ceil(n / m.maxRows));
-      else if (m.maxRows > 0 && m.maxCols > 0) c = Math.max(Math.min(m.maxCols, Math.max(1, n)), Math.ceil(n / m.maxRows));
-      return c;
-    };
+    // One shared column count for every block, so rows line up across blocks; only a block's last row can be short.
+    const maxN = Math.max(1, ...[...blocks.values()].map((b) => b.length));
+    let C = Math.max(1, Math.ceil(Math.sqrt(maxN)));
+    if (m.maxCols > 0 && m.maxRows <= 0) C = m.maxCols;
+    else if (m.maxRows > 0 && m.maxCols <= 0) C = Math.ceil(maxN / m.maxRows);
+    else if (m.maxRows > 0 && m.maxCols > 0) C = Math.max(m.maxCols, Math.ceil(maxN / m.maxRows));
+    C = Math.max(1, Math.min(C, maxN));
+    const bw = (n: number) => Math.max(1, Math.min(C, n));
     const colW = vx.map((_v, i) => Math.max(1, ...vy.map((_w, j) => bw(blocks.get(`${i}.${j}`)?.length ?? 0))));
     const rowH = vy.map((_v, j) => Math.max(1, ...vx.map((_w, i) => Math.ceil((blocks.get(`${i}.${j}`)?.length ?? 0) / bw(blocks.get(`${i}.${j}`)?.length ?? 1)))));
     const colX: number[] = [];
@@ -308,7 +309,7 @@ export class VizScene {
     for (const [key, list] of blocks) {
       const [ix, iy] = key.split('.').map(Number);
       const n = list.length;
-      const cols = bw(n);
+      const cols = C;
       list.sort((a, b) => a.iz - b.iz);
       list.forEach((it, j) => {
         const x = ox + colX[ix] + (j % cols) * PITCH_X + PITCH_X / 2;

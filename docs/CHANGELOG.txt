@@ -909,3 +909,14 @@ pushed yet when written.
   (units per row, rows per block). Sorting and display rules unchanged; if both
   limits cannot hold every hand the rows limit wins. Saved (maxCols, maxRows).
   Files: viz/HandVisualizer.tsx, viz/vizScene.ts, viz/vizModel.ts.
+
+2026-12-20 10:24 AM EST  Hand visualizer: unit size slider
+  New "Unit size" slider in the fixed left panel scales the units, their
+  extrusions, shell and spacing together; the 3D text labels keep their size.
+  Saved (unitSize). Files: viz/HandVisualizer.tsx, viz/vizScene.ts, viz/vizModel.ts.
+
+2026-12-20 10:27 AM EST  Hand visualizer: one shared column count
+  Every property block now uses the same number of columns (auto = square for the
+  largest block, or set by Max columns / Max rows), so rows line up across blocks
+  and only a block's last row can be short. Sort order unchanged.
+  File: viz/vizScene.ts.
