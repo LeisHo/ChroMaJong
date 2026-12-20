@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useDevValues } from '../devpanel/devSettings.ts';
+import { AnnotationButton } from './DevAnnotations.tsx';
 
 /**
  * Dev-mode shortcuts on every page, at the bottom left (right of the Set sketcher button on the startup page): panel sizing mode, text family edit mode and
@@ -58,6 +59,7 @@ export function DevQuickButtons() {
       <button type="button" className={btn(textOn)} onClick={() => click('btnUiTextFamilyEditor')} title="Click any text to see and change its text family (Esc to stop)">
         Text family: {textOn ? 'ON' : 'OFF'}
       </button>
+      <AnnotationButton btn={btn} />
       <button
         type="button"
         disabled={!inGame}

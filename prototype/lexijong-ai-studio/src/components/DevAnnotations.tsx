@@ -1,0 +1,382 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
+
+/**
+ * Dev-only annotation mode: Leis marks up the page with boxes, dots and arrows that each carry a comment, then asks Claude to read and apply them.
+ *  - Stored per page (startup / game / sketcher) in localStorage key "chromajong.annotations", which the saves sync uploads to GitHub with everything else.
+ *  - Positions are page coordinates, so annotations scroll with the page.
+ *  - Claude may set `reply` on an annotation (shown under the comment) when it could not fully resolve it, and removes annotations it has applied.
+ *  - Nothing renders outside dev mode.
+ */
+export type AnnoType = 'box' | 'dot' | 'arrow';
+export interface Anno {
+  id: string;
+  type: AnnoType;
+  x: number;
+  y: number;
+  /** box: size. arrow: vector from (x,y) to the tip. dot: unused. */
+  w: number;
+  h: number;
+  /** label position (page coordinates) */
+  lx: number;
+  ly: number;
+  color: string;
+  textColor: string;
+  text: string;
+  /** Written by Claude when the annotation was not fully resolved (a compromise or a decision is needed). */
+  reply?: string;
+}
+type Store = { v: 1; pages: Record<string, Anno[]> };
+
+export const ANNO_KEY = 'chromajong.annotations';
+const DEFAULT_COLOR = '#C82828';
+const DEFAULT_TEXT = '#1C1C1C';
+
+const isDevMode = () => typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode');
+export const currentPage = (): string => {
+  if (window.location.hash === '#sketcher') return 'sketcher';
+  return document.querySelector('[data-copy-state-btn]') ? 'game' : 'startup';
+};
+
+function readStore(): Store {
+  try {
+    const s = JSON.parse(localStorage.getItem(ANNO_KEY) ?? '') as Store;
+    if (s && typeof s === 'object' && s.pages) return s;
+  } catch {
+    /* none yet */
+  }
+  return { v: 1, pages: {} };
+}
+
+// ---- tiny shared store (mode, tool, colors, selection) ----
+interface UI {
+  on: boolean;
+  tool: AnnoType | null;
+  color: string;
+  textColor: string;
+  selected: string | null;
+  page: string;
+  list: Anno[];
+}
+let ui: UI = { on: false, tool: null, color: DEFAULT_COLOR, textColor: DEFAULT_TEXT, selected: null, page: 'startup', list: [] };
+const listeners = new Set<() => void>();
+const setUI = (p: Partial<UI>) => {
+  ui = { ...ui, ...p };
+  listeners.forEach((l) => l());
+};
+const useUI = () =>
+  useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => ui,
+    () => ui
+  );
+
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+const writePage = (page: string, list: Anno[]) => {
+  const s = readStore();
+  if (list.length) s.pages[page] = list;
+  else delete s.pages[page];
+  localStorage.setItem(ANNO_KEY, JSON.stringify(s));
+};
+function persist() {
+  clearTimeout(saveTimer);
+  const page = ui.page;
+  const list = ui.list;
+  saveTimer = setTimeout(() => writePage(page, list), 250);
+}
+const setList = (list: Anno[]) => {
+  setUI({ list });
+  persist();
+};
+const patch = (id: string, p: Partial<Anno>) => setList(ui.list.map((a) => (a.id === id ? { ...a, ...p } : a)));
+const remove = (id: string) => {
+  setList(ui.list.filter((a) => a.id !== id));
+  if (ui.selected === id) setUI({ selected: null });
+};
+const newId = () => 'a' + Math.random().toString(36).slice(2, 9);
+
+let loaded = false;
+/** Loads the annotations of the page being shown (startup / game / sketcher) and follows page changes. */
+function usePageSync() {
+  useEffect(() => {
+    const load = () => {
+      const page = currentPage();
+      if (loaded && page === ui.page) return;
+      if (loaded) {
+        clearTimeout(saveTimer);
+        writePage(ui.page, ui.list);
+      }
+      loaded = true;
+      setUI({ page, list: readStore().pages[page] ?? [], selected: null, tool: null });
+    };
+    load();
+    const t = window.setInterval(load, 400);
+    window.addEventListener('hashchange', load);
+    return () => {
+      window.clearInterval(t);
+      window.removeEventListener('hashchange', load);
+    };
+  }, []);
+}
+
+// ---------------------------------------------------------------- toolbar button (rendered in the dev quick buttons row)
+export function AnnotationButton({ btn }: { btn: (on: boolean) => string }) {
+  const s = useUI();
+  usePageSync();
+  const [msg, setMsg] = useState('');
+  if (!isDevMode()) return null;
+  const toolBtn = (t: AnnoType, label: string) => (
+    <button key={t} type="button" className={btn(s.tool === t)} onClick={() => setUI({ tool: s.tool === t ? null : t, selected: null })} title={t === 'dot' ? 'Click the page to place a dot' : `Drag on the page to draw a ${t}`}>
+      {label}
+    </button>
+  );
+  const copy = async () => {
+    const all = readStore().pages;
+    all[s.page] = s.list;
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(all, null, 1));
+      setMsg('Copied');
+    } catch {
+      setMsg('Copy failed');
+    }
+    window.setTimeout(() => setMsg(''), 2000);
+  };
+  return (
+    <>
+      <button type="button" className={btn(s.on)} onClick={() => setUI({ on: !s.on, tool: null, selected: null })} title="Annotate the page: boxes, dots and arrows with comments for Claude">
+        Annotation mode: {s.on ? 'ON' : 'OFF'}
+      </button>
+      {s.on && (
+        <div data-no-apptext className="fixed z-50 flex flex-wrap items-center gap-2 rounded-xl border border-[#F5F0E1] bg-[#1C1C1C]/95 px-3 py-2 shadow-xl" style={{ left: '1rem', bottom: '4.2rem', maxWidth: 'calc(100vw - 2rem)' }}>
+          {toolBtn('box', 'Box')}
+          {toolBtn('dot', 'Dot')}
+          {toolBtn('arrow', 'Arrow')}
+          <label className="flex items-center gap-1 text-[11px] text-[#F5F0E1]">
+            Shape
+            <input type="color" value={s.color} onChange={(e) => { setUI({ color: e.target.value }); if (s.selected) patch(s.selected, { color: e.target.value }); }} />
+          </label>
+          <label className="flex items-center gap-1 text-[11px] text-[#F5F0E1]">
+            Text
+            <input type="color" value={s.textColor} onChange={(e) => { setUI({ textColor: e.target.value }); if (s.selected) patch(s.selected, { textColor: e.target.value }); }} />
+          </label>
+          <span className="text-[11px] text-[#F5F0E1]">
+            {s.list.length} on this page ({s.page})
+          </span>
+          <button type="button" className={btn(false)} onClick={copy} title="Copy every annotation as JSON (to paste to Claude)">
+            {msg || 'Copy notes'}
+          </button>
+          {s.list.length > 0 && (
+            <button type="button" className={btn(false)} onClick={() => { if (window.confirm('Delete all annotations on this page?')) setList([]); }}>
+              Clear page
+            </button>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- the page layer (portal into body)
+type Drag =
+  | { kind: 'draw'; type: AnnoType; sx: number; sy: number; cx: number; cy: number }
+  | { kind: 'move'; id: string; px: number; py: number }
+  | { kind: 'label'; id: string; px: number; py: number }
+  | { kind: 'resize'; id: string; px: number; py: number };
+
+export function AnnotationLayer() {
+  const s = useUI();
+  usePageSync();
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const dragRef = useRef<Drag | null>(null);
+  const setD = (d: Drag | null) => {
+    dragRef.current = d;
+    setDrag(d);
+  };
+  const [focusId, setFocusId] = useState<string | null>(null);
+
+  // Keyboard: Esc leaves the tool, Delete removes the selected annotation (not while typing).
+  useEffect(() => {
+    if (!s.on) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = document.activeElement as HTMLElement | null;
+      const typing = !!el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT');
+      if (e.key === 'Escape') setUI({ tool: null, selected: null });
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && ui.selected) remove(ui.selected);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [s.on]);
+
+  if (!isDevMode()) return null;
+  const pg = (e: { clientX: number; clientY: number }) => ({ x: e.clientX + window.scrollX, y: e.clientY + window.scrollY });
+
+  const finishDraw = (d: Extract<Drag, { kind: 'draw' }>) => {
+    let w = d.cx - d.sx;
+    let h = d.cy - d.sy;
+    const tiny = Math.abs(w) < 6 && Math.abs(h) < 6;
+    let x = d.sx;
+    let y = d.sy;
+    if (d.type === 'box') {
+      if (tiny) { w = 140; h = 80; } else { x = Math.min(d.sx, d.cx); y = Math.min(d.sy, d.cy); w = Math.abs(w); h = Math.abs(h); }
+    } else if (d.type === 'arrow') {
+      if (tiny) { w = 110; h = 0; }
+    } else { w = 0; h = 0; }
+    const lx = d.type === 'dot' ? x + 18 : d.type === 'box' ? x : x + w;
+    const ly = d.type === 'dot' ? y - 10 : d.type === 'box' ? y + h + 6 : y + h + 6;
+    const a: Anno = { id: newId(), type: d.type, x, y, w, h, lx, ly, color: ui.color, textColor: ui.textColor, text: '' };
+    setList([...ui.list, a]);
+    setUI({ tool: null, selected: a.id });
+    setFocusId(a.id);
+  };
+
+  const onCaptureDown = (e: React.PointerEvent) => {
+    if (!ui.tool) return;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    const p = pg(e);
+    setD({ kind: 'draw', type: ui.tool, sx: p.x, sy: p.y, cx: p.x, cy: p.y });
+  };
+  const onMove = (e: React.PointerEvent) => {
+    const d = dragRef.current;
+    if (!d) return;
+    const p = pg(e);
+    if (d.kind === 'draw') return setD({ ...d, cx: p.x, cy: p.y });
+    const dx = p.x - d.px;
+    const dy = p.y - d.py;
+    const a = ui.list.find((q) => q.id === d.id);
+    if (!a) return;
+    if (d.kind === 'move') patch(a.id, { x: a.x + dx, y: a.y + dy, lx: a.lx + dx, ly: a.ly + dy });
+    else if (d.kind === 'label') patch(a.id, { lx: a.lx + dx, ly: a.ly + dy });
+    else patch(a.id, a.type === 'box' ? { w: Math.max(20, a.w + dx), h: Math.max(20, a.h + dy) } : { w: a.w + dx, h: a.h + dy });
+    setD({ ...d, px: p.x, py: p.y });
+  };
+  const onUp = () => {
+    const d = dragRef.current;
+    if (d?.kind === 'draw') finishDraw(d);
+    setD(null);
+  };
+  const start = (kind: 'move' | 'label' | 'resize', id: string) => (e: React.PointerEvent) => {
+    if (!ui.on) return;
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    const p = pg(e);
+    setUI({ selected: id });
+    setD({ kind, id, px: p.x, py: p.y });
+  };
+
+  const live = s.on && !s.tool;
+  const ghost = drag?.kind === 'draw' ? drag : null;
+
+  const node = (
+    <div data-no-apptext style={{ position: 'absolute', left: 0, top: 0, width: 0, height: 0, overflow: 'visible', zIndex: 38 }} onPointerMove={onMove} onPointerUp={onUp}>
+      {s.list.map((a, i) => (
+        <AnnoView key={a.id} a={a} n={i + 1} live={live} selected={s.selected === a.id} autoFocus={focusId === a.id} onFocused={() => setFocusId(null)} start={start} />
+      ))}
+      {ghost && <AnnoShape a={{ id: 'g', type: ghost.type, x: ghost.type === 'box' ? Math.min(ghost.sx, ghost.cx) : ghost.sx, y: ghost.type === 'box' ? Math.min(ghost.sy, ghost.cy) : ghost.sy, w: ghost.type === 'box' ? Math.abs(ghost.cx - ghost.sx) : ghost.cx - ghost.sx, h: ghost.type === 'box' ? Math.abs(ghost.cy - ghost.sy) : ghost.cy - ghost.sy, lx: 0, ly: 0, color: s.color, textColor: s.textColor, text: '' }} live={false} selected={false} n={0} start={start} />}
+      {s.on && s.tool && (
+        <div
+          style={{ position: 'fixed', inset: 0, cursor: 'crosshair', zIndex: 39, background: 'rgba(245,240,225,0.04)' }}
+          onPointerDown={onCaptureDown}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+        />
+      )}
+    </div>
+  );
+  return createPortal(node, document.body);
+}
+
+function AnnoShape({ a, n, live, selected, start }: { a: Anno; n: number; live: boolean; selected: boolean; start: (k: 'move' | 'label' | 'resize', id: string) => (e: React.PointerEvent) => void }) {
+  const ev = live ? 'auto' : 'none';
+  const sel = selected ? { outline: '2px dashed #F5F0E1', outlineOffset: 3 } : {};
+  const handle = (left: number, top: number, kind: 'resize') => (
+    <div onPointerDown={start(kind, a.id)} style={{ position: 'absolute', left: left - 7, top: top - 7, width: 14, height: 14, borderRadius: 3, background: '#F5F0E1', border: `2px solid ${a.color}`, cursor: 'nwse-resize', pointerEvents: 'auto' }} />
+  );
+  if (a.type === 'box')
+    return (
+      <>
+        <div onPointerDown={start('move', a.id)} style={{ position: 'absolute', left: a.x, top: a.y, width: a.w, height: a.h, border: `3px solid ${a.color}`, background: a.color + '1F', borderRadius: 4, pointerEvents: ev, cursor: live ? 'move' : 'default', ...sel }} />
+        {selected && live && handle(a.x + a.w, a.y + a.h, 'resize')}
+      </>
+    );
+  if (a.type === 'dot')
+    return (
+      <div onPointerDown={start('move', a.id)} style={{ position: 'absolute', left: a.x - 11, top: a.y - 11, width: 22, height: 22, borderRadius: '50%', background: a.color, border: '2px solid #F5F0E1', color: '#F5F0E1', fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: ev, cursor: live ? 'move' : 'default', ...sel }}>
+        {n || ''}
+      </div>
+    );
+  // arrow
+  const len = Math.hypot(a.w, a.h) || 1;
+  const ux = a.w / len;
+  const uy = a.h / len;
+  const hx = a.w - ux * 14;
+  const hy = a.h - uy * 14;
+  const head = `${a.w},${a.h} ${hx - uy * 7},${hy + ux * 7} ${hx + uy * 7},${hy - ux * 7}`;
+  return (
+    <>
+      <svg width={1} height={1} style={{ position: 'absolute', left: a.x, top: a.y, overflow: 'visible', pointerEvents: 'none' }}>
+        <line x1={0} y1={0} x2={hx} y2={hy} stroke={a.color} strokeWidth={4} strokeLinecap="round" />
+        <polygon points={head} fill={a.color} />
+        {/* wide invisible hit line */}
+        <line x1={0} y1={0} x2={a.w} y2={a.h} stroke="transparent" strokeWidth={16} style={{ pointerEvents: ev, cursor: live ? 'move' : 'default' }} onPointerDown={start('move', a.id)} />
+        {selected && live && <circle cx={0} cy={0} r={6} fill="#F5F0E1" stroke={a.color} strokeWidth={2} />}
+      </svg>
+      {selected && live && handle(a.x + a.w, a.y + a.h, 'resize')}
+      {n > 0 && (
+        <div style={{ position: 'absolute', left: a.x - 9, top: a.y - 9, width: 18, height: 18, borderRadius: '50%', background: a.color, color: '#F5F0E1', fontSize: 10, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>{n}</div>
+      )}
+    </>
+  );
+}
+
+function AnnoView({ a, n, live, selected, autoFocus, onFocused, start }: { a: Anno; n: number; live: boolean; selected: boolean; autoFocus: boolean; onFocused: () => void; start: (k: 'move' | 'label' | 'resize', id: string) => (e: React.PointerEvent) => void }) {
+  const ta = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (autoFocus && ta.current) {
+      ta.current.focus();
+      onFocused();
+    }
+  }, [autoFocus, onFocused]);
+  // Grow the comment box with its text.
+  useEffect(() => {
+    const el = ta.current;
+    if (el) {
+      el.style.height = 'auto';
+      el.style.height = el.scrollHeight + 'px';
+    }
+  }, [a.text]);
+  return (
+    <>
+      <AnnoShape a={a} n={n} live={live} selected={selected} start={start} />
+      <div style={{ position: 'absolute', left: a.lx, top: a.ly, width: 210, pointerEvents: live ? 'auto' : 'none' }} onPointerDown={() => live && setUI({ selected: a.id })}>
+        {selected && live && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#1C1C1C', color: '#F5F0E1', borderRadius: '6px 6px 0 0', padding: '2px 6px', fontSize: 11 }}>
+            <span onPointerDown={start('label', a.id)} style={{ cursor: 'move', flex: 1, userSelect: 'none' }} title="Drag to move the comment">
+              ⠿ #{n} {a.type}
+            </span>
+            <button type="button" onClick={() => remove(a.id)} style={{ background: '#C82828', color: '#F5F0E1', borderRadius: 4, padding: '0 6px', fontSize: 11 }} title="Delete this annotation">
+              Delete
+            </button>
+          </div>
+        )}
+        <textarea
+          ref={ta}
+          value={a.text}
+          readOnly={!live}
+          placeholder="Type a comment..."
+          rows={1}
+          onFocus={() => live && setUI({ selected: a.id })}
+          onChange={(e) => patch(a.id, { text: e.target.value })}
+          style={{ display: 'block', width: '100%', resize: 'none', overflow: 'hidden', background: '#F5F0E1', color: a.textColor, border: `2px solid ${a.color}`, borderRadius: selected && live ? '0 0 6px 6px' : 6, padding: '4px 6px', fontSize: 13, lineHeight: 1.3, fontFamily: 'inherit', outline: 'none', pointerEvents: live ? 'auto' : 'none' }}
+        />
+        {a.reply && (
+          <div style={{ background: '#FFF3C4', color: '#5A4300', border: '2px solid #C48A3F', borderRadius: 6, padding: '4px 6px', fontSize: 12, marginTop: 3, whiteSpace: 'pre-wrap' }}>
+            <b>Claude:</b> {a.reply}
+          </div>
+        )}
+      </div>
+    </>
+  );
+}

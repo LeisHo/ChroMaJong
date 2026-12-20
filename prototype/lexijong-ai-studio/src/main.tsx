@@ -3,6 +3,7 @@ import App from './App.tsx';
 import {TileStylePanel} from './components/sketcher/TileStylePanel.tsx';
 import {SyncStatus} from './components/sketcher/SyncStatus.tsx';
 import {DevQuickButtons} from './components/DevQuickButtons.tsx';
+import {AnnotationLayer} from './components/DevAnnotations.tsx';
 import {startSync} from './components/sketcher/githubSync.ts';
 import { initDevSettings, loadDevPanelIfAllowed } from './devpanel/devSettings.ts';
 import { initAppText } from './devpanel/appText.ts';
@@ -19,5 +20,6 @@ createRoot(document.getElementById('root')!).render(
     <TileStylePanel />
     <SyncStatus />
     <DevQuickButtons />
+    <AnnotationLayer />
   </>
 );
