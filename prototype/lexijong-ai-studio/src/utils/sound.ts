@@ -309,7 +309,8 @@ class TabletopAudio {
     const ctx = this.getContext('Discard');
     if (!ctx) return;
     const t = ctx.currentTime;
-    if (this.clip(ctx, 'discard', t, 1)) return;
+    // Same recorded tile as drawing, a little lower and louder.
+    if (this.clip(ctx, 'draw', t, 1.25, 0.88)) return;
     this.tile(ctx, t, { vol: 0.75, pitch: 0.95, size: 1.6 });
   }
 }
