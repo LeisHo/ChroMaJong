@@ -1273,12 +1273,23 @@ function groupSameOn(g: GroupType, p: PropName): boolean {
 const isSpecialTriple = (g: GroupType) => g.anySpecial && (g.kind === 'pure_triple' || (g.size === 2 && g.tiles[0] === g.tiles[1]));
 
 /** Does the whole hand `v` meet the single-property condition `mode` on property p? (Specials have only a color: for any other property they add two extra values.) */
+/** Visualizer "Specials off": special tiles give no color or fill to the whole-hand property conditions (and a type that needs specials fails). */
+let NEUTRAL_SPECIALS = false;
+export function scoreTileGroupsNeutralSpecials(groups: TileTypeKey[][], allDiff = false): HandPoints {
+  NEUTRAL_SPECIALS = true;
+  try {
+    return scoreTileGroups(groups, allDiff);
+  } finally {
+    NEUTRAL_SPECIALS = false;
+  }
+}
+
 function propPass(mode: HandPropMode, p: PropName, v: number[]): boolean {
   const vals = new Set<string>();
   for (let i = 0; i < TYPES.length; i++) {
     if (!v[i]) continue;
     if (p === 'fill' && TYPES[i].special && TYPES[i].fillWild) continue;
-    if (tileHas(TYPES[i], p)) vals.add(propVal(TYPES[i], p));
+    if (tileHas(TYPES[i], p) && !(NEUTRAL_SPECIALS && TYPES[i].special)) vals.add(propVal(TYPES[i], p));
     else {
       vals.add('\u2205a');
       vals.add('\u2205b');
@@ -1301,8 +1312,8 @@ function wholePropsHold(v: number[], h: HandRule): boolean {
     // (With "Triples don't count" on, the special triples were already taken out of v.)
     for (let i = 0; i < TYPES.length; i++) {
       if (!v[i]) continue;
-      if (p === 'fill' && TYPES[i].special && TYPES[i].fillWild) continue; // fits any fill
-      if (tileHas(TYPES[i], p)) vals.add(propVal(TYPES[i], p));
+      if (p === 'fill' && TYPES[i].special && TYPES[i].fillWild && !NEUTRAL_SPECIALS) continue; // fits any fill
+      if (tileHas(TYPES[i], p) && !(NEUTRAL_SPECIALS && TYPES[i].special)) vals.add(propVal(TYPES[i], p));
       else {
         vals.add('\u2205a');
         vals.add('\u2205b'); // never "one value": a special has no shape / number / fill to share
@@ -1358,6 +1369,7 @@ function handOk(vIn: number[], groups: GroupType[], spec: ConstructorSpec): bool
     for (let i = 0; i < TYPES.length; i++) if (v[i] > 0 && !tileInFamily(i, h.family)) return false;
   }
   if (!wholePropsHold(v, h)) return false;
+  if (h.allSpecials && NEUTRAL_SPECIALS) return false;
   if (h.allSpecials) {
     const have = new Set<number>();
     for (const g of groups) for (const t of g.tiles) if (TYPES[t].special) have.add(t);

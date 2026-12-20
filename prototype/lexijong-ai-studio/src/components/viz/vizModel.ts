@@ -1,4 +1,4 @@
-import { scoreTileGroups, activeScoring } from '../../../shared/mauveProbability.ts';
+import { scoreTileGroups, scoreTileGroupsNeutralSpecials, activeScoring } from '../../../shared/mauveProbability.ts';
 import { TYPES, TYPE_INDEX } from '../../../shared/deckConfig.ts';
 
 /** Everything the hand visualizer keeps. It lives in one save key, so it syncs to GitHub like every other save. */
@@ -82,8 +82,8 @@ export interface Qualification {
 
 /**
  * Which hand types a hand pays, by the deck's own scoring (stacking and "stricter type replaces looser" included).
- * With Specials off every group that holds a special tile is left out first, so a type that needed a special group
- * (a special pair, a special triple) no longer matches; types the other groups meet by themselves stay.
+ * With Specials off the special tiles still count as sets/pairs, but give no color or fill to the whole-hand conditions
+ * (like the "w/o Special Tiles" variants): a type that only holds because of their color or fill disconnects.
  */
 export function qualify(hand: VizHand, specials: boolean): Qualification {
   const full = scoreTileGroups(hand.groups, true);
@@ -93,7 +93,7 @@ export function qualify(hand: VizHand, specials: boolean): Qualification {
   if (specials || !hasSpecial) {
     return { linked: [...paidFull], replaced: [...matchedFull].filter((id) => !paidFull.has(id)), lost: [] };
   }
-  const part = scoreTileGroups(hand.groups.filter((g) => !g.some(isSpecialKey)), true);
+  const part = scoreTileGroupsNeutralSpecials(hand.groups, true);
   const paid = new Set(part.paidTypes ?? []);
   const matched = new Set((part.matchedTypes ?? []).map((m) => m.id).filter((x): x is string => !!x));
   return {
