@@ -170,7 +170,7 @@
     'y': nickY,
     'y-whole': function (n) { return single(n) || /[aeiouy]$/i.test(n.full) ? null : n.full + n.full.slice(-1) + 'ie'; },
     'o': nickO,
-    'o-whole': function (n) { return /[aeiouy]$/i.test(n.full) ? null : n.full + 'o'; },
+    'o-whole': function (n) { return single(n) || /[aeiouy]$/i.test(n.full) ? null : n.full + 'o'; },
     's': function (n) { return single(n) && !/s$/i.test(n.full) ? n.full + 's' : null; },
     'ster': onStem('ster'), 'erino': onStem('erino'), 'ino': onStem('ino'), 'ius': onStem('ius'),
     'son': function (n) { return /s$/i.test(n.full) ? null : n.full + 'son'; },
