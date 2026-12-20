@@ -566,6 +566,8 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   const originalsRef = useRef<Record<string, StudyRow['tiles']>>({});
   const [collapsed, setCollapsed] = useState<{ f1: boolean; f2: boolean; f3: boolean }>({ f1: true, f2: true, f3: true });
   const [collapsedRows, setCollapsedRows] = useState<Set<string>>(new Set());
+  /** Rows already seen: every row starts collapsed the first time it shows up (new examples the user adds start open). */
+  const seenRowsRef = useRef<Set<string>>(new Set());
   const toggleRowCollapsed = (id: string) =>
     setCollapsedRows((prev) => {
       const next = new Set(prev);
@@ -833,6 +835,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   // ---------------- rows ----------------
   const addRow = () => {
     const id = makeUid('row');
+    seenRowsRef.current.add(id);
     const kind: StudyKind = mode === 'sets' ? 'set' : 'hand';
     setRows((prev) => [...prev, { id, name: `${kind === 'set' ? 'Set' : 'Hand'} ${prev.filter((r) => r.kind === kind).length + 1}`, kind, tiles: [] }]);
     setActiveRowId(id);
@@ -853,6 +856,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   /** Add example from a type's card: a new unfinished example named after the type, sized like the type. */
   const startExampleFor = (label: string, kind: StudyKind, size: number) => {
     const id = makeUid('row');
+    seenRowsRef.current.add(id);
     setMode(kind === 'set' ? 'sets' : 'hands');
     setRows((prev) => [...prev, { id, name: `${label} example`, kind, unfinished: true, tiles: [], ...(kind === 'hand' ? { handSize: size } : {}) }]);
     setActiveRowId(id);
@@ -864,6 +868,12 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
       return n;
     });
   };
+  useEffect(() => {
+    const fresh = rows.filter((r) => !seenRowsRef.current.has(r.id)).map((r) => r.id);
+    if (!fresh.length) return;
+    fresh.forEach((id) => seenRowsRef.current.add(id));
+    setCollapsedRows((prev) => new Set([...prev, ...fresh]));
+  }, [rows]);
   // An unfinished example becomes finished once it holds all its tiles.
   useEffect(() => {
     if (!rows.some((r) => r.unfinished && r.tiles.length >= (r.handSize ?? (r.kind === 'set' ? 3 : dealSize)))) return;

@@ -55,6 +55,9 @@ import { makeUid, type ConstructorStudy, type StudyKind } from './sketcherStore.
 const PROP_LABEL = PROP_NAME;
 /** Values shown so far in calculated examples (all hand and set types), so new examples favor the least-shown ones. */
 const exampleTally: Record<string, number> = {};
+/** Ids of hand/set types added this session (they start expanded). */
+const justAdded = new Set<string>();
+
 export function resetExampleBalance(): void {
   for (const k of Object.keys(exampleTally)) delete exampleTally[k];
 }
@@ -484,7 +487,8 @@ function StudyCard({
   onRecalcDone: () => void;
 }) {
   const { spec } = study;
-  const [open, setOpen] = useState(true);
+  // Cards start collapsed; one the user has just added starts open.
+  const [open, setOpen] = useState(justAdded.has(study.id));
   useEffect(() => {
     if (collapseSignal.n > 0) setOpen(collapseSignal.open);
   }, [collapseSignal.n]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1604,7 +1608,11 @@ export function ConstructorPanel({
   const shown = studies.filter((s) => (s.kind ?? kindOfSpec(s.spec)) === kind);
   const presets = PRESETS.map((p, i) => ({ ...p, i })).filter((p) => kindOfSpec(p.spec()) === kind);
   const add = (name: string, spec: ConstructorSpec) =>
-    onChange([...studies, { id: makeUid('c'), name, kind: kindOfSpec(spec), spec }]);
+    {
+      const id = makeUid('c');
+      justAdded.add(id);
+      onChange([...studies, { id, name, kind: kindOfSpec(spec), spec }]);
+    }
   const [sortDesc, setSortDesc] = useState(true);
   const [collapseSignal, setCollapseSignal] = useState({ n: 0, open: true });
   const [recalc, setRecalc] = useState<{ ids: string[]; i: number } | null>(null);
