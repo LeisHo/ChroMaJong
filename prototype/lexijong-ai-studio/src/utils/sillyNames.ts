@@ -194,7 +194,7 @@ const startsWith = (v: string, letter: string) => v.charAt(0).toUpperCase() === 
 /** A silly first (or middle) name starting with `letter`. */
 function sillyFirst(pool: NameEntry[], r: Rng, letter: string, used: Set<string>, only?: NameEntry, rhyme = false): string {
   const byLetter = only ? [only] : pool.filter((n) => n.full[0].toUpperCase() === letter);
-  const pairs = BLEND_PAIRS.filter((p) => (pool === MALE_NAMES) === p.male);
+  const pairs = BLEND_PAIRS;
   for (let tries = 0; tries < 120; tries++) {
     if (!only && r() < 0.15 && !used.has('blend')) {
       const v = blendOf(pick(pairs, r));
@@ -316,8 +316,9 @@ const keepsRhyme = (modId: string, base: NameEntry): boolean => {
  * in a set with a middle name the one that doesn't rhyme just matches the starting letter of either of the others ("Gerry Terry Gerrison").
  */
 export function randomSillyName(r: Rng = Math.random): string {
-  const pool = r() < 0.5 ? MALE_NAMES : FEMALE_NAMES;
+  // Male and female names mix freely within one name set: each name picks its own list.
   const any = [...MALE_NAMES, ...FEMALE_NAMES];
+  const pool = any;
   const used = new Set<string>();
   if (r() < 0.3) {
     // Rhyming set: two base names from one rhyme group, starting with different letters.
