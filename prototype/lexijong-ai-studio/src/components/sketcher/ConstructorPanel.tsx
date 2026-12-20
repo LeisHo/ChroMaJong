@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TileGroupBuilder } from './TileGroupBuilder.tsx';
-import { CopyHandButton, CopyExampleButton, type buildHandReport } from './CopyHandButton.tsx';
+import { CopyHandButton, CopyExampleButton, CopyAllExamplesButton, type buildHandReport } from './CopyHandButton.tsx';
 import { ArrowUpDown, ChevronDown, Copy, Minus, Play, Plus } from 'lucide-react';
 import { TILE_META as TILE_META_BY_KEY, PROP_NAME, COLOR_HEX, type DeckConfig } from '../../../shared/deckConfig.ts';
 import type { DeckScoring } from '../../../shared/deckScoring.ts';
@@ -1375,7 +1375,7 @@ function StudyCard({
             )}
             {(study.manual ?? []).length > 0 && (
               <div className="space-y-1">
-                <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Your examples</div>
+                <div className="flex items-center gap-2 text-[10px] uppercase tracking-wide text-[#8DB8A2]">Your examples <CopyAllExamplesButton hands={(study.manual ?? []).map((ex, i) => ({ groups: ex, title: `${study.name} ${i + 1}` }))} /></div>
                 <div className="flex flex-wrap gap-2">
                   {(study.manual ?? []).map((ex, i) => (
                     <div key={i} className="space-y-1">
@@ -1487,7 +1487,7 @@ function StudyCard({
                 )}
                 {res.examples.length > 0 && (
                   <div className="space-y-1">
-                    <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Examples</div>
+                    <div className="flex items-center gap-2 text-[10px] uppercase tracking-wide text-[#8DB8A2]">Examples <CopyAllExamplesButton hands={res.examples.slice(0, MAX_EXAMPLES).map((ex, i) => ({ groups: ex as string[][], title: `${study.name} ${i + 1}` }))} /></div>
                     <div className="flex flex-wrap gap-2">
                       {res.examples.slice(0, MAX_EXAMPLES).map((ex, i) => (
                         <div key={i} className="space-y-1">

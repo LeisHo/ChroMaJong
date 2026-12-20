@@ -746,3 +746,14 @@ Changed (Leis, by voice):
   above it (plus the panel spacing) or the top of the layout, so moving a panel
   away closes the space it left and the ones below snap up. The panel being
   dragged stays where the pointer puts it. PanelGrid.tsx.
+
+--------------------------------------------------------------------------------
+2026-12-20  -  7:52 AM EST
+
+Added (Leis, by voice): "Copy all examples" button. It sits in the header of
+the "Examples" and "Your examples" lists of every hand/set type card, as
+"Copy all hands" on the Scoring test and in the visualizer's hand list. It
+copies every hand in that list at once (one JSON array) and the visualizer's
+Import reads it. handShare.ts (buildHandsExport), CopyHandButton.tsx
+(CopyAllExamplesButton), ConstructorPanel.tsx, ScoreBench.tsx,
+HandVisualizer.tsx.

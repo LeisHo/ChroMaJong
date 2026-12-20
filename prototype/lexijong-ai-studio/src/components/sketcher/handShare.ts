@@ -19,6 +19,11 @@ export function buildHandExport(groups: string[][], title?: string, left: string
   return JSON.stringify(h);
 }
 
+/** Several hands as one JSON array (the visualizer reads it like several pasted hands). */
+export function buildHandsExport(hands: Array<{ groups: string[][]; title?: string; left?: string[] }>): string {
+  return JSON.stringify(hands.map((h) => ({ app: HAND_APP, version: 1, ...(h.title ? { title: h.title } : {}), groups: h.groups.filter((g) => g.length > 0), ...(h.left?.length ? { left: h.left } : {}) })));
+}
+
 /** Every top-level {...} or [...] block in the text that parses as JSON (words around them are ignored). */
 function jsonBlocks(text: string): unknown[] {
   const out: unknown[] = [];

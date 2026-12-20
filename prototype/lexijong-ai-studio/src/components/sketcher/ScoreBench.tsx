@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { scoreTileGroups, classifyTriple, copiesOf, PROPS, TYPES, TYPE_INDEX, type DeckSpec } from '../../../shared/mauveProbability.ts';
 import type { DeckScoring } from '../../../shared/deckScoring.ts';
-import { CopyExampleButton } from './CopyHandButton.tsx';
+import { CopyExampleButton, CopyAllExamplesButton } from './CopyHandButton.tsx';
 import { Breakdown, groupName } from './RankHands.tsx';
 import { SketchTile } from './SketchTile.tsx';
 import { TILE_META, PROP_NAME, FILL_LABEL, SHAPE_NAME } from '../../../shared/deckConfig.ts';
@@ -594,6 +594,7 @@ export function ScoreBench({
           <ChevronDown className={`w-4 h-4 transition-transform ${collapsed ? '-rotate-90' : ''}`} />
         </button>
         <h2 className="font-semibold text-sm mr-2">4 · Scoring test</h2>
+        {!collapsed && mode === 'hands' && <CopyAllExamplesButton label="Copy all hands" hands={hands.map((h, n) => ({ groups: h.groups, left: h.out, title: h.title ?? `Hand ${n + 1}` }))} />}
         {!collapsed && (
           <button type="button" onClick={() => { if (mode === 'hands') { setHands([]); } else setLooseSets([]); setSel(null); setPaste(''); setPasteMsg(''); }} className="ml-auto px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:border-white/30">
             Clear

@@ -7,7 +7,7 @@ import { loadPlayableDecks, resolveMainDeck } from '../../deckPlay.ts';
 import { useDevValues } from '../../devpanel/devSettings.ts';
 import { SketchTile } from '../sketcher/SketchTile.tsx';
 import { bestSplit } from '../sketcher/ScoreBench.tsx';
-import { CopyExampleButton } from '../sketcher/CopyHandButton.tsx';
+import { CopyExampleButton, CopyAllExamplesButton } from '../sketcher/CopyHandButton.tsx';
 import { parseHandsText } from '../sketcher/handShare.ts';
 import { defaultViz, handTypesOfDeck, loadViz, qualify, saveViz, vizUid, type VizHand, type VizState } from './vizModel.ts';
 import { VizScene, valueName, type SceneModel } from './vizScene.ts';
@@ -273,7 +273,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
       </header>
       <div className="flex-1 min-h-0 flex">
         <aside className="w-[360px] shrink-0 overflow-y-auto p-2 space-y-2 border-r border-white/10">
-          <Section title={`Hands (${viz.hands.length})`} open={open.hands} onToggle={() => setOpen((o) => ({ ...o, hands: !o.hands }))}>
+          <Section title={`Hands (${viz.hands.length})`} open={open.hands} onToggle={() => setOpen((o) => ({ ...o, hands: !o.hands }))} right={<CopyAllExamplesButton label="Copy all hands" hands={viz.hands.map((h) => ({ groups: h.groups, left: h.left, title: h.title }))} />}>
             {viz.hands.length === 0 && <div className="text-[11px] text-[#8DB8A2]">No hands yet. Import a copied hand or build a new one below.</div>}
             {viz.hands.map((h, i) => {
               const q = quals.get(h.id);
