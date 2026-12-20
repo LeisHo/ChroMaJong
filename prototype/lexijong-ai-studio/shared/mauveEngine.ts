@@ -1068,21 +1068,30 @@ export interface MauveKongOption {
   meldId: string | null;
   /** Concealed tiles that join the new tile (3 for a concealed triple, none for an exposed one). */
   tileIds: string[];
+  /** The concealed tile that becomes the 4th tile. */
+  tileId: string;
 }
 
-/** The self-drawn new tile can be added to a Triple the player holds (exposed or concealed). */
+/**
+ * A 4th identical tile can be added to an exposed Triple on any of the player's turns, drawn this turn or held earlier.
+ * A concealed Triple only becomes a quad with the tile just drawn.
+ */
 export function findMauveKongOption(
   player: Pick<MauvePlayerState, 'concealedHand' | 'exposedMelds' | 'newTileId' | 'locked'>
 ): MauveKongOption | null {
-  if (player.locked || !player.newTileId) return null;
-  const drawn = player.concealedHand.find((t) => t.id === player.newTileId);
+  if (player.locked) return null;
+  // Prefer the newly drawn tile if it fits, else any held tile.
+  const ordered = [...player.concealedHand].sort((a, b) => Number(b.id === player.newTileId) - Number(a.id === player.newTileId));
+  for (const t of ordered) {
+    const meld = player.exposedMelds.find(
+      (m) => m.setKind === 'pure_triple' && m.tiles.length === 3 && m.tiles.every((x) => x.key === t.key)
+    );
+    if (meld) return { meldId: meld.id, tileIds: [], tileId: t.id };
+  }
+  const drawn = player.newTileId ? player.concealedHand.find((t) => t.id === player.newTileId) : undefined;
   if (!drawn) return null;
-  const meld = player.exposedMelds.find(
-    (m) => m.setKind === 'pure_triple' && m.tiles.length === 3 && m.tiles.every((t) => t.key === drawn.key)
-  );
-  if (meld) return { meldId: meld.id, tileIds: [] };
   const same = player.concealedHand.filter((t) => t.id !== drawn.id && t.key === drawn.key);
-  if (same.length >= 3) return { meldId: null, tileIds: same.slice(0, 3).map((t) => t.id) };
+  if (same.length >= 3) return { meldId: null, tileIds: same.slice(0, 3).map((t) => t.id), tileId: drawn.id };
   return null;
 }
 
@@ -1093,7 +1102,7 @@ export function applyMauveKong(
 ): MauvePlayerState | null {
   const opt = findMauveKongOption(player);
   if (!opt) return null;
-  const drawn = player.concealedHand.find((t) => t.id === player.newTileId)!;
+  const drawn = player.concealedHand.find((t) => t.id === opt.tileId)!;
   const used = new Set([drawn.id, ...opt.tileIds]);
   const oldLen = player.concealedHand.length;
   const removed = new Set<number>();
