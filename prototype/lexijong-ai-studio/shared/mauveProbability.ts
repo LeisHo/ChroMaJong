@@ -328,6 +328,8 @@ export interface HandRule {
   matchValues?: 'one' | 'two' | 'max_two' | 'diff';
   /** The hand holds every special tile (Clover, Moon, Sun...) in a group of any size ('any'), but never as the pair ('notPair'). */
   allSpecials?: 'any' | 'notPair';
+  /** No tile appears twice anywhere in the hand, except the two identical tiles of a pair (the pair's tile still can't appear elsewhere). */
+  noRepeats?: boolean;
   /** A quad (4 identical tiles) counts as a Triple: a hand of quads and triples still counts as all triples. */
   quadsAsTriples?: boolean;
 }
@@ -1055,6 +1057,7 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolea
   }
   if (a.pureMin < b.pureMin || a.pureMax > b.pureMax || a.specialTriplesMin < b.specialTriplesMin) return false;
   if (b.distinctSets && !a.distinctSets) return false;
+  if (b.noRepeats && !a.noRepeats) return false;
   // Specials: a type that keeps specials out of its sets and doesn't wave them through is stricter than one that does.
   // Specials, strictest first: not allowed at all (every group leaves them out) < "Specials too" (they must fit the rules like any tile)
   // < "+ Specials" (they are free extras and ignored). A stricter type replaces a looser one; none of them stack.
@@ -1077,7 +1080,7 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolea
     return cx.need - (cx.props.length - cy.props.length) >= cy.need;
   };
   if (!implies(a, b)) return false;
-  const extrasEqual = a.pureMin === b.pureMin && a.pureMax === b.pureMax && a.specialTriplesMin === b.specialTriplesMin && !!a.distinctSets === !!b.distinctSets && spRank(a) === spRank(b) && !!a.quadsAsTriples === !!b.quadsAsTriples && spMode(hi) === spMode(lo) && !!a.sameProp === !!b.sameProp && a.matchTypes === b.matchTypes && a.matchValues === b.matchValues;
+  const extrasEqual = a.pureMin === b.pureMin && a.pureMax === b.pureMax && a.specialTriplesMin === b.specialTriplesMin && !!a.distinctSets === !!b.distinctSets && !!a.noRepeats === !!b.noRepeats && spRank(a) === spRank(b) && !!a.quadsAsTriples === !!b.quadsAsTriples && spMode(hi) === spMode(lo) && !!a.sameProp === !!b.sameProp && a.matchTypes === b.matchTypes && a.matchValues === b.matchValues;
   // Same hand type twice: no replacing.
   return !(slotsEq && implies(b, a) && extrasEqual);
 }
@@ -1373,6 +1376,14 @@ function handOk(vIn: number[], groups: GroupType[], spec: ConstructorSpec): bool
   if (pure < h.pureMin || pure > h.pureMax) return false;
   if (specialKinds.size < h.specialTriplesMin) return false;
   if (h.distinctSets && new Set(groups.map((g) => g.key)).size !== groups.length) return false;
+  if (h.noRepeats) {
+    // The two identical tiles of a pair are allowed; every other tile (and the pair's tile too) may appear only once in the hand.
+    const seenT = new Set<number>();
+    for (const g of groups) for (const t of g.size === 2 ? g.tiles.slice(0, 1) : g.tiles) {
+      if (seenT.has(t)) return false;
+      seenT.add(t);
+    }
+  }
   if (h.repeatSets && h.repeatSets > 1) {
     const cnt = new Map<string, number>();
     let best = 0;
@@ -1442,6 +1453,7 @@ export function runConstructor(
     spec.hand.pureMax >= m &&
     spec.hand.specialTriplesMin <= 0 &&
     !spec.hand.distinctSets &&
+    !spec.hand.noRepeats &&
     !spec.hand.rainbow &&
     !spec.hand.sameProp &&
     !spec.hand.matchTypes &&
@@ -2152,6 +2164,13 @@ export function explainHandMismatch(specIn: ConstructorSpec, groupsIn: string[][
   if (pure > h.pureMax) return `Needs at most ${h.pureMax} triples; the hand has ${pure}.`;
   if (spKinds.size < h.specialTriplesMin) return `Needs at least ${h.specialTriplesMin} special triples; the hand has ${spKinds.size}.`;
   if (h.distinctSets && new Set(gts.map((g) => g.key)).size !== gts.length) return 'No group may repeat; two groups are the same.';
+  if (h.noRepeats) {
+    const seenT = new Set<number>();
+    for (const g of gts) for (const t of g.size === 2 ? g.tiles.slice(0, 1) : g.tiles) {
+      if (seenT.has(t)) return 'No tile may repeat (a pair is allowed, but its tile can not appear anywhere else).';
+      seenT.add(t);
+    }
+  }
   if (h.sameProp) {
     const sets = gts.filter((g) => g.size >= 3 && !(h.specialsFree && isSpecialTriple(g)));
     if (sets.length > 0 && !PROPS.some((p) => sets.every((g) => groupSameOn(g, p)))) return 'The sets do not all match on the same property.';

@@ -1213,6 +1213,14 @@ function StudyCard({
                     />
                     No repeated set
                   </label>
+                  <label className="inline-flex items-center gap-1 cursor-pointer" title="No tile appears twice in the hand, except the two identical tiles of the pair. The pair's tile can not appear in any other set either, and there are no Triples of identical tiles">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(spec.hand.noRepeats)}
+                      onChange={(e) => setSpec({ hand: { ...spec.hand, noRepeats: e.target.checked || undefined } })}
+                    />
+                    No repeated tiles
+                  </label>
                   <label className="inline-flex items-center gap-1 cursor-pointer" title="At least this many sets in the hand are exactly the same (same tiles)">
                     Repeated sets
                     <select
@@ -1303,7 +1311,7 @@ function StudyCard({
             {slots.map((r, i) => (
               <SlotSummary key={i} rule={r} index={i} uniform={spec.uniform} numSets={m} />
             ))}
-            {m > 1 && (PROPS.some((p) => spec.hand.props[p] !== 'any') || spec.hand.pureMin > 0 || spec.hand.pureMax < m || spec.hand.specialTriplesMin > 0 || spec.hand.distinctSets || spec.hand.rainbow || spec.hand.repeatSets || spec.hand.sameProp || spec.hand.matchTypes || spec.hand.matchValues || spec.hand.specialsFree || spec.hand.allSpecials || spec.hand.quadsAsTriples || spec.hand.family) ? (
+            {m > 1 && (PROPS.some((p) => spec.hand.props[p] !== 'any') || spec.hand.pureMin > 0 || spec.hand.pureMax < m || spec.hand.specialTriplesMin > 0 || spec.hand.distinctSets || spec.hand.noRepeats || spec.hand.rainbow || spec.hand.repeatSets || spec.hand.sameProp || spec.hand.matchTypes || spec.hand.matchValues || spec.hand.specialsFree || spec.hand.allSpecials || spec.hand.quadsAsTriples || spec.hand.family) ? (
               <div className="rounded-xl bg-[#0C2A1D] border border-white/10 p-2 text-[11px] text-[#BCD6C6] space-y-0.5">
                 <div className="text-[10px] uppercase tracking-wide text-[#C48A3F] font-semibold">Whole hand</div>
                 {PROPS.filter((p) => spec.hand.props[p] !== 'any').map((p, i) => (
@@ -1318,6 +1326,7 @@ function StudyCard({
                 )}
                 {spec.hand.specialTriplesMin > 0 && <div>Special triples: at least {spec.hand.specialTriplesMin}</div>}
                 {spec.hand.distinctSets && <div>No set repeated</div>}
+                {spec.hand.noRepeats && <div>No tile repeated (a pair is allowed)</div>}
                 {spec.hand.sameProp && <div>Every set matches on the same property</div>}
                 {spec.hand.matchTypes && <div>The same properties match in every set</div>}
                 {spec.hand.matchValues && <div>Values of the matched properties: {({ one: '1 value', two: '2 values', max_two: '1 or 2 values', diff: 'different (3)' } as const)[spec.hand.matchValues]}</div>}
