@@ -1,0 +1,730 @@
+MAUVEJAUNE (ChroMaJong) -- CHANGELOG
+================================================================================
+
+PROJECT START: 2026-12-13  -  about 8:40 AM EST (reconstructed, see below)
+
+About the early entries: this changelog was created on 2026-12-20. Every
+entry dated 2026-12-13 through 2026-12-20 6:13 AM was reconstructed that day
+from the GitHub commit history of LeisHo/ChroMaJong (245 commits, times
+converted to EST), project memory notes, file timestamps and the existing
+docs. Commit lists are exact. Prose summaries, session time ranges before the
+first commit, and anything marked [inferred] are reconstructions. Decisions
+are attributed to Leis only where the notes say so.
+
+--------------------------------------------------------------------------------
+2026-12-13  -  about 8:40 AM EST onward (times reconstructed)
+
+Project started. Leis uploaded lexijong.zip, a Google AI Studio export of a
+React 19 + Vite + Express/WebSocket app called LexiJong with a "Mauve" edition
+(Mahjong x Set) and an older word edition. The zip's own file time on J: is
+8:40 AM EST, which is the earliest dated trace of the project.
+
+Added:
+- Folder set-up on J:\CLAUDE\PROJECTS\MAUVEJAUNE: README.md,
+  docs/GAME_DESIGN.md (rules reverse-engineered from the prototype),
+  docs/ROADMAP.md, prototype/lexijong-ai-studio/ (zip unpacked unchanged),
+  archive/lexijong.zip. [README and ROADMAP still say "2026-12-13".]
+- Hand-frequency simulator sim/mauvesim.py (plain Python, no AI) and
+  docs/SIM_REPORT.md: about 78,000 bot games across 7 deck/rule variants.
+
+Decided:
+- Move from the prototype's 4-property deck (81 types x4 + specials) to a
+  3-property deck (27 types x4 + specials). Color/Number/Shape and
+  Color/Fill/Shape play the same in simulation; Number chosen for readability.
+- Scoring scale: +1 point each time a pattern is half as frequent as an
+  ordinary win.
+- The old set-free "Truly Bad Hand" jackpot was found too easy (2.1% of wins
+  when chased).
+
+Verified:
+- Simulation numbers are recorded in SIM_REPORT.md and
+  GAMEPLAY_ANALYSIS_LOG.md entry 1. The app itself was not run that day
+  (README says "unverified").
+
+NOTE: this entry was written on 2026-12-20 from project memory notes, file
+timestamps and the existing docs. The project had no changelog until then.
+
+--------------------------------------------------------------------------------
+2026-12-14  -  about 4:00 AM - 7:01 AM EST (commits 4:57 AM - 7:01 AM)
+
+Rule set v1 written, code moved onto it, Set Sketcher built, and the GitHub
+repo LeisHo/ChroMaJong and Vercel deployment created.
+
+Decided (Leis):
+- Name changed to ChroMaJong (user-facing only; the folder keeps MAUVEJAUNE).
+  Palette: Jade #1B6B44, Cinnabar #C82828, Cobalt #1D428A, Ink #1C1C1C,
+  Bone ivory #F5F0E1, Bamboo amber #C48A3F.
+- Payment: self-draw win, the other players split; claimed discard, the
+  discarder pays all.
+- Rule set v1 (docs/MECHANICS_AND_SCORING_BRIEF.md, 4:53 AM file time):
+  120 tiles, 11-tile hands, base win 0, minimum 4 points, self-draw +1,
+  locked +1, concealed +1, 4th tile on a Pure Triple +1 with a replacement
+  draw, all 1-match bonus 0, timers turn 20 s / draw 10 s / claim 15 s.
+- Jackpot made "balanced": set-free 9 standard tiles with exactly 3 of each
+  value in two properties, plus Sun/Moon/Clover. Points still open.
+- Dealt-hand gating and early declaration of the jackpot were rejected.
+- Specials count toward color only.
+
+Added:
+- Code follows the brief: 3-property deck, set kinds pure triple / 2-match /
+  1-match / all-different, all tunable scoring in shared/mauveScoring.ts.
+- Set Sketcher (src/components/sketcher/, /#sketcher) with an exact
+  probability engine (shared/mauveProbability.ts), deck variants, custom
+  set/hand rules, and "Play this deck" on the real game table.
+- UI restyle, turn clocks, right-click marking, discard pool, lock button,
+  kong rule. Details: docs/CODE_UPDATE_2026-12-14.md.
+- GitHub repo created; first commit a697478 at 4:57 AM; Vercel builds
+  prototype/lexijong-ai-studio (root vercel.json, cf5c261).
+
+Analysis: GAMEPLAY_ANALYSIS_LOG.md entries 2 and 3.
+
+Commits (18, EST, oldest first):
+- 4:57 AM a697478 Initial commit: ChroMaJong (Mauve) project
+- 5:06 AM cf5c261 Add root vercel.json to deploy the prototype app
+- 5:09 AM d23a406 Add npm lockfile for the prototype app
+- 5:24 AM 363ee48 Sync prototype with latest project files
+- 5:47 AM b0b436b Sync sketcher tile art and Deck tiles panel
+- 5:49 AM 0976ad7 Sync squiggle tile shape
+- 5:52 AM 088fc01 Sync reworked squiggle and hatch edge
+- 5:53 AM 3b7d42f Sync squiggle height and stroke
+- 6:34 AM 7cec88f Sync hatch rendering
+- 6:37 AM d4959a0 Sync new shapes and swirl/hatch tweaks
+- 6:38 AM 3fe5204 Sync hatch ring wrap
+- 6:39 AM c979409 Sync long diagonal line and small circle size
+- 6:39 AM d8d746f Sync hatch main outline thickness
+- 6:40 AM a099639 Sync long diagonal line length
+- 6:44 AM 387d22b Sync diagonal, square and hatch tweaks
+- 6:50 AM be63f29 Sync Play this deck on the game table
+- 6:54 AM cbfad0c Sync sketcher hand-row points and scoring
+- 7:01 AM d9f3ab7 Sync sketcher points inputs and duplicate buttons
+
+--------------------------------------------------------------------------------
+2026-12-15  -  1:11 AM - 7:32 AM EST
+
+The biggest build day: 73 commits. Saves to GitHub, the dev panel, tile looks,
+and a large set of hand-type rules in the sketcher.
+
+Added:
+- Sketcher data saved to GitHub (3508eb3): api/saves.js writes to the
+  "saves" branch, using Vercel env GITHUB_TOKEN / GITHUB_REPO /
+  DEV_PANEL_SAVE_SECRET. Phone layout. Export/import of all saves.
+- Dev panel from Leis's TEMPLATE_DEV_PANEL.html at /?dev=1, saving settings
+  through api/save-settings.js (72b489c).
+- Tile look and style panels, hatch rework, 3D specials (three.js), new
+  shapes (half, quarter and 3/4 circle), subborders, hatched borders.
+- Hand-type system: stacking, Auto points from odds (8cb6752), max points
+  with clamping, dealt-complete-hand win, impossible-type flags, enumeration
+  cap 50M, example pickers and breakdowns.
+
+Decided (Leis):
+- Hand types stack unless the rules contradict each other (replaced
+  "only the highest hand type counts" from 12-14).
+- Pairs are always identical. Points are whole numbers.
+- The browser copy and GitHub must never differ: changes always upload.
+- Any deck from the sketcher plus its rule set can drive the main game
+  (b55cac7, 98ba6d7, ccbac99 started this).
+
+Fixed:
+- Saves above 1 MB came back empty from the GitHub contents API (ec58548).
+  Uploads were lost from about 2:14 to 4:41 AM EST; recovery files are in
+  project files saves/.
+
+Analysis: GAMEPLAY_ANALYSIS_LOG.md entry 4 (dealt-hand rarity study) and
+analysis/rare-hand-types/RESULTS.md.
+
+Commits (73, EST, oldest first):
+- 1:11 AM 6a65d1b Sync tile looks, styles, hand tiers and test play rewrite
+- 1:22 AM d33d9e8 Sync sketcher tile look, rotation sliders and deal size
+- 1:37 AM 35df922 Sync line-shape fix, quarter and 3/4 circle, 3D specials
+- 1:41 AM 74750f1 Sync 3D rotation interface for tile look
+- 2:01 AM 3508eb3 Save sketcher data to GitHub; phone layout; export/import
+    all saves
+- 2:02 AM b42415c Sync hand-type set and pair builder
+- 2:05 AM 07cc162 Sync hatch settings into tile style B
+- 2:07 AM a13cdec Sync fill shape and line color pickers
+- 2:11 AM 3173219 Saves: dev panel passcode, localhost CORS and fallback
+- 2:14 AM 3aec418 Studies import accepts Export all saves file
+- 2:19 AM d0296fb Hand types: same-for-each-size option; probability update;
+    dev panel
+- 2:21 AM 72b489c Dev panel: save settings to GitHub via api/save-settings
+- 2:29 AM c355fed Dev panel: text-type groups with Apply to all; lock checkbox
+    placement
+- 2:30 AM 3c8f6ee Dev panel: hard-coded save secret; githubSync update
+- 2:34 AM 0660760 Hand types: one rule for mixed group sizes; pair-claim note
+- 2:36 AM e9e641a Hand types: flag impossible types instantly; skip large
+    recalculations
+- 2:39 AM feca76c Dev panel text types (italic, capitalize, sub sub header);
+    sketcher panels
+- 2:42 AM 56bb021 Tile size sliders; discard counter removed; dev panel
+    devSettings
+- 2:45 AM 3df2d8b Claim timer setting (default 15s)
+- 2:48 AM 8b6934c App Look group split out; winning-tile claim note
+- 3:00 AM 212a5bb Sketcher auto-sync fix
+- 3:01 AM f75319d Hand types: pairs always identical rule
+- 3:04 AM 43750b5 Set type claim dropdown; repeated-examples fix
+- 3:15 AM 1446527 3D tile look changes
+- 3:20 AM 09bef70 4-tile set settings; click-to-cycle examples
+- 3:21 AM 4625588 Half circle shape
+- 3:22 AM 9b73ff1 Mirror X/Y for tile look
+- 3:26 AM 1e75db5 Filled line-shape fix
+- 3:31 AM ec58548 Saves over 1MB fix; filled/outlined special look
+- 3:34 AM 1a31be3 Edge line thickness changes the central shape
+- 3:44 AM 53f2a57 Recalculate uncalculated; hatched swirl in base color
+- 3:48 AM f8b1620 Add example button with tile picker
+- 3:52 AM 1e49790 Manual examples set aside, not lost; swirl hatch fix
+- 3:53 AM 2ef1ac2 3D outline and hatch rendering
+- 3:59 AM cb38f4f 3D outline checkboxes; concentric hatch; special tile hatch
+- 4:00 AM fd6a4c7 Special tiles use regular tile logic; white outline core
+- 4:05 AM bbcb37f Tile subborder option
+- 4:12 AM 848e7fd Hatched border option; 4-tile checkboxes; examples limited
+    to deck tiles
+- 4:14 AM c77e2a3 Only straight lines and only curves checkboxes for set types
+- 4:16 AM 3512c43 Move straight/curves checkboxes into Whole hand box
+- 4:19 AM e86eb40 Hatch rework; fills-any-fill-type flag for specials
+- 4:27 AM 08a6dd0 Hatched border fill type for specials; per-shape border
+    settings
+- 4:32 AM a6a2bf8 Scored as all fills checkbox under every special in the deck
+- 4:35 AM ea60bab Subborder thickness slider max 12
+- 4:39 AM 27d65ba Hatched border visual checkbox; hatch pattern scale; hatch
+    inside/outside
+- 4:41 AM 5dc00b8 Specials right as its own toggle
+- 4:42 AM d1f2817 Back up browser copy before GitHub overwrites it; restore
+    button
+- 4:43 AM e8f7da2 Browser changes always upload to GitHub
+- 4:51 AM b7682c0 Tile look sliders start at 0 with no upper limit
+- 5:00 AM 9d1749a Hand types stack unless they conflict; Add example per type
+    card
+- 5:03 AM d2e9eab Raise MAX_ENUMERATION to 50M
+- 5:06 AM 9b5468a Hand types with 4-tile groups may exceed deal size
+- 5:07 AM f3c1430 All-curves and all-straights types do not stack with whole-
+    hand one-shape types
+- 5:08 AM e744d72 Clicking an example shows its point breakdown
+- 5:14 AM 722fb0e Sketcher scoring without built-in hand patterns; pure
+    triples/quads rule; set count removed
+- 5:23 AM da61a23 Max points and dealt-win rules; impossible result reasons;
+    collapsed example breakdown
+- 5:28 AM 707f584 Deck test table matches the main game
+- 5:35 AM a59a372 New groups default to no specials; exact-set bonuses include
+    special triples
+- 5:36 AM c8e5aff Hide examples for higher-paying hand types; specials keep
+    exact 1/2-match; breakdown shows bonuses and total
+- 6:13 AM 6ae5046 Shape weight offset slider in Tile look
+- 6:22 AM 8cb6752 Auto points button and slider for hand types
+- 6:26 AM 03b2848 Any hand types replace All; quads no longer pay quad set
+    points
+- 6:27 AM e266b58 All-curves hand type overrides All-property hand types
+- 6:35 AM cce7276 w/o Special Tiles hands no longer also get + Special Tiles
+    points
+- 6:36 AM d865a6a Any 1 and Any 2 property hand types are separate levels
+- 6:39 AM ba1b57f All-different triples skip 2-property slots; Recalculate on
+    every type card and example row
+- 6:42 AM b55cac7 Deck test: relax deal-size restriction; approximation banner
+- 6:50 AM 98ba6d7 Whole-hand option: 2 or fewer values per property
+- 6:52 AM ccbac99 Hand-type condition: single-value sets, all different
+- 7:09 AM b42a919 All-curves conflicts only with shape-restricting types; pure
+    triples/quads stack with set-level types
+- 7:11 AM 673e136 Hand-type condition: repeated sets (at least N identical
+    sets)
+- 7:31 AM 1375d4c Example breakdown names properties for 1/2-property results
+- 7:32 AM efe5ba9 Sketcher panels 1-3 start collapsed
+
+--------------------------------------------------------------------------------
+2026-12-17  -  11:42 PM - 11:55 PM EST
+
+Start of the 12-17/18 overnight voice session.
+
+Added:
+- Sketcher batch: on/off toggles, inline example builder, scoring bench,
+  rules list (07a8ca8).
+- Hand winnability helper, set labels, opponent waits (56a70b6). Opponent
+  waits were removed again on 12-20.
+- Main-game deck port (6ff1b22): shared/deckGame.ts and src/deckPlay.ts let
+  the real game table play any sketcher deck.
+
+Commits (3, EST, oldest first):
+- 11:42 PM 07a8ca8 Sketcher batch: on/off toggles, inline example builder,
+    scoring bench, rules list
+- 11:49 PM 56a70b6 Hand winnability helper; set labels; opponent waits
+- 11:55 PM 6ff1b22 Main-game deck port: deckGame, deckPlay, mauveEngine and
+    types, app wiring, deck test table
+
+--------------------------------------------------------------------------------
+2026-12-18  -  12:09 AM - 9:36 PM EST
+
+79 commits: startup page clean-up, dev panel fixes, specials scoring rules,
+quads, Rank hands, and the mobile layout.
+
+Added:
+- Startup page: How to play, Tile Deck and Full Deck panels, example winning
+  hand, panel sizing mode (snap grid), in-app text editing, per-setting
+  "Show to players". Main deck chosen in the dev panel (default "Pair copy")
+  and synced site-wide through dev settings Save (7dcea1a).
+- Dev panel isolated from the app's fonts and Tailwind so it matches the
+  template (8d377a8); live sync and text family editor (ede9041).
+- Quad claims and replacement draws in deck games (fc3eafb); right-click a
+  third tile to mark a full set (ceccf55); hand sorting in deck games.
+- Sketcher section 6 "Rank hands" (b164059, 3ef5ce6).
+- Mobile landscape layout (f3fa35c), Scoring test bench (43734c2, 815611b).
+
+Decided (Leis):
+- Names: "Pure Triple" becomes "Triple"; fills are Fill / Solid / Hatch;
+  special fills Empty / Wild; shapes Point / Line / Square (d89662a).
+- Hand-type priority is by definition, not name (a5db971).
+- Quads always count as Triples; the Quads type outranks Triples (82f8e8a,
+  8daadc1).
+- Specials scoring (final at about 6:28 AM EST): clover triple +1, clover
+  quad +2, special quad +1, other special triples score like standard tiles.
+  "No specials" bonus 0.
+- "+ Specials" hand types off by default, "+ Specials Too" on (2958138,
+  1364b2a). Specials variants rank and never stack (2980e3c).
+- Across-hand types stack only when their matched properties don't overlap
+  (26f46c4). Same property across the whole hand is worth 4 points (d89662a).
+- All-different sets allowed only where ticked per set/hand type (03d35d9).
+
+Lesson:
+- Two threads editing devSettings.ts / chroma-dev-settings.js at once caused
+  a live crash. Edits to the shared dev panel files must be sequenced.
+
+Commits (79, EST, oldest first):
+- 12:09 AM 9168e01 Clean up the startup page: How to play, title font, Main
+    deck moved to dev panel
+- 12:13 AM 7dcea1a Site-wide main deck and tile visuals sync via dev settings
+- 12:16 AM d53313a Deck panel examples for all set and hand types; LexiJong
+    tab hidden by default; header title style
+- 12:44 AM b1f7a14 Game setup reflects dev panel; per-setting Show to players
+- 12:46 AM 8d377a8 Dev panel: isolate its UI from app fonts and Tailwind so it
+    matches the template
+- 12:53 AM e7aaf35 Clean up the startup page: 8 startup items and How to play
+    heading
+- 12:56 AM 8a88bc5 Startup page: narrower min/max/table inputs; Number of
+    specials as one number box
+- 12:57 AM ede9041 Dev panel: fix startup crash, live sync, text family
+    editor, panel gap and tile size sliders, fix merged Text subgroups
+- 1:01 AM 94fe32e Startup page: example winning hand visual in the deck panel
+    and How to play
+- 1:21 AM 0429c45 Startup page: How to play Tile Deck section; half-size deck
+    panel tiles
+- 1:23 AM 461cf08 Startup page: panel sizing (side-edge resize, auto-height
+    panels, neighbour collision, grid snap setting)
+- 1:42 AM 796ccaa Startup page: Hints master switch, Full Deck panel, panel
+    and text edits save only on Save
+- 1:45 AM 9930402 Full Deck: tile size slider; snap Full Deck to its panel;
+    all panels always snap
+- 1:47 AM 4b7dafd Rename Pure Triple to Triple in labels and text; capitalize
+    set labels
+- 1:52 AM a5db971 Hand-type priority depends on what each type requires, not
+    its name
+- 1:53 AM f8e6f76 Hand types: optional description shown in deck panel and How
+    to play; breakdowns show name only
+- 1:57 AM 4106890 Example hand: bracket label per set kind; whole-hand
+    property note in scoring lines
+- 2:30 AM 255684a Sketcher: contains-every-special hand conditions; Specials
+    don't count checkbox; sampling fallback for odds; faster exact counting
+- 2:31 AM 1367444 Sketcher: cap special triples 'at least' at the deck's
+    special tile types
+- 2:44 AM 67941cc Sketcher: Quads count as Triples checkbox; examples show
+    only paying hands; why-not notes for manual examples; Copy hand button
+- 2:46 AM 8daadc1 Sketcher: one-row hand type card header; Quads outrank
+    Triples types that allow quads
+- 2:46 AM 5b35c76 Sketcher: tidy collapsed hand-type card (no example count
+    line, scoring beside hand, no hide-points button, no probability line)
+- 2:48 AM 5bf51d9 Tile deck panel: rename fill words (hollow becomes fill,
+    fill becomes solid)
+- 2:49 AM e55e622 Startup page: set type titles in capitals
+- 2:49 AM 072ea67 Example sets: caption under each set explaining the match
+- 2:50 AM 2001392 Tile deck panel: special tile labels in caps; FILL renamed
+    SOLID
+- 2:51 AM 2980e3c B tiles match A size in the two panels; specials variants of
+    a hand type ranked so they never stack
+- 2:52 AM 26f46c4 Across-hand types stack only when their matched properties
+    do not overlap
+- 2:53 AM f4ecb78 How to play: remove points breakdown from the Goal example
+- 2:53 AM 5c81917 Tile deck panel: capitalize property headings
+- 2:56 AM 1a4ef81 How to play: resizable in panel sizing mode; simpler Goal
+    bracket labels
+- 2:58 AM d3dc624 How to play closes on outside click; full deck Standard and
+    Special labels, specials on the right
+- 2:58 AM 7cf5677 Full deck: specials underneath when wide enough, on the
+    right when narrow
+- 3:00 AM 4a7347c Panels push neighbours out of the way; draw/discard first
+    hand shows only tile counts
+- 3:05 AM 8186bb9 Tile types block and set type descriptions in the deck panel
+    and How to play
+- 3:06 AM 2bde84b Set descriptions beside titles; shorter example captions
+- 3:07 AM 21fc1cb How to play: Exclusive Set row; set types sorted by points,
+    lowest first
+- 3:20 AM 1d79700 Right-click grouping works in sketcher-deck games
+- 3:23 AM a55f0ce Gameplay lag fix; needed tiles shown as tiles; Copy game
+    state dev checkbox; Deal button placement
+- 3:25 AM fc3eafb Fix quad claims in deck games
+- 3:27 AM 89477d4 Sketcher: examples stay visible when a hand type is off;
+    explain why a type has none
+- 3:29 AM cc437bd Expose action and hint for all specials
+- 3:34 AM 2870189 Sketcher: Calculate no longer stuck at 100%; accurate no-
+    example note
+- 3:45 AM 88492a2 Hand-type scoring counts special triples
+- 3:46 AM 82f8e8a Hand-type scoring: a quad always scores as a triple
+- 3:47 AM 3c67e61 Sketcher: hand-type description wraps onto its own line when
+    the title is long
+- 3:48 AM 9f5eaba Tile deck: stack tile properties under each tile
+- 3:51 AM 713f7e1 Special fill labels: Empty and Wild
+- 3:55 AM 7913135 Startup lists show manual examples; +Specials examples show
+    only special sets that break the property rule
+- 4:08 AM 286112c Specials don't count: special pairs count; setting applies
+    only when specials are allowed
+- 4:15 AM 4760be7 Fix UI shift when a tile is drawn; hint tiles instead of
+    text; rename shapes and fills
+- 4:20 AM 82a3712 Hatched borders draw in game table; remove claim-window
+    label and explanation (countdown stays)
+- 4:31 AM 4f14372 Opponent wait row fixed height (no UI shift on bot
+    draw/discard); Last tile can't win message
+- 4:58 AM b32773e 4-tile set rows on Game default claim: anyone can claim
+    (discarded special can complete all specials)
+- 5:08 AM bf940ba Sketcher-deck games use the deck's own scoring instead of
+    built-in pattern bonuses
+- 5:27 AM 0b3c32a Warn after a draw when keeping the tile makes the hand
+    unwinnable (Hand check on)
+- 5:38 AM 92633f5 Hand sorting works in deck games; Number button becomes Fill
+    when the deck has no number
+- 5:50 AM d89662a Rename Face to Square; same-property-across-hand type (4
+    pts) with seeded specials variants; +1 for no specials in any set
+- 5:51 AM f044480 Startup tile displays show x N copy counts; 0-point set
+    types hide points label; Exclusive Set listed first
+- 5:53 AM 22c724a Seed special triple and special quad set types into Pair
+    copy; old CLOVERS row set to 0
+- 5:57 AM 2958138 One-time migration: switch off '+ Specials' hand types
+    (specials allowed, not scored); '+ Specials Too' stay on
+- 6:02 AM 1364b2a One-time migration: each '+ Specials Too' hand type pays its
+    '+ Specials' twin's points + 1
+- 6:03 AM 97b16cd Sort order and specials-right persist across rounds and
+    games (localStorage)
+- 6:10 AM ceccf55 Right-click a third tile to mark a full 3-tile set; right-
+    click again to undo
+- 6:24 AM c183839 No built-in 4th-tile bonus in deck games; No specials bonus
+    defaults to 0 (one-time reset)
+- 6:26 AM bd280d2 In-game scoring panel shows matched properties per set and
+    hand rule
+- 6:27 AM f36bcbf Set type examples cycle on click (30+); remove Identical
+    tiles captions; Special Quad set to 0, no longer seeded
+- 6:29 AM 7f69b4a CLOVERS row in Set types; seed Clover Quad (+1 on Quad);
+    Special Triple and Special Quad set to 0
+- 6:36 AM 6f29395 One-time migration: turn on 'Count quads in the odds' for
+    every hand type
+- 6:53 AM b164059 Sketcher section 6: Rank hands (random hands from hand
+    types, drag reorder, points box, Add hands, Randomize, Clear)
+- 6:55 AM 03d35d9 All-different allowed only where ticked per set and hand
+    type; global switch removed
+- 6:56 AM 7d49c9c Same Property Sets types are overridden by whole-hand value-
+    count types when both match
+- 7:16 AM 3ef5ce6 Rank hands: per-hand breakdown (set and hand types) with
+    Show breakdown checkbox
+- 7:30 AM fa5c0d5 Hand type editor: 'How the sets match' box (matches per set,
+    across-hand property match, value counts); new HandRule.matchTypes and
+    matchValues
+- 7:30 AM de74cca Hand type 'How the sets match' box: Quick pick row with the
+    six match-type presets
+- 9:07 PM f3fa35c Mobile layout: fit table on phones in landscape, stop
+    clipping exposed sets
+- 9:13 PM 43734c2 Scoring test: What you built box lists each group's set type
+    and matching hand types
+- 9:19 PM 815611b Scoring test: 5+ tile groups read as whole hands (auto-
+    split, each scored as its own hand); hide builder Total box in bench
+- 9:36 PM 10830c5 Results cache merges browser and GitHub (cap 80 to 150);
+    Save study always uploads to GitHub
+
+--------------------------------------------------------------------------------
+2026-12-19  -  11:21 PM - 11:44 PM EST
+
+Start of the 12-19/20 overnight session.
+
+Added:
+- Full deck shows three 3x3 colour matrices when wide enough (eba3d67).
+- Dev quick buttons on every page; dev panel Save keeps panel layout, sizes
+  and text edits (a1be55c, 60cf386).
+- Dev Annotation Mode: box, dot and arrow notes with comments per page,
+  saved to GitHub (454bfa3, 350a3ca). Later ported into the global
+  TEMPLATE_DEV_PANEL.html as CLAUDE.md section 12v.
+- Movable panel objects; Save uploads everything to GitHub (a3705a7).
+
+Commits (8, EST, oldest first):
+- 11:21 PM eba3d67 Full deck: three 3x3 colour matrices side by side when wide
+    enough; specials below; otherwise current layout
+- 11:25 PM 636f03f Dev quick buttons (panel sizing, text family edit, copy
+    game state) beside Set Sketcher; remove 'Saves: In GitHub' text
+- 11:27 PM a1be55c Dev panel Save persists panel layout, panel resizing and
+    text family and text changes
+- 11:29 PM 60cf386 Dev quick buttons on every page; sketcher global width
+    slider; new quick button colours
+- 11:39 PM 454bfa3 Dev Annotation Mode: box, dot and arrow annotations with
+    comments, saved per page
+- 11:40 PM da0c7b3 Sketcher: everything starts collapsed; subgroups stay
+    collapsed when a group expands
+- 11:43 PM a3705a7 Movable panel objects (drag, reorder, copy/paste/delete);
+    Save uploads everything to GitHub; edit modes block button clicks
+- 11:44 PM 350a3ca Dev annotations load back from GitHub
+
+--------------------------------------------------------------------------------
+2026-12-20  -  12:21 AM - 6:13 AM EST (commits)
+
+64 commits: gameplay helper redesign, scoring test, silly-name generator,
+real sounds, lock rules, and the full-engine simulation set-up.
+
+Added:
+- Gameplay helper redesign (3e62caf): "1 TILE AWAY" display, NO WINNER,
+  hand-check settings in the dev panel. Opponent waits removed (Leis must
+  never see opponents' waits). 1 TILE AWAY now lists every winning tile and
+  shows "SELF-DRAW ONLY" when only the self-draw +1 reaches the minimum
+  (86d31b8, 505d68a).
+- Scoring test redesign: paste saved game states, +Hand / +Set, hands saved
+  to GitHub (5a17fa9 and following).
+- Silly-name generator (src/utils/sillyNames.ts, nameEdits.ts) and the
+  /name-notes.html page where Leis edits modifiers and blends (about 30
+  commits, 1:11 - 3:55 AM).
+- Real CC0 tile sound samples in public/sounds (f20f9a6).
+- Hand type option "No repeated tiles" (b76474e).
+- Dev panel Save uploads examples per set/hand type; startup page uses them
+  (0945a3f). Example cap 50 (51719fe).
+
+Decided (Leis):
+- A held 4th tile can be added to an exposed Triple on any own turn
+  (249acb4). Set rows of 3+ tiles score, so ALL SPECIALS +1 applies (fd005fe).
+- All dev edit modes start OFF after a refresh (89c06f5).
+- Early lock: locking within the first 3 draws scores +1 (3d498c0).
+- Locked hands may still make quads if the wait is unchanged (2e83e89).
+- Saves status chip removed; uploads one at a time with timeouts (47b291f).
+- All times are given in EST from now on.
+- All simulations must use tile-value-aware bots.
+
+Analysis: GAMEPLAY_ANALYSIS_LOG.md (created this morning) entries 5 and 6. A
+150,000-game simulation on current rules is running in its own thread.
+
+Commits (64, EST, oldest first):
+- 12:21 AM 3e62caf Gameplay helper redesign: 1 tile away display, NO WINNER,
+    hand-check and wait settings in dev panel, Sounds group, text family case
+    checkboxes
+- 12:23 AM fd005fe Sketcher: set rows of 3+ tiles become scoring rules so ALL
+    SPECIALS +1 applies in play
+- 12:24 AM 249acb4 Add a held 4th tile to an exposed Triple on any of your
+    turns (quad still scores +1)
+- 12:28 AM f1877a6 Gameplay: remove 'Locked Sets:' text; hide +0 set points
+- 12:30 AM 975a630 Scoring test: paste a copied game state to load that hand
+- 12:32 AM 27700e7 Scoring test: auto-split forms 4-tile sets that deck rules
+    pay for (ALL SPECIALS +1 counts)
+- 12:35 AM 1808636 Scoring test: each pasted hand is added as its own hand;
+    delete buttons on added hands
+- 12:41 AM 5a17fa9 Scoring test redesign: +Hand and +Set, multi-paste of saved
+    game states, hands saved to GitHub
+- 1:03 AM e186da1 Scoring test paste box pulls game-state JSON out of
+    surrounding text
+- 1:06 AM 071325e Annotation edits: x4 badge, matrix order, header buttons,
+    bold points, silly names
+- 1:06 AM 0a6a852 Scoring test: collapsible hand cards with edit and drag
+    reorder; set types under each set
+- 1:10 AM 7f5f991 Scoring test: free-form hand editing with auto sets; pasted
+    hands named by timestamp; hand notes
+- 1:11 AM c470c90 Silly names: 200 per sex; -y modifier after the first
+    syllable
+- 1:17 AM 54d0e7c Common-names generator with same-letter names; dev
+    annotation archive
+- 1:21 AM bef4d56 Silly names: remove -ez and O' modifiers
+- 1:24 AM 410dd78 Silly names: no repeated modifiers within one name; name
+    notes page
+- 1:31 AM 1945b16 Name notes page: notes, modifier matrix, blending, add and
+    remove names
+- 1:37 AM ba43eb8 Text edit mode works on every button; annotation edits; deck
+    rules and tile deck updates; more realistic tile sounds
+- 1:38 AM fd5c98b Silly names: -ino modifier; name notes matrix gets an -ino
+    column
+- 1:42 AM 99088f2 Silly names: update -y and -o rules
+- 1:46 AM ecb992e Silly names: remove syllable-repetition modifier; rhyming
+    name sets with repeated base names
+- 1:55 AM 1c38400 Silly names: -ton modifier, modifier stacking, Mc for first
+    or last names
+- 1:56 AM 354d1c9 Silly names: vowel plus son surname modifier
+- 1:57 AM e6ec036 Name notes: sort dropdown; remove syllable text
+- 2:02 AM 8b7500a Silly names: -ie and -ey spellings; restore removed -y names
+- 2:03 AM c121753 Silly names: remove -y form for Mitch, Neil and Ross
+- 2:08 AM 2cfeb79 Silly names: comma variants in modifier results; hint on the
+    name page
+- 2:15 AM 3271141 Silly names: -o modifier on whole names; fold saved name
+    edits into the generator
+- 2:23 AM 4b376d9 Silly names: whole-name -ie rule with doubled last
+    consonant; latest saved name edits
+- 2:25 AM 237b939 Silly names: whole-name -o modifier no longer applies to
+    one-syllable names
+- 2:27 AM d259c9a Silly names: -ster no longer doubles an s
+- 2:31 AM a0cbea1 Silly names: -worth becomes -sworth
+- 2:35 AM af8ebea Silly names: -ius drops a trailing y, i, ie or ey
+- 2:36 AM 55c140e Name notes: Randomize button on the Blending tab
+- 2:37 AM fe30d60 Silly names: male and female names can mix within one name
+    set
+- 2:38 AM e7d1792 Name notes: remove and restore blends; comment box per blend
+    pair
+- 2:48 AM 06e6cbf Name notes: blend rules learned from saved blends and
+    comments
+- 2:53 AM bfaa26b Name blends: stack with modifiers; blend lists start
+    collapsed; 1-5 rating buttons
+- 2:55 AM cd77af4 Silly names: blends follow blend-page rules for any pair;
+    tried 50% of the time
+- 2:58 AM 06c6bc8 Silly names: rhyme groups limited to true rhymes; rhyming
+    pairs kept next to each other
+- 2:59 AM 5b394db Startup page: shuffle button in the name field
+- 3:13 AM bd3d54b Silly names: blends in about half of name sets; stacked
+    blends skip existing names; overlap joins preferred
+- 3:13 AM 1e73b64 Silly names: middle-name chance raised to 35%
+- 3:16 AM e3fea55 Name notes: Find a blend search box on the Blending tab
+- 3:32 AM fbd3220 Silly names: Hailey syllable fix, blend join rules, real-
+    name rejections; Find a blend clears on name change
+- 3:55 AM aad9804 Silly names: new blend rules keep joke names whole; latest
+    saved edits and added names
+- 4:09 AM f4426af Startup annotation fixes: Square label, bold counts, legend
+    column, spacing, example sets, Quads example
+- 4:15 AM b76474e Hand types: No repeated tiles checkbox; the pair is exempt
+- 4:23 AM b3d2df0 Dev quick buttons: snap grid number box in panel sizing mode
+- 4:27 AM 7f9cc1c Examples: points badge vertically centred
+- 4:28 AM 88c00d5 Annotation archive: arrow 1 archived
+- 4:32 AM 69904a4 Panel drag follows page scroll
+- 4:36 AM 3acdf6b Dev mode: layout no longer reverts to an old layout on load
+- 5:01 AM f20f9a6 Real CC0 tile sound samples; sound effects updates
+- 5:20 AM c054c31 Discard sound uses the draw clip, slightly lower and louder
+- 5:27 AM 47b291f Saves: remove status chip; upload timeouts, one at a time,
+    re-upload changes
+- 5:28 AM 89c06f5 Dev mode: edit modes start off after a refresh
+- 5:44 AM 86d31b8 Hand helper: SELF-DRAW ONLY note on the 1 tile away hint
+- 5:50 AM 3d498c0 Early-lock bonus: locking within the first 3 draws scores +1
+- 5:53 AM 2e83e89 Locked hands can still expose or claim quads
+- 6:07 AM 0945a3f Dev panel Save uploads deck hand and set examples; startup
+    uses them
+- 6:10 AM 505d68a Hand helper: 1 tile away lists every winning tile
+- 6:10 AM ab3810e Recalculate keeps up to 30 examples per type; deck upload
+    keeps 30
+- 6:13 AM 51719fe Raise example cap from 30 to 50
+
+--------------------------------------------------------------------------------
+2026-12-20  -  about 6:40 AM EST
+
+Brought MAUVEJAUNE in line with the global doc standard (workspace
+CLAUDE.md sections 4a, 4c, 11), at Leis's request. The project had none of the
+four standard docs before this.
+
+Added:
+- docs/CHANGELOG.txt (this file), with the history above backfilled.
+- docs/PROJECT_SUMMARY.txt, docs/CODE_SUMMARY.txt, docs/PROJECT_PROGRESS.md,
+  docs/HANDOFF.md, and CLAUDE.md at the project root, all from the
+  .claude/TEMPLATE_* files.
+
+Not done yet (waiting on Leis's approval):
+- Archiving the superseded ROADMAP.md and CODE_UPDATE_2026-12-14.md,
+  refreshing README.md, copying missing files to J:, archiving the stray
+  nested mauvejaune-setup/ folder, and registering CLAUDE.md in
+  Working_With_Me.md section 9.
+
+================================================================================
+APPEND-ONLY. Never rewrite, reorder, or delete a prior entry, even to fix
+formatting (CLAUDE.md §4a / Never-Skip rule #3). If an entry needs a
+correction, add a new entry noting the correction rather than editing the
+old one in place.
+
+--------------------------------------------------------------------------------
+2026-12-20  -  6:58 AM EST
+
+Changed (Leis, by voice):
+- Startup page: the solo start button now reads "PLAY" (it used to read "Deal
+  N-Player Table"), with no table size. LobbyScreen.tsx.
+
+--------------------------------------------------------------------------------
+2026-12-20  -  7:01 AM EST
+
+Changed (Leis, by voice):
+- Panel sizing mode: panels can now be resized vertically (new bottom-edge
+  handle). A dragged height is kept and saved (rect.fixedH): a panel dragged
+  taller than its content just gets longer, with the content staying put; a
+  panel dragged shorter than its content shrinks the spacing and padding
+  inside it to fit (Tailwind --spacing scaled on the panel's children), while
+  the panel's own outer padding stays the same. Panels never dragged
+  vertically still follow their content height. Edit modes (panel sizing, text
+  edit, text family, annotation) also start OFF after a refresh (89c06f5).
+  PanelGrid.tsx, panelLayout.ts, index.css.
+
+--------------------------------------------------------------------------------
+2026-12-20  -  7:06 AM EST
+
+Changed (Leis, by voice):
+- Panel sizing: the grid snap is now strict. With a grid on (Snap grid px
+  above 0) every panel's position, width and height always sit on grid lines,
+  while dragging and on load (an old off-grid layout is snapped when shown;
+  a panel's height rounds up to the grid so its content always fits). Snap 0
+  = no grid.
+- New "Panel spacing" number box next to "Snap grid" (drives the existing panel
+  gap setting). The spacing is a hard minimum between panels, sideways and up
+  and down (with a grid it rounds up to whole grid cells): panels can no
+  longer be dragged or resized until they touch, and a layout whose panels
+  are closer than the spacing is fixed automatically when shown (too close
+  sideways = narrower from the left edge; too close vertically = moved down).
+  PanelGrid.tsx, DevQuickButtons.tsx.
+
+--------------------------------------------------------------------------------
+2026-12-20  -  7:07 AM EST
+
+Added (Leis, by voice): the 3D hand visualizer page, plus a "Copy example"
+button that feeds it. Not pushed yet when written.
+- "Copy example" button (next to "Copy hand") on every hand-type example
+  (sketcher type cards), on the hand analysis in the sketcher, and on every
+  hand of the Scoring test. It copies the hand as a small JSON text
+  ({"app":"chromajong-hand", title, groups, left}) that the new page imports.
+  CopyHandButton.tsx (CopyExampleButton), ConstructorPanel.tsx, ScoreBench.tsx,
+  SetSketcher.tsx, new sketcher/handShare.ts (format + parser).
+- New page, reachable like the sketcher (orange "Hand visualizer" button at the
+  bottom left of the start page, or the address ending in #visualizer). Built
+  with three.js, toon shaded. It uses the main deck (Pair copy unless the dev
+  panel picks another) and its real scoring (scoreTileGroups: stacking and
+  "a stricter type replaces a looser one" included).
+  * Hands: paste copied hands (Import) or build a "New hand" (pick 14 tiles from
+    the deck, cut into the best sets; Save hand). A collapsible panel lists
+    every hand with its tiles; each can be edited, deleted, copied. Clicking a
+    hand (panel or its node in the scene) selects it.
+  * Every hand type of the deck is a coloured marker with its name and points,
+    default layout a flat line from fewest to most points. New hand types
+    appear by themselves; colours are handed out once and kept. Markers are
+    draggable; hands are placed automatically (a row under the line).
+  * A curve from each hand to every hand type it pays, coloured by the type and
+    following the marker while it moves. The marker grows with the number of
+    connected hands.
+  * "Specials" checkbox: off = special tiles still count as sets and pairs but
+    give no color or fill to the whole-hand conditions (like the "w/o Special
+    Tiles" variants), and "hold every special" types fail. A type that holds
+    only because of their color or fill (e.g. all colors match including a
+    red Cross pair) disconnects; one-property-match style types stay. The lost
+    curve stays as a grey line and a marker with no links left turns grey.
+    Engine: scoreTileGroupsNeutralSpecials in mauveProbability.ts.
+    "Show replaced types" also draws, faintly, types a hand meets but a
+    stricter one replaced.
+  * Scroll = zoom, right-drag = pan, left-drag on the background = rotate, left
+    drag on a marker = move it.
+  * 3D deck grid: X = first property (default Color, 3 columns), Y = second
+    (Shape, 3 rows), Z = third (Fill) as extrusion. First Z value is the solid
+    base slab; second is a hollow open-ended tube going up (5x thickness);
+    third is the same going down. Fill mapping: Solid = base, Hatch = up,
+    Fill (outlined) = down. Extrusions are coloured like the tile; tube walls
+    have real thickness. Specials sit in a flat strip under the grid.
+  * Sliders: extrusion scale, column spacing, row spacing. Axis-order panel:
+    drag the properties to reorder; 1st = X, 2nd = Y, 3rd = Z, live.
+  * A selected hand lights up its tiles in the grid with a line and a count.
+  * Saving: hands, marker positions, sliders, axis order, Specials setting and
+    marker colours are one save key (chromajong.handviz.v1), so they go to the
+    GitHub "saves" branch with the other saves a few seconds after each change.
+  New files: src/components/viz/{HandVisualizer.tsx,vizScene.ts,vizModel.ts},
+  src/components/sketcher/handShare.ts. Also touched: src/App.tsx. ScoreBench
+  now exports bestSplit and validGroup; shared/mauveProbability.ts gained the
+  neutral-specials scorer.
+
+--------------------------------------------------------------------------------
+2026-12-20  -  7:41 AM EST
+
+Changed (Leis, by voice):
+- The dev mode buttons (Panel sizing, Snap grid, Panel spacing, Text family,
+  Annotation mode, Copy game state) now sit in one "Dev tools" panel that can be
+  dragged anywhere on screen by its title bar. Its position is kept in
+  localStorage key chromajong.devtoolbar, which the normal saves sync uploads to
+  GitHub with the other chromajong.* keys. Edit modes still start OFF after a
+  refresh. DevQuickButtons.tsx.
