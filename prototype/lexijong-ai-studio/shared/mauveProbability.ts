@@ -1270,7 +1270,12 @@ function groupSameOn(g: GroupType, p: PropName): boolean {
   return g.tiles.every((t) => tileHas(TYPES[t], p) && propVal(TYPES[t], p) === v);
 }
 
-const isSpecialTriple = (g: GroupType) => g.anySpecial && (g.kind === 'pure_triple' || (g.size === 2 && g.tiles[0] === g.tiles[1]));
+/**
+ * A "special set" that a "+ Specials" hand type waves through: a Triple of one special, an identical special pair,
+ * or a bigger set made only of special tiles (e.g. ALL SPECIALS, 4 different specials).
+ */
+const isSpecialTriple = (g: GroupType) =>
+  g.anySpecial && (g.kind === 'pure_triple' || (g.size === 2 && g.tiles[0] === g.tiles[1]) || (g.size >= 4 && g.tiles.every((t) => TYPES[t].special)));
 
 /** Does the whole hand `v` meet the single-property condition `mode` on property p? (Specials have only a color: for any other property they add two extra values.) */
 /** Visualizer "Specials off": special tiles give no color or fill to the whole-hand property conditions (and a type that needs specials fails). */
