@@ -172,6 +172,7 @@ function HandExample({ res, manual, study, deck }: { res?: ConstructorResult; ma
   const boxRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const [avail, setAvail] = useState(0);
+  const [natH, setNatH] = useState(0);
   const maxNat = useSyncExternalStore(handSub, () => handMax);
   const cur = list.length ? list[n % list.length] : null;
   useLayoutEffect(() => {
@@ -180,10 +181,8 @@ function HandExample({ res, manual, study, deck }: { res?: ConstructorResult; ma
       handWidthSet(key, null);
       return;
     }
-    const z = row.style.zoom;
-    row.style.zoom = '1';
-    const w = row.getBoundingClientRect().width;
-    row.style.zoom = z;
+    const w = row.offsetWidth;
+    setNatH(row.offsetHeight);
     // Only the example shown counts; a manual example of the same type may be wider than the rest.
     handWidthSet(key, w);
   }, [cur, key]);
@@ -200,8 +199,8 @@ function HandExample({ res, manual, study, deck }: { res?: ConstructorResult; ma
   if (!cur) return <div className="text-[11px] text-[#8DB8A2]">{res ? 'No example yet (calculate this hand type in the Set sketcher, then Save in the dev panel)' : 'Finding an example...'}</div>;
   const zoom = maxNat > 0 && avail > 0 ? Math.max(1, Math.min(3, avail / maxNat)) : 1;
   return (
-    <div ref={boxRef} className="w-full flex justify-center">
-      <div ref={rowRef} style={{ zoom }} className={`flex flex-nowrap w-max gap-1 ${list.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={list.length > 1 ? 'Click for another example' : undefined}>
+    <div ref={boxRef} className="w-full flex justify-center" style={natH ? { height: natH * zoom } : undefined}>
+      <div ref={rowRef} style={{ transform: `scale(${zoom})`, transformOrigin: 'center top' }} className={`flex flex-nowrap w-max gap-1 ${list.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={list.length > 1 ? 'Click for another example' : undefined}>
         {cur.map((g, gi) => groupBox(g, gi, 'dict'))}
       </div>
     </div>
@@ -403,7 +402,27 @@ export function ExampleHand({ deck, results, breakdown = true, plainLabels = fal
         seen.add(id);
         out.push(h);
       }
-    return out;
+    // Most even spread first: every color, shape and fill value should show up about equally in the hand.
+    const spread = (h: { groups: string[][] }): number => {
+      let sc = 0;
+      for (const p of ['color', 'shape', 'fill'] as const) {
+        const cnt = new Map<string, number>();
+        for (const k of h.groups.flat()) {
+          const i = TYPE_INDEX[k];
+          if (i === undefined || TYPES[i].special) continue;
+          const v = String(TYPES[i].props[p]);
+          cnt.set(v, (cnt.get(v) ?? 0) + 1);
+        }
+        for (const c of cnt.values()) sc += c * c;
+      }
+      // Plain hands first: no special tiles, the usual single pair.
+      const flat = h.groups.flat();
+      const sp = flat.filter((k) => TYPE_INDEX[k] !== undefined && TYPES[TYPE_INDEX[k]].special).length;
+      const pairs = h.groups.filter((g) => g.length === 2).length;
+      return sc + sp * 1000 + Math.max(0, pairs - 1) * 500;
+    };
+    activateDeck(deck.cfg, deck.scoring);
+    return out.map((h, i) => ({ h, i, sc: spread(h) })).sort((x, y) => x.sc - y.sc || x.i - y.i).map((x) => x.h);
   }, [deck, results]);
   if (!deck) return null;
   const cur = hands.length ? hands[n % hands.length] : null;

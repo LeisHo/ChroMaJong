@@ -823,3 +823,11 @@ Changed (Leis, annotations on How to play, also applied to the startup deck pane
 - Example hand tile spacing x2; set type displays tile spacing x3 (also the Triple/2 Property/1 Property row).
 - Set type and hand type rows: display centered on the full width, points on the right and captions beside the display no longer shift the centering.
 - Hand type displays scale so the widest (Quads) fills one row; all score text extra bold.
+
+------------------------------------------------------------
+2026-12-20  -  9:12 AM EST
+
+Changed (Leis, by voice):
+- Property displays: 20% less tile spacing, white Fill tile, thinner round opaque connector lines (leftmost on top), thinner shape/fill borders.
+- Hand type tiles about 5% bigger (Quads still one row); scaled with a transform so borders stay even.
+- Small (dict) tiles: borders, special borders and subborders now proportional to tile size (were too thick). Hatch/shape strokes already scale with the tile.

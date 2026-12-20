@@ -979,17 +979,17 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
   const isSpecial = Boolean(tile.special);
   const borderB = styleB && !isSpecial && (tile.fill === 'outlined' || tile.fill === 'hatched');
   const border = borderB
-    ? size === 'dict' || size === 'xs' ? 'border-[2.1px] sm:border-[2.6px]' : size === 'sm' ? 'border-[2.6px] sm:border-[3.15px]' : 'border-[3.15px] sm:border-[4.2px]'
+    ? size === 'dict' ? 'border-[1.7px]' : size === 'xs' ? 'border-[2.1px] sm:border-[2.6px]' : size === 'sm' ? 'border-[2.6px] sm:border-[3.15px]' : 'border-[3.15px] sm:border-[4.2px]'
     : isSpecial
-    ? size === 'dict' || size === 'xs' ? 'border-[2.8px] sm:border-[3.5px]' : size === 'sm' ? 'border-[3.5px] sm:border-[4.2px]' : 'border-[4.2px] sm:border-[5.6px]'
-    : size === 'dict' || size === 'xs' ? 'border-[1.5px] sm:border-2' : 'border-2 sm:border-[2.5px]';
+    ? size === 'dict' ? 'border-[2.3px]' : size === 'xs' ? 'border-[2.8px] sm:border-[3.5px]' : size === 'sm' ? 'border-[3.5px] sm:border-[4.2px]' : 'border-[4.2px] sm:border-[5.6px]'
+    : size === 'dict' ? 'border-[1.4px]' : size === 'xs' ? 'border-[1.5px] sm:border-2' : 'border-2 sm:border-[2.5px]';
   const surface = selected
     ? 'mahjong-tile-face-selected -translate-y-2 ring-2 ring-[#C48A3F] border-[#C48A3F]'
     : `mahjong-tile-face ${isSpecial && tile.color === 'white' ? 'border-[#1C1C1C]' : 'border-[#FFFFFF]'} ${highlighted ? 'ring-2 ring-[#C48A3F]' : ''}`;
   const Tag = onClick ? 'button' : 'div';
   const hatchedBasic = false;
   // Border thickness / color chosen in the tile look panel (thickness is a multiple of today's, 0 = none).
-  const baseBorder = isSpecial ? (size === 'dict' || size === 'xs' ? 3.5 : size === 'sm' ? 4.2 : 5.6) : borderB ? (size === 'dict' || size === 'xs' ? 2.6 : size === 'sm' ? 3.15 : 4.2) : size === 'dict' || size === 'xs' ? 2 : 2.5;
+  const baseBorder = isSpecial ? (size === 'dict' ? 2.3 : size === 'xs' ? 3.5 : size === 'sm' ? 4.2 : 5.6) : borderB ? (size === 'dict' ? 1.7 : size === 'xs' ? 2.6 : size === 'sm' ? 3.15 : 4.2) : size === 'dict' ? 1.4 : size === 'xs' ? 2 : 2.5;
   let borderStyle: React.CSSProperties | undefined =
     bord.mul !== undefined || bord.color !== undefined
       ? { ...(bord.mul !== undefined ? { borderWidth: `${(baseBorder * bord.mul).toFixed(2)}px` } : {}), ...(bord.color && !selected ? { borderColor: bord.color === 'self' ? ownHex : bord.color } : {}) }
@@ -1069,7 +1069,7 @@ export function GameTileFace({ tile, size = 'md' }: { tile: ModelTile; size?: st
   const isSpecial = Boolean(tile.special);
   const small = size === 'dict' || size === 'xs' || size === 'ex';
   const borderB = styleB && !isSpecial && (tile.fill === 'outlined' || tile.fill === 'hatched');
-  const baseBorder = isSpecial ? (small ? 3.5 : size === 'sm' ? 4.2 : 5.6) : borderB ? (small ? 2.6 : size === 'sm' ? 3.15 : 4.2) : small ? 2 : 2.5;
+  const baseBorder = isSpecial ? (size === 'dict' ? 2.3 : small ? 3.5 : size === 'sm' ? 4.2 : 5.6) : borderB ? (size === 'dict' ? 1.7 : small ? 2.6 : size === 'sm' ? 3.15 : 4.2) : size === 'dict' ? 1.4 : small ? 2 : 2.5;
   const isHBFill = isSpecial && tile.specialFill === 'hatchborder';
   const isHB = isHBFill || Boolean(bord.hatch);
   const hbL = isHBFill ? resolveLook(look, tile) : null;
