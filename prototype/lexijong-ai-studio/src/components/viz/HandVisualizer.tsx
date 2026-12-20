@@ -129,12 +129,14 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
 
   // A hand that qualifies for a type that is already full (max units) is not shown. Hands are taken in the order they were added.
   const shown = useMemo(() => {
-    // Highest-scoring types are filled first: hands are taken by their best hand type (most points first), then in the order added.
-    const rank = new Map((ready?.types ?? []).map((t, i) => [t.id, i]));
-    const best = (id: string) => Math.max(-1, ...(quals.get(id)?.linked ?? []).map((x) => rank.get(x) ?? -1));
-    const ordered = seed
-      ? [...viz.hands].sort((a, b) => (rndKey.get(a.id) ?? 0) - (rndKey.get(b.id) ?? 0))
-      : viz.hands.map((h, i) => ({ h, i, b: best(h.id) })).sort((a, b) => b.b - a.b || a.i - b.i).map((x) => x.h);
+    // Rarest hand types are kept first. Rarity = points (the points were set from the odds); hands of equal rarity are taken in the
+    // order added, or randomly after Randomize, so Randomize never lets a commoner hand push out a rarer one.
+    const pts = new Map((ready?.types ?? []).map((t) => [t.id, t.points]));
+    const tier = (id: string) => Math.max(-1, ...(quals.get(id)?.linked ?? []).map((x) => pts.get(x) ?? -1));
+    const ordered = viz.hands
+      .map((h, i) => ({ h, i, t: tier(h.id), r: rndKey.get(h.id) ?? 0 }))
+      .sort((a, b) => b.t - a.t || (seed ? a.r - b.r : a.i - b.i))
+      .map((x) => x.h);
     // A group = one combination of the three sort properties (up to 3x3x3 = 27).
     const cellOf = (h: VizHand) => axisOrder.slice(0, 3).map((p) => dominantValue(h, p)).join('|');
     const counts = new Map<string, number>();

@@ -996,3 +996,9 @@ pushed yet when written.
   dominant value on a sort property, e.g. all special tiles) are drawn as units in
   a separate block labelled "Outside the matrix", to the right of the matrix in the
   same 3D scene. Files: viz/HandVisualizer.tsx, viz/vizScene.ts.
+
+2026-12-20 11:32 AM EST  Hand visualizer: filtering keeps the rarest hand types first
+  Selection always walks hands by rarity tier (points of their best hand type, most
+  points = rarest) before anything else; Randomize only shuffles hands inside the same
+  tier, so a commoner hand never pushes out a rarer one. Same order feeds the
+  "Min units per type group" fill. File: viz/HandVisualizer.tsx.
