@@ -80,7 +80,6 @@ export const MODIFIERS: NameModifier[] = [
   { id: 'ster', label: '-ster', role: 'first', rule: 'Adds -ster to the first syllable.', apply: suffixOnStem('ster') },
   { id: 'erino', label: '-erino', role: 'first', rule: 'Adds -erino to the first syllable.', apply: suffixOnStem('erino') },
   { id: 'ius', label: '-ius', role: 'first', rule: 'Adds -ius to the first syllable, like a Roman emperor.', apply: suffixOnStem('ius') },
-  { id: 'ez', label: '-ez', role: 'first', rule: 'Adds -ez to the first syllable.', apply: suffixOnStem('ez') },
   { id: 'son', label: '-son', role: 'surname', rule: 'Adds -son to the whole name (Donald → Donaldson). Names ending in s are skipped.', apply: (n) => (/s$/i.test(n.full) ? null : n.full + 'son') },
   { id: 'ington', label: '-ington', role: 'surname', rule: 'Adds -ington to the first syllable (the last consonant doubles after one short vowel).', apply: suffixOnStem('ington') },
   { id: 'erton', label: '-erton', role: 'surname', rule: 'Adds -erton to the first syllable.', apply: suffixOnStem('erton') },
@@ -89,7 +88,6 @@ export const MODIFIERS: NameModifier[] = [
   { id: 'worth', label: '-worth', role: 'surname', rule: 'Adds -worth to the first syllable.', apply: suffixOnStem('worth') },
   { id: 'man', label: '-man', role: 'surname', rule: 'Adds -man to the first syllable.', apply: suffixOnStem('man') },
   { id: 'ford', label: '-ford', role: 'surname', rule: 'Adds -ford to the first syllable.', apply: suffixOnStem('ford') },
-  { id: 'o-prefix', label: "O'- prefix", role: 'surname', rule: "Puts O' in front of the whole name (Bob → O'Bob). Can be stacked with the other surname modifiers.", apply: (n) => "O'" + n.full },
   { id: 'mc', label: 'Mc- prefix', role: 'surname', rule: 'Puts Mc in front. Stackable: it also goes on top of -son, -s, -ington, -erton, -stein and the plain name (McBob, McBobson, McBobs).', apply: (n) => 'Mc' + n.full },
 ];
 
@@ -127,7 +125,7 @@ const FIRST_MODS = (() => {
   const y = l.find((m) => m.id === 'y')!;
   return [...l, y, y, y, byId('y-whole')];
 })();
-const SURNAME_BASE = MODIFIERS.filter((m) => m.role !== 'first' && m.id !== 'mc' && m.id !== 'o-prefix');
+const SURNAME_BASE = MODIFIERS.filter((m) => m.role !== 'first' && m.id !== 'mc');
 const MC_BASE = ['son', 's', 'ington', 'erton', 'stein'].map(byId);
 
 const startsWith = (v: string, letter: string) => v.charAt(0).toUpperCase() === letter;
@@ -147,7 +145,7 @@ function sillyFirst(pool: NameEntry[], r: Rng, letter: string): string {
   return pick(byLetter, r).full;
 }
 
-/** A silly surname starting with `letter` (Mc- only fits M, O'- only O). */
+/** A silly surname starting with `letter` (Mc- only fits M). */
 function sillySurname(any: NameEntry[], r: Rng, letter: string): string {
   const byLetter = any.filter((n) => n.full[0].toUpperCase() === letter);
   for (let tries = 0; tries < 80; tries++) {
@@ -157,10 +155,6 @@ function sillySurname(any: NameEntry[], r: Rng, letter: string): string {
       if (letter !== 'M') continue;
       const base = pick(MC_BASE, r).apply(pick(any, r));
       v = base ? 'Mc' + base : null;
-    } else if (roll < 0.4) {
-      if (letter !== 'O') continue;
-      const n = pick(any, r);
-      v = "O'" + (pick(SURNAME_BASE, r).apply(n) ?? n.full);
     } else {
       v = pick(SURNAME_BASE, r).apply(pick(byLetter, r));
     }
