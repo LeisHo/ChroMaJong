@@ -223,15 +223,6 @@ export function PropDisplays({ deck }: { deck: DeckGameDef | null }) {
   }, [sig, look]);
   if (!cfgOk || !deck) return null;
   const propBlocks: Array<{ p: BaseProp; node: React.ReactNode }> = [];
-  if (shapes.length)
-    propBlocks.push({
-      p: 'shape',
-      node: shapes.map((v) => (
-        <div key={v} data-pd={`shape:${v}`}>
-          <Labeled bare tile={demo(deck, { color: 'white', shape: v, fill: 'outlined' })} label={shapeName(v)} />
-        </div>
-      )),
-    });
   if (colors.length)
     propBlocks.push({
       p: 'color',
@@ -241,6 +232,15 @@ export function PropDisplays({ deck }: { deck: DeckGameDef | null }) {
             <div className="w-10 h-13 sm:w-11 sm:h-14 rounded-[7px] border-[2.6px] sm:border-[3.15px] border-white" style={{ background: look.colors[v] ?? COLOR_HEX[v] ?? v }} />
           </div>
           <div className="text-[10px] font-bold tracking-wide text-[#F5F0E1] text-center leading-tight">{title(v)}</div>
+        </div>
+      )),
+    });
+  if (shapes.length)
+    propBlocks.push({
+      p: 'shape',
+      node: shapes.map((v) => (
+        <div key={v} data-pd={`shape:${v}`}>
+          <Labeled bare tile={demo(deck, { color: 'white', shape: v, fill: 'outlined' })} label={shapeName(v)} />
         </div>
       )),
     });
@@ -264,7 +264,7 @@ export function PropDisplays({ deck }: { deck: DeckGameDef | null }) {
 
   return (
     <>
-      <style>{`.howto-shapeonly .mahjong-tile-face { background: transparent !important; background-image: none !important; box-shadow: none !important; border-color: transparent !important; } .howto-shapeonly svg > rect:first-child { display: none; }`}</style>
+      <style>{`.howto-shapeonly .mahjong-tile-face { background: transparent !important; background-image: none !important; box-shadow: none !important; border: 3px solid #fff !important; border-radius: 7px !important; } .howto-shapeonly svg > rect:first-child { display: none; }`}</style>
       <div ref={boxRef} className="relative">
         <div className="flex flex-wrap items-start justify-center gap-x-8 gap-y-4">
           {propBlocks.map((b) => (

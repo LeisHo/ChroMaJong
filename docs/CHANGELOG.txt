@@ -806,3 +806,9 @@ Changed (Leis, by voice):
 - How to play / startup Tile types: Fill display now white transparent glyphs (Solid square, Fill square outline, Hatch lines at the Line angle); 4th display of three tiles tied by colored lines to their Shape/Color/Fill values; new sentence; deck totals; "A tile has N properties"; new Special Tiles section (shape name above, color and fill below, "The Clover is unique"); text-only Sets section removed.
 - Point -> Dot, Square -> Face (SHAPE_NAME, set captions, displays). Value names title-case + bold in the tile displays.
 - Tile displays centered in How to play and the startup deck panel.
+
+------------------------------------------------------------
+2026-12-20  -  8:55 AM EST
+
+Changed (Leis, by voice):
+- Property displays reordered COLOR, SHAPE, FILL; shape tiles get a white outline.
