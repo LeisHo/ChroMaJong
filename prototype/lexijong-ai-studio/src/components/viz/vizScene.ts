@@ -311,9 +311,19 @@ export class VizScene {
       const n = list.length;
       const cols = C;
       list.sort((a, b) => a.iz - b.iz);
+      // Blocks gather toward the centre cell of the grid: left columns right-aligned, right columns left-aligned,
+      // top rows bottom-aligned, bottom rows top-aligned, the middle ones centred.
+      const blockW = Math.min(cols, n) * PITCH_X;
+      const blockH = Math.ceil(n / cols) * PITCH_Y;
+      const cxm = (vx.length - 1) / 2;
+      const cym = (vy.length - 1) / 2;
+      const fx = ix < cxm ? 1 : ix > cxm ? 0 : 0.5;
+      const fy = iy < cym ? 1 : iy > cym ? 0 : 0.5;
+      const dx = (colW[ix] * PITCH_X - blockW) * fx;
+      const dy = (rowH[iy] * PITCH_Y - blockH) * fy;
       list.forEach((it, j) => {
-        const x = ox + colX[ix] + (j % cols) * PITCH_X + PITCH_X / 2;
-        const y = oy - rowY[iy] - Math.floor(j / cols) * PITCH_Y - PITCH_Y / 2;
+        const x = ox + colX[ix] + dx + (j % cols) * PITCH_X + PITCH_X / 2;
+        const y = oy - rowY[iy] - dy - Math.floor(j / cols) * PITCH_Y - PITCH_Y / 2;
         const grp = new THREE.Group();
         grp.position.set(x, y, 0);
         const fill = it.hand.selected ? '#F4B942' : it.hand.color;

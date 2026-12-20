@@ -237,35 +237,9 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
   }, [sceneModel]);
 
   // ---- hand-type markers: a flat row along the bottom ----
-  const markerPos = (id: string, i: number, n: number) => viz.mpos[id] ?? { x: (i + 0.5) / n, y: 0.42 };
-  const dragMoved = useRef(false);
-  const dragMarker = (id: string, e: React.PointerEvent) => {
-    const band = bandRef.current;
-    if (!band) return;
-    const el = e.currentTarget as HTMLElement;
-    el.setPointerCapture(e.pointerId);
-    dragMoved.current = false;
-    const x0 = e.clientX, y0 = e.clientY;
-    const move = (ev: PointerEvent) => {
-      if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) > 4) dragMoved.current = true;
-      const r = band.getBoundingClientRect();
-      const x = Math.min(0.97, Math.max(0.03, (ev.clientX - r.left) / r.width));
-      const y = Math.min(0.62, Math.max(0.1, (ev.clientY - r.top) / r.height));
-      setViz((v) => ({ ...v, mpos: { ...v.mpos, [id]: { x, y } } }));
-    };
-    const up = () => {
-      el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerup', up);
-      el.removeEventListener('pointercancel', up);
-    };
-    el.addEventListener('pointermove', move);
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', up);
-  };
-
+  const markerPos = (_id: string, i: number, n: number) => ({ x: (i + 0.5) / n, y: 0.42 });
   // ---- adding hands ----
   const toggleType = (id: string) => {
-    if (dragMoved.current) return;
     const cur = viz.active;
     patch({ active: cur === null ? [id] : cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] });
   };
@@ -328,7 +302,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
         <h1 className="font-semibold text-sm">Hand visualizer</h1>
         <span className="text-[11px] text-[#8DB8A2]">{deck ? `Deck: ${deck.name}` : 'No main deck found yet'}</span>
         <button type="button" onClick={() => sceneRef.current?.fit()} className="text-xs px-2 py-1 rounded-lg border border-white/15 hover:bg-white/10" title="Frame the whole grid">Fit view</button>
-        <span className="ml-auto text-[11px] text-[#8DB8A2]">Hover a unit to see its hand · drag to rotate · right-drag to pan · scroll to zoom · drag a marker to move it · saved to GitHub</span>
+        <span className="ml-auto text-[11px] text-[#8DB8A2]">Hover a unit to see its hand · drag to rotate · right-drag to pan · scroll to zoom · saved to GitHub</span>
       </header>
       {/* Fixed top panel: import, limit and sorting stay in view while the hand list scrolls. */}
       <div className="flex flex-wrap items-start gap-x-5 gap-y-2 px-3 py-2 border-b border-white/10 bg-[#0C2A1D]/70">
@@ -496,7 +470,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
               const color = greyed ? '#6d7a73' : typeColor.get(t.id) ?? '#888';
               const on = viz.active === null || viz.active.includes(t.id);
               return (
-                <div key={t.id} onPointerDown={(e) => dragMarker(t.id, e)} className="absolute flex flex-col items-center cursor-grab select-none touch-none" onClick={() => toggleType(t.id)} style={{ opacity: on ? 1 : 0.3, left: `${p.x * 100}%`, top: `${p.y * 100}%`, transform: 'translate(-50%, -50%)' }}>
+                <div key={t.id} className="absolute flex flex-col items-center cursor-pointer select-none" onClick={() => toggleType(t.id)} style={{ opacity: on ? 1 : 0.3, left: `${p.x * 100}%`, top: `${p.y * 100}%`, transform: 'translate(-50%, -50%)' }}>
                   <div ref={(el) => { if (el) markerEls.current.set(t.id, el); else markerEls.current.delete(t.id); }} className={`rounded-full border-2 ${viz.active?.includes(t.id) ? 'border-white ring-2 ring-[#F4B942]' : 'border-[#06120c]'}`} style={{ width: size, height: size, background: color, boxShadow: `inset -${size / 6}px -${size / 6}px 0 rgba(0,0,0,0.22)` }} />
                   <div className={`mt-1 w-[130px] text-center text-[11px] leading-tight font-semibold ${greyed ? 'text-[#98a49d]' : 'text-white'}`}>{t.name}</div>
                   <div className="text-[10px] text-[#BCD6C6]">{t.points} pts · {n} unit{n === 1 ? '' : 's'}</div>

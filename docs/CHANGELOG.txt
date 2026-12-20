@@ -920,3 +920,12 @@ pushed yet when written.
   largest block, or set by Max columns / Max rows), so rows line up across blocks
   and only a block's last row can be short. Sort order unchanged.
   File: viz/vizScene.ts.
+
+2026-12-20 10:30 AM EST  Hand visualizer: blocks align toward the centre cell
+  In the property grid the middle block is the centre; others gather toward it
+  (left columns right-aligned, right columns left-aligned, top rows bottom-aligned,
+  bottom rows top-aligned, middle row/column centred). File: viz/vizScene.ts.
+
+2026-12-20 10:32 AM EST  Hand visualizer: hand type markers no longer draggable (Leis)
+  Markers sit in the fixed line (least to most points); click still highlights.
+  Saved marker positions are ignored. File: viz/HandVisualizer.tsx.
