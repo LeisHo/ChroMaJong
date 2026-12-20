@@ -1002,3 +1002,8 @@ pushed yet when written.
   points = rarest) before anything else; Randomize only shuffles hands inside the same
   tier, so a commoner hand never pushes out a rarer one. Same order feeds the
   "Min units per type group" fill. File: viz/HandVisualizer.tsx.
+
+2026-12-20 11:36 AM EST  Hand visualizer: "All on" fades nothing
+  Units that match no hand type were faded even with every hand type switched on
+  (they have no type to be highlighted by). With all types on, no unit is faded now;
+  fading only applies when some types are off. File: viz/HandVisualizer.tsx.
