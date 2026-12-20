@@ -115,7 +115,7 @@ export function DevQuickButtons() {
     <div
       ref={boxRef}
       data-no-apptext
-      className="fixed z-40 rounded-2xl bg-[#1C1C1C]/90 border border-[#F5F0E1]/40 shadow-2xl backdrop-blur-sm max-w-[min(30rem,calc(100vw-1rem))]"
+      className="fixed z-[70] rounded-2xl bg-[#1C1C1C]/90 border border-[#F5F0E1]/40 shadow-2xl backdrop-blur-sm max-w-[min(30rem,calc(100vw-1rem))]"
       style={pos ? { left: pos.x, top: pos.y } : { bottom: '1rem', left: fab ? '9.5rem' : '1rem' }}
     >
       <div onPointerDown={startMove} className="cursor-move select-none touch-none px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#F5F0E1]/80 border-b border-[#F5F0E1]/20" title="Drag to move this panel">

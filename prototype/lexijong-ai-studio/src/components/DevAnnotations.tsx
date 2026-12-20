@@ -35,6 +35,8 @@ const DEFAULT_TEXT = '#1C1C1C';
 const isDevMode = () => typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode');
 export const currentPage = (): string => {
   if (window.location.hash === '#sketcher') return 'sketcher';
+  // The How to play panel has its own annotations: they show while it is open and hide when it closes.
+  if (document.querySelector('[data-howto-modal]')) return 'howto';
   return document.querySelector('[data-copy-state-btn]') ? 'game' : 'startup';
 };
 
@@ -204,7 +206,7 @@ export function AnnotationButton({ btn }: { btn: (on: boolean) => string }) {
         Annotation mode: {s.on ? 'ON' : 'OFF'}
       </button>
       {s.on && (
-        <div data-no-apptext className="fixed z-50 flex flex-wrap items-center gap-2 rounded-xl border border-[#F5F0E1] bg-[#1C1C1C]/95 px-3 py-2 shadow-xl" style={pos ? { left: pos.x, top: pos.y, maxWidth: 'calc(100vw - 2rem)' } : { left: '1rem', bottom: '4.2rem', maxWidth: 'calc(100vw - 2rem)' }}>
+        <div data-no-apptext className="fixed z-[70] flex flex-wrap items-center gap-2 rounded-xl border border-[#F5F0E1] bg-[#1C1C1C]/95 px-3 py-2 shadow-xl" style={pos ? { left: pos.x, top: pos.y, maxWidth: 'calc(100vw - 2rem)' } : { left: '1rem', bottom: '4.2rem', maxWidth: 'calc(100vw - 2rem)' }}>
           <div onPointerDown={startMove} title="Drag to move this panel" className="cursor-move select-none touch-none px-1 text-[#C48A3F] text-base leading-none">⠿</div>
           {toolBtn('box', 'Box')}
           {toolBtn('dot', 'Dot')}
@@ -266,7 +268,9 @@ export function AnnotationLayer() {
   }, [s.on]);
 
   if (!isDevMode()) return null;
-  const pg = (e: { clientX: number; clientY: number }) => ({ x: e.clientX + window.scrollX, y: e.clientY + window.scrollY });
+  // How to play is a fixed overlay: its annotations use window (not page) coordinates and sit above it.
+  const fixedPage = s.page === 'howto';
+  const pg = (e: { clientX: number; clientY: number }) => (fixedPage ? { x: e.clientX, y: e.clientY } : { x: e.clientX + window.scrollX, y: e.clientY + window.scrollY });
 
   const finishDraw = (d: Extract<Drag, { kind: 'draw' }>) => {
     let w = d.cx - d.sx;
@@ -325,14 +329,14 @@ export function AnnotationLayer() {
   const ghost = drag?.kind === 'draw' ? drag : null;
 
   const node = (
-    <div data-no-apptext style={{ position: 'absolute', left: 0, top: 0, width: 0, height: 0, overflow: 'visible', zIndex: 38 }} onPointerMove={onMove} onPointerUp={onUp}>
+    <div data-no-apptext style={{ position: fixedPage ? 'fixed' : 'absolute', left: 0, top: 0, width: 0, height: 0, overflow: 'visible', zIndex: fixedPage ? 60 : 38 }} onPointerMove={onMove} onPointerUp={onUp}>
       {s.list.map((a, i) => (
         <AnnoView key={a.id} a={a} n={i + 1} live={live} selected={s.selected === a.id} autoFocus={focusId === a.id} onFocused={() => setFocusId(null)} start={start} />
       ))}
       {ghost && <AnnoShape a={{ id: 'g', type: ghost.type, x: ghost.type === 'box' ? Math.min(ghost.sx, ghost.cx) : ghost.sx, y: ghost.type === 'box' ? Math.min(ghost.sy, ghost.cy) : ghost.sy, w: ghost.type === 'box' ? Math.abs(ghost.cx - ghost.sx) : ghost.cx - ghost.sx, h: ghost.type === 'box' ? Math.abs(ghost.cy - ghost.sy) : ghost.cy - ghost.sy, lx: 0, ly: 0, color: s.color, textColor: s.textColor, text: '' }} live={false} selected={false} n={0} start={start} />}
       {s.on && s.tool && (
         <div
-          style={{ position: 'fixed', inset: 0, cursor: 'crosshair', zIndex: 39, background: 'rgba(245,240,225,0.04)' }}
+          style={{ position: 'fixed', inset: 0, cursor: 'crosshair', zIndex: fixedPage ? 61 : 39, background: 'rgba(245,240,225,0.04)' }}
           onPointerDown={onCaptureDown}
           onPointerMove={onMove}
           onPointerUp={onUp}

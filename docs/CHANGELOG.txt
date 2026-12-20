@@ -757,3 +757,16 @@ copies every hand in that list at once (one JSON array) and the visualizer's
 Import reads it. handShare.ts (buildHandsExport), CopyHandButton.tsx
 (CopyAllExamplesButton), ConstructorPanel.tsx, ScoreBench.tsx,
 HandVisualizer.tsx.
+
+--------------------------------------------------------------------------------
+2026-12-20  -  7:57 AM EST
+
+Changed (Leis, by voice):
+- How to play panel: the Dev tools panel and the annotation toolbar now sit
+  above it (they were hidden behind it), so every edit mode stays usable inside
+  it. Annotation mode has a "howto" page of its own: annotations made while How
+  to play is open belong to it (stored in window coordinates, above the panel)
+  and hide when it closes, showing again when it reopens. While any edit mode
+  is on, clicks do not close the panel (the existing edit guard blocks the
+  backdrop and the close button). DevAnnotations.tsx, DevQuickButtons.tsx,
+  DeckRulesList.tsx.
