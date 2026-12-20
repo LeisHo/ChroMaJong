@@ -7,9 +7,9 @@ import { loadPlayableDecks, resolveMainDeck } from '../../deckPlay.ts';
 import { useDevValues } from '../../devpanel/devSettings.ts';
 import { SketchTile } from '../sketcher/SketchTile.tsx';
 import { bestSplit } from '../sketcher/ScoreBench.tsx';
-import { CopyExampleButton, CopyAllExamplesButton } from '../sketcher/CopyHandButton.tsx';
-import { parseHandsText } from '../sketcher/handShare.ts';
-import { defaultViz, dominantValue, handFacts, handTypesOfDeck, loadViz, qualify, saveViz, vizScoring, vizUid, type VizHand, type VizState } from './vizModel.ts';
+import { CopyExampleButton, CopyAllExamplesButton, copyText } from '../sketcher/CopyHandButton.tsx';
+import { buildHandExport, parseHandsText } from '../sketcher/handShare.ts';
+import { defaultViz, dominantValue, handFacts, handTypesOfDeck, loadViz, qualify, type Qualification, saveViz, vizScoring, vizUid, type VizHand, type VizState } from './vizModel.ts';
 import { VizScene, valueName, type SceneModel } from './vizScene.ts';
 
 /** Hand types get colors along a linear gradient (blue for the fewest points to red for the most). */
@@ -161,6 +161,35 @@ function DualRange({ lo, hi, min, max, onCommit }: { lo: number; hi: number; min
   );
 }
 
+/** Plain-text report of a hand for pasting into a chat: tiles by name, sets with their property values, points, hand types, and the import text. */
+function buildVizHandReport(h: VizHand, q: Qualification | undefined, props: string[], types: Array<{ id: string; name: string; points: number }>): string {
+  const pts = new Map(types.map((t) => [t.id, t]));
+  const tileName = (k: string): string => {
+    const t = TYPES[TYPE_INDEX[k]];
+    if (!t) return k;
+    if (t.special) return `${k} (special)`;
+    return `${props.map((p) => valueName(p, String(t.props[p] ?? ''))).join(' ')} [${k}]`;
+  };
+  const L: string[] = [];
+  L.push(`ChroMaJong hand: ${h.title}`);
+  L.push(`Points: ${q?.total ?? 0}`);
+  L.push('');
+  h.groups.forEach((g, i) => {
+    L.push(`${g.length === 2 ? 'Pair' : `Set ${i + 1}`} (${g.length} tiles): ${g.map(tileName).join(', ')}`);
+    for (const d of describeSet(g, props)) L.push(`    ${PROP_NAME[d.prop] ?? d.prop}: ${d.text}`);
+  });
+  if (h.left.length) L.push(`Left over: ${h.left.map(tileName).join(', ')}`);
+  L.push('');
+  L.push(`Most used value in the whole hand: ${props.map((p) => `${PROP_NAME[p] ?? p} ${valueName(p, dominantValue(h, p)) || 'none'}`).join(', ')}`);
+  const nm = (id: string) => { const t = pts.get(id); return t ? `${t.name} (${t.points} pts)` : id; };
+  L.push(`Qualifies for: ${q && q.linked.length ? q.linked.map(nm).join('; ') : 'no hand type'}`);
+  if (q?.lost.length) L.push(`Lost when specials do not count: ${q.lost.map(nm).join('; ')}`);
+  L.push('');
+  L.push('Import text (paste into the visualizer):');
+  L.push(buildHandExport(h.groups, h.title, h.left));
+  return L.join('\n');
+}
+
 /** Range slider that keeps its own value while dragging and commits (debounced) so the scene is not rebuilt on every tick. */
 function DRange({ value, onCommit, min, max, step, className, ...rest }: { value: number; onCommit: (v: number) => void; min: number; max: number; step: number; className?: string; 'aria-label'?: string }) {
   const [local, setLocal] = useState(value);
@@ -217,6 +246,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
   }, [viz.axisOrder, ready]);
 
   const [selected, setSelected] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
   // Hover: only the hand id is state (so the page re-renders when it changes); the popup follows the mouse without re-rendering.
   const [hoverId, setHoverId] = useState<string | null>(null);
   const hoverPos = useRef({ x: 0, y: 0 });
@@ -756,7 +786,8 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
                   <div className="flex items-center gap-2 text-[11px]">
                     <strong className="text-[#DCEBE2] truncate">{h.title}</strong>
                     <span className="text-emerald-300 tabular-nums">{q?.total ?? 0} pts</span>
-                    <button type="button" className="ml-auto text-[#8DB8A2] hover:text-white" aria-label="Close hand panel" onClick={() => setSelected(null)}>✕</button>
+                    <button type="button" className="ml-auto text-emerald-300 hover:underline" onClick={async () => { const ok = await copyText(buildVizHandReport(h, q, ready.props, ready.types)); setCopied(ok ? h.id : null); window.setTimeout(() => setCopied((c) => (c === h.id ? null : c)), 1500); }}>{copied === h.id ? 'Copied!' : 'Copy hand'}</button>
+                    <button type="button" className="text-[#8DB8A2] hover:text-white" aria-label="Close hand panel" onClick={() => setSelected(null)}>✕</button>
                   </div>
                   <TileRow groups={h.groups} left={h.left} />
                   <div className="text-[10px] font-semibold text-[#8DB8A2]">Sets and their properties</div>

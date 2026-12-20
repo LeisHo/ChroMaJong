@@ -1062,3 +1062,6 @@ pushed yet when written.
 - Clicking a unit also lights the markers and lines of the hand types it qualifies for (their units are not turned on).
 - Right click (no drag) on empty space unselects the unit and closes its hand panel.
 - Extrusion amount has no upper limit: the number next to the slider is editable (type any value above 0); the slider range grows with it.
+
+2026-12-20 4:10 PM EST - Hand visualizer: Copy hand (HandVisualizer.tsx)
+- The clicked-unit hand panel has a "Copy hand" button: copies a plain-text report (tiles by name and key, each set's property values, points, qualifying hand types, types lost without specials) followed by the import text, so it can be pasted into a chat or back into the visualizer.
