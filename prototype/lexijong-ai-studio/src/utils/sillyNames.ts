@@ -128,7 +128,7 @@ const BASE_MODIFIERS: NameModifier[] = [
   { id: 'erton', label: '-erton', role: 'surname', rule: 'Adds -erton to the first syllable.', apply: suffixOnStem('erton') },
   { id: 'stein', label: '-stein', role: 'surname', rule: 'Adds -stein to the first syllable.', apply: suffixOnStem('stein') },
   { id: 'ski', label: '-ski', role: 'surname', rule: 'Adds -ski to the first syllable.', apply: suffixOnStem('ski') },
-  { id: 'worth', label: '-worth', role: 'surname', rule: 'Adds -worth to the first syllable.', apply: suffixOnStem('worth') },
+  { id: 'worth', label: '-sworth', role: 'surname', rule: 'Adds -sworth to the first syllable (Bob → Bobsworth); when the name already ends in an s sound (s, x, z, ce, se) it is just -worth (Chris → Chrisworth).', apply: (n) => { const stem = stemOf(n); return stem + (/(s|x|z|ce|se|ze)$/i.test(stem) ? 'worth' : 'sworth'); } },
   { id: 'man', label: '-man', role: 'surname', rule: 'Adds -man to the first syllable.', apply: suffixOnStem('man') },
   { id: 'ford', label: '-ford', role: 'surname', rule: 'Adds -ford to the first syllable.', apply: suffixOnStem('ford') },
   { id: 'mc', label: 'Mc- prefix', role: 'surname', rule: 'Puts Mc in front. Stackable: it also goes on top of -son, -s, -ington, -erton, -stein and the plain name (McBob, McBobson, McBobs).', apply: (n) => 'Mc' + n.full },
@@ -261,11 +261,10 @@ function sillySurname(any: NameEntry[], r: Rng, letter: string, used: Set<string
         ids.push(mod.id);
       } else {
         const under = r() < 0.4 ? stackUnder(base, r, used) : null;
-        let entry = under ? under.entry : base;
+        const entry = under ? under.entry : base;
         const ends = under ? (STACKS[under.id] ?? []) : SURNAME_BASE.map((x) => x.id);
         const mods = SURNAME_BASE.filter((x) => !used.has(x.id) && ends.includes(x.id) && x.id !== 'ton');
         const mod = r() < 0.6 && mods.length ? pick(mods, r) : null;
-        if (mod && under?.id === 'o' && mod.id === 'worth') entry = { full: entry.full + 's', parts: [entry.full + 's'] };
         const inner = mod ? applyMod(mod, entry, r) : entry.full;
         v = inner ? 'Mc' + inner : null;
         if (under) ids.push(under.id);
@@ -277,8 +276,7 @@ function sillySurname(any: NameEntry[], r: Rng, letter: string, used: Set<string
       if (mod.id === 'ton' && r() < 0.7) continue; // -ton is rare
       // Surname endings stack on a first-name modifier too, for the combinations that work: Timothy -> Timmoton.
       const under = r() < 0.25 && !rhyme ? stackUnder(base, r, used, [mod.id]) : null;
-      let entry = under ? under.entry : base;
-      if (under?.id === 'o' && mod.id === 'worth') entry = { full: entry.full + 's', parts: [entry.full + 's'] }; // Bobbosworth
+      const entry = under ? under.entry : base;
       v = applyMod(mod, entry, r);
       if (under) ids.push(under.id);
       ids.push(mod.id);
