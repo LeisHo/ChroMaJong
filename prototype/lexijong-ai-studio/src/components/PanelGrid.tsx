@@ -41,7 +41,7 @@ type PxRect = { id: string; l: number; r: number; t: number; b: number };
  * Where every panel really sits, in px: on the grid (when there is one), and never closer to another panel than the gap, sideways or
  * up and down. A panel too close sideways gets narrower from its left side; one too close above or below is moved down.
  */
-function resolvePx(rects: PanelRect[], heights: Record<string, number>, boxW: number, g: number, gap: number): Map<string, PxRect> {
+function resolvePx(rects: PanelRect[], heights: Record<string, number>, boxW: number, g: number, gap: number, pin?: string): Map<string, PxRect> {
   const minW = Math.max(g, gup(MIN_W * boxW, g));
   const P: PxRect[] = rects.map((r) => {
     const l = gsn(r.x * boxW, g);
@@ -71,6 +71,25 @@ function resolvePx(rects: PanelRect[], heights: Record<string, number>, boxW: nu
           p.b += d;
         }
       }
+    }
+  }
+  // Panels float up: each one rises until it meets the panel above it (plus the gap) or the top of the layout, so moving a panel away
+  // closes the space it left. The panel being dragged (pin) stays where the pointer put it.
+  if (P.length) {
+    const free = P.filter((p) => p.id !== pin);
+    const top0 = Math.min(...(free.length ? free : P).map((p) => p.t));
+    const order = [...P].sort((a, b) => a.t - b.t || a.l - b.l);
+    for (let i = 0; i < order.length; i++) {
+      const p = order[i];
+      if (p.id === pin) continue;
+      let want = top0;
+      for (let k = 0; k < i; k++) {
+        const q = order[k];
+        if (p.l < q.r && p.r > q.l) want = Math.max(want, gup(q.b + gap, g));
+      }
+      const h = p.b - p.t;
+      p.t = want;
+      p.b = want + h;
     }
   }
   return new Map(P.map((p) => [p.id, p]));
@@ -315,7 +334,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
   }
 
   // Where every panel really is, in px: on the grid, and never closer than the gap to another panel.
-  const PX = resolvePx(L.rects, heights, boxW, GRID, gapEff);
+  const PX = resolvePx(L.rects, heights, boxW, GRID, gapEff, drag?.id);
   const snapOn = GRID > 0;
   const rectOf = (id: string): PanelRect | undefined => {
     const r = L.rects.find((x) => x.id === id);

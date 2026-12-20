@@ -737,3 +737,12 @@ Fixed (Leis, typed):
   button's own label text instead of switching the mode off. The Dev tools panel
   and the Set sketcher button are now excluded from the text family editor,
   so those buttons always just click. chroma-dev-settings.js.
+
+--------------------------------------------------------------------------------
+2026-12-20  -  7:45 AM EST
+
+Changed (Leis, by voice):
+- Panel sizing: panels now float up. Each panel rises until it meets the panel
+  above it (plus the panel spacing) or the top of the layout, so moving a panel
+  away closes the space it left and the ones below snap up. The panel being
+  dragged stays where the pointer puts it. PanelGrid.tsx.
