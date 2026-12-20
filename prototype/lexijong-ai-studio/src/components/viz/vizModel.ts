@@ -14,8 +14,10 @@ export interface VizHand {
 export interface VizState {
   version: 1;
   hands: VizHand[];
-  /** Where each hand-type marker was dragged to (types never moved keep their default place in the bottom row). */
-  pos: Record<string, { x: number; y: number }>;
+  /** Where each hand-type marker was dragged to, as fractions of the marker band (types never moved keep their default place). */
+  mpos: Record<string, { x: number; y: number }>;
+  /** Most hands that may belong to one hand type; a hand that qualifies for a full type is not shown. */
+  maxPer: number;
   /** Hue (0-360) given to each hand type the first time it was seen, so colors never change afterwards. */
   hues: Record<string, number>;
   /** Gaps between the hand units: columns (x), rows (y), layers (z, a multiple of the column gap). */
@@ -30,13 +32,13 @@ export interface VizState {
   showReplaced: boolean;
 }
 
-export const defaultViz = (): VizState => ({ version: 1, hands: [], pos: {}, hues: {}, ext: 1, colSp: 1.8, rowSp: 1.8, axisOrder: ['color', 'shape', 'fill'], specials: true, showReplaced: false });
+export const defaultViz = (): VizState => ({ version: 1, hands: [], mpos: {}, maxPer: 30, hues: {}, ext: 1, colSp: 1.8, rowSp: 1.8, axisOrder: ['color', 'shape', 'fill'], specials: true, showReplaced: false });
 
 export function loadViz(): VizState {
   try {
     const v = JSON.parse(localStorage.getItem(VIZ_KEY) ?? 'null') as Partial<VizState> | null;
     if (!v || v.version !== 1) return defaultViz();
-    return { ...defaultViz(), ...v, hands: Array.isArray(v.hands) ? v.hands : [], pos: v.pos ?? {}, hues: v.hues ?? {} };
+    return { ...defaultViz(), ...v, hands: Array.isArray(v.hands) ? v.hands : [], mpos: v.mpos ?? {}, hues: v.hues ?? {} };
   } catch {
     return defaultViz();
   }

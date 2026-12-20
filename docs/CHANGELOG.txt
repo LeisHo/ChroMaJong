@@ -866,3 +866,30 @@ redone. Not pushed yet when written.
   own) at once, without duplicates, in the visualizer's import format.
   Files: viz/HandVisualizer.tsx, viz/vizScene.ts, viz/vizModel.ts,
   sketcher/ConstructorPanel.tsx.
+
+--------------------------------------------------------------------------------
+2026-12-20  -  10:12 AM EST
+
+Changed (Leis, by voice): hand visualizer layout, second correction. Not
+pushed yet when written.
+- 3D part is the property grid again (X = first property, Y = second, Z =
+  third as hollow base/up/down extrusions, order set by dragging the "Sort by"
+  chips). Each hand is one small unit inside the cell of the values it mostly
+  uses; a cell fills 3 x 4 per layer and grows along its extrusion. Units sit
+  on the base slab, inside the up tube, or inside the down void.
+- Unit outline = the color(s) of the hand types the hand pays (several types
+  alternate along the edges); grey outline = none. Selected unit is amber, and
+  its lines are drawn thicker.
+- Hand types are flat 2D markers in a band along the bottom of the page, NOT
+  in the 3D: they never pan, zoom or rotate with it. Colors run along a linear
+  gradient (blue for the fewest points to red for the most). Markers are
+  draggable in the band (positions saved as fractions of the band); lines run
+  from each unit to its markers and follow both camera and markers.
+- New number input "Max units per hand type" (default 30, saved): a hand that
+  qualifies for a type that already has that many units is not shown (hands
+  are counted in the order added; the list says why it is hidden).
+- A fixed top panel (outside the scrolling list) holds: import box, New hand,
+  max units, the sort/axis-order chips, Specials and Show replaced types. The
+  hand list, hand builder and spacing sliders stay in the left sidebar.
+  Files: viz/HandVisualizer.tsx, viz/vizScene.ts, viz/vizModel.ts (new saved
+  fields mpos, maxPer; the old pos field from 2c6768e is no longer used).
