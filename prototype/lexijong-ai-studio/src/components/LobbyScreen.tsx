@@ -6,7 +6,7 @@ import type { MauveClockConfig } from '../../shared/mauveClock.ts';
 import { loadPlayableDecks, resolveMainDeck } from '../deckPlay.ts';
 import type { DeckGameDef } from '../../shared/deckGame.ts';
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Copy, Check, Plus, Trash2, Users, Bot, Play } from 'lucide-react';
+import { BookOpen, Copy, Check, Plus, Trash2, Users, Bot, Play, Shuffle } from 'lucide-react';
 import { LEXICON_ORDER, LEXICON_THEMES } from '../../shared/lexicons.ts';
 import {
   MAUVE_SCORING,
@@ -1285,14 +1285,25 @@ export function LobbyScreen({
                 <div className="grid sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs text-[#BCD6C6] mb-1.5">Your Name</label>
-                    <input
-                      type="text"
-                      value={playerName}
-                      maxLength={32}
-                      onChange={(e) => setPlayerName(e.target.value)}
-                      placeholder="Enter name"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-black/25 border border-white/12 text-sm text-[#F5F0E1] focus:outline-none focus:ring-2 focus:ring-[#C48A3F]"
-                    />
+                    <div className="relative">
+                      <input
+                        type="text"
+                        value={playerName}
+                        maxLength={32}
+                        onChange={(e) => setPlayerName(e.target.value)}
+                        placeholder="Enter name"
+                        className="w-full pl-3.5 pr-11 py-2.5 rounded-xl bg-black/25 border border-white/12 text-sm text-[#F5F0E1] focus:outline-none focus:ring-2 focus:ring-[#C48A3F]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setPlayerName(randomSillyName())}
+                        title="Random name"
+                        aria-label="Random name"
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-[#BCD6C6] hover:text-[#F5F0E1] hover:bg-white/10 cursor-pointer"
+                      >
+                        <Shuffle className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                   {modeTab === 'online' && onlineActionTab === 'join' && (
                     <div>
