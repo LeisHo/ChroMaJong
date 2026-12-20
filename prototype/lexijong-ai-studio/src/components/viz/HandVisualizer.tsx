@@ -9,7 +9,7 @@ import { SketchTile } from '../sketcher/SketchTile.tsx';
 import { bestSplit } from '../sketcher/ScoreBench.tsx';
 import { CopyExampleButton, CopyAllExamplesButton } from '../sketcher/CopyHandButton.tsx';
 import { parseHandsText } from '../sketcher/handShare.ts';
-import { defaultViz, dominantValue, handTypesOfDeck, loadViz, qualify, saveViz, vizUid, type VizHand, type VizState } from './vizModel.ts';
+import { defaultViz, dominantValue, handTypesOfDeck, loadViz, qualify, saveViz, vizScoring, vizUid, type VizHand, type VizState } from './vizModel.ts';
 import { VizScene, type SceneModel } from './vizScene.ts';
 
 /** Hand types get colors along a linear gradient (blue for the fewest points to red for the most). */
@@ -102,7 +102,7 @@ const HandCard = memo(function HandCard({ h, i, q, blocked, blockedName, maxPer,
 
 type LinkItem = { handId: string; typeId: string; style: 'normal' | 'grey' | 'faint' };
 /** The lines from units to hand type markers. Memoized: only a change of links, colors, selection or highlight redraws them. */
-const LinkPaths = memo(function LinkPaths({ list, typeColor, selected, active, pathEls }: { list: LinkItem[]; typeColor: Map<string, string>; selected: string | null; active: string[] | null; pathEls: { current: Map<string, SVGPathElement> } }) {
+const LinkPaths = memo(function LinkPaths({ list, typeColor, selected, active, pathEls, lineOpacity }: { list: LinkItem[]; typeColor: Map<string, string>; selected: string | null; active: string[] | null; lineOpacity: number; pathEls: { current: Map<string, SVGPathElement> } }) {
   return (
     <>
       {list.map((l) => {
@@ -115,7 +115,7 @@ const LinkPaths = memo(function LinkPaths({ list, typeColor, selected, active, p
             fill="none"
             stroke={l.style === 'grey' ? '#6d7a73' : typeColor.get(l.typeId) ?? '#888'}
             strokeWidth={sel ? 3 : 1.4}
-            opacity={(active !== null && !active.includes(l.typeId) ? 0.06 : 1) * (l.style === 'normal' ? (selected && !sel ? 0.25 : 0.85) : 0.35)}
+            opacity={lineOpacity * (active !== null && !active.includes(l.typeId) ? 0.06 : 1) * (l.style === 'normal' ? (selected && !sel ? 0.25 : 0.85) : 0.35)}
           />
         );
       })}
@@ -141,7 +141,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
   devValsRef.current = devVals;
   const readDeck = (): boolean => {
     const d = resolveMainDeck(loadPlayableDecks(), devValsRef.current);
-    const sig = d ? `${d.id}|${JSON.stringify(d.cfg)}|${JSON.stringify((d.scoring.customHandRules ?? []).map((r) => [r.conId, r.name, r.points, r.slots.length]))}` : '';
+    const sig = d ? `${d.id}|${JSON.stringify(d.cfg)}|${JSON.stringify((d.scoring.customHandRules ?? []).map((r) => [r.conId, r.name, r.points, r.slots.length]))}|${JSON.stringify((d.studies ?? []).map((c) => [c.id, c.points, c.off]))}` : '';
     if (sig === deckRef.current.sig) return false;
     deckRef.current = { sig, deck: d };
     return true;
@@ -161,7 +161,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
   // Activate before anything reads the tile list or scores a hand.
   const ready = useMemo(() => {
     if (!deck) return null;
-    activateDeck(deck.cfg, deck.scoring);
+    activateDeck(deck.cfg, vizScoring(deck));
     return { tiles: [...TYPES], types: handTypesOfDeck(), props: [...deck.cfg.props] as string[] };
   }, [deck]);
 
@@ -245,7 +245,12 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     const visible = new Set<string>();
     const blockedBy = new Map<string, string>();
     const linkedOf = (h: VizHand) => (quals.get(h.id)?.linked ?? []).filter((id) => typeIds.has(id));
-    const fits = (h: VizHand) => !linkedOf(h).some((id) => (counts.get(id) ?? 0) >= viz.maxPer);
+    // A 0-point type is very common, so it only limits hands that have no paying type; it never pushes out hands of paying types.
+    const limiting = (h: VizHand) => {
+      const l = linkedOf(h);
+      return l.some((id) => (pts.get(id) ?? 0) > 0) ? l.filter((id) => (pts.get(id) ?? 0) > 0) : l;
+    };
+    const fits = (h: VizHand) => !limiting(h).some((id) => (counts.get(id) ?? 0) >= viz.maxPer);
     const add = (h: VizHand) => {
       visible.add(h.id);
       if (!placeOf(h)) {
@@ -303,7 +308,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
       }
       a = b;
     }
-    for (const h of viz.hands) if (!visible.has(h.id)) blockedBy.set(h.id, linkedOf(h).find((id) => (counts.get(id) ?? 0) >= viz.maxPer) ?? '');
+    for (const h of viz.hands) if (!visible.has(h.id)) blockedBy.set(h.id, limiting(h).find((id) => (counts.get(id) ?? 0) >= viz.maxPer) ?? '');
     return { counts, visible, blockedBy };
   }, [viz.hands, viz.maxPer, viz.minCell, axisOrder, quals, typeIds, ready, seed, rndKey]);
 
@@ -564,8 +569,8 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
       <div className="flex-1 min-h-0 flex">
         <div className="w-[340px] shrink-0 flex flex-col border-r border-white/10 min-h-0">
         <div className="shrink-0 p-2 border-b border-white/10 space-y-1 text-[11px] bg-[#0C2A1D]/60">
-          <div className="flex items-center"><span className="font-semibold text-xs flex-1">Spacing and extrusion</span><button type="button" className="text-[10px] text-[#8DB8A2] hover:text-white" onClick={() => { const d = defaultViz(); patch({ unitSp: d.unitSp, groupSp: d.groupSp, ext: d.ext, shell: d.shell, maxCols: 0, maxRows: 0, unitSize: 1, outlineW: d.outlineW, gradFrom: d.gradFrom, gradTo: d.gradTo, typeColors: {} }); }}>Reset</button></div>
-          {([['unitSize', 'Unit size', 0.3, 3, 0.05], ['outlineW', 'Outline thickness', 0.5, 10, 0.1], ['unitSp', 'Unit spacing', 0.9, 2.5, 0.05], ['groupSp', 'Group spacing', 0.2, 4, 0.05], ['ext', 'Extrusion amount', 0.2, 3, 0.05], ['shell', 'Shell thickness', 0.3, 3, 0.05]] as const).map(([key, label, min, max, step]) => (
+          <div className="flex items-center"><span className="font-semibold text-xs flex-1">Spacing and extrusion</span><button type="button" className="text-[10px] text-[#8DB8A2] hover:text-white" onClick={() => { const d = defaultViz(); patch({ unitSp: d.unitSp, groupSp: d.groupSp, ext: d.ext, shell: d.shell, maxCols: 0, maxRows: 0, unitSize: 1, outlineW: d.outlineW, lineOpacity: d.lineOpacity, gradFrom: d.gradFrom, gradTo: d.gradTo, typeColors: {} }); }}>Reset</button></div>
+          {([['unitSize', 'Unit size', 0.3, 3, 0.05], ['outlineW', 'Outline thickness', 0.5, 10, 0.1], ['lineOpacity', 'Line opacity', 0, 1, 0.05], ['unitSp', 'Unit spacing', 0.9, 2.5, 0.05], ['groupSp', 'Group spacing', 0.2, 4, 0.05], ['ext', 'Extrusion amount', 0.2, 3, 0.05], ['shell', 'Shell thickness', 0.3, 3, 0.05]] as const).map(([key, label, min, max, step]) => (
             <label key={key} className="flex items-center gap-2">
               <span className="w-28">{label}</span>
               <DRange min={min} max={max} step={step} value={viz[key]} onCommit={(v) => patch({ [key]: v } as Partial<VizState>)} className="flex-1" />
@@ -618,7 +623,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
                 })}
               </div>
               <div className="flex items-center gap-2 text-[11px]">
-                {builderScore && <span className="text-emerald-300 tabular-nums">{builderScore.total} pts</span>}
+                {builderScore && <span className="text-emerald-300 tabular-nums">{Math.round(builderScore.total)} pts</span>}
                 {builder.tiles.length === FULL_HAND && split && split.left.length > 0 && <span className="text-amber-300">{split.left.length} tiles fit no set</span>}
                 <button type="button" className={`${btnGo} ml-auto`} disabled={!canSave} onClick={saveHand}>Save hand</button>
                 <button type="button" className={btn} onClick={() => setBuilder(null)}>Cancel</button>
@@ -676,6 +681,13 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
               <div className="absolute z-20 rounded-lg bg-[#0C2A1D] border border-[#F4B942]/60 p-2 shadow-xl text-[11px] space-y-1.5" style={{ left: Math.max(4, picker.x), top: Math.max(4, picker.y - 70) }} onClick={(e) => e.stopPropagation()}>
                 <div className="font-semibold truncate max-w-[160px]">{typeName(picker.id)}</div>
                 <input type="color" value={typeColor.get(picker.id) ?? '#888888'} onChange={(e) => patch({ typeColors: { ...viz.typeColors, [picker.id]: e.target.value } })} className="w-full h-7 bg-transparent" aria-label="Hand type color" />
+                <button type="button" className={`${btn} w-full`} onClick={() => {
+                  const hands = new Set(links.list.filter((l) => l.typeId === picker.id && l.style === 'normal').map((l) => l.handId));
+                  const rel = new Set<string>([picker.id]);
+                  for (const l of links.list) if (l.style === 'normal' && hands.has(l.handId)) rel.add(l.typeId);
+                  patch({ active: [...rel] });
+                  setPicker(null);
+                }}>Highlight related</button>
                 <div className="flex gap-2">
                   <button type="button" className={btn} onClick={() => { const { [picker.id]: _x, ...rest } = viz.typeColors; patch({ typeColors: rest }); }}>Reset</button>
                   <button type="button" className={btn} onClick={() => setPicker(null)}>Close</button>
@@ -684,7 +696,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
             )}
           </div>
           <svg className="absolute inset-0 z-0 w-full h-full pointer-events-none overflow-visible">
-            <LinkPaths list={links.list} typeColor={typeColor} selected={selected} active={viz.active} pathEls={pathEls} />
+            <LinkPaths list={links.list} typeColor={typeColor} selected={selected} active={viz.active} pathEls={pathEls} lineOpacity={viz.lineOpacity} />
           </svg>
         </div>
       </div>

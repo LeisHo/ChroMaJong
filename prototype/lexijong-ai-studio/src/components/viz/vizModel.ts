@@ -1,5 +1,25 @@
 import { scoreTileGroups, scoreTileGroupsNeutralSpecials, activeScoring } from '../../../shared/mauveProbability.ts';
 import { TYPES, TYPE_INDEX } from '../../../shared/deckConfig.ts';
+import type { DeckGameDef } from '../../../shared/deckGame.ts';
+import type { CustomHandRule, DeckScoring } from '../../../shared/deckScoring.ts';
+
+/** A 0-point hand type is switched off as a scoring rule; the visualizer still wants its markers, so they get this token value (never shown: points are rounded). */
+const ZERO_EPS = 0.001;
+/** The deck's scoring plus its 0-point hand types as near-zero rules, for the visualizer only (the game's scoring is untouched). */
+export function vizScoring(deck: DeckGameDef): DeckScoring {
+  const have = new Set((deck.scoring.customHandRules ?? []).map((r) => r.conId));
+  const extra: CustomHandRule[] = (deck.studies ?? [])
+    .filter((c) => (c.kind ?? 'hand') === 'hand' && !c.off && !c.points && !have.has(c.id) && c.spec?.slots?.[0])
+    .map((c) => ({
+      id: `hcon:${c.id}`,
+      name: c.name || 'Hand type',
+      points: ZERO_EPS,
+      slots: c.spec.uniform ? Array.from({ length: c.spec.numSets }, () => c.spec.slots[0]) : c.spec.slots.slice(0, c.spec.numSets),
+      conId: c.id,
+      hand: c.spec.hand,
+    }));
+  return extra.length ? { ...deck.scoring, customHandRules: [...(deck.scoring.customHandRules ?? []), ...extra] } : deck.scoring;
+}
 
 /** Everything the hand visualizer keeps. It lives in one save key, so it syncs to GitHub like every other save. */
 export const VIZ_KEY = 'chromajong.handviz.v1';
@@ -43,6 +63,8 @@ export interface VizState {
   /** Hue (0-360) of the first and last hand type in the gradient, and colors picked per hand type (right-click a marker). */
   /** Thickness of the hand type outline on the units (pixels). */
   outlineW: number;
+  /** Opacity of the connecting lines (0-1). */
+  lineOpacity: number;
   /** Minimum desired units for every combination of the three sort properties (a color/shape/fill group); 0 = off. Never hides units: it only picks hands for thin groups first. */
   minCell: number;
   gradFrom: number;
@@ -50,7 +72,7 @@ export interface VizState {
   typeColors: Record<string, string>;
 }
 
-export const defaultViz = (): VizState => ({ version: 1, hands: [], mpos: {}, maxPer: 30, hues: {}, ext: 1, colSp: 1.8, rowSp: 1.8, axisOrder: ['color', 'shape', 'fill'], specials: true, showReplaced: false, unitSp: 1, groupSp: 1, shell: 1, active: null, maxCols: 0, maxRows: 0, unitSize: 1, outlineW: 2.4, minCell: 0, gradFrom: 215, gradTo: 0, typeColors: {} });
+export const defaultViz = (): VizState => ({ version: 1, hands: [], mpos: {}, maxPer: 30, hues: {}, ext: 1, colSp: 1.8, rowSp: 1.8, axisOrder: ['color', 'shape', 'fill'], specials: true, showReplaced: false, unitSp: 1, groupSp: 1, shell: 1, active: null, maxCols: 0, maxRows: 0, unitSize: 1, outlineW: 2.4, lineOpacity: 1, minCell: 0, gradFrom: 215, gradTo: 0, typeColors: {} });
 
 export function loadViz(): VizState {
   try {
@@ -84,7 +106,7 @@ export function handTypesOfDeck(): HandTypeInfo[] {
   for (const r of activeScoring().customHandRules ?? []) {
     if (!r.conId || seen.has(r.conId) || !r.points || r.slots.length === 0) continue;
     seen.add(r.conId);
-    out.push({ id: r.conId, name: r.name || 'Hand type', points: r.points });
+    out.push({ id: r.conId, name: r.name || 'Hand type', points: Math.round(r.points) });
   }
   return out.sort((a, b) => a.points - b.points || a.name.localeCompare(b.name));
 }
@@ -132,13 +154,13 @@ export function qualify(hand: VizHand, specials: boolean): Qualification {
   const matchedFull = new Set((full.matchedTypes ?? []).map((m) => m.id).filter((x): x is string => !!x));
   const hasSpecial = hand.groups.some((g) => g.some(isSpecialKey));
   if (specials || !hasSpecial) {
-    return { total: full.total, linked: [...paidFull], replaced: [...matchedFull].filter((id) => !paidFull.has(id)), lost: [] };
+    return { total: Math.round(full.total), linked: [...paidFull], replaced: [...matchedFull].filter((id) => !paidFull.has(id)), lost: [] };
   }
   const part = scoreTileGroupsNeutralSpecials(hand.groups, true);
   const paid = new Set(part.paidTypes ?? []);
   const matched = new Set((part.matchedTypes ?? []).map((m) => m.id).filter((x): x is string => !!x));
   return {
-    total: full.total,
+    total: Math.round(full.total),
     linked: [...paid],
     replaced: [...matched].filter((id) => !paid.has(id)),
     lost: [...paidFull].filter((id) => !paid.has(id)),

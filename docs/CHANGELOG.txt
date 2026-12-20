@@ -1037,3 +1037,8 @@ pushed yet when written.
 - 3D: one merged outline for all units, shared materials, no resize work when size is unchanged, outline not raycast.
 - Sliders commit 120 ms after you stop dragging (no scene rebuild or 437 KB re-save per tick).
 - Same behaviour otherwise; open time on Leis's 929 hands went from about 80 s to a few seconds in the test browser.
+
+2026-12-20 2:40 PM EST - Hand visualizer: 0-point types, line opacity, Highlight related (HandVisualizer.tsx, vizModel.ts)
+- Hand types set to 0 points (switched off as scoring rules) now get markers and link their hands in the visualizer only (vizScoring adds them as near-zero rules; shown points are rounded; game scoring unchanged). A 0-point type only limits hands that have no paying type, so it never pushes out hands of paying types.
+- New "Line opacity" slider (left panel, saved with the visualizer state) scales the connecting lines.
+- Right-click menu on a hand type marker: new "Highlight related" button highlights that type plus every type linked to its shown units (color picker stays).
