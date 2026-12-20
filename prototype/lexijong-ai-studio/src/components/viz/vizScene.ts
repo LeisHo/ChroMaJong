@@ -321,8 +321,16 @@ export class VizScene {
       const dx = (colW[ix] * PITCH_X - blockW) * fx;
       const dy = (rowH[iy] * PITCH_Y - blockH) * fy;
       list.forEach((it, j) => {
-        const x = ox + colX[ix] + dx + (j % cols) * PITCH_X + PITCH_X / 2;
-        const y = oy - rowY[iy] - dy - Math.floor(j / cols) * PITCH_Y - PITCH_Y / 2;
+        // Units pack toward the centre too: a short row sits on the centre side, and the fill starts from the side facing the centre.
+        const ec = Math.min(cols, n);
+        const nR = Math.ceil(n / ec);
+        const r = Math.floor(j / ec);
+        const c = j % ec;
+        const inRow = r < nR - 1 ? ec : n - (nR - 1) * ec;
+        const cShift = fx === 1 ? ec - inRow : fx === 0 ? 0 : (ec - inRow) / 2;
+        const rowVis = fy === 1 ? nR - 1 - r : r;
+        const x = ox + colX[ix] + dx + (c + cShift) * PITCH_X + PITCH_X / 2;
+        const y = oy - rowY[iy] - dy - rowVis * PITCH_Y - PITCH_Y / 2;
         const grp = new THREE.Group();
         grp.position.set(x, y, 0);
         const fill = it.hand.selected ? '#F4B942' : it.hand.color;

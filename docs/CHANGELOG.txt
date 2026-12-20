@@ -944,3 +944,8 @@ pushed yet when written.
   are colored along; right-click a marker to pick its own color (Reset returns it
   to the gradient). Saved (gradFrom, gradTo, typeColors).
   Files: viz/HandVisualizer.tsx, viz/vizModel.ts.
+
+2026-12-20 10:44 AM EST  Hand visualizer: units pack toward the centre inside each block too
+  Within a block the fill starts from the side facing the centre cell and a short
+  row sits on that side (top-left cell: bottom-right packed, etc.).
+  File: viz/vizScene.ts.
