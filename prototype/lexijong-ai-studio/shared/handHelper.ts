@@ -26,7 +26,7 @@ export interface HelperNeed {
   selfDrawOnly?: boolean;
 }
 
-const PLAIN_LINES = new Set(['Win', 'Concealed', 'Self-draw', 'Locked in', 'Dealt a winning hand']);
+const PLAIN_LINES = new Set(['Win', 'Concealed', 'Self-draw', 'Locked in', 'Locked early', 'Dealt a winning hand']);
 const PROP_WORDS: Array<[RegExp, string, string]> = [
   [/colou?rs?/i, 'color', 'COLOR'],
   [/numbers?/i, 'count', 'NUMBER'],

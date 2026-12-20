@@ -13,6 +13,7 @@ export const GAME_RULES: string[] = [
   `An "Any" hand type replaces "All" ones. "w/o Special Tiles" replaces "+ Special Tiles". A type switched off is ignored.`,
   `A hand dealt complete wins at once for the max points.`,
   `Locking in: no meld claims, only a winning draw ends it.`,
+  `Lock within your first few draws (3 by default, the lock turn's draw counts) and winning earns an extra bonus point.`,
   `A claimed or drawn 4th tile follows the 4-tile set type: draw a replacement if it says so.`,
   `Points are whole numbers. Totals are clamped to Max points allowable.`,
 ];

@@ -58,6 +58,9 @@ export const MAUVE_SCORING = {
   selfDraw: 1,
   /** Winning with a locked hand (see `lock`). Stacks with every other bonus. */
   lockedWin: 1,
+  /** Extra points when the hand was locked within the first `earlyLockDraws` draws (the draw of the lock turn counts). */
+  earlyLock: 1,
+  earlyLockDraws: 3,
   allOneMatch: 0, // Leis (2026-12-14): all 1-match sets is worth nothing
   allTwoMatch: 6,
   /** Only reachable when all-different sets are switched on. */
@@ -239,13 +242,14 @@ export function computeMauvePatternBonuses(
 
 export function scoreMauveSetHand(
   sets: Array<{ setKind: MauveSetKind; tiles: ScoredTile[]; points?: number }>,
-  opts: { concealed: boolean; selfDraw: boolean; locked?: boolean; ruleConfig?: Partial<MauveRuleConfig> }
+  opts: { concealed: boolean; selfDraw: boolean; locked?: boolean | 'early'; ruleConfig?: Partial<MauveRuleConfig> }
 ): MauveHandScore {
   const setPoints = sets.reduce((s, x) => s + getSetBasePoints(x.setKind, x.tiles), 0);
   const concealedBonus = opts.concealed ? MAUVE_SCORING.concealed : 0;
   const selfDrawBonus = opts.selfDraw ? MAUVE_SCORING.selfDraw : 0;
   const lockedBonus = opts.locked ? MAUVE_SCORING.lockedWin : 0;
   const handBonuses: Array<{ label: string; points: number }> = [];
+  if (opts.locked === 'early' && MAUVE_SCORING.earlyLock) handBonuses.push({ label: 'Locked early', points: MAUVE_SCORING.earlyLock });
   if (MAUVE_SCORING.baseWinPoints) handBonuses.push({ label: 'Win', points: MAUVE_SCORING.baseWinPoints });
   handBonuses.push(...computeMauvePatternBonuses(sets, opts.ruleConfig));
   const kongs = sets.filter((x) => x.tiles.length > 3).length;
@@ -257,7 +261,7 @@ export function scoreMauveSetHand(
   return { setPoints, concealedBonus, selfDrawBonus, lockedBonus, handBonuses, total };
 }
 
-export function scoreMauveJackpot(opts: { concealed: boolean; selfDraw: boolean; locked?: boolean }): MauveHandScore {
+export function scoreMauveJackpot(opts: { concealed: boolean; selfDraw: boolean; locked?: boolean | 'early' }): MauveHandScore {
   const J = MAUVE_SCORING.jackpot;
   const handBonuses = [{ label: J.label, points: J.points }];
   if (J.isLimitHand) {
@@ -266,7 +270,8 @@ export function scoreMauveJackpot(opts: { concealed: boolean; selfDraw: boolean;
   const concealedBonus = opts.concealed ? MAUVE_SCORING.concealed : 0;
   const selfDrawBonus = opts.selfDraw ? MAUVE_SCORING.selfDraw : 0;
   const lockedBonus = opts.locked ? MAUVE_SCORING.lockedWin : 0;
-  return { setPoints: 0, concealedBonus, selfDrawBonus, lockedBonus, handBonuses, total: J.points + concealedBonus + selfDrawBonus + lockedBonus };
+  if (opts.locked === 'early' && MAUVE_SCORING.earlyLock) handBonuses.push({ label: 'Locked early', points: MAUVE_SCORING.earlyLock });
+  return { setPoints: 0, concealedBonus, selfDrawBonus, lockedBonus, handBonuses, total: J.points + concealedBonus + selfDrawBonus + lockedBonus + (opts.locked === 'early' ? MAUVE_SCORING.earlyLock : 0) };
 }
 
 // ---------------------------------------------------------------------------
@@ -399,7 +404,7 @@ export function applyMauvePointCap(score: MauveHandScore, ruleConfig: Partial<Ma
 /** Score a finished win from its sets (or as the jackpot). */
 export function scoreMauveWin(
   sets: Array<{ setKind: MauveSetKind; tiles: ScoredTile[] }>,
-  opts: { concealed: boolean; selfDraw: boolean; locked?: boolean; isJackpotWin?: boolean; dealt?: boolean; ruleConfig?: Partial<MauveRuleConfig> }
+  opts: { concealed: boolean; selfDraw: boolean; locked?: boolean | 'early'; isJackpotWin?: boolean; dealt?: boolean; ruleConfig?: Partial<MauveRuleConfig> }
 ): MauveHandScore {
   const raw = opts.isJackpotWin ? scoreMauveJackpot(opts) : scoreMauveSetHand(sets, opts);
   return applyMauvePointCap(raw, opts.ruleConfig, opts.dealt);

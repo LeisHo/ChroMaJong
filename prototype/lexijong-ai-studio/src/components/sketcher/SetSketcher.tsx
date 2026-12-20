@@ -2000,7 +2000,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                         {a.points.bonuses.map((b) => `${b.label} +${b.points}`).join(' · ')}
                       </div>
                       <div className="text-[#7FAA94] tabular-nums">
-                        Win +{scoring.baseWinPoints} · concealed +{scoring.concealed} · self-draw +{scoring.selfDraw} · locked +{scoring.lockedWin}
+                        Win +{scoring.baseWinPoints} · concealed +{scoring.concealed} · self-draw +{scoring.selfDraw} · locked +{scoring.lockedWin} · locked early +{scoring.earlyLock ?? 1} (first {scoring.earlyLockDraws ?? 3} draws)
                       </div>
                       {a.complete && <div className="font-sans text-[#B0D0BE]">{a.complete}</div>}
                       <CopyHandButton groups={a.groups.map((g) => g.keys)} allDiff={allDiff} ctx={{ dealSize }} />

@@ -98,7 +98,7 @@ export interface DeckWin {
 
 export interface DeckWinOpts {
   selfDraw: boolean;
-  locked?: boolean;
+  locked?: boolean | 'early';
   /** Every exposed set was concealed (or nothing exposed). */
   concealed: boolean;
   /** Groups already exposed on the table (3 or 4 tiles each). */
@@ -168,7 +168,7 @@ export function deckEvaluate(concealed: TileTypeKey[], opts: DeckWinOpts): DeckW
     evalCacheFor = ACTIVE;
     evalCacheScoring = scoring;
   }
-  const key = `${[...concealed].sort().join(',')}#${opts.selfDraw ? 1 : 0}${opts.locked ? 1 : 0}${opts.concealed ? 1 : 0}${opts.ignoreMin ? 1 : 0}#${(opts.exposed ?? []).map((g) => g.join('+')).join('|')}`;
+  const key = `${[...concealed].sort().join(',')}#${opts.selfDraw ? 1 : 0}${opts.locked === 'early' ? 2 : opts.locked ? 1 : 0}${opts.concealed ? 1 : 0}${opts.ignoreMin ? 1 : 0}#${(opts.exposed ?? []).map((g) => g.join('+')).join('|')}`;
   if (evalCache.has(key)) {
     const hit = evalCache.get(key) ?? null;
     return hit ? { ...hit, groups: hit.groups.map((g) => [...g]), lines: hit.lines.map((l) => ({ ...l })) } : null;
@@ -192,6 +192,7 @@ function deckEvaluateRaw(concealed: TileTypeKey[], opts: DeckWinOpts): DeckWin |
   if (S.concealed && opts.concealed) extras.push({ label: 'Concealed', points: S.concealed });
   if (opts.selfDraw && S.selfDraw) extras.push({ label: 'Self-draw', points: S.selfDraw });
   if (opts.locked && S.lockedWin) extras.push({ label: 'Locked in', points: S.lockedWin });
+  if (opts.locked === 'early' && S.earlyLock) extras.push({ label: 'Locked early', points: S.earlyLock });
   const extraTotal = extras.reduce((s, e) => s + e.points, 0);
 
   // Pair choices: none (n % 3 == 0) or each identical pair that is in the hand.

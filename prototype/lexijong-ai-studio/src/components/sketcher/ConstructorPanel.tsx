@@ -1447,7 +1447,7 @@ function StudyCard({
                       ))}
                     </div>
                     <div className="text-[10px] text-[#7FAA94]">
-                      Win +{scoring.baseWinPoints} · concealed +{scoring.concealed} · self-draw +{scoring.selfDraw} · locked +{scoring.lockedWin}
+                      Win +{scoring.baseWinPoints} · concealed +{scoring.concealed} · self-draw +{scoring.selfDraw} · locked +{scoring.lockedWin} · locked early +{scoring.earlyLock ?? 1} (first {scoring.earlyLockDraws ?? 3} draws)
                     </div>
                   </div>
                 )}

@@ -30,7 +30,7 @@ import {
 } from './mauveScoring.ts';
 
 import { createDeckWall, deckClassify, deckEvaluate, deckHandPotential, deckMeldOptions, deckQuadOptions, deckTileFields, activeDeckGame, isDeckMode } from './deckGame.ts';
-import { TYPES as DECK_TYPES, TYPE_INDEX as DECK_INDEX, PROPS as DECK_PROPS, scoreTileGroups as deckScoreGroups } from './mauveProbability.ts';
+import { TYPES as DECK_TYPES, TYPE_INDEX as DECK_INDEX, PROPS as DECK_PROPS, scoreTileGroups as deckScoreGroups, activeScoring as deckActiveScoring } from './mauveProbability.ts';
 import { VALUE_OPTIONS } from './deckConfig.ts';
 
 export { MAUVE_SCORING } from './mauveScoring.ts';
@@ -262,6 +262,7 @@ export const MAUVE_HAND_BONUS_RULES: HandBonusRule[] = [
   { id: 'concealed', label: 'Concealed', points: S.concealed, pointsText: `+${S.concealed}`, description: 'The whole hand is concealed (no claimed sets). Applies to a self-draw win and to a win on a claimed discard. There are no points for individual concealed sets.', simShare: '46%' },
   { id: 'self_draw', label: 'Self-draw', points: S.selfDraw, pointsText: `+${S.selfDraw}`, description: 'You drew the winning tile yourself.', simShare: '24%' },
   { id: 'locked', label: 'Locked hand', points: S.lockedWin, pointsText: `+${S.lockedWin}`, description: 'You locked your hand while one tile from winning (it cannot change afterwards) and then won.', simShare: '-' },
+  { id: 'locked_early', label: 'Locked early', points: S.earlyLock, pointsText: `+${S.earlyLock}`, description: `You locked your hand within your first ${S.earlyLockDraws} draws (the lock turn's draw counts) and then won. Added on top of the Locked hand bonus.`, simShare: '-' },
   { id: 'all_one_match', label: 'All 1-match sets', points: S.allOneMatch, pointsText: `+${S.allOneMatch}`, description: 'Every standard set is a 1-match set (special triples are ignored).', simShare: '15%' },
   { id: 'two_values', label: '2 colors, numbers or shapes', points: S.twoValues, pointsText: `+${S.twoValues}`, description: 'e.g. only red and blue tiles. Paid once per hand. Special tiles count toward color only.', simShare: '4.5%' },
   { id: 'special_triple', label: 'Special triple', points: S.specialTripleTiers[1], pointsText: `+${S.specialTripleTiers[1]}`, description: 'At least one Clover, Moon or Sun Triple.', simShare: '4.8%' },
@@ -693,8 +694,8 @@ export interface MauveWinContext {
    * Left undefined (hints / previews), the jackpot is allowed and self-draw is not counted.
    */
   selfDraw?: boolean;
-  /** The winner's hand was locked in (+lockedWin points). */
-  locked?: boolean;
+  /** The winner's hand was locked in (+lockedWin points); 'early' = locked within the first draws (also +earlyLock points). */
+  locked?: boolean | 'early';
   /** The hand was complete when dealt: it wins at once for the max points. */
   dealt?: boolean;
 }
@@ -1032,6 +1033,13 @@ export function findMauveLockDiscardIds(
     if (ok) ids.push(t.id);
   });
   return ids;
+}
+
+/** false = not locked, true = locked, 'early' = locked within the first few draws (the draw of the lock turn counts) for an extra bonus. */
+export function lockState(p: { locked?: boolean; lockedDraws?: number }): boolean | 'early' {
+  if (!p.locked) return false;
+  const limit = isDeckMode() ? deckActiveScoring().earlyLockDraws ?? MAUVE_SCORING.earlyLockDraws : MAUVE_SCORING.earlyLockDraws;
+  return limit > 0 && p.lockedDraws !== undefined && p.lockedDraws <= limit ? 'early' : true;
 }
 
 /** True when discarding `tileId` leaves exactly the hand that was locked. */
@@ -1621,7 +1629,7 @@ export function decideMauveBotClaim(
     [...bot.concealedHand, discardTile],
     bot.exposedMelds,
     state.ruleConfig,
-    { selfDraw: false, locked: bot.locked }
+    { selfDraw: false, locked: lockState(bot) }
   );
   if (winCheck && winCheck.meetsThreshold) {
     return { action: 'win' };

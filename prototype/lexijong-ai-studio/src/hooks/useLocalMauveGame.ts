@@ -18,6 +18,7 @@ import {
   applyMauveKong,
   findMauveKongOption,
   isLockedHandDiscard,
+  lockState,
   findWinningMauvePartition,
   getMauveRuleConfig,
   normalizeMauveBreaks,
@@ -114,7 +115,7 @@ export function useLocalMauveGame() {
       dealt: dealtHand,
       concealed: winner.exposedMelds.every((m) => m.concealedKong),
       selfDraw: winType === 'self_draw',
-      locked: Boolean(winner.locked),
+      locked: lockState(winner),
       isJackpotWin,
       ruleConfig,
     });
@@ -141,6 +142,8 @@ export function useLocalMauveGame() {
           discards: [],
           locked: false,
           lockedKeys: undefined,
+          draws: 0,
+          lockedDraws: undefined,
           newTileId: null,
         };
       });
@@ -353,6 +356,7 @@ export function useLocalMauveGame() {
             concealedHand: [...p.concealedHand, drawn],
             concealedCount: p.concealedHand.length + 1,
             newTileId: drawn.id,
+            draws: (p.draws ?? 0) + 1,
           }
         : p
     );
@@ -437,7 +441,7 @@ export function useLocalMauveGame() {
               concealedCount: remainingHand.length,
               concealedBreaks: nextBreaks,
               newTileId: null,
-              ...(willLock ? { locked: true, lockedKeys: remainingHand.map((t) => t.key).sort() } : {}),
+              ...(willLock ? { locked: true, lockedDraws: p.draws ?? 0, lockedKeys: remainingHand.map((t) => t.key).sort() } : {}),
             }
           : p
       );
@@ -459,7 +463,7 @@ export function useLocalMauveGame() {
         const winRes = findWinningMauvePartition(
           [...other.concealedHand, discarded],
           other.exposedMelds,
-          cur.ruleConfig, { selfDraw: false, locked: other.locked }
+          cur.ruleConfig, { selfDraw: false, locked: lockState(other) }
         );
         const canWin = Boolean(winRes && winRes.meetsThreshold);
         const melds = other.locked
@@ -543,7 +547,7 @@ export function useLocalMauveGame() {
                 ? findWinningMauvePartition(
                     [...b.concealedHand, discarded],
                     b.exposedMelds,
-                    latest.ruleConfig, { selfDraw: false, locked: b.locked }
+                    latest.ruleConfig, { selfDraw: false, locked: lockState(b) }
                   )
                 : null;
             return { bot: b, decision, winPart };
@@ -655,7 +659,7 @@ export function useLocalMauveGame() {
         const winCheck = findWinningMauvePartition(
           bot.concealedHand,
           bot.exposedMelds,
-          cur.ruleConfig, { selfDraw: true, locked: bot.locked }
+          cur.ruleConfig, { selfDraw: true, locked: lockState(bot) }
         );
         if (winCheck && winCheck.meetsThreshold) {
           finishWin(
@@ -739,7 +743,7 @@ export function useLocalMauveGame() {
     const drawn = wallRef.current.pop()!;
     const players = cur.players.map((p) =>
       p.id === active.id
-        ? { ...next, concealedHand: [...next.concealedHand, drawn], concealedCount: next.concealedHand.length + 1, newTileId: drawn.id }
+        ? { ...next, concealedHand: [...next.concealedHand, drawn], concealedCount: next.concealedHand.length + 1, newTileId: drawn.id, draws: (next.draws ?? 0) + 1 }
         : p
     );
     setState({
@@ -786,6 +790,7 @@ export function useLocalMauveGame() {
             concealedBreaks: remapMauveBreaksAfterRemoval(p.concealedBreaks, p.concealedHand.length, removed),
             exposedMelds: [...p.exposedMelds, meld],
             newTileId: drawn.id,
+            draws: (p.draws ?? 0) + 1,
           }
         : p
     );
@@ -804,7 +809,7 @@ export function useLocalMauveGame() {
     const winCheck = findWinningMauvePartition(
       active.concealedHand,
       active.exposedMelds,
-      cur.ruleConfig, { selfDraw: true, locked: active.locked }
+      cur.ruleConfig, { selfDraw: true, locked: lockState(active) }
     );
     if (!winCheck || !winCheck.meetsThreshold) return;
     finishWin(
@@ -828,7 +833,7 @@ export function useLocalMauveGame() {
       const winCheck = findWinningMauvePartition(
         [...claimer.concealedHand, cur.pendingDiscard.tile],
         claimer.exposedMelds,
-        cur.ruleConfig, { selfDraw: false, locked: claimer.locked }
+        cur.ruleConfig, { selfDraw: false, locked: lockState(claimer) }
       );
       if (!winCheck || !winCheck.meetsThreshold) return;
 
@@ -840,7 +845,7 @@ export function useLocalMauveGame() {
           const otherWin = findWinningMauvePartition(
             [...other.concealedHand, cur.pendingDiscard.tile],
             other.exposedMelds,
-            cur.ruleConfig, { selfDraw: false, locked: other.locked }
+            cur.ruleConfig, { selfDraw: false, locked: lockState(other) }
           );
           if (otherWin && otherWin.meetsThreshold && otherWin.isJackpotWin) {
             finishWin(
@@ -890,7 +895,7 @@ export function useLocalMauveGame() {
           const otherWin = findWinningMauvePartition(
             [...other.concealedHand, cur.pendingDiscard.tile],
             other.exposedMelds,
-            cur.ruleConfig, { selfDraw: false, locked: other.locked }
+            cur.ruleConfig, { selfDraw: false, locked: lockState(other) }
           );
           if (otherWin && otherWin.meetsThreshold) {
             botWins.push({ bot: other, winPart: otherWin });
@@ -957,7 +962,7 @@ export function useLocalMauveGame() {
               concealedCount: nextHand.length + (extra ? 1 : 0),
               concealedBreaks: nextBreaks,
               exposedMelds: [...p.exposedMelds, meld],
-              ...(extra ? { newTileId: extra.id } : {}),
+              ...(extra ? { newTileId: extra.id, draws: (p.draws ?? 0) + 1 } : {}),
             }
           : p
       );
@@ -1017,7 +1022,7 @@ export function useLocalMauveGame() {
             ? findWinningMauvePartition(
                 [...bot.concealedHand, discardTile],
                 bot.exposedMelds,
-                cur.ruleConfig, { selfDraw: false, locked: bot.locked }
+                cur.ruleConfig, { selfDraw: false, locked: lockState(bot) }
               )
             : null;
         return { bot, decision, winPart };

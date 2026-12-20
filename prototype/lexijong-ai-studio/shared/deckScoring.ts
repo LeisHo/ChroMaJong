@@ -51,6 +51,9 @@ export interface DeckScoring {
   concealed: number;
   selfDraw: number;
   lockedWin: number;
+  /** Extra points for locking within the first `earlyLockDraws` draws (default 1 point, 3 draws). */
+  earlyLock?: number;
+  earlyLockDraws?: number;
   /** Flat bonus for a complete hand with no special tile in any set (default 1). */
   noSpecials?: number;
   /** Points per set kind: pure_triple, set_3same, set_2same, set_1same, set_0same. */
@@ -83,6 +86,8 @@ export function defaultScoring(): DeckScoring {
     concealed: S.concealed,
     selfDraw: S.selfDraw,
     lockedWin: S.lockedWin,
+    earlyLock: S.earlyLock,
+    earlyLockDraws: S.earlyLockDraws,
     noSpecials: 0,
     setBasePoints: { pure_triple: 0, set_3same: 0, set_2same: 0, set_1same: 0, set_0same: 0 },
     specialTripleBaseExtra: S.specialTripleBaseExtra,

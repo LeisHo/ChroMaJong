@@ -526,6 +526,7 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
           <Row name="Concealed" pts={S?.concealed ?? MAUVE_SCORING.concealed} />
           <Row name="Self-draw" pts={S?.selfDraw ?? MAUVE_SCORING.selfDraw} />
           <Row name="Locked win" pts={S?.lockedWin ?? MAUVE_SCORING.lockedWin} />
+          <Row name="Locked early" pts={S?.earlyLock ?? MAUVE_SCORING.earlyLock} />
         </div>
       ))}
     </div>

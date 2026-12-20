@@ -484,7 +484,7 @@ export function DeckGuide({ minPts }: { minPts: number }) {
           ))}
         </div>
       )}
-      <div className="text-[10px] text-[#8DB8A2]">Win {S.baseWinPoints >= 0 ? '+' : ''}{S.baseWinPoints} · concealed +{S.concealed} · self-draw +{S.selfDraw} · locked +{S.lockedWin}{(S.maxPoints ?? 0) > 0 ? ` · max ${S.maxPoints}` : ''}</div>
+      <div className="text-[10px] text-[#8DB8A2]">Win {S.baseWinPoints >= 0 ? '+' : ''}{S.baseWinPoints} · concealed +{S.concealed} · self-draw +{S.selfDraw} · locked +{S.lockedWin} · locked early +{S.earlyLock ?? 1} (first {S.earlyLockDraws ?? 3} draws){(S.maxPoints ?? 0) > 0 ? ` · max ${S.maxPoints}` : ''}</div>
       {sets.length === 0 && hands.length === 0 && <div className="text-[11px] text-[#8DB8A2]">No point rules yet: sets and hands score from the bonuses only.</div>}
     </div>
   );

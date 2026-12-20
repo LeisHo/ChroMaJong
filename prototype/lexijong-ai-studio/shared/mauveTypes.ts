@@ -70,6 +70,10 @@ export interface MauvePlayerState {
   ready: boolean;
   /** Hand locked in while one tile from winning: no changes, only a winning draw ends it. */
   locked?: boolean;
+  /** Tiles this player has drawn from the wall this round (replacement draws included). */
+  draws?: number;
+  /** The draw count when the hand was locked (the draw of the lock turn counts). */
+  lockedDraws?: number;
   /** Sorted tile keys of the hand at the moment it was locked; only the other tile may be discarded. */
   lockedKeys?: string[];
   /** The tile just drawn (always the last tile of the hand, shown apart from the rest). Opponents only see that one exists. */

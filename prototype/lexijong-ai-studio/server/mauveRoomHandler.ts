@@ -23,6 +23,7 @@ import {
   applyMauveKong,
   findMauveKongOption,
   isLockedHandDiscard,
+  lockState,
 } from '../shared/mauveEngine.ts';
 import type {
   MauveClientWsMessage,
@@ -213,6 +214,8 @@ function dealMauveRound(room: InternalMauveRoom, nextRoundNumber: number): void 
     player.discards = [];
     player.locked = false;
     player.lockedKeys = undefined;
+    player.draws = 0;
+    player.lockedDraws = undefined;
     player.newTileId = null;
   }
   room.state.drawUnlockAt = 0;
@@ -278,7 +281,7 @@ function triggerMauveWin(
     dealt: dealtHand,
     concealed: winner.exposedMelds.every((m) => m.concealedKong),
     selfDraw: winType === 'self_draw',
-    locked: Boolean(winner.locked),
+    locked: lockState(winner),
     isJackpotWin,
     ruleConfig: room.state.ruleConfig,
   });
@@ -318,6 +321,7 @@ function performMauveDraw(room: InternalMauveRoom, player: MauvePlayerState): vo
   player.concealedHand.push(drawn);
   player.concealedCount = player.concealedHand.length;
   player.newTileId = drawn.id;
+  player.draws = (player.draws ?? 0) + 1;
   room.state.phase = 'TURN_DISCARD';
 
   addLog(room, `${player.name} drew a tile.`, 'draw');
@@ -329,7 +333,7 @@ function performMauveDraw(room: InternalMauveRoom, player: MauvePlayerState): vo
       const winCheck = findWinningMauvePartition(
         player.concealedHand,
         player.exposedMelds,
-        room.state.ruleConfig, { selfDraw: true, locked: player.locked }
+        room.state.ruleConfig, { selfDraw: true, locked: lockState(player) }
       );
       if (winCheck && winCheck.meetsThreshold) {
         triggerMauveWin(
@@ -382,6 +386,7 @@ function performMauveDiscard(
     const ok = findMauveLockDiscardIds(player.concealedHand, player.exposedMelds, room.state.ruleConfig);
     if (ok.includes(tileId)) {
       player.locked = true;
+      player.lockedDraws = player.draws ?? 0;
       player.lockedKeys = player.concealedHand.filter((t) => t.id !== tileId).map((t) => t.key).sort();
       addLog(room, `${player.name} locked their hand!`, 'claim');
     }
@@ -419,7 +424,7 @@ function performMauveDiscard(
     const winCheck = findWinningMauvePartition(
       [...other.concealedHand, discarded],
       other.exposedMelds,
-      room.state.ruleConfig, { selfDraw: false, locked: other.locked }
+      room.state.ruleConfig, { selfDraw: false, locked: lockState(other) }
     );
     const canWin = Boolean(winCheck && winCheck.meetsThreshold);
     const melds = other.locked
@@ -547,7 +552,7 @@ function resolveMauveClaims(room: InternalMauveRoom): void {
       const winCheck = findWinningMauvePartition(
         [...candidate.concealedHand, pending.tile],
         candidate.exposedMelds,
-        room.state.ruleConfig, { selfDraw: false, locked: candidate.locked }
+        room.state.ruleConfig, { selfDraw: false, locked: lockState(candidate) }
       );
       if (winCheck && winCheck.meetsThreshold) {
         winCandidates.push({ candidate, winCheck });
@@ -1030,7 +1035,7 @@ export function handleMauveRoomMessage(
       const winCheck = findWinningMauvePartition(
         player.concealedHand,
         player.exposedMelds,
-        room.state.ruleConfig, { selfDraw: true, locked: player.locked }
+        room.state.ruleConfig, { selfDraw: true, locked: lockState(player) }
       );
       if (!winCheck || !winCheck.meetsThreshold) {
         sendMauve(ws, {

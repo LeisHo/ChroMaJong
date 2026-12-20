@@ -80,6 +80,8 @@ export function RulesPanel({
             <Num label="No specials in any set" value={scoring.noSpecials ?? 0} onChange={(n) => patch({ noSpecials: n })} />
             <Num label="Self-draw" value={scoring.selfDraw} onChange={(n) => patch({ selfDraw: n })} />
             <Num label="Locked hand" value={scoring.lockedWin} onChange={(n) => patch({ lockedWin: n })} />
+            <Num label="Locked early" value={scoring.earlyLock ?? 1} onChange={(n) => patch({ earlyLock: n })} />
+            <Num label="Early lock draws" value={scoring.earlyLockDraws ?? 3} onChange={(n) => patch({ earlyLockDraws: Math.max(0, n) })} />
           </Group>
 
           <Group title="Points per set">

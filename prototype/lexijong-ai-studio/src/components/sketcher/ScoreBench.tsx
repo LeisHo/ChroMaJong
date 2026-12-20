@@ -454,6 +454,7 @@ export function ScoreBench({
   const [selfDraw, setSelfDraw] = useState(false);
   const [concealed, setConcealed] = useState(false);
   const [locked, setLocked] = useState(false);
+  const [lockedEarly, setLockedEarly] = useState(false);
   const shape = useMemo(() => handShape(dealSize), [dealSize]);
   useEffect(() => {
     try {
@@ -580,6 +581,7 @@ export function ScoreBench({
     if (concealed && scoring.concealed) extras.push({ label: 'Fully concealed', points: scoring.concealed });
     if (selfDraw && scoring.selfDraw) extras.push({ label: 'Self-draw', points: scoring.selfDraw });
     if (locked && scoring.lockedWin) extras.push({ label: 'Locked hand', points: scoring.lockedWin });
+    if (locked && lockedEarly && scoring.earlyLock) extras.push({ label: 'Locked early', points: scoring.earlyLock });
     const raw = hp.total + extras.reduce((n, e) => n + e.points, 0);
     const max = scoring.maxPoints ?? 0;
     return { ...h, hp, extras, raw, max, total: max > 0 ? Math.min(raw, max) : raw };
@@ -662,6 +664,7 @@ export function ScoreBench({
             <label className="inline-flex items-center gap-1"><input type="checkbox" checked={selfDraw} onChange={(e) => setSelfDraw(e.target.checked)} /> Self-draw</label>
             <label className="inline-flex items-center gap-1"><input type="checkbox" checked={concealed} onChange={(e) => setConcealed(e.target.checked)} /> Fully concealed</label>
             <label className="inline-flex items-center gap-1"><input type="checkbox" checked={locked} onChange={(e) => setLocked(e.target.checked)} /> Locked hand</label>
+            {locked && <label className="inline-flex items-center gap-1"><input type="checkbox" checked={lockedEarly} onChange={(e) => setLockedEarly(e.target.checked)} /> Locked early</label>}
           </div>
           {scored.map((h, hi) => {
             const isOpen = !h.hand || openIds.has(h.id);
