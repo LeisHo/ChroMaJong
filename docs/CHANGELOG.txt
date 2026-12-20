@@ -954,3 +954,8 @@ pushed yet when written.
   New "Outline thickness" slider (0.5-10 px, default 2.4) in the fixed left panel
   for the hand type outlines on the units; saved (outlineW).
   Files: viz/HandVisualizer.tsx, viz/vizScene.ts, viz/vizModel.ts.
+
+2026-12-20 10:50 AM EST  Hand visualizer: unit cap fills highest-scoring types first
+  When "Max units per hand type" cuts hands off, hands are now taken by their best
+  hand type (most points first, right to left on the marker line), then in the
+  order added. File: viz/HandVisualizer.tsx.

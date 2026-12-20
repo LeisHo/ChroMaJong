@@ -118,7 +118,11 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     const counts = new Map<string, number>();
     const visible = new Set<string>();
     const blockedBy = new Map<string, string>();
-    for (const h of viz.hands) {
+    // Highest-scoring types are filled first: hands are taken by their best hand type (most points first), then in the order added.
+    const rank = new Map((ready?.types ?? []).map((t, i) => [t.id, i]));
+    const best = (id: string) => Math.max(-1, ...(quals.get(id)?.linked ?? []).map((x) => rank.get(x) ?? -1));
+    const ordered = viz.hands.map((h, i) => ({ h, i, b: best(h.id) })).sort((a, b) => b.b - a.b || a.i - b.i).map((x) => x.h);
+    for (const h of ordered) {
       const linked = (quals.get(h.id)?.linked ?? []).filter((id) => typeIds.has(id));
       const full = linked.find((id) => (counts.get(id) ?? 0) >= viz.maxPer);
       if (full) {
@@ -129,7 +133,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
       for (const id of linked) counts.set(id, (counts.get(id) ?? 0) + 1);
     }
     return { counts, visible, blockedBy };
-  }, [viz.hands, viz.maxPer, quals, typeIds]);
+  }, [viz.hands, viz.maxPer, quals, typeIds, ready]);
 
   const links = useMemo(() => {
     const out: Array<{ handId: string; typeId: string; style: 'normal' | 'grey' | 'faint' }> = [];
