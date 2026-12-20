@@ -91,6 +91,17 @@ const nickO = (n: NameEntry): string | null => {
   return grow(n.parts[0] + onsetOf(n), 'o');
 };
 
+/** The last vowel of a first syllable, ignoring a silent final e ("Jim" -> i, "Jane" -> a). */
+const lastVowel = (stem: string): string => {
+  const w = /[^aeiou]e$/i.test(stem) && /[aeiouy]/i.test(stem.slice(0, -2)) ? stem.slice(0, -1) : stem;
+  return /([aeiou])[^aeiou]*$/i.exec(w)?.[1].toLowerCase() ?? '';
+};
+const vowelSon = (n: NameEntry): string | null => {
+  const stem = stemOf(n);
+  const v = lastVowel(stem);
+  return v ? grow(stem, v + 'son') : null;
+};
+
 const suffixOnStem = (suffix: string) => (n: NameEntry) => grow(stemOf(n), suffix);
 
 export const MODIFIERS: NameModifier[] = [
@@ -103,6 +114,7 @@ export const MODIFIERS: NameModifier[] = [
   { id: 'ino', label: '-ino', role: 'first', rule: 'Adds -ino to the first syllable (Bob → Bobbino, Jen → Jennino, Tom → Tommino).', apply: suffixOnStem('ino') },
   { id: 'ius', label: '-ius', role: 'first', rule: 'Adds -ius to the first syllable, like a Roman emperor.', apply: suffixOnStem('ius') },
   { id: 'son', label: '-son', role: 'surname', rule: 'Adds -son to the whole name (Donald → Donaldson). Names ending in s are skipped.', apply: (n) => (/s$/i.test(n.full) ? null : n.full + 'son') },
+  { id: 'vson', label: '-_son (last vowel + son)', role: 'surname', rule: 'Like -son, but the last vowel of the first syllable comes back before it (Jim → Jimmison, Tom → Tommoson).', apply: vowelSon },
   { id: 'ington', label: '-ington', role: 'surname', rule: 'Adds -ington to the first syllable (the last consonant doubles after one short vowel).', apply: suffixOnStem('ington') },
   { id: 'ton', label: '-ton', role: 'surname', rule: 'Rare. Adds -ton to the first syllable (Bob → Bobton). Can sit on top of a first-name modifier (Timothy → Timmoton).', apply: suffixOnStem('ton') },
   { id: 'erton', label: '-erton', role: 'surname', rule: 'Adds -erton to the first syllable.', apply: suffixOnStem('erton') },
