@@ -8,6 +8,7 @@ import { MAUVE_SCORING, SET_RULES } from '../../shared/mauveEngine.ts';
 import type { DeckGameDef } from '../../shared/deckGame.ts';
 import { GameRulesList } from './GameRulesList.tsx';
 import { TileDeckSection, TileTypesBlock } from './TileDeck.tsx';
+import { Blk } from './Blocks.tsx';
 import { useDevValues } from '../devpanel/devSettings.ts';
 import { setPanelLayout, usePanelLayout } from '../devpanel/panelLayout.ts';
 
@@ -219,7 +220,7 @@ type StudyResults = Record<string, ConstructorResult | undefined>;
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 /** A whole winning hand of the deck, its groups bracketed and named, with what it is worth. Click for another example. */
-export function ExampleHand({ deck, results, breakdown = true, plainLabels = false }: { deck: DeckGameDef | null; results: StudyResults; breakdown?: boolean; plainLabels?: boolean }) {
+export function ExampleHand({ deck, results, breakdown = true, plainLabels = false, blk = false }: { deck: DeckGameDef | null; results: StudyResults; breakdown?: boolean; plainLabels?: boolean; blk?: boolean }) {
   const [n, setN] = useState(0);
   const hands = useMemo(() => {
     if (!deck?.studies) return [] as Array<{ groups: string[][]; from: string }>;
@@ -289,10 +290,13 @@ export function ExampleHand({ deck, results, breakdown = true, plainLabels = fal
   const cap = deck.scoring.maxPoints ?? 0;
   const total = cap > 0 ? Math.min(hp.total, cap) : hp.total;
   return (
-    <div className="space-y-2">
+    <div className={blk ? 'contents' : 'space-y-2'}>
+      <Blk id="deck.hand-text" home="deck" off={!blk}>
       <p className="text-sm text-[#DCEBE2]">
         Build a hand of {deck.dealSize} tiles: {parts.join(' and ')}.
       </p>
+      </Blk>
+      <Blk id="deck.hand" home="deck" off={!blk}>
       <div className={`flex flex-wrap items-start gap-x-2 gap-y-2 ${hands.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={hands.length > 1 ? 'Click for another example hand' : undefined}>
         {groups.map((g, gi) => (
           <div key={gi} className="flex flex-col items-center">
@@ -306,7 +310,9 @@ export function ExampleHand({ deck, results, breakdown = true, plainLabels = fal
           </div>
         ))}
       </div>
+      </Blk>
       {breakdown && (
+      <Blk id="deck.hand-points" home="deck" off={!blk}>
       <div className="rounded-lg bg-[#0C2A1D] border border-white/10 px-2.5 py-1.5 text-[11px] text-[#BCD6C6] space-y-0.5">
         <div className="text-xs text-[#F5F0E1]">
           This hand is worth <strong className="text-emerald-300 tabular-nums">{total}</strong> {plural(total, 'point', 'points')}
@@ -321,6 +327,7 @@ export function ExampleHand({ deck, results, breakdown = true, plainLabels = fal
           </div>
         ))}
       </div>
+      </Blk>
       )}
     </div>
   );
@@ -343,24 +350,27 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
   const missingExclusive = !setTypes.some((st) => (st.spec?.slots?.[0]?.kinds ?? []).includes('set_0same' as never));
   const exclusivePts = S?.setBasePoints.set_0same ?? 0;
   const exclusiveRow = <Row name="Exclusive Set" pts={exclusivePts} hideZero upper desc="All Properties Different" />;
+  // On the startup page every piece below is a movable object (dev panel sizing mode); elsewhere it is drawn in place.
+  const panelMode = place === 'deckPanel';
+  const B = (id: string, node: React.ReactNode): React.ReactNode => (panelMode ? <Blk key={id} id={id} home="deck">{node}</Blk> : node);
   return (
-    <div data-tileplace={place} className="mt-6 pt-5 border-t border-white/10 space-y-5">
-      {place === 'deckPanel' && <ExampleHand deck={deck} results={results} breakdown={false} plainLabels />}
-      {place === 'deckPanel' && <TileTypesBlock deck={deck} />}
-      <div className="space-y-2">
-        <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Set types</div>
+    <div data-tileplace={place} className={panelMode ? 'contents' : 'mt-6 pt-5 border-t border-white/10 space-y-5'}>
+      {place === 'deckPanel' && <ExampleHand deck={deck} results={results} breakdown={false} plainLabels blk />}
+      {place === 'deckPanel' && <Blk id="deck.tiletypes" home="deck"><TileTypesBlock deck={deck} /></Blk>}
+      <div className={panelMode ? 'contents' : 'space-y-2'}>
+        {B('deck.settypes-h', <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Set types</div>)}
         {deck ? (
           hasStudies ? (
             <>
               {missingExclusive && exclusiveRow}
               {setTypes.map((st) => {
                 const only0 = (st.spec?.slots?.[0]?.kinds ?? []).length === 1 && st.spec.slots[0].kinds[0] === 'set_0same';
-                return (
+                return B(`deck.set.${st.id}`, (
                   <div key={st.id} className="space-y-1">
                     <Row name={only0 ? 'Exclusive Set' : st.name || 'Set'} pts={st.points ?? 0} hideZero upper desc={/identical/i.test(st.description ?? '') ? describeSetType(st.spec?.slots?.[0]) : st.description?.trim() || describeSetType(st.spec?.slots?.[0])} />
                     <SetExamples res={results[st.id]} manual={st.manual} slot={st.spec?.slots?.[0]} deck={deck} />
                   </div>
-                );
+                ));
               })}
               {(S?.customSetRules ?? []).filter((r) => r.id.startsWith('row:') && r.points && slotSize(r.slot) === 3).map((r) => (
                 <div key={r.id} className="space-y-1">
@@ -383,17 +393,19 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
           KINDS.map((k) => <Row key={k} name={k === 'set_0same' ? 'Exclusive Set' : SET_RULES[k].label} upper />)
         )}
       </div>
-      <div className="space-y-2">
-        <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Hand types</div>
+      <div className={panelMode ? 'contents' : 'space-y-2'}>
+        {B('deck.handtypes-h', <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Hand types</div>)}
         {deck ? (
           hasStudies ? (
-            handTypes.map((st) => (
-              <div key={st.id} className="space-y-1">
-                <Row name={st.name || 'Hand'} pts={st.points ?? 0} />
-                {st.description?.trim() && <p className="text-[11px] text-[#BCD6C6] leading-snug whitespace-pre-line">{st.description.trim()}</p>}
-                <HandExample res={results[st.id]} manual={st.manual} />
-              </div>
-            ))
+            handTypes.map((st) =>
+              B(`deck.hand.${st.id}`, (
+                <div key={st.id} className="space-y-1">
+                  <Row name={st.name || 'Hand'} pts={st.points ?? 0} />
+                  {st.description?.trim() && <p className="text-[11px] text-[#BCD6C6] leading-snug whitespace-pre-line">{st.description.trim()}</p>}
+                  <HandExample res={results[st.id]} manual={st.manual} />
+                </div>
+              ))
+            )
           ) : hands.length ? (
             hands.map((r) => <Row key={r.id} name={r.name || 'Hand'} pts={r.points} />)
           ) : (
@@ -403,12 +415,14 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
           <Row name="Built-in hand bonuses" />
         )}
       </div>
-      <div className="space-y-1.5">
-        <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Bonuses</div>
-        <Row name="Concealed" pts={S?.concealed ?? MAUVE_SCORING.concealed} />
-        <Row name="Self-draw" pts={S?.selfDraw ?? MAUVE_SCORING.selfDraw} />
-        <Row name="Locked win" pts={S?.lockedWin ?? MAUVE_SCORING.lockedWin} />
-      </div>
+      {B('deck.bonuses', (
+        <div className="space-y-1.5">
+          <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Bonuses</div>
+          <Row name="Concealed" pts={S?.concealed ?? MAUVE_SCORING.concealed} />
+          <Row name="Self-draw" pts={S?.selfDraw ?? MAUVE_SCORING.selfDraw} />
+          <Row name="Locked win" pts={S?.lockedWin ?? MAUVE_SCORING.lockedWin} />
+        </div>
+      ))}
     </div>
   );
 }
@@ -448,8 +462,8 @@ function HowToPlayInner({ onClose, deck }: { onClose: () => void; deck: DeckGame
       <div data-tileplace="howTo" style={frac ? { width: `${frac * 100}vw`, maxWidth: '100%' } : undefined} className={`relative w-full ${frac ? '' : 'max-w-2xl'} rounded-2xl bg-[#0C2A1D] border border-white/15 shadow-2xl ${editing ? 'overflow-visible outline outline-2 outline-dashed outline-[#C48A3F]' : 'overflow-hidden'}`}>
         {editing && (
           <>
-            <div onPointerDown={startDrag} title="Drag to resize (stays centered)" className="absolute left-[-5px] top-3 bottom-3 w-2.5 rounded bg-[#C48A3F]/70 hover:bg-[#C48A3F] cursor-ew-resize z-10" />
-            <div onPointerDown={startDrag} title="Drag to resize (stays centered)" className="absolute right-[-5px] top-3 bottom-3 w-2.5 rounded bg-[#C48A3F]/70 hover:bg-[#C48A3F] cursor-ew-resize z-10" />
+            <div data-no-apptext onPointerDown={startDrag} title="Drag to resize (stays centered)" className="absolute left-[-5px] top-3 bottom-3 w-2.5 rounded bg-[#C48A3F]/70 hover:bg-[#C48A3F] cursor-ew-resize z-10" />
+            <div data-no-apptext onPointerDown={startDrag} title="Drag to resize (stays centered)" className="absolute right-[-5px] top-3 bottom-3 w-2.5 rounded bg-[#C48A3F]/70 hover:bg-[#C48A3F] cursor-ew-resize z-10" />
           </>
         )}
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">

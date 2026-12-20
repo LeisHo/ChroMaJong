@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { setRemotePanelLayout } from './panelLayout.ts';
 import { setRemoteAppText } from './appText.ts';
 import { setRemoteRulesList } from './rulesList.ts';
+import { setRemoteBlockLayout } from './blockLayout.ts';
 
 /**
  * The app's side of the dev panel (public/devpanel/). The panel keeps its settings as a flat map of control id -> value
@@ -105,6 +106,7 @@ async function fetchRemote(url: string): Promise<DevVals | null> {
       setRemotePanelLayout(p.extra.panelLayout);
       setRemoteAppText(p.extra.appText);
       setRemoteRulesList(p.extra.rulesList);
+      setRemoteBlockLayout(p.extra.blockLayout);
     }
     return p && p.controls && typeof p.controls === 'object' ? (p.controls as DevVals) : null;
   } catch {

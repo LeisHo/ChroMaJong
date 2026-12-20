@@ -59,6 +59,8 @@ interface UI {
   list: Anno[];
 }
 let ui: UI = { on: false, tool: null, color: DEFAULT_COLOR, textColor: DEFAULT_TEXT, selected: null, page: 'startup', list: [] };
+/** Annotation mode is on (used by the edit-mode click guard). */
+export const annotationModeOn = (): boolean => ui.on;
 const listeners = new Set<() => void>();
 const setUI = (p: Partial<UI>) => {
   ui = { ...ui, ...p };

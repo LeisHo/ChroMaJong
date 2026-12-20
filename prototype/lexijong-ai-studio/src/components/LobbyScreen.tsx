@@ -23,6 +23,7 @@ import { MauveTileView } from './MauveTileView.tsx';
 import { GameRulesList } from './GameRulesList.tsx';
 import { DeckRulesList, HowToPlayModal } from './DeckRulesList.tsx';
 import { PanelGrid } from './PanelGrid.tsx';
+import { Blk, BlockHost } from './Blocks.tsx';
 import { FullDeckMatrix } from './TileDeck.tsx';
 import { TileView } from './TileView.tsx';
 
@@ -1145,11 +1146,12 @@ export function LobbyScreen({
           {/* Left: Domain Showcase & Tile Mechanics */}
           {isMauve ? (
             <div data-panel-id="deck" className="lg:col-span-4 flex flex-col rounded-2xl bg-[#0C2A1D]/85 border border-white/10 p-6 sm:p-7">
-              <div className="space-y-4">
+              <BlockHost panel="deck" className="gap-5" />
+              <Blk id="deck.title" home="deck">
                 <h1 data-tx="game-title" className="text-3xl sm:text-4xl font-bold text-[#F5F0E1] leading-[1.12] text-balance">
                   Draw, discard, build sets.
                 </h1>
-              </div>
+              </Blk>
               <DeckRulesList deck={mainDeck} allDifferentCountsPoints={allDifferentCountsPoints} />
             </div>
           ) : (
@@ -1210,6 +1212,8 @@ export function LobbyScreen({
             }`}
           >
             <div className="space-y-4">
+              <BlockHost panel="setup" />
+              <Blk id="setup.mode" home="setup">
               {/* Play Mode Switch */}
               <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-black/35 border border-white/10">
                 <button
@@ -1235,7 +1239,9 @@ export function LobbyScreen({
                   Online Room
                 </button>
               </div>
+              </Blk>
 
+              <Blk id="setup.online" home="setup">
               {modeTab === 'online' && (
                 <div className="flex items-center gap-2 border-b border-white/10 pb-2.5">
                   <button
@@ -1262,13 +1268,17 @@ export function LobbyScreen({
                   </button>
                 </div>
               )}
+              </Blk>
 
+              <Blk id="setup.error" home="setup">
               {onlineError && modeTab === 'online' && (
                 <div className="rounded-xl bg-rose-950/70 border border-rose-400/30 px-3.5 py-2.5 text-xs text-rose-200">
                   {onlineError}
                 </div>
               )}
+              </Blk>
 
+              <Blk id="setup.names" home="setup">
               {/* Player Name / Seats */}
               {modeTab !== 'pass' && (
                 <div className="grid sm:grid-cols-2 gap-3">
@@ -1318,7 +1328,9 @@ export function LobbyScreen({
                   )}
                 </div>
               )}
+              </Blk>
 
+              <Blk id="setup.create" home="setup">
               {modeTab === 'online' && onlineActionTab === 'create' && (
                 <div>
                   <label className="block text-xs text-[#BCD6C6] mb-1.5">
@@ -1342,7 +1354,9 @@ export function LobbyScreen({
                   </div>
                 </div>
               )}
+              </Blk>
 
+              <Blk id="setup.pass" home="setup">
               {modeTab === 'pass' && (
                 <div className="space-y-3">
                   <div>
@@ -1396,11 +1410,13 @@ export function LobbyScreen({
                   </div>
                 </div>
               )}
+              </Blk>
 
               {/* Game-Specific Rules Section */}
               {!(modeTab === 'online' && onlineActionTab === 'join') &&
                 (isMauve ? (
                   <div className="space-y-3">
+                    <Blk id="setup.points" home="setup">
                     <div className="grid grid-cols-2 gap-3">
                     {shown('MinWinPoints') && (
                     <div>
@@ -1454,7 +1470,9 @@ export function LobbyScreen({
                     )}
 
                     </div>
+                    </Blk>
 
+                    <Blk id="setup.specials" home="setup">
                     {shown('SpecialCopies') && (
                     <div>
                       <div className="flex items-center justify-between text-xs text-[#BCD6C6] mb-1.5">
@@ -1475,7 +1493,9 @@ export function LobbyScreen({
                       />
                     </div>
                     )}
+                    </Blk>
 
+                    <Blk id="setup.toggles" home="setup">
                     <div className="rounded-xl bg-[#0C2A1D] border border-white/10 px-3.5 py-2.5 space-y-1">
                       {modeTab !== 'pass' && shown('Hints') && hintsMaster && (
                         <SettingToggle
@@ -1540,6 +1560,7 @@ export function LobbyScreen({
                         onChange={(patch) => setMauveClock((c) => ({ ...c, ...patch }))}
                       />
                     </div>
+                    </Blk>
                   </div>
                 ) : (
                   <div className="space-y-2.5">
@@ -1643,6 +1664,7 @@ export function LobbyScreen({
                 ))}
             </div>
 
+            <Blk id="setup.cta" home="setup">
             {/* Primary CTA */}
             <div>
               {modeTab === 'solo' && (
@@ -1734,19 +1756,22 @@ export function LobbyScreen({
                 </button>
               )}
             </div>
+            </Blk>
           </div>
 
           {isMauve && (
             <div data-panel-id="fulldeck" className="lg:col-span-3 lg:col-start-10 lg:row-start-1 rounded-2xl bg-[#0C2A1D]/85 border border-white/10 p-5 sm:p-6">
-              <h2 className="text-sm font-bold text-[#F5F0E1] mb-3">Full deck</h2>
-              <FullDeckMatrix deck={mainDeck} />
+              <BlockHost panel="fulldeck" />
+              <Blk id="fulldeck.title" home="fulldeck"><h2 className="text-sm font-bold text-[#F5F0E1]">Full deck</h2></Blk>
+              <Blk id="fulldeck.matrix" home="fulldeck"><FullDeckMatrix deck={mainDeck} /></Blk>
             </div>
           )}
 
           {isMauve && (
             <div data-panel-id="rules" className="lg:col-span-3 lg:col-start-10 lg:row-start-2 rounded-2xl bg-[#0C2A1D]/85 border border-white/10 p-5 sm:p-6">
-              <h2 className="text-sm font-bold text-[#F5F0E1] mb-3">Game rules</h2>
-              <GameRulesList className="text-xs" />
+              <BlockHost panel="rules" />
+              <Blk id="rules.title" home="rules"><h2 className="text-sm font-bold text-[#F5F0E1]">Game rules</h2></Blk>
+              <Blk id="rules.list" home="rules"><GameRulesList className="text-xs" /></Blk>
             </div>
           )}
         </PanelGrid>

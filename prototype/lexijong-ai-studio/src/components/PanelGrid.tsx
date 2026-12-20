@@ -1,6 +1,7 @@
 import { Children, cloneElement, isValidElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Plus, X } from 'lucide-react';
 import { useDevValues } from '../devpanel/devSettings.ts';
+import { BlockHost } from './Blocks.tsx';
 import { setPanelLayout, usePanelLayout, type PanelLayout, type PanelRect } from '../devpanel/panelLayout.ts';
 
 const GAP_DEFAULT = 20; // spacing between panels (dev panel App Look > Sizes > Panel gap): panels snap to this distance
@@ -288,6 +289,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     editing && (
       <>
         <div
+          data-no-apptext
           onPointerDown={(e) => startDrag(e, id, 'move')}
           className="absolute top-0 left-0 right-0 h-6 z-20 cursor-move bg-[#C48A3F]/80 text-[10px] font-bold text-[#17211E] flex items-center justify-between px-2 select-none touch-none"
         >
@@ -299,7 +301,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
           )}
         </div>
         {HANDLES.map((h) => (
-          <div key={h.k} onPointerDown={(e) => startDrag(e, id, h.e)} className={`absolute z-30 select-none touch-none ${h.cls}`} style={{ cursor: h.cur }} title="Drag to resize" />
+          <div key={h.k} data-no-apptext onPointerDown={(e) => startDrag(e, id, h.e)} className={`absolute z-30 select-none touch-none ${h.cls}`} style={{ cursor: h.cur }} title="Drag to resize" />
         ))}
       </>
     );
@@ -325,7 +327,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
           <div key={c.id} data-panel-id={c.id} className="absolute" style={placeStyle(r)}>
             <div className={`rounded-2xl bg-[#0C2A1D]/85 border border-white/10 p-5 ${editing ? 'pt-8 outline outline-2 outline-dashed outline-[#C48A3F]/70' : ''}`}>
               {editing ? (
-                <div className="space-y-2 flex flex-col">
+                <div data-no-apptext className="space-y-2 flex flex-col">
                   <input value={c.title} onChange={(e) => patchCustom(c.id, { title: e.target.value })} placeholder="Title" className="w-full rounded-lg bg-black/30 border border-white/15 px-2.5 py-1.5 text-sm text-[#F5F0E1]" />
                   <textarea value={c.body} onChange={(e) => patchCustom(c.id, { body: e.target.value })} placeholder="Body text" className="w-full h-32 rounded-lg bg-black/30 border border-white/15 px-2.5 py-1.5 text-xs text-[#DCEBE2]" />
                 </div>
@@ -335,6 +337,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
                   {c.body && <p className="text-xs text-[#BCD6C6] whitespace-pre-wrap">{c.body}</p>}
                 </>
               )}
+              <BlockHost panel={c.id} className="mt-3" />
             </div>
             {chrome(c.id, true)}
           </div>
@@ -345,7 +348,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
           <button type="button" onClick={addPanel} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-[#C48A3F] text-[#17211E] text-xs font-bold">
             <Plus className="w-3.5 h-3.5" /> Add panel
           </button>
-          <button type="button" onClick={() => setPanelLayout(null)} className="px-3 py-2 rounded-lg border border-white/20 text-xs text-[#BCD6C6]" title="Back to the original grid">
+          <button type="button" onClick={() => window.dispatchEvent(new Event('chroma:reset-panels'))} className="px-3 py-2 rounded-lg border border-white/20 text-xs text-[#BCD6C6]" title="Back to the original grid">
             Reset layout
           </button>
         </div>

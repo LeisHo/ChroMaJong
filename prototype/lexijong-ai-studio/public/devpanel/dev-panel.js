@@ -8157,6 +8157,7 @@
                 return;
             } catch (e) { /* next endpoint */ }
         }
+        flashDevHeaderSyncStatus(false, 'NOT saved to GitHub (only kept in this browser) - try Save again');
     }
 
     function saveDevPanelSettings() {
@@ -8181,7 +8182,7 @@
             // are session-only and were never meant to reach past a Save).
             clearDevPanelUndoStack();
             if (status) { status.textContent = 'saved'; setTimeout(() => { status.textContent = ''; }, 1500); }
-            flashDevHeaderSyncStatus(true, 'Saved!');
+            flashDevHeaderSyncStatus(true, 'Saving to GitHub...');
         } catch (e) {
             if (status) status.textContent = 'save failed';
             flashDevHeaderSyncStatus(false, 'Save failed');

@@ -590,6 +590,9 @@
         devSaveCaptureExtra = function () {
             var out = prevCapture ? prevCapture() : {};
             if (window.chromaAppText) { var t = window.chromaAppText.get(); if (Object.keys(t).length) out.appText = t; }
+            if (window.chromaBlockLayout) { out.blockLayout = window.chromaBlockLayout.get() || null; }
+            // Dev annotations (kept in this browser while you work) go up with everything else.
+            try { var an = localStorage.getItem('chromajong.annotations'); if (an) out.annotations = JSON.parse(an); } catch (e) { /* none */ }
             if (window.chromaRulesList) { var rl = window.chromaRulesList.get(); if (rl) out.rulesList = rl; }
             if (window.chromaPanelLayout) { var l = window.chromaPanelLayout.get(); out.panelLayout = l || null; }
             return out;
