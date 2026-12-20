@@ -903,3 +903,9 @@ pushed yet when written.
   (other types, hands and lines fade); All on / All off / Clear buttons.
   Files: viz/HandVisualizer.tsx, viz/vizScene.ts, viz/vizModel.ts (new saved
   fields unitSp, groupSp, shell, active).
+
+2026-12-20 10:22 AM EST  Hand visualizer: max rows / max columns sliders
+  Two fixed left-panel sliders (0 = auto) limit the shape of each property block
+  (units per row, rows per block). Sorting and display rules unchanged; if both
+  limits cannot hold every hand the rows limit wins. Saved (maxCols, maxRows).
+  Files: viz/HandVisualizer.tsx, viz/vizScene.ts, viz/vizModel.ts.

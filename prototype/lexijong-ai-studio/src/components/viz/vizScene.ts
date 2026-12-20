@@ -32,6 +32,10 @@ export interface SceneModel {
   unitSp: number;
   groupSp: number;
   shell: number;
+  maxCols: number;
+  maxRows: number;
+  /** Unit size multiplier (the text labels keep their size). */
+  unitSize: number;
   hands: SceneHand[];
 }
 export interface SceneCallbacks {
@@ -43,9 +47,9 @@ export interface SceneCallbacks {
 }
 
 /** One unit (a hand): footprint, slab thickness, tube wall, and the distance between neighbours. */
-const U_W = 0.62;
-const U_H = 0.8;
-const U_THICK = 0.12;
+const U_W0 = 0.62;
+const U_H0 = 0.8;
+const U_THICK0 = 0.12;
 const PITCH_X0 = 0.78;
 const PITCH_Y0 = 1.0;
 const GAP0 = 0.9;
@@ -227,11 +231,15 @@ export class VizScene {
     const vx = px ? axisValues(m.tiles, px) : [''];
     const vy = py ? axisValues(m.tiles, py) : [''];
     const vz = pz ? axisValues(m.tiles, pz) : [''];
+    const K = m.unitSize || 1;
+    const U_W = U_W0 * K;
+    const U_H = U_H0 * K;
+    const U_THICK = U_THICK0 * K;
     const ext = U_THICK * 5 * m.ext;
-    const PITCH_X = PITCH_X0 * m.unitSp;
-    const PITCH_Y = PITCH_Y0 * m.unitSp;
-    const GAP = GAP0 * m.groupSp;
-    const U_WALL = Math.min(U_W / 2 - 0.02, 0.08 * m.shell);
+    const PITCH_X = PITCH_X0 * m.unitSp * K;
+    const PITCH_Y = PITCH_Y0 * m.unitSp * K;
+    const GAP = GAP0 * m.groupSp * K;
+    const U_WALL = Math.min(U_W / 2 - 0.02 * K, 0.08 * m.shell * K);
     // Every hand is its own unit: a slab (base) with a hollow tube up or down by its value of the third property.
     const outer = new THREE.Shape();
     outer.moveTo(-U_W / 2, -U_H / 2);
@@ -271,7 +279,13 @@ export class VizScene {
       if (!blocks.has(k)) blocks.set(k, []);
       blocks.get(k)!.push(it);
     }
-    const bw = (n: number) => Math.max(1, Math.ceil(Math.sqrt(n)));
+    const bw = (n: number) => {
+      let c = Math.max(1, Math.ceil(Math.sqrt(n)));
+      if (m.maxCols > 0 && m.maxRows <= 0) c = Math.min(m.maxCols, Math.max(1, n));
+      else if (m.maxRows > 0 && m.maxCols <= 0) c = Math.max(1, Math.ceil(n / m.maxRows));
+      else if (m.maxRows > 0 && m.maxCols > 0) c = Math.max(Math.min(m.maxCols, Math.max(1, n)), Math.ceil(n / m.maxRows));
+      return c;
+    };
     const colW = vx.map((_v, i) => Math.max(1, ...vy.map((_w, j) => bw(blocks.get(`${i}.${j}`)?.length ?? 0))));
     const rowH = vy.map((_v, j) => Math.max(1, ...vx.map((_w, i) => Math.ceil((blocks.get(`${i}.${j}`)?.length ?? 0) / bw(blocks.get(`${i}.${j}`)?.length ?? 1)))));
     const colX: number[] = [];

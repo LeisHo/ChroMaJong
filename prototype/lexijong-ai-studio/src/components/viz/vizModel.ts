@@ -36,9 +36,13 @@ export interface VizState {
   shell: number;
   /** Hand types switched on (highlighted). null = nothing highlighted yet, everything shows normally. */
   active: string[] | null;
+  /** Most units per row / most rows inside a property block (0 = automatic). */
+  maxCols: number;
+  maxRows: number;
+  unitSize: number;
 }
 
-export const defaultViz = (): VizState => ({ version: 1, hands: [], mpos: {}, maxPer: 30, hues: {}, ext: 1, colSp: 1.8, rowSp: 1.8, axisOrder: ['color', 'shape', 'fill'], specials: true, showReplaced: false, unitSp: 1, groupSp: 1, shell: 1, active: null });
+export const defaultViz = (): VizState => ({ version: 1, hands: [], mpos: {}, maxPer: 30, hues: {}, ext: 1, colSp: 1.8, rowSp: 1.8, axisOrder: ['color', 'shape', 'fill'], specials: true, showReplaced: false, unitSp: 1, groupSp: 1, shell: 1, active: null, maxCols: 0, maxRows: 0, unitSize: 1 });
 
 export function loadViz(): VizState {
   try {
