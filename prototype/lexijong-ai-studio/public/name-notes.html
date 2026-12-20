@@ -107,6 +107,8 @@ details.card>summary{cursor:pointer}
     <div id="viewB" style="display:none">
       <div class="card">
         <h2>Blend two names</h2>
+        <div class="pick"><input type="text" class="big" id="findBlend" placeholder="Find a blend: type the name you saw in the game (Jimothy, Corfeo...)"></div>
+        <div class="auto" id="findRes"></div>
         <div class="pick"><select id="selA"></select><span>+</span><select id="selB"></select><button class="plain" id="swap" type="button">Swap</button><button class="plain" id="rand" type="button" title="Pick two random names that blend">Randomize</button></div>
         <div class="auto" id="auto"></div>
         <div class="pick"><input type="text" class="big" id="mine" placeholder="Your version of the blend"><button class="plain" id="saveBlend" type="button">Save this blend</button><button class="plain" id="noBlend" type="button" title="These two names should never be blended">Remove blend</button></div>
@@ -520,6 +522,34 @@ details.card>summary{cursor:pointer}
     })(i);
     $('rateInfo').textContent = '(1 = dislike, 5 = love; click again to clear) ' + state.ratings.length + ' rated so far';
   }
+  // Find which two names make a blend you saw in the game: exact blend, saved blend, or a blend with a modifier on the end.
+  var findTimer = null;
+  function findBlends() {
+    var q = $('findBlend').value.trim().toLowerCase(), box = $('findRes');
+    box.textContent = '';
+    if (q.length < 3) return;
+    var hits = [], seen = {};
+    state.blends.forEach(function (b) { if (b.text.toLowerCase() === q || q.indexOf(b.text.toLowerCase()) === 0) { hits.push({ pair: b.pair, text: b.text, note: 'saved' }); seen[b.pair] = 1; } });
+    ['m', 'f'].forEach(function (ga) { visible(ga).forEach(function (a) {
+      if (a.full.charAt(0).toLowerCase() !== q.charAt(0)) return;
+      ['m', 'f'].forEach(function (gb) { visible(gb).forEach(function (b) {
+        if (b.parts.length < 2 || a.full === b.full) return;
+        var key = ga + ':' + a.full + ' + ' + gb + ':' + b.full;
+        if (seen[key] || isRemoved(key)) return;
+        var out = autoBlend(a, b);
+        if (out && (out.toLowerCase() === q || q.indexOf(out.toLowerCase()) === 0)) { seen[key] = 1; hits.push({ pair: key, text: out, note: out.toLowerCase() === q ? '' : 'with a modifier on the end' }); }
+      }); });
+    }); });
+    hits.sort(function (x, y) { return (y.text.toLowerCase() === q) - (x.text.toLowerCase() === q) || y.text.length - x.text.length; });
+    if (!hits.length) { box.textContent = 'No pair gives that. It may be a name + modifier, or a blend before the rules changed.'; return; }
+    hits.slice(0, 12).forEach(function (h) {
+      var bt = document.createElement('button'); bt.type = 'button'; bt.className = 'plain'; bt.style.margin = '2px 4px 2px 0';
+      bt.textContent = h.pair.replace(/[mf]:/g, '') + ' = ' + h.text + (h.note ? ' (' + h.note + ')' : '');
+      bt.addEventListener('click', function () { var ps = h.pair.split(' + '); $('selA').value = ps[0]; $('selB').value = ps[1]; refreshBlend(); });
+      box.appendChild(bt);
+    });
+  }
+  $('findBlend').addEventListener('input', function () { clearTimeout(findTimer); findTimer = setTimeout(findBlends, 250); });
   function refreshBlend() {
     var a = entry($('selA').value), b = entry($('selB').value), auto = autoBlend(a, b);
     $('auto').textContent = !auto ? 'Automatic blend: none (the second name needs 2+ syllables, or this pair fails your blend rules). Type your own if one works.' : 'Automatic blend: ' + auto + '';
