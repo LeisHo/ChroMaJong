@@ -1,6 +1,15 @@
 import { isSoundOn, type SoundKey } from '../devpanel/soundSettings.ts';
 
+/**
+ * Real recorded tile sounds in public/sounds/ (CC0 Freesound excerpts; sources in public/sounds/LICENSES.txt).
+ * They load on first use; until a clip has loaded, the synthesized fallback plays instead.
+ */
+type Clip = 'shuffle' | 'draw' | 'discard' | 'claim';
+
 class TabletopAudio {
+  private clips: Partial<Record<Clip, AudioBuffer>> = {};
+  private loading = new Set<Clip>();
+
   private ctx: AudioContext | null = null;
   private muted = false;
   private noise: AudioBuffer | null = null;
@@ -40,6 +49,45 @@ class TabletopAudio {
     gain.connect(ctx.destination);
     osc.start(t);
     osc.stop(t + dur + 0.02);
+  }
+
+  private loadClip(ctx: AudioContext, name: Clip): void {
+    if (this.clips[name] || this.loading.has(name)) return;
+    this.loading.add(name);
+    const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+    fetch(`${base}sounds/${name}.mp3`)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('missing'))))
+      .then((b) => ctx.decodeAudioData(b))
+      .then((buf) => {
+        this.clips[name] = buf;
+      })
+      .catch(() => {})
+      .finally(() => this.loading.delete(name));
+  }
+
+  /** Plays a recorded clip; returns false (so the caller can use the synthesized fallback) when it has not loaded. */
+  private clip(ctx: AudioContext, name: Clip, t: number, vol = 1, rate = 1): boolean {
+    const buf = this.clips[name];
+    if (!buf) {
+      this.loadClip(ctx, name);
+      return false;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = rate;
+    const g = ctx.createGain();
+    g.gain.value = vol;
+    src.connect(g);
+    g.connect(ctx.destination);
+    src.start(t);
+    return true;
+  }
+
+  /** Start fetching the recordings (call once the first sound is about to be needed). */
+  public preload(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    (['shuffle', 'draw', 'discard', 'claim'] as Clip[]).forEach((c) => this.loadClip(ctx, c));
   }
 
   private noiseBuf(ctx: AudioContext): AudioBuffer {
@@ -138,6 +186,7 @@ class TabletopAudio {
     const ctx = this.getContext('TileHandle');
     if (!ctx) return;
     const now = ctx.currentTime;
+    if (this.clip(ctx, 'draw', now, 0.7, pitchMultiplier * (0.95 + Math.random() * 0.1))) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'triangle';
@@ -183,6 +232,11 @@ class TabletopAudio {
     const ctx = this.getContext(mine ? (set ? 'MyTileClaimedSet' : 'MyTileClaimed') : set ? 'ClaimSet' : 'Claim');
     if (!ctx) return;
     const t = ctx.currentTime;
+    const rate = mine ? 0.85 : 1;
+    if (this.clip(ctx, 'claim', t, mine ? 0.8 : 1, rate)) {
+      if (set) this.clip(ctx, 'claim', t + 0.35, mine ? 0.8 : 1, rate * 0.92);
+      return;
+    }
     if (!mine) {
       this.tile(ctx, t, { vol: 0.45, pitch: 1.1 });
       this.tile(ctx, t + 0.09, { vol: 0.5, pitch: 1 });
@@ -229,6 +283,7 @@ class TabletopAudio {
     const ctx = this.getContext('RoundStart');
     if (!ctx) return;
     const t = ctx.currentTime;
+    if (this.clip(ctx, 'shuffle', t, 1)) return;
     const total = 1.5;
     for (let i = 0; i < 6; i++) this.slide(ctx, t + i * 0.22 + Math.random() * 0.1, 0.35, 0.09);
     for (let i = 0; i < 48; i++) {
@@ -244,6 +299,7 @@ class TabletopAudio {
     const ctx = this.getContext('Draw');
     if (!ctx) return;
     const t = ctx.currentTime;
+    if (this.clip(ctx, 'draw', t, 1)) return;
     this.slide(ctx, t, 0.09, 0.12);
     this.tile(ctx, t + 0.1, { vol: 0.2, pitch: 1.15, size: 0.5 });
   }
@@ -253,6 +309,7 @@ class TabletopAudio {
     const ctx = this.getContext('Discard');
     if (!ctx) return;
     const t = ctx.currentTime;
+    if (this.clip(ctx, 'discard', t, 1)) return;
     this.tile(ctx, t, { vol: 0.75, pitch: 0.95, size: 1.6 });
   }
 }

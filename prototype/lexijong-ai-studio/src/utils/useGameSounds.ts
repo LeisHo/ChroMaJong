@@ -9,6 +9,10 @@ export function useGameSounds(state: MauveRoomState, viewerId: string, countdown
   const prev = useRef<MauveRoomState | null>(null);
 
   useEffect(() => {
+    soundFX.preload();
+  }, []);
+
+  useEffect(() => {
     const p = prev.current;
     prev.current = state;
     if (!p) {

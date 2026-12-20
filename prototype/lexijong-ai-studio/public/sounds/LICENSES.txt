@@ -1,0 +1,4 @@
+Sound clips in this folder are trimmed and level-normalized excerpts of Freesound recordings released under CC0 1.0 (public domain, no attribution required; credited anyway).
+shuffle.mp3, discard.mp3  - "Playing Mahjong at Apartment" by al.barbosa  https://freesound.org/people/al.barbosa/sounds/149041/
+draw.mp3                  - "Domino_sfx_moveTile" by poenia  https://freesound.org/people/poenia/sounds/745028/
+claim.mp3                 - "DOMINOES SHUFFLING.mp3" by escobarrb26  https://freesound.org/people/escobarrb26/sounds/538524/
