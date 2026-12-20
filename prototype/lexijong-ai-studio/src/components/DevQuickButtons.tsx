@@ -42,15 +42,18 @@ export function DevQuickButtons() {
   const snapRaw = Number(dev.sliderUiPanelSnap);
   const snap = Number.isFinite(snapRaw) ? snapRaw : 10;
   // Drives the dev panel's own "Panel grid snap" slider, so the value is live, in step with the panel and saved by its Save.
-  const setSnap = (raw: string) => {
-    const el = document.getElementById('sliderUiPanelSnap') as HTMLInputElement | null;
-    const n = Math.max(0, Math.min(100, Math.round(Number(raw) || 0)));
+  const setSlider = (id: string, raw: string, max: number) => {
+    const el = document.getElementById(id) as HTMLInputElement | null;
+    const n = Math.max(0, Math.min(max, Math.round(Number(raw) || 0)));
     if (!el) return;
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
     setter?.call(el, String(n));
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
   };
+  const setSnap = (raw: string) => setSlider('sliderUiPanelSnap', raw, 100);
+  const gapRaw = Number(dev.sliderUiPanelGap);
+  const gap = Number.isFinite(gapRaw) ? gapRaw : 20;
   const click = (id: string) => (document.getElementById(id) as HTMLElement | null)?.click();
   return (
     <div data-no-apptext className="fixed bottom-4 z-40 flex items-center gap-2" style={{ left: fab ? '9.5rem' : '1rem' }}>
@@ -75,6 +78,19 @@ export function DevQuickButtons() {
               step={1}
               value={Number.isFinite(snap) ? snap : 10}
               onChange={(e) => setSnap(e.target.value)}
+              className="w-14 rounded-md border border-[#1C1C1C]/40 bg-white px-1.5 py-0.5 text-xs font-mono text-[#1C1C1C]"
+            />
+            px
+          </label>
+          <label className="inline-flex items-center gap-1.5 rounded-full bg-[#F5F0E1] text-[#1C1C1C] border border-[#F5F0E1] px-3 py-1.5 text-xs font-semibold shadow-lg" title="Space between panels (px), sideways and up and down. Panels can never be closer than this. Saved with the dev panel Save.">
+            Panel spacing
+            <input
+              type="number"
+              min={0}
+              max={80}
+              step={1}
+              value={gap}
+              onChange={(e) => setSlider('sliderUiPanelGap', e.target.value, 80)}
               className="w-14 rounded-md border border-[#1C1C1C]/40 bg-white px-1.5 py-0.5 text-xs font-mono text-[#1C1C1C]"
             />
             px

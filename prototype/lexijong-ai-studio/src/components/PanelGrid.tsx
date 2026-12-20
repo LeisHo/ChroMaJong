@@ -9,8 +9,13 @@ const SNAP = 12;
 const MIN_W = 0.1;
 const MIN_H = 80;
 
-/** Snap a coordinate to the edges of the other panels (within SNAP px), else to the grid (0 = no grid). */
+/** Round to the grid (0 = no grid) and up to the grid. */
+const gsn = (v: number, g: number): number => (g > 0 ? Math.round(v / g) * g : v);
+const gup = (v: number, g: number): number => (g > 0 ? Math.ceil(v / g - 1e-9) * g : v);
+
+/** With a grid, panels are always on it: only grid lines count. Without one, a coordinate snaps to the edges of the other panels (within SNAP px). */
 function snapValue(v: number, targets: number[], grid = 0): number {
+  if (grid > 0) return Math.round(v / grid) * grid;
   let best = v;
   let bd = SNAP + 1;
   for (const t of targets) {
@@ -20,32 +25,78 @@ function snapValue(v: number, targets: number[], grid = 0): number {
       best = t;
     }
   }
-  if (bd <= SNAP) return best;
-  return grid > 0 ? Math.round(v / grid) * grid : v;
+  return bd <= SNAP ? best : v;
 }
 
 type Drag = { id: string; x: number; y: number; w: number; h: number; fixedH?: boolean };
 
+/** A panel's height: the height dragged by hand, else its content; on the grid (content rounds UP so it always fits). */
+function effH(r: { id: string; h: number; fixedH?: boolean }, heights: Record<string, number>, g: number): number {
+  return r.fixedH ? Math.max(g > 0 ? g : 1, gsn(r.h, g)) : gup(heights[r.id] ?? r.h, g);
+}
+
+type PxRect = { id: string; l: number; r: number; t: number; b: number };
+
+/**
+ * Where every panel really sits, in px: on the grid (when there is one), and never closer to another panel than the gap, sideways or
+ * up and down. A panel too close sideways gets narrower from its left side; one too close above or below is moved down.
+ */
+function resolvePx(rects: PanelRect[], heights: Record<string, number>, boxW: number, g: number, gap: number): Map<string, PxRect> {
+  const minW = Math.max(g, gup(MIN_W * boxW, g));
+  const P: PxRect[] = rects.map((r) => {
+    const l = gsn(r.x * boxW, g);
+    let rr = gsn((r.x + r.w) * boxW, g);
+    if (rr - l < minW) rr = l + minW;
+    const t = gsn(r.y, g);
+    return { id: r.id, l, r: rr, t, b: t + effH(r, heights, g) };
+  });
+  for (let pass = 0; pass < 4; pass++) {
+    for (const p of P) {
+      for (const q of P) {
+        if (p === q || !(p.t < q.b && p.b > q.t)) continue;
+        if (p.l > q.l && p.l >= q.r && p.l - q.r < gap) {
+          p.l = q.r + gap;
+          if (p.r - p.l < minW) p.r = p.l + minW;
+        }
+      }
+    }
+    const order = [...P].sort((a, b) => a.t - b.t || a.l - b.l);
+    for (let i = 0; i < order.length; i++) {
+      const p = order[i];
+      for (let k = 0; k < i; k++) {
+        const q = order[k];
+        if (p.l < q.r && p.r > q.l && p.t < q.b + gap) {
+          const d = gup(q.b + gap, g) - p.t;
+          p.t += d;
+          p.b += d;
+        }
+      }
+    }
+  }
+  return new Map(P.map((p) => [p.id, p]));
+}
+
 /**
  * The layout while one panel is being moved or resized: the panel being edited sits where the pointer put it, and any other
- * panel it would overlap is pushed down below it (and whatever that pushes into is pushed too). Always worked out from the
- * layout as it was when the drag started, so dragging back puts the others back.
+ * panel it would overlap (or come closer to than the gap) is pushed down below it (and whatever that pushes into is pushed too).
+ * Always worked out from the layout as it was when the drag started, so dragging back puts the others back.
  */
-function resolveDrag(base: PanelLayout, drag: Drag, heights: Record<string, number>, boxW: number): PanelLayout {
-  const hOf = (r: { id: string; h: number }) => (r.id === drag.id && drag.fixedH ? drag.h : heights[r.id] ?? r.h);
-  const placed = [{ l: drag.x * boxW, r: (drag.x + drag.w) * boxW, t: drag.y, b: drag.y + hOf(drag) }];
+function resolveDrag(base: PanelLayout, drag: Drag, heights: Record<string, number>, boxW: number, g: number, gap: number): PanelLayout {
+  const dl = gsn(drag.x * boxW, g);
+  const dt = gsn(drag.y, g);
+  const placed = [{ l: dl, r: gsn((drag.x + drag.w) * boxW, g), t: dt, b: dt + effH(drag, heights, g) }];
   const ys = new Map<string, number>();
   const others = base.rects.filter((r) => r.id !== drag.id).sort((a, b) => a.y - b.y);
   for (const o of others) {
-    const l = o.x * boxW;
-    const r = (o.x + o.w) * boxW;
-    const h = hOf(o);
-    let y = o.y;
+    const l = gsn(o.x * boxW, g);
+    const r = gsn((o.x + o.w) * boxW, g);
+    const h = effH(o, heights, g);
+    let y = gsn(o.y, g);
     for (let guard = 0; guard < 60; guard++) {
       let moved = false;
       for (const p of placed) {
-        if (l < p.r && r > p.l && y < p.b && y + h > p.t) {
-          y = p.b + GAP_DEFAULT;
+        if (l < p.r && r > p.l && y < p.b + gap && y + h > p.t - gap) {
+          y = gup(p.b + gap, g);
           moved = true;
         }
       }
@@ -55,6 +106,18 @@ function resolveDrag(base: PanelLayout, drag: Drag, heights: Record<string, numb
     ys.set(o.id, y);
   }
   return { ...base, rects: base.rects.map((r) => (r.id === drag.id ? { ...r, x: drag.x, y: drag.y, w: drag.w, h: drag.h, ...(drag.fixedH ? { fixedH: true } : {}) } : { ...r, y: ys.get(r.id) ?? r.y })) };
+}
+
+/** The height a panel's content needs: a panel with a fixed box is measured with its height released for a moment. */
+function naturalHeight(el: HTMLElement): number {
+  if (!el.dataset.pgfixed) return el.getBoundingClientRect().height;
+  const inner = el.querySelector<HTMLElement>(':scope > div > [data-panel-id]') ?? el.querySelector<HTMLElement>(':scope > div');
+  if (!inner) return el.getBoundingClientRect().height;
+  const prev = inner.style.height;
+  inner.style.height = 'auto';
+  const h = inner.getBoundingClientRect().height;
+  inner.style.height = prev;
+  return h;
 }
 
 type Edges = { n?: boolean; s?: boolean; e?: boolean; w?: boolean };
@@ -76,6 +139,8 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
   const GAP = Number.isFinite(gapRaw) && gapRaw >= 0 ? gapRaw : GAP_DEFAULT;
   const gridRaw = Number(dev.sliderUiPanelSnap);
   const GRID = Number.isFinite(gridRaw) && gridRaw >= 0 ? gridRaw : 10;
+  // The gap is a hard minimum between panels, sideways and up and down; with a grid it rounds up to a whole number of grid cells.
+  const gapEff = GRID > 0 ? gup(GAP, GRID) : GAP;
   const layout = usePanelLayout();
   const settled = usePanelLayoutSettled();
   const editing = enabled && dev.chkUiPanelEdit === true && typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode');
@@ -90,7 +155,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
   heightsRef.current = heights;
   const boxWRef = useRef(boxW);
   boxWRef.current = boxW;
-  const draft = useMemo(() => (drag && baseRef.current ? resolveDrag(baseRef.current, drag, heights, boxW) : null), [drag, heights, boxW]);
+  const draft = useMemo(() => (drag && baseRef.current ? resolveDrag(baseRef.current, drag, heights, boxW, GRID, gapEff) : null), [drag, heights, boxW, GRID, gapEff]);
   useEffect(() => {
     const on = () => {
       setWide(window.innerWidth >= 1024);
@@ -127,7 +192,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
         const next = { ...prev };
         for (const el of els) {
           const id = el.dataset.panelId as string;
-          const h = Math.round(el.getBoundingClientRect().height);
+          const h = Math.round(naturalHeight(el));
           if (h > 0 && next[id] !== h) {
             next[id] = h;
             changed = true;
@@ -138,7 +203,12 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     read();
     const ro = new ResizeObserver(read);
     els.forEach((el) => ro.observe(el));
-    return () => ro.disconnect();
+    // A panel with a fixed box does not resize when its content does, so the content height is also checked now and then.
+    const iv = window.setInterval(read, 700);
+    return () => {
+      ro.disconnect();
+      window.clearInterval(iv);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idKey, editing, boxW]);
   const free = enabled && wide && !!L && (editing || !!layout);
@@ -235,21 +305,21 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     );
   }
 
+  // Where every panel really is, in px: on the grid, and never closer than the gap to another panel.
+  const PX = resolvePx(L.rects, heights, boxW, GRID, gapEff);
+  const snapOn = GRID > 0;
   const rectOf = (id: string): PanelRect | undefined => {
     const r = L.rects.find((x) => x.id === id);
-    return r ? { ...r, h: r.fixedH ? r.h : heights[id] ?? r.h } : undefined;
+    const q = PX.get(id);
+    return r && q ? { ...r, x: q.l / boxW, y: q.t, w: (q.r - q.l) / boxW, h: q.b - q.t } : undefined;
   };
-  const effRects = L.rects.map((r) => ({ ...r, h: r.fixedH ? r.h : heights[r.id] ?? r.h }));
-  // Saved layouts are spaced 20px apart; the panel gap slider widens or narrows that live by moving each panel's inner edges
-  // (edges on the outside of the layout stay put).
+  const effRects = L.rects.map((r) => rectOf(r.id)).filter((r): r is PanelRect => !!r);
   const bottomMost = Math.max(0, ...effRects.map((r) => r.y + r.h));
   const placeStyle = (r: PanelRect): React.CSSProperties => {
-    const d = (GAP - GAP_DEFAULT) / 2;
-    const dl = r.x > 0.001 ? d : 0;
-    const dr = r.x + r.w < 0.999 ? d : 0;
-    const dt = r.y > 1 ? d : 0;
-    // Height is automatic: the bottom edge follows the panel's content.
-    return { left: `calc(${r.x * 100}% + ${dl}px)`, top: r.y + dt, width: `calc(${r.w * 100}% - ${dl + dr}px)`, ...(r.fixedH ? { height: r.h } : {}) };
+    const q = PX.get(r.id);
+    if (!q) return { left: `${r.x * 100}%`, top: r.y, width: `${r.w * 100}%` };
+    // A panel dragged to a height, or any panel on a grid, has an exact box; otherwise the height follows the content.
+    return { left: q.l, top: q.t, width: q.r - q.l, ...(r.fixedH || snapOn ? { height: q.b - q.t } : {}) };
   };
   const height = Math.max(200, ...effRects.map((r) => r.y + r.h)) + (editing ? 60 : 0);
   const commit = (next: PanelLayout) => setPanelLayout(next);
@@ -260,8 +330,8 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     const start = rectOf(id);
     if (!start) return;
     const others = effRects.filter((r) => r.id !== id).map((r) => ({ l: r.x * boxW, t: r.y, r: (r.x + r.w) * boxW, b: r.y + r.h }));
-    const xs = others.flatMap((o) => [o.l, o.r, o.l - GAP_DEFAULT, o.r + GAP_DEFAULT]);
-    const ys = others.flatMap((o) => [o.t, o.b, o.t - GAP_DEFAULT, o.b + GAP_DEFAULT]);
+    const xs = others.flatMap((o) => [o.l, o.r, o.l - gapEff, o.r + gapEff]);
+    const ys = others.flatMap((o) => [o.t, o.b, o.t - gapEff, o.b + gapEff]);
     const sx = e.clientX;
     const sy = e.clientY;
     const sy0 = window.scrollY;
@@ -269,7 +339,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     let ptr = { x: e.clientX, y: e.clientY };
     baseRef.current = L;
     let latest: Drag | null = null;
-    const minW = MIN_W * boxW;
+    const minW = Math.max(GRID, MIN_W * boxW);
     // The page may scroll while the panel is held (wheel or edge auto-scroll): the panel follows the pointer through the scroll.
     const update = () => {
       const dx = ptr.x - sx + (window.scrollX - sx0);
@@ -295,7 +365,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
       } else {
         if (mode.s) {
           let v = snapValue(bottom + dy, ys, GRID);
-          bottom = Math.max(top + MIN_H, v);
+          bottom = Math.max(top + Math.max(MIN_H, GRID), v);
         }
         if (mode.n) {
           let v = snapValue(top + dy, ys, GRID);
@@ -308,6 +378,42 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
         if (mode.w) {
           let v = snapValue(left + dx, xs, GRID);
           left = Math.min(right - minW, v);
+        }
+      }
+      // Never closer to another panel than the gap, sideways or up and down (an overlap is dealt with by pushing the others down).
+      for (let k = 0; k < 3; k++) {
+        for (const o of others) {
+          const vOv = top < o.b && bottom > o.t;
+          const hOv = left < o.r && right > o.l;
+          if (vOv && !hOv) {
+            if (left >= o.r && left - o.r < gapEff) {
+              if (mode === 'move') {
+                const w = right - left;
+                left = o.r + gapEff;
+                right = left + w;
+              } else if (mode.w) left = Math.min(right - minW, o.r + gapEff);
+            } else if (right <= o.l && o.l - right < gapEff) {
+              if (mode === 'move') {
+                const w = right - left;
+                right = o.l - gapEff;
+                left = right - w;
+              } else if (mode.e) right = Math.max(left + minW, o.l - gapEff);
+            }
+          } else if (hOv && !vOv) {
+            if (top >= o.b && top - o.b < gapEff) {
+              if (mode === 'move') {
+                const h = bottom - top;
+                top = o.b + gapEff;
+                bottom = top + h;
+              } else if (mode.n) top = Math.min(bottom - MIN_H, o.b + gapEff);
+            } else if (bottom <= o.t && o.t - bottom < gapEff) {
+              if (mode === 'move') {
+                const h = bottom - top;
+                bottom = o.t - gapEff;
+                top = bottom - h;
+              } else if (mode.s) bottom = Math.max(top + MIN_H, o.t - gapEff);
+            }
+          }
         }
       }
       latest = { id, x: left / boxW, y: top, w: (right - left) / boxW, h: bottom - top, fixedH: mode !== 'move' && (mode.n || mode.s) ? true : start.fixedH };
@@ -336,7 +442,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', done);
       window.removeEventListener('pointercancel', done);
-      if (latest && baseRef.current) commit(resolveDrag(baseRef.current, latest, heightsRef.current, boxWRef.current));
+      if (latest && baseRef.current) commit(resolveDrag(baseRef.current, latest, heightsRef.current, boxWRef.current, GRID, gapEff));
       baseRef.current = null;
       setDrag(null);
     };
@@ -383,8 +489,8 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
         const r = id ? rectOf(id) ?? { id, x: 0.7, y: bottomMost + GAP_DEFAULT, w: 0.3, h: 200 } : undefined;
         if (!id || !r) return null;
         return (
-          <div key={id ?? i} data-panel-id={id} data-pgfixed={r.fixedH ? '1' : undefined} className="absolute" style={placeStyle(r)}>
-            <div className={`rounded-2xl ${editing ? 'outline outline-2 outline-dashed outline-[#C48A3F]/70' : ''}`} style={r.fixedH ? { height: '100%' } : undefined}>{cloneElement(k as ReactElement<{ style?: React.CSSProperties }>, {})}</div>
+          <div key={id ?? i} data-panel-id={id} data-pgfixed={r.fixedH || snapOn ? '1' : undefined} className="absolute" style={placeStyle(r)}>
+            <div className={`rounded-2xl ${editing ? 'outline outline-2 outline-dashed outline-[#C48A3F]/70' : ''}`} style={r.fixedH || snapOn ? { height: '100%' } : undefined}>{cloneElement(k as ReactElement<{ style?: React.CSSProperties }>, {})}</div>
             {chrome(id, false)}
           </div>
         );
@@ -393,8 +499,8 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
         const r = rectOf(c.id);
         if (!r) return null;
         return (
-          <div key={c.id} data-panel-id={c.id} className="absolute" style={placeStyle(r)}>
-            <div className={`rounded-2xl bg-[#0C2A1D]/85 border border-white/10 p-5 ${editing ? 'pt-8 outline outline-2 outline-dashed outline-[#C48A3F]/70' : ''}`}>
+          <div key={c.id} data-panel-id={c.id} data-pgfixed={r.fixedH || snapOn ? '1' : undefined} className="absolute" style={placeStyle(r)}>
+            <div className={`rounded-2xl bg-[#0C2A1D]/85 border border-white/10 p-5 ${editing ? 'pt-8 outline outline-2 outline-dashed outline-[#C48A3F]/70' : ''}`} style={r.fixedH || snapOn ? { height: '100%', boxSizing: 'border-box' } : undefined}>
               {editing ? (
                 <div data-no-apptext className="space-y-2 flex flex-col">
                   <input value={c.title} onChange={(e) => patchCustom(c.id, { title: e.target.value })} placeholder="Title" className="w-full rounded-lg bg-black/30 border border-white/15 px-2.5 py-1.5 text-sm text-[#F5F0E1]" />
