@@ -72,6 +72,7 @@
   .auto { color:#BCD6C6; font-size:13px; margin:4px 0 10px; }
   table.saved th, table.saved td { padding:5px 8px; text-align:left; border-bottom:1px solid rgba(255,255,255,.08); }
   table.saved input { width:200px; }
+details.card>summary{cursor:pointer}
 </style>
 </head>
 <body>
@@ -109,11 +110,13 @@
         <div class="pick"><select id="selA"></select><span>+</span><select id="selB"></select><button class="plain" id="swap" type="button">Swap</button><button class="plain" id="rand" type="button" title="Pick two random names that blend">Randomize</button></div>
         <div class="auto" id="auto"></div>
         <div class="pick"><input type="text" class="big" id="mine" placeholder="Your version of the blend"><button class="plain" id="saveBlend" type="button">Save this blend</button><button class="plain" id="noBlend" type="button" title="These two names should never be blended">Remove blend</button></div>
+        <div class="auto" id="stacked"></div>
+        <div class="auto" id="rateRow">Rate this blend: <span id="stars"></span> <span id="rateInfo"></span></div>
         <textarea id="blendNote" rows="2" placeholder="Comment on this pair: why you changed it or removed it"></textarea>
         <div class="auto">Pick two names, fix the blend to how you want it, then save. Each saved blend is kept so the pattern can be learned from all of them.</div>
       </div>
-      <div class="card"><h2>Removed blends (<span id="nr">0</span>)</h2><div class="auto">Pairs you said should not be blended. Randomize skips them.</div><div id="removedBlends"></div></div>
-      <div class="card"><h2>Saved blends (<span id="nb">0</span>)</h2><table class="saved" id="saved"></table></div>
+      <details class="card"><summary><h2 style="display:inline">Removed blends (<span id="nr">0</span>)</h2></summary><div class="auto">Pairs you said should not be blended. Randomize skips them.</div><div id="removedBlends"></div></details>
+      <details class="card"><summary><h2 style="display:inline">Saved blends (<span id="nb">0</span>)</h2></summary><table class="saved" id="saved"></table></details>
     </div>
   </section>
   <aside id="general">
@@ -129,7 +132,7 @@
   var KEY = 'chromajong.names';
   var OLD_NOTES = 'chromajong.namenotes', OLD_MATRIX = 'chromajong.namematrix';
   var PASS = 'PkrbMti03M6xm3FEThYXa8gGW_08BOGj';
-  var state = { v: 2, updated: '', general: '', notes: {}, other: {}, edits: {}, blends: [], noblend: [], blendNotes: {}, added: { m: [], f: [] }, removed: {} };
+  var state = { v: 2, updated: '', general: '', notes: {}, other: {}, edits: {}, blends: [], noblend: [], blendNotes: {}, ratings: [], added: { m: [], f: [] }, removed: {} };
   var view = 'n', gender = 'm', timer = null;
   var $ = function (id) { return document.getElementById(id); };
   function setStatus(t, err) { var s = $('status'); s.textContent = t; s.className = err ? 'err' : ''; }
@@ -227,7 +230,7 @@
     if (!s || typeof s !== 'object') return null;
     s.notes = s.notes || {}; s.other = s.other || {}; s.edits = s.edits || {}; s.blends = s.blends || [];
     s.added = s.added || { m: [], f: [] }; s.added.m = s.added.m || []; s.added.f = s.added.f || [];
-    s.removed = s.removed || {}; s.noblend = s.noblend || []; s.blendNotes = s.blendNotes || {}; s.general = s.general || ''; s.v = 2;
+    s.removed = s.removed || {}; s.noblend = s.noblend || []; s.blendNotes = s.blendNotes || {}; s.ratings = s.ratings || []; s.general = s.general || ''; s.v = 2;
     return s;
   }
   function parse(raw) { try { return JSON.parse(raw); } catch (e) { return null; } }
@@ -426,7 +429,7 @@
     if (realSet[low] || r.mods[low]) return false;
     if (low.indexOf(a.full.toLowerCase()) >= 0 && a.parts.length > 1) return false; // contains a whole name
     if (!overlap && low.indexOf(b.full.toLowerCase()) >= 0) return false;
-    if (a.parts.length > 1 && low.indexOf(a.full.toLowerCase().replace(/[aeiouy]+$/, '')) === 0) return false; // just the first name with a new ending: sounds the same as it
+    if (!overlap && a.parts.length > 1 && low.indexOf(a.full.toLowerCase().replace(/[aeiouy]+$/, '')) === 0) return false; // just the first name with a new ending: sounds the same as it
     for (var i = 0; i < r.names.length; i++) { var n = r.names[i]; if (n !== a.full && n !== b.full && lev(n, out) <= 1) return false; }
     return true;
   }
@@ -440,7 +443,7 @@
     c.push({ t: same && !doubledJoin(a) && !doubledJoin(b) ? stem + rest.slice(1) : stem + rest });
     if (b.parts[0].length > 1) { // B's first syllable sits inside A: overlap them (Marg + Ariel)
       var at = a.full.toLowerCase().indexOf(b.parts[0].toLowerCase(), 1);
-      while (at > 0) { if (a.full.slice(0, at).toLowerCase() !== b.parts[0].toLowerCase()) c.push({ t: a.full.slice(0, at) + b.full, ov: 1 }); at = a.full.toLowerCase().indexOf(b.parts[0].toLowerCase(), at + 1); }
+      while (at > 0) { c.push({ t: a.full.slice(0, at) + b.full, ov: 1 }); at = a.full.toLowerCase().indexOf(b.parts[0].toLowerCase(), at + 1); }
     }
     var on = a.parts.length > 1 && /^[^aeiouy]/i.test(a.parts[1]) ? a.parts[1].charAt(0) : ''; // reach one letter further into A
     if (on) c.push({ t: stem + on + rest });
@@ -470,7 +473,39 @@
       box.appendChild(bt);
     });
   }
+  // Blends take modifiers like any name: show what each modifier does to the blend as it stands in the box.
+  function showStacked() {
+    var t = $('mine').value.trim(), box = $('stacked');
+    if (!t) { box.textContent = ''; return; }
+    var ent = mkEntry(guessSyllables(capName(t)));
+    var out = [];
+    DATA.mods.forEach(function (m) {
+      if (m.id === 'o' || m.id === 'y' || m.id === 'ster' || m.id === 'erino' || m.id === 'ino' || m.id === 'ius' || m.id === 's' || m.id === 'vson') { /* first-syllable ones work on the blend's own first syllable */ }
+      var v = RULES[m.id](ent);
+      if (v) out.push(m.label.replace(/ after the first syllable| on the whole name| \(rare\)| \(last vowel \+ son\)/g, '') + ': ' + v);
+    });
+    box.textContent = 'With modifiers: ' + (out.length ? out.join(' \u00b7 ') : 'none apply');
+  }
   function findSaved() { var k = pairKey(); for (var i = 0; i < state.blends.length; i++) if (state.blends[i].pair === k) return state.blends[i]; return null; }
+  function findRating() { var k = pairKey(), t = $('mine').value.trim().toLowerCase(); for (var i = 0; i < state.ratings.length; i++) if (state.ratings[i].pair === k && state.ratings[i].text.toLowerCase() === t) return state.ratings[i]; return null; }
+  function renderStars() {
+    var box = $('stars'), t = $('mine').value.trim(), cur = findRating(), n = cur ? cur.rating : 0;
+    box.textContent = '';
+    for (var i = 1; i <= 5; i++) (function (v) {
+      var bt = document.createElement('button'); bt.type = 'button'; bt.className = 'plain'; bt.textContent = String(v); bt.style.margin = '0 3px 0 0';
+      if (v === n) { bt.style.background = '#E8C46A'; bt.style.color = '#1C1C1C'; }
+      bt.addEventListener('click', function () {
+        if (!t) return;
+        var c = findRating();
+        if (c && c.rating === v) state.ratings.splice(state.ratings.indexOf(c), 1);
+        else if (c) c.rating = v;
+        else state.ratings.push({ pair: pairKey(), text: t, rating: v });
+        touched(); renderStars();
+      });
+      box.appendChild(bt);
+    })(i);
+    $('rateInfo').textContent = '(1 = dislike, 5 = love; click again to clear) ' + state.ratings.length + ' rated so far';
+  }
   function refreshBlend() {
     var a = entry($('selA').value), b = entry($('selB').value), auto = autoBlend(a, b);
     $('auto').textContent = !auto ? 'Automatic blend: none (the second name needs 2+ syllables, or this pair fails your blend rules). Type your own if one works.' : 'Automatic blend: ' + auto + ' (first syllable of the first name + the second name without its first syllable)';
@@ -478,6 +513,7 @@
     $('mine').value = sv ? sv.text : auto;
     $('saveBlend').textContent = sv ? 'Update saved blend' : 'Save this blend';
     $('blendNote').value = state.blendNotes[pairKey()] || '';
+    showStacked(); renderStars();
     var rm = isRemoved(pairKey());
     $('noBlend').textContent = rm ? 'Restore blend' : 'Remove blend';
     if (rm) $('auto').textContent = 'You removed this blend: these two names will not be blended.';
@@ -507,6 +543,7 @@
   }
   $('selA').addEventListener('change', refreshBlend);
   $('selB').addEventListener('change', refreshBlend);
+  $('mine').addEventListener('input', function () { showStacked(); renderStars(); });
   $('blendNote').addEventListener('input', function () {
     var k = pairKey(), v = $('blendNote').value;
     if (v.trim()) state.blendNotes[k] = v; else delete state.blendNotes[k];

@@ -200,6 +200,16 @@ function sillyFirst(pool: NameEntry[], r: Rng, letter: string, used: Set<string>
       const v = blendOf(pick(pairs, r));
       if (v && startsWith(v, letter)) {
         used.add('blend');
+        // A blend takes modifiers like any other name (Billiam -> Billiamson, Jimothy -> Jimothyo).
+        if (r() < 0.35) {
+          const stackable = ['y-whole', 'o-whole', 'son', 'ton', 'ford', 'man'].map(byId).filter((x) => !used.has(x.id));
+          const m = pick(stackable, r);
+          const w = applyMod(m, { full: cap(v), parts: [cap(v)] }, r);
+          if (w) {
+            used.add(m.id);
+            return cap(w);
+          }
+        }
         return cap(v);
       }
     }
