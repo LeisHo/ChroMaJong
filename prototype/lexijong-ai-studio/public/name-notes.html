@@ -84,6 +84,7 @@
   <button class="tab sub on" id="gM" type="button">Male</button>
   <button class="tab sub" id="gF" type="button">Female</button>
   <input type="search" id="q" placeholder="Find a name">
+  <select id="sortBy" title="Sort the names"><option value="orig">Original order</option><option value="az">A to Z</option><option value="za">Z to A</option><option value="short">Shortest first</option><option value="long">Longest first</option><option value="syl">Fewest syllables first</option></select>
   <label class="chk" id="onlyW"><input type="checkbox" id="onlyNoted"> Only names with notes</label>
   <span class="spacer"></span>
   <span id="status"></span>
@@ -190,7 +191,22 @@
     state.added[g].forEach(function (raw) { var e = mkEntry(raw); e.isNew = true; out.push(e); });
     return out;
   }
-  function visible(g) { return list(g).filter(function (e) { return !state.removed[removedKey(g, e.full)]; }); }
+  function visible(g) {
+    var l = list(g).filter(function (e) { return !state.removed[removedKey(g, e.full)]; });
+    var mode = $('sortBy') ? $('sortBy').value : 'orig';
+    if (mode === 'orig') return l;
+    var idx = {}; l.forEach(function (e, i) { idx[e.full] = i; });
+    l.sort(function (a, b) {
+      var d = 0;
+      if (mode === 'az') d = a.full.localeCompare(b.full);
+      else if (mode === 'za') d = b.full.localeCompare(a.full);
+      else if (mode === 'short') d = a.full.length - b.full.length;
+      else if (mode === 'long') d = b.full.length - a.full.length;
+      else if (mode === 'syl') d = a.parts.length - b.parts.length;
+      return d || a.full.localeCompare(b.full);
+    });
+    return l;
+  }
 
   // ---------- storage (one record in the saves bundle, key chromajong.names)
   function norm(s) {
@@ -272,7 +288,6 @@
       var rm = document.createElement('button'); rm.className = 'x'; rm.type = 'button'; rm.textContent = '\u00d7'; rm.title = 'Remove this name from the index'; rm.style.marginLeft = '6px';
       rm.addEventListener('click', function () { removeName(e); });
       nm.appendChild(rm);
-      var sy = document.createElement('small'); sy.textContent = e.parts.length > 1 ? e.parts.join(' \u00b7 ') : 'one syllable'; nm.appendChild(sy);
       var mk = function (store, ph) {
         var ta = document.createElement('textarea'); ta.rows = 1; ta.value = state[store][k] || ''; ta.placeholder = ph;
         ta.addEventListener('input', function () {
@@ -344,7 +359,6 @@
       var rm = document.createElement('button'); rm.className = 'x'; rm.type = 'button'; rm.textContent = '\u00d7'; rm.title = 'Remove this name from the index'; rm.style.marginLeft = '6px';
       rm.addEventListener('click', function () { removeName(e); });
       td0.appendChild(rm);
-      var sm = document.createElement('small'); sm.textContent = e.parts.length > 1 ? e.parts.join(' \u00b7 ') : 'one syllable'; td0.appendChild(sm);
       tr.appendChild(td0);
       DATA.mods.forEach(function (m) {
         var def = RULES[m.id](e) || '';
@@ -434,7 +448,7 @@
     var b = v === 'b';
     $('viewN').style.display = v === 'n' ? '' : 'none'; $('viewM').style.display = v === 'm' ? '' : 'none'; $('viewB').style.display = b ? '' : 'none';
     $('hintN').style.display = v === 'n' ? '' : 'none'; $('hintM').style.display = v === 'm' ? '' : 'none';
-    ['gM', 'gF', 'q', 'sepG'].forEach(function (id) { $(id).style.display = b ? 'none' : ''; });
+    ['gM', 'gF', 'q', 'sortBy', 'sepG'].forEach(function (id) { $(id).style.display = b ? 'none' : ''; });
     $('addbar').style.display = b ? 'none' : ''; $('onlyW').style.display = v === 'n' ? '' : 'none';
     renderAll();
   }
@@ -450,6 +464,7 @@
   $('gM').addEventListener('click', function () { setGender('m'); });
   $('gF').addEventListener('click', function () { setGender('f'); });
   $('q').addEventListener('input', renderAll);
+  $('sortBy').addEventListener('change', function () { fillSelects(); renderAll(); });
   $('onlyNoted').addEventListener('change', renderAll);
   $('addBtn').addEventListener('click', addName);
   $('newName').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') addName(); });
