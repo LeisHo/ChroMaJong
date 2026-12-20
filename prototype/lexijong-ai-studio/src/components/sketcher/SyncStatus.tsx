@@ -51,9 +51,12 @@ export function SyncStatus() {
           )}
         </div>
       )}
-      <button type="button" onClick={() => setOpen((o) => !o)} title="Saves in GitHub" className={`inline-flex items-center gap-1 px-2 py-1 rounded-md bg-black/40 hover:bg-black/60 text-[10px] font-semibold tracking-wide backdrop-blur-sm ${attention ? 'text-[#C48A3F]' : 'text-[#F5F0E1]/80'}`}>
-        <Cloud className="w-3 h-3" /> {label}
-      </button>
+      {/* The status text only shows when something needs attention or is happening; "in GitHub" is no longer displayed. */}
+      {(attention || st.kind === 'checking' || (st.kind === 'ok' && st.busy)) && (
+        <button type="button" onClick={() => setOpen((o) => !o)} title="Saves in GitHub" className={`inline-flex items-center gap-1 px-2 py-1 rounded-md bg-black/40 hover:bg-black/60 text-[10px] font-semibold tracking-wide backdrop-blur-sm ${attention ? 'text-[#C48A3F]' : 'text-[#F5F0E1]/80'}`}>
+          <Cloud className="w-3 h-3" /> {label}
+        </button>
+      )}
     </div>
   );
 }

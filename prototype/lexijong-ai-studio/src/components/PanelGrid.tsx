@@ -163,6 +163,18 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [free, layout, draft, heights, kidKey]);
 
+  // The quick buttons at the bottom of the page ask for these through window events.
+  const actRef = useRef({ add: () => {}, reset: () => {} });
+  useEffect(() => {
+    const a = () => actRef.current.add();
+    const r = () => actRef.current.reset();
+    window.addEventListener('chroma:add-panel', a);
+    window.addEventListener('chroma:reset-panels', r);
+    return () => {
+      window.removeEventListener('chroma:add-panel', a);
+      window.removeEventListener('chroma:reset-panels', r);
+    };
+  }, []);
   if (!free || !L) {
     return (
       <div ref={boxRef} className="w-full grid lg:grid-cols-12 items-stretch" style={{ gap: GAP }}>
@@ -268,6 +280,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     const y = Math.max(0, ...effRects.map((r) => r.y + r.h)) + GAP_DEFAULT;
     commit({ rects: [...L.rects, { id, x: 0, y, w: 0.3, h: 200 }], custom: [...L.custom, { id, title: '', body: '' }] });
   };
+  actRef.current = { add: addPanel, reset: () => setPanelLayout(null) };
   const removePanel = (id: string) => commit({ rects: L.rects.filter((r) => r.id !== id), custom: L.custom.filter((c) => c.id !== id) });
   const patchCustom = (id: string, p: { title?: string; body?: string }) => commit({ ...L, custom: L.custom.map((c) => (c.id === id ? { ...c, ...p } : c)) });
 

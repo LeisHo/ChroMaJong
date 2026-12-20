@@ -2202,7 +2202,7 @@ export function MauveTableArena({
             {/* Play aids: switch on/off while playing */}
             <div className={`mm-aids flex flex-col gap-1 ${aids.handCheck ? 'h-[104px] overflow-y-auto' : 'min-h-[46px]'}`}>
               <HelperToggles flags={aids} />
-              {devVals.chkUiGameStateCopy === true && typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode') && (
+              {typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode') && (
                 <div data-no-apptext className="flex items-center gap-2">
                   <button
                     type="button"
@@ -2225,6 +2225,7 @@ export function MauveTableArena({
                       }
                       const done = (ok: boolean) => {
                         setStateCopied(ok ? 'Copied' : 'Copy failed');
+                        window.dispatchEvent(new CustomEvent('chroma:state-copied', { detail: ok ? 'Copied' : 'Copy failed' }));
                         setTimeout(() => setStateCopied(''), 2500);
                       };
                       if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => done(true), () => done(false));
@@ -2237,7 +2238,8 @@ export function MauveTableArena({
                         ta.remove();
                       }
                     }}
-                    className="px-2 py-0.5 rounded-full text-[10px] border border-[#5cc9ff] text-[#5cc9ff]"
+                    data-copy-state-btn
+                    className={`px-2 py-0.5 rounded-full text-[10px] border border-[#5cc9ff] text-[#5cc9ff] ${devVals.chkUiGameStateCopy === true ? '' : 'hidden'}`}
                   >
                     Copy game state
                   </button>
