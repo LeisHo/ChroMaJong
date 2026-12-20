@@ -665,6 +665,22 @@
                 setValue(id, v);
             });
         }
+        // Edit modes (panel sizing, text edit) always start OFF after a refresh, even when saved while on: until the first real click
+        // on the page, anything that restores them is switched back off.
+        var userActed = false;
+        document.addEventListener('pointerdown', function (ev) { if (ev.isTrusted) userActed = true; }, true);
+        function modesOff() {
+            if (userActed) return;
+            var cb = document.getElementById('chkUiPanelEdit');
+            if (cb && cb.checked) { cb.checked = false; cb.dispatchEvent(new Event('input', { bubbles: true })); cb.dispatchEvent(new Event('change', { bubbles: true })); }
+            setValue('chkUiPanelEdit', false);
+            var tb = document.getElementById('devTextEditModeBtn');
+            if (tb && tb.classList.contains('active')) tb.click();
+            setValue('chkUiTextEdit', false);
+        }
+        modesOff();
+        var offTries = 0;
+        var offTimer = setInterval(function () { modesOff(); if (userActed || ++offTries > 75) clearInterval(offTimer); }, 200);
         setInterval(function () { pushChanged(); repairText(); }, 200);
         // After the panel's own restore has run (it happens at the end of ensureDevPanelBuilt()).
         setTimeout(pushAll, 0);

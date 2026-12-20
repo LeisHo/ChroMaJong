@@ -8026,7 +8026,7 @@
         if (devPanelBuilt) injectGroupLockIcons();
         if (state.lockedSliderBounds) lockedSliderBounds = new Set(state.lockedSliderBounds);
         if (devPanelBuilt) refreshSliderBoundLockDisplay();
-        if (typeof state.textEditModeEnabled === 'boolean') textEditModeEnabled = state.textEditModeEnabled;
+        // Edit modes always start off after a refresh, even when saved while on (Leis): textEditModeEnabled is not restored.
         // Only when the saved state carries hotkeys: an older save must not wipe the current ones.
         if (state.hotkeys && typeof state.hotkeys === 'object') { devHotkeys = { ...state.hotkeys }; if (devPanelBuilt) renderAllHotkeyBadges(); }
         // Pushes everything just reassigned above (devPanelStyle/mobile/

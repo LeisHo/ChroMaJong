@@ -83,11 +83,13 @@ export function useDevValues(): DevVals {
   );
 }
 
+/** Edit modes always start off after a refresh, even when saved while on. */
+const noModes = (v: DevVals): DevVals => ({ ...v, chkUiPanelEdit: false, chkUiTextEdit: false });
 const read = (key: string): DevVals | null => {
   try {
     const raw = localStorage.getItem(key);
     const p = raw ? JSON.parse(raw) : null;
-    return p && typeof p === 'object' && p.controls && typeof p.controls === 'object' ? (p.controls as DevVals) : null;
+    return p && typeof p === 'object' && p.controls && typeof p.controls === 'object' ? noModes(p.controls as DevVals) : null;
   } catch {
     return null;
   }
@@ -117,7 +119,7 @@ async function fetchRemote(url: string): Promise<DevVals | null> {
         /* ignore */
       }
     }
-    return p && p.controls && typeof p.controls === 'object' ? (p.controls as DevVals) : null;
+    return p && p.controls && typeof p.controls === 'object' ? noModes(p.controls as DevVals) : null;
   } catch {
     return null;
   }
