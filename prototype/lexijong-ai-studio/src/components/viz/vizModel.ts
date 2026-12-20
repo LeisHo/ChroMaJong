@@ -43,14 +43,14 @@ export interface VizState {
   /** Hue (0-360) of the first and last hand type in the gradient, and colors picked per hand type (right-click a marker). */
   /** Thickness of the hand type outline on the units (pixels). */
   outlineW: number;
-  /** Keep every combination of the three sort properties (3x3x3) at a similar number of units (cap = about 1.25x the median). */
-  balance: boolean;
+  /** Minimum desired units for every combination of the three sort properties (a color/shape/fill group); 0 = off. Never hides units: it only picks hands for thin groups first. */
+  minCell: number;
   gradFrom: number;
   gradTo: number;
   typeColors: Record<string, string>;
 }
 
-export const defaultViz = (): VizState => ({ version: 1, hands: [], mpos: {}, maxPer: 30, hues: {}, ext: 1, colSp: 1.8, rowSp: 1.8, axisOrder: ['color', 'shape', 'fill'], specials: true, showReplaced: false, unitSp: 1, groupSp: 1, shell: 1, active: null, maxCols: 0, maxRows: 0, unitSize: 1, outlineW: 2.4, balance: true, gradFrom: 215, gradTo: 0, typeColors: {} });
+export const defaultViz = (): VizState => ({ version: 1, hands: [], mpos: {}, maxPer: 30, hues: {}, ext: 1, colSp: 1.8, rowSp: 1.8, axisOrder: ['color', 'shape', 'fill'], specials: true, showReplaced: false, unitSp: 1, groupSp: 1, shell: 1, active: null, maxCols: 0, maxRows: 0, unitSize: 1, outlineW: 2.4, minCell: 0, gradFrom: 215, gradTo: 0, typeColors: {} });
 
 export function loadViz(): VizState {
   try {

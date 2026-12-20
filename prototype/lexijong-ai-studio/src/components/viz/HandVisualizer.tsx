@@ -135,43 +135,53 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     const ordered = seed
       ? [...viz.hands].sort((a, b) => (rndKey.get(a.id) ?? 0) - (rndKey.get(b.id) ?? 0))
       : viz.hands.map((h, i) => ({ h, i, b: best(h.id) })).sort((a, b) => b.b - a.b || a.i - b.i).map((x) => x.h);
-    // A cell = one combination of the three sort properties (up to 3x3x3 = 27).
+    // A group = one combination of the three sort properties (up to 3x3x3 = 27).
     const cellOf = (h: VizHand) => axisOrder.slice(0, 3).map((p) => dominantValue(h, p)).join('|');
-    const pass = (cellCap: number) => {
-      const counts = new Map<string, number>();
-      const cells = new Map<string, number>();
-      const visible = new Set<string>();
-      const blockedBy = new Map<string, string>();
-      for (const h of ordered) {
-        const linked = (quals.get(h.id)?.linked ?? []).filter((id) => typeIds.has(id));
-        const full = linked.find((id) => (counts.get(id) ?? 0) >= viz.maxPer);
-        if (full) {
-          blockedBy.set(h.id, full);
-          continue;
-        }
-        const cell = cellOf(h);
-        if ((cells.get(cell) ?? 0) >= cellCap) {
-          blockedBy.set(h.id, '#cell');
-          continue;
-        }
-        visible.add(h.id);
-        cells.set(cell, (cells.get(cell) ?? 0) + 1);
-        for (const id of linked) counts.set(id, (counts.get(id) ?? 0) + 1);
-      }
-      return { counts, visible, blockedBy, cells };
+    const counts = new Map<string, number>();
+    const cells = new Map<string, number>();
+    const visible = new Set<string>();
+    const blockedBy = new Map<string, string>();
+    const linkedOf = (h: VizHand) => (quals.get(h.id)?.linked ?? []).filter((id) => typeIds.has(id));
+    const tryAdd = (h: VizHand): boolean => {
+      const linked = linkedOf(h);
+      if (linked.some((id) => (counts.get(id) ?? 0) >= viz.maxPer)) return false;
+      visible.add(h.id);
+      cells.set(cellOf(h), (cells.get(cellOf(h)) ?? 0) + 1);
+      for (const id of linked) counts.set(id, (counts.get(id) ?? 0) + 1);
+      return true;
     };
-    let res = pass(Infinity);
-    let cellCap = 0;
-    if (viz.balance) {
-      const sizes = [...res.cells.values()].sort((a, b) => a - b);
-      if (sizes.length > 1) {
-        const med = sizes.length % 2 ? sizes[(sizes.length - 1) / 2] : (sizes[sizes.length / 2 - 1] + sizes[sizes.length / 2]) / 2;
-        cellCap = Math.max(1, Math.ceil(med * 1.25));
-        res = pass(cellCap);
+    // 1) Reach the minimum desired units per group first, thinnest group first (Max units per hand type still wins).
+    if (viz.minCell > 0) {
+      const byCell = new Map<string, VizHand[]>();
+      for (const h of ordered) {
+        const k = cellOf(h);
+        if (!byCell.has(k)) byCell.set(k, []);
+        byCell.get(k)!.push(h);
+      }
+      const dead = new Set<string>();
+      for (;;) {
+        let pick: string | null = null;
+        for (const k of byCell.keys()) {
+          if (dead.has(k) || (cells.get(k) ?? 0) >= viz.minCell) continue;
+          if (pick === null || (cells.get(k) ?? 0) < (cells.get(pick) ?? 0)) pick = k;
+        }
+        if (pick === null) break;
+        const queue = byCell.get(pick)!;
+        let added = false;
+        while (queue.length && !added) {
+          const h = queue.shift()!;
+          if (!visible.has(h.id)) added = tryAdd(h);
+        }
+        if (!added) dead.add(pick);
       }
     }
-    return { counts: res.counts, visible: res.visible, blockedBy: res.blockedBy, cellCap };
-  }, [viz.hands, viz.maxPer, viz.balance, axisOrder, quals, typeIds, ready, seed, rndKey]);
+    // 2) Everything else that can still be shown, in the usual order (types fill up to Max units per hand type).
+    for (const h of ordered) {
+      if (visible.has(h.id)) continue;
+      if (!tryAdd(h)) blockedBy.set(h.id, linkedOf(h).find((id) => (counts.get(id) ?? 0) >= viz.maxPer) ?? '');
+    }
+    return { counts, visible, blockedBy };
+  }, [viz.hands, viz.maxPer, viz.minCell, axisOrder, quals, typeIds, ready, seed, rndKey]);
 
   const links = useMemo(() => {
     const out: Array<{ handId: string; typeId: string; style: 'normal' | 'grey' | 'faint' }> = [];
@@ -386,8 +396,11 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
         <label className="inline-flex items-center gap-1 text-xs" title="Off: a hand type a hand reaches only through its special tiles is disconnected and greyed out">
           <input type="checkbox" checked={viz.specials} onChange={(e) => patch({ specials: e.target.checked })} /> Specials
         </label>
-        <label className="inline-flex items-center gap-1 text-xs" title="Keep every combination of the three sort properties (up to 3x3x3) at a similar number of units: none shows more than about 1.25x the median combination">
-          <input type="checkbox" checked={viz.balance} onChange={(e) => patch({ balance: e.target.checked })} /> Balance 3x3x3
+        <span className="text-xs font-semibold text-[#F4B942] tabular-nums" title="Hands drawn as units (out of all imported/added hands)">Units shown: {shown.visible.size} of {viz.hands.length}</span>
+        <label className="inline-flex items-center gap-1.5 text-xs" title="Minimum desired units for every type group (a color / shape / fill combination). It only picks hands for thin groups first and never hides units that could be shown; Max units per hand type still has priority.">
+          Min units per type group
+          <input type="range" min={0} max={30} step={1} value={viz.minCell} onChange={(e) => patch({ minCell: Number(e.target.value) })} className="w-24" />
+          <span className="w-6 tabular-nums">{viz.minCell === 0 ? 'off' : viz.minCell}</span>
         </label>
         <label className="inline-flex items-center gap-1 text-xs" title="Also draw, faintly, hand types a hand meets that a stricter type replaced">
           <input type="checkbox" checked={viz.showReplaced} onChange={(e) => patch({ showReplaced: e.target.checked })} /> Show replaced types
@@ -489,7 +502,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
                     {q && q.linked.length ? q.linked.map((id) => typeName(id)).join(' · ') : 'no hand type'}
                     {q && q.lost.length > 0 && <span className="text-[#98a49d]"> · lost without specials: {q.lost.map(typeName).join(', ')}</span>}
                   </div>
-                  {blocked && <div className="text-[10px] text-amber-300">{blocked === '#cell' ? `Not shown: its color/shape/fill combination already has ${shown.cellCap} units (balance).` : `Not shown: ${typeName(blocked)} already has ${viz.maxPer} units.`}</div>}
+                  {blocked && <div className="text-[10px] text-amber-300">Not shown: {typeName(blocked)} already has {viz.maxPer} units.</div>}
                 </div>
               );
             })}

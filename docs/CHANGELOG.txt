@@ -980,6 +980,13 @@ pushed yet when written.
 2026-12-20 11:08 AM EST  Hand visualizer: Balance 3x3x3 (on by default)
   Top panel checkbox "Balance 3x3x3": the shown hands are spread about evenly over
   every color x shape x fill combination (none keeps more than 1.25x the median
-  combination; extras are dropped highest-scoring-first, or randomly after
-  Randomize). Hands cut this way say so in the hand list. Saved (balance).
+  combination; the highest-scoring hands are kept first and extras are dropped
+  lowest-scoring-first, or randomly after Randomize). Hands cut this way say so in the hand list. Saved (balance).
+  Files: viz/HandVisualizer.tsx, viz/vizModel.ts.
+
+2026-12-20 11:20 AM EST  Hand visualizer: min units per type group, units-shown text
+  "Balance 3x3x3" replaced by a slider "Min units per type group" (0 = off, saved as
+  minCell). A type group = one color x shape x fill combination. It never hides
+  units: it only picks hands for the thinnest groups first; Max units per hand type
+  still has priority. Also a text "Units shown: N of M" in the top panel.
   Files: viz/HandVisualizer.tsx, viz/vizModel.ts.
