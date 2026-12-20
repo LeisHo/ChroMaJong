@@ -770,3 +770,16 @@ Changed (Leis, by voice):
   is on, clicks do not close the panel (the existing edit guard blocks the
   backdrop and the close button). DevAnnotations.tsx, DevQuickButtons.tsx,
   DeckRulesList.tsx.
+
+--------------------------------------------------------------------------------
+2026-12-20  -  7:59 AM EST
+
+Changed (Leis, typed):
+- Panels are always big enough for all their contents. A panel dragged
+  shorter than its content squeezes its inner spacing only down to a limit
+  (35%); below that the panel stops shrinking (it stays at the height where
+  everything fits, even with the tile displays at full size), while dragging
+  and on load. A panel whose content is wider than it also grows to fit
+  (the Full deck panel was smaller than its display). Only panels whose height
+  was dragged squeeze; panels that just sit on the grid follow their content.
+  PanelGrid.tsx.
