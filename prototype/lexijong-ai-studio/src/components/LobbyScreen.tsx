@@ -1690,7 +1690,7 @@ export function LobbyScreen({
                   className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#C82828] hover:bg-[#DB3A3A] text-[#F5F0E1] font-bold text-sm inline-flex items-center justify-center gap-2 shadow-lg transition-colors"
                 >
                   <Play className="w-4 h-4 fill-current" />
-                  <span>Deal {playerCount}-Player Table</span>
+                  <span>PLAY</span>
                 </button>
               )}
 
