@@ -360,14 +360,10 @@ function sillySurname(any: NameEntry[], r: Rng, letter: string, used: Set<string
  * Each group is a set of base names that all share that one sound.
  */
 const RHYME_GROUPS: string[][] = [
-  ['Jim', 'Tim', 'Timothy', 'Kim', 'Kimberly'], ['Bob', 'Rob', 'Robert', 'Robin'], ['Ted', 'Fred', 'Frederick', 'Edward'],
-  ['Dan', 'Stan', 'Daniel', 'Jan', 'Nan', 'Nancy'], ['Don', 'Ron', 'Jon', 'Donald', 'Ronald', 'Jonathan', 'Donna', 'Ronda'],
-  ['Ken', 'Ben', 'Jen', 'Kenneth', 'Benjamin', 'Jennifer', 'Dennis', 'Henry', 'Gwen', 'Wendy'],
-  ['Terry', 'Gerry', 'Kerry', 'Jeremy', 'Derek', 'Gerald', 'Terri'], ['Barry', 'Harry', 'Larry', 'Carol', 'Carrie', 'Darren', 'Sharon'],
-  ['Sam', 'Pam', 'Cam', 'Cameron', 'Samantha', 'Camilla'], ['Chad', 'Brad', 'Madison'], ['Jack', 'Zack'], ['Rick', 'Nick', 'Richard', 'Nicholas'],
-  ['Bill', 'Will', 'Jill', 'Phil', 'William'], ['Hank', 'Frank'], ['Jess', 'Tess', 'Bess', 'Jessica'], ['Greg', 'Meg', 'Peg', 'Megan'],
-  ['Seth', 'Beth', 'Ethan'], ['Shawn', 'Dawn'], ['Jean', 'Dean', 'Sean'], ['Jake', 'Blake'], ['Wayne', 'Jane'], ['Claire', 'Blair'],
-  ['Carl', 'Pearl'], ['Keith', 'Faith'], ['Vin', 'Vincent', 'Linda', 'Cindy'], ['Al', 'Albert', 'Alan', 'Alfred', 'Cal', 'Calvin', 'Sally'],
+  ['Jim', 'Tim', 'Kim'], ['Bob', 'Rob'], ['Ted', 'Fred'], ['Dan', 'Stan', 'Jan', 'Nan'], ['Don', 'Ron', 'Jon'], ['Ken', 'Ben', 'Jen', 'Gwen'],
+  ['Terry', 'Gerry', 'Kerry', 'Terri'], ['Barry', 'Harry', 'Larry', 'Carrie'], ['Sam', 'Pam', 'Cam'], ['Chad', 'Brad'], ['Jack', 'Zack'],
+  ['Rick', 'Nick'], ['Bill', 'Will', 'Jill', 'Phil'], ['Hank', 'Frank'], ['Jess', 'Tess', 'Bess'], ['Greg', 'Meg', 'Peg'], ['Seth', 'Beth'],
+  ['Shawn', 'Sean', 'Dawn'], ['Jean', 'Dean'], ['Jake', 'Blake'], ['Wayne', 'Jane'], ['Claire', 'Blair'], ['Carl', 'Pearl'], ['Keith', 'Faith'], ['Al', 'Cal'],
 ];
 /** Whether a modifier keeps the sound of the first syllable (the ones that use the whole name, like -son on Donald, break the rhyme). */
 const keepsRhyme = (modId: string, base: NameEntry): boolean => {
@@ -401,7 +397,8 @@ export function randomSillyName(r: Rng = Math.random): string {
       const first = sillyFirst(pool, r, la, used, first0, true);
       const middle = r() < 0.3 ? sillyFirst(pool, r, r() < 0.5 ? la : lb, used) : '';
       const last = sillySurname(any, r, lb, used, b, true);
-      return [first, middle, last].filter(Boolean).join(' ');
+      // The rhyming pair always sits side by side; a middle name goes before the pair or after it.
+      return (middle && r() < 0.5 ? [middle, first, last] : [first, last, middle]).filter(Boolean).join(' ');
     }
   }
   const count = (l: NameEntry[], c: string) => l.filter((n) => n.full[0].toUpperCase() === c).length;
