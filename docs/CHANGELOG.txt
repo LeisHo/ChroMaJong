@@ -1042,3 +1042,7 @@ pushed yet when written.
 - Hand types set to 0 points (switched off as scoring rules) now get markers and link their hands in the visualizer only (vizScoring adds them as near-zero rules; shown points are rounded; game scoring unchanged). A 0-point type only limits hands that have no paying type, so it never pushes out hands of paying types.
 - New "Line opacity" slider (left panel, saved with the visualizer state) scales the connecting lines.
 - Right-click menu on a hand type marker: new "Highlight related" button highlights that type plus every type linked to its shown units (color picker stays).
+
+2026-12-20 2:50 PM EST - Hand visualizer: right-click menu (HandVisualizer.tsx)
+- "Highlight related" now turns on only the right-clicked type's units, and lights up the markers and lines of the types linked to them without turning those types' units on. It resets when the highlighted set changes.
+- New "Turn On All Related" button does what Highlight related did before (turns on the type and every linked type, units included).

@@ -443,6 +443,17 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
   const markerPos = (_id: string, i: number, n: number) => ({ x: (i + 0.5) / n, y: 0.42 });
   // ---- adding hands ----
   const [picker, setPicker] = useState<{ id: string; x: number; y: number } | null>(null);
+  // "Highlight related": the types linked to the units of the picked type get their marker and lines lit, without turning their units on.
+  // Only valid while the highlighted set is unchanged.
+  const [rel, setRel] = useState<{ sig: string; ids: string[] } | null>(null);
+  const relIds = rel && rel.sig === JSON.stringify(viz.active) ? rel.ids : [];
+  const lit = useMemo(() => (viz.active === null ? null : [...viz.active, ...relIds]), [viz.active, relIds.join('|')]);
+  const relatedOf = (id: string): string[] => {
+    const hands = new Set(links.list.filter((l) => l.typeId === id && l.style === 'normal').map((l) => l.handId));
+    const out = new Set<string>([id]);
+    for (const l of links.list) if (l.style === 'normal' && hands.has(l.handId)) out.add(l.typeId);
+    return [...out];
+  };
   const toggleType = (id: string) => {
     const cur = viz.active;
     patch({ active: cur === null ? [id] : cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] });
@@ -668,7 +679,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
               const greyed = !n && links.hadLost.has(t.id);
               const size = Math.min(64, 20 + 3.4 * n);
               const color = greyed ? '#6d7a73' : typeColor.get(t.id) ?? '#888';
-              const on = viz.active === null || viz.active.includes(t.id);
+              const on = lit === null || lit.includes(t.id);
               return (
                 <div key={t.id} className="absolute flex flex-col items-center cursor-pointer select-none" onClick={() => toggleType(t.id)} onContextMenu={(e) => { e.preventDefault(); const r = bandRef.current?.getBoundingClientRect(); setPicker({ id: t.id, x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) }); }} style={{ opacity: on ? 1 : 0.3, left: `${p.x * 100}%`, top: `${p.y * 100}%`, transform: 'translate(-50%, -50%)' }}>
                   <div ref={(el) => { if (el) markerEls.current.set(t.id, el); else markerEls.current.delete(t.id); }} className={`rounded-full border-2 ${viz.active?.includes(t.id) ? 'border-white ring-2 ring-[#F4B942]' : 'border-[#06120c]'}`} style={{ width: size, height: size, background: color, boxShadow: `inset -${size / 6}px -${size / 6}px 0 rgba(0,0,0,0.22)` }} />
@@ -682,12 +693,13 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
                 <div className="font-semibold truncate max-w-[160px]">{typeName(picker.id)}</div>
                 <input type="color" value={typeColor.get(picker.id) ?? '#888888'} onChange={(e) => patch({ typeColors: { ...viz.typeColors, [picker.id]: e.target.value } })} className="w-full h-7 bg-transparent" aria-label="Hand type color" />
                 <button type="button" className={`${btn} w-full`} onClick={() => {
-                  const hands = new Set(links.list.filter((l) => l.typeId === picker.id && l.style === 'normal').map((l) => l.handId));
-                  const rel = new Set<string>([picker.id]);
-                  for (const l of links.list) if (l.style === 'normal' && hands.has(l.handId)) rel.add(l.typeId);
-                  patch({ active: [...rel] });
+                  const related = relatedOf(picker.id);
+                  const act = [picker.id];
+                  patch({ active: act });
+                  setRel({ sig: JSON.stringify(act), ids: related.filter((x) => x !== picker.id) });
                   setPicker(null);
                 }}>Highlight related</button>
+                <button type="button" className={`${btn} w-full`} onClick={() => { patch({ active: relatedOf(picker.id) }); setPicker(null); }}>Turn On All Related</button>
                 <div className="flex gap-2">
                   <button type="button" className={btn} onClick={() => { const { [picker.id]: _x, ...rest } = viz.typeColors; patch({ typeColors: rest }); }}>Reset</button>
                   <button type="button" className={btn} onClick={() => setPicker(null)}>Close</button>
@@ -696,7 +708,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
             )}
           </div>
           <svg className="absolute inset-0 z-0 w-full h-full pointer-events-none overflow-visible">
-            <LinkPaths list={links.list} typeColor={typeColor} selected={selected} active={viz.active} pathEls={pathEls} lineOpacity={viz.lineOpacity} />
+            <LinkPaths list={links.list} typeColor={typeColor} selected={selected} active={lit} pathEls={pathEls} lineOpacity={viz.lineOpacity} />
           </svg>
         </div>
       </div>
