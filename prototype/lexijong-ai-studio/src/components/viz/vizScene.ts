@@ -338,7 +338,7 @@ export class VizScene {
         const dimMat = (mt: THREE.MeshToonMaterial) => { if (it.hand.dim) { mt.transparent = true; mt.opacity = 0.16; mt.depthWrite = false; } return mt; };
         const slab = new THREE.Mesh(slabGeo, dimMat(this.toon(fill)));
         slab.position.z = U_THICK / 2;
-        slab.userData = { id: it.hand.id };
+        slab.userData = it.hand.dim ? {} : { id: it.hand.id }; // faded units cannot be hovered or picked
         grp.add(slab);
         // Outline in the colors of the hand types it pays (several types alternate along the edges).
         const colors = it.hand.outline.length ? it.hand.outline : ['#7d8a83'];
@@ -362,7 +362,7 @@ export class VizScene {
           const tube = new THREE.Mesh(tubeGeo, dimMat(this.toon(fill, THREE.DoubleSide)));
           const z0 = it.iz === 1 ? U_THICK : -ext;
           tube.position.z = z0;
-          tube.userData = { id: it.hand.id };
+          tube.userData = it.hand.dim ? {} : { id: it.hand.id };
           grp.add(tube);
           outlineOf(tubeEdges, z0);
         }
