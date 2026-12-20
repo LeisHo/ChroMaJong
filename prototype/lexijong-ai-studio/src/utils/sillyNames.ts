@@ -131,47 +131,72 @@ const MC_BASE = ['son', 's', 'ington', 'erton', 'stein'].map(byId);
 const startsWith = (v: string, letter: string) => v.charAt(0).toUpperCase() === letter;
 
 /** A silly first (or middle) name starting with `letter`. */
-function sillyFirst(pool: NameEntry[], r: Rng, letter: string): string {
+function sillyFirst(pool: NameEntry[], r: Rng, letter: string, used: Set<string>): string {
   const byLetter = pool.filter((n) => n.full[0].toUpperCase() === letter);
   const pairs = BLEND_PAIRS.filter((p) => (pool === MALE_NAMES) === p.male);
-  for (let tries = 0; tries < 80; tries++) {
-    if (r() < 0.15) {
+  for (let tries = 0; tries < 120; tries++) {
+    if (r() < 0.15 && !used.has('blend')) {
       const v = blendOf(pick(pairs, r));
-      if (v && startsWith(v, letter)) return cap(v);
+      if (v && startsWith(v, letter)) {
+        used.add('blend');
+        return cap(v);
+      }
     }
-    const v = pick(FIRST_MODS, r).apply(pick(byLetter, r));
-    if (v && startsWith(cap(v), letter)) return cap(v);
+    const m = pick(FIRST_MODS, r);
+    const base = pick(byLetter, r);
+    if (used.has(m.id) || used.has('name:' + base.full)) continue;
+    const v = m.apply(base);
+    if (v && startsWith(cap(v), letter)) {
+      used.add(m.id);
+      used.add('name:' + base.full);
+      return cap(v);
+    }
   }
   return pick(byLetter, r).full;
 }
 
 /** A silly surname starting with `letter` (Mc- only fits M). */
-function sillySurname(any: NameEntry[], r: Rng, letter: string): string {
+function sillySurname(any: NameEntry[], r: Rng, letter: string, used: Set<string>): string {
   const byLetter = any.filter((n) => n.full[0].toUpperCase() === letter);
-  for (let tries = 0; tries < 80; tries++) {
+  for (let tries = 0; tries < 120; tries++) {
     const roll = r();
     let v: string | null = null;
+    const ids: string[] = [];
+    let base = pick(byLetter, r);
     if (roll < 0.35) {
-      if (letter !== 'M') continue;
-      const base = pick(MC_BASE, r).apply(pick(any, r));
-      v = base ? 'Mc' + base : null;
+      if (letter !== 'M' || used.has('mc')) continue;
+      base = pick(any, r);
+      const mod = pick(MC_BASE, r);
+      if (used.has(mod.id)) continue;
+      const inner = mod.apply(base);
+      v = inner ? 'Mc' + inner : null;
+      ids.push('mc', mod.id);
     } else {
-      v = pick(SURNAME_BASE, r).apply(pick(byLetter, r));
+      const mod = pick(SURNAME_BASE, r);
+      if (used.has(mod.id)) continue;
+      v = mod.apply(base);
+      ids.push(mod.id);
     }
-    if (v && startsWith(cap(v), letter)) return cap(v);
+    if (used.has('name:' + base.full)) continue;
+    if (v && startsWith(cap(v), letter)) {
+      ids.forEach((i) => used.add(i));
+      used.add('name:' + base.full);
+      return cap(v);
+    }
   }
   return cap(pick(SURNAME_BASE, r).apply(pick(byLetter, r)) ?? pick(byLetter, r).full);
 }
 
-/** A fresh silly full name: first and surname, sometimes with a middle name, all starting with the same letter ("Billy Bobbington"). */
+/** A fresh silly full name: first and surname, sometimes with a middle name, all starting with the same letter ("Billy Bobbington"). No modifier (and no base name) is used twice in one name. */
 export function randomSillyName(r: Rng = Math.random): string {
   const pool = r() < 0.5 ? MALE_NAMES : FEMALE_NAMES;
   const any = [...MALE_NAMES, ...FEMALE_NAMES];
   const count = (l: NameEntry[], c: string) => l.filter((n) => n.full[0].toUpperCase() === c).length;
   const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').filter((c) => count(pool, c) >= 3 && count(any, c) >= 3);
   const letter = pick(letters, r);
-  const first = sillyFirst(pool, r, letter);
-  const last = sillySurname(any, r, letter);
-  if (r() < 0.25) return `${first} ${sillyFirst(pool, r, letter)} ${last}`;
-  return `${first} ${last}`;
+  const used = new Set<string>();
+  const first = sillyFirst(pool, r, letter, used);
+  const middle = r() < 0.25 ? sillyFirst(pool, r, letter, used) : '';
+  const last = sillySurname(any, r, letter, used);
+  return [first, middle, last].filter(Boolean).join(' ');
 }
