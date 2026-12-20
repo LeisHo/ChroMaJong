@@ -728,3 +728,12 @@ Changed (Leis, by voice):
   localStorage key chromajong.devtoolbar, which the normal saves sync uploads to
   GitHub with the other chromajong.* keys. Edit modes still start OFF after a
   refresh. DevQuickButtons.tsx.
+
+--------------------------------------------------------------------------------
+2026-12-20  -  7:43 AM EST
+
+Fixed (Leis, typed):
+- With Text family mode on, clicking the "Text family" button picked the
+  button's own label text instead of switching the mode off. The Dev tools panel
+  and the Set sketcher button are now excluded from the text family editor,
+  so those buttons always just click. chroma-dev-settings.js.

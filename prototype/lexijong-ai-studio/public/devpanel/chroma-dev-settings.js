@@ -303,7 +303,7 @@
     // State (saved with the panel's Save, in "extra"): assign = element path -> class key; custom = classes added here.
     var TXC = { assign: {}, custom: [] };
     var CUSTOM_SECTIONS = {};      // custom class key -> its subgroup element
-    var DEV_UI_SEL = '#dev-panel-host, .dev-hotkey-modal, .dev-undock-panel';
+    var DEV_UI_SEL = '#dev-panel-host, .dev-hotkey-modal, .dev-undock-panel, [data-no-apptext], [data-sketcher-fab]';
     function app() { return window.chromaDev || {}; }
     function pushTxc() { if (app().setTextClasses) app().setTextClasses(JSON.parse(JSON.stringify(TXC))); }
     function classList() {
