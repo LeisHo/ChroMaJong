@@ -5,6 +5,7 @@ import {SyncStatus} from './components/sketcher/SyncStatus.tsx';
 import {DevQuickButtons} from './components/DevQuickButtons.tsx';
 import {AnnotationLayer} from './components/DevAnnotations.tsx';
 import {startSync} from './components/sketcher/githubSync.ts';
+import {applyResultsSeed} from './components/sketcher/resultsSeed.ts';
 import { initDevSettings, loadDevPanelIfAllowed } from './devpanel/devSettings.ts';
 import { initAppText } from './devpanel/appText.ts';
 import { initEditGuard } from './devpanel/editGuard.ts';
@@ -14,6 +15,7 @@ initDevSettings();
 loadDevPanelIfAllowed();
 initAppText();
 initEditGuard();
+void applyResultsSeed();
 startSync();
 
 createRoot(document.getElementById('root')!).render(

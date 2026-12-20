@@ -572,7 +572,7 @@ function StudyCard({
     };
     const balance = { ...exampleTally };
     if (prevResult) tallyExamples(balance, prevEx as never);
-    w.postMessage({ jobId, spec, deck, allDiff, dealSize, balance, studyId: study.id, config, scoring, maxExamples: prevResult ? MAX_EXAMPLES : undefined });
+    w.postMessage({ jobId, spec, deck, allDiff, dealSize, balance, studyId: study.id, config, scoring, maxExamples: force ? MAX_EXAMPLES : undefined });
   };
 
   useEffect(() => {
