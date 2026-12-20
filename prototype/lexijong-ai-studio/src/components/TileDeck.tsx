@@ -68,7 +68,7 @@ function SetKind({ name, text, groups }: { name: string; text: string; groups: s
   return (
     <div className={`flex flex-col items-center gap-1 ${groups.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={groups.length > 1 ? 'Click for another example' : undefined}>
       {g ? (
-        <div data-tgroupb className="flex gap-0.5">
+        <div data-tgroupb className="flex gap-1.5">
           {g.map((k, i) => (
             <SketchTile key={i} tile={TILE_META[k]} size="sm" />
           ))}
@@ -123,7 +123,7 @@ export function TileTypesBlock({ deck }: { deck: DeckGameDef | null }) {
       <p className="text-xs text-[#BCD6C6] leading-snug">
         Every tile has {info.props.length} properties: {propNames}. There are {info.copies} of each unique variation.
       </p>
-      <PropDisplays deck={deck} />
+      <PropDisplays deck={deck} gapX={128} />
       {info.specials.length > 0 && (
         <div className="space-y-3">
           <div className="text-xs font-semibold text-[#F5F0E1]">Special Tiles</div>
@@ -146,7 +146,7 @@ export function TileTypesBlock({ deck }: { deck: DeckGameDef | null }) {
 function FillGlyph({ fill }: { fill: string }) {
   const id = `hg_${fill}`;
   return (
-    <svg viewBox="0 0 44 56" className="w-10 h-13 sm:w-11 sm:h-14" aria-hidden>
+    <svg viewBox="0 0 44 56" preserveAspectRatio="xMidYMid slice" className="w-10 h-13 sm:w-11 sm:h-14 rounded-[7px] border-[2.6px] sm:border-[3.15px] border-white box-border" aria-hidden>
       {fill === 'filled' && <rect x="8" y="14" width="28" height="28" fill="#fff" />}
       {fill === 'outlined' && <rect x="9.5" y="15.5" width="25" height="25" fill="none" stroke="#fff" strokeWidth="3" />}
       {fill === 'hatched' && (
@@ -167,11 +167,13 @@ function FillGlyph({ fill }: { fill: string }) {
 }
 
 /** The tile properties as displays side by side (shapes alone, plain colors, white fills), then a fourth with three whole tiles tied by colored lines to the value each one uses. */
-export function PropDisplays({ deck }: { deck: DeckGameDef | null }) {
+export function PropDisplays({ deck, gapX = 64 }: { deck: DeckGameDef | null; gapX?: number }) {
   const look = useTileLook();
   const boxRef = useRef<HTMLDivElement>(null);
   const [links, setLinks] = useState<Array<{ x1: number; y1: number; x2: number; y2: number; c: string }>>([]);
   const [dim, setDim] = useState({ w: 0, h: 0 });
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [gx, setGx] = useState(gapX);
   const cfgOk = !!deck;
   const cfg = deck?.cfg;
   const has = (p: string) => !!cfg && cfg.props.includes(p);
@@ -190,6 +192,21 @@ export function PropDisplays({ deck }: { deck: DeckGameDef | null }) {
       ]
     : [];
   const sig = ex.map((e) => `${e.color}${e.shape}${e.fill}`).join();
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    if (!row) return;
+    const fit = () => {
+      const kids = Array.from(row.querySelectorAll<HTMLElement>(':scope > [data-pb]'));
+      if (kids.length < 2) return;
+      const sum = kids.reduce((a, k) => a + k.offsetWidth, 0);
+      const g = Math.max(8, Math.min(gapX, Math.floor((row.clientWidth - sum - 2) / (kids.length - 1))));
+      setGx((o) => (o === g ? o : g));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(row);
+    return () => ro.disconnect();
+  }, [gapX, sig]);
   useLayoutEffect(() => {
     const box = boxRef.current;
     if (!box || !ex.length) return;
@@ -220,7 +237,7 @@ export function PropDisplays({ deck }: { deck: DeckGameDef | null }) {
       window.clearTimeout(t);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sig, look]);
+  }, [sig, look, gx]);
   if (!cfgOk || !deck) return null;
   const propBlocks: Array<{ p: BaseProp; node: React.ReactNode }> = [];
   if (colors.length)
@@ -266,11 +283,11 @@ export function PropDisplays({ deck }: { deck: DeckGameDef | null }) {
     <>
       <style>{`.howto-shapeonly .mahjong-tile-face { background: transparent !important; background-image: none !important; box-shadow: none !important; border: 3px solid #fff !important; border-radius: 7px !important; } .howto-shapeonly svg > rect:first-child { display: none; }`}</style>
       <div ref={boxRef} className="relative">
-        <div className="flex flex-wrap items-start justify-center gap-x-8 gap-y-4">
+        <div ref={rowRef} className="flex flex-nowrap items-start justify-center" style={{ columnGap: gx }}>
           {propBlocks.map((b) => (
-            <div key={b.p} className="flex flex-col items-center space-y-1.5">
+            <div key={b.p} data-pb className="flex flex-col items-center space-y-1.5 shrink-0">
               <div className="text-xs font-semibold text-[#F5F0E1] text-center">{(PROP_NAME[b.p] ?? b.p).toUpperCase()}</div>
-              <div className="flex gap-3">{b.node}</div>
+              <div className="flex gap-6">{b.node}</div>
             </div>
           ))}
         </div>
@@ -278,10 +295,10 @@ export function PropDisplays({ deck }: { deck: DeckGameDef | null }) {
           <>
             <svg className="absolute left-0 top-0 pointer-events-none" width={dim.w} height={dim.h} aria-hidden>
               {links.map((l, i) => (
-                <line key={i} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke={l.c} strokeWidth="1.6" strokeLinecap="round" opacity="0.9" />
+                <line key={i} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke={l.c} strokeWidth="4.8" strokeLinecap="round" opacity="0.9" />
               ))}
             </svg>
-            <div className="flex justify-center gap-6 mt-16">
+            <div className="flex justify-center gap-[72px] mt-16">
               {ex.map((e, i) => (
                 <div key={i} data-ex={i} data-tgroupb>
                   <SketchTile tile={demo(deck, { color: e.color, shape: e.shape, fill: e.fill })} size="sm" />
@@ -364,11 +381,11 @@ export function TileDeckSection({ deck, results, hand }: { deck: DeckGameDef | n
             <br />
             The Clover tile's properties do not correspond to any standard tile.
           </p>
-          <div className="flex flex-wrap justify-center items-start gap-x-8 gap-y-3">
+          <div className="flex justify-center items-start gap-y-3">
             {specials.map((t) => {
               const clover = t.special === 'clover';
               return (
-                <div key={t.key} className="flex flex-col items-center gap-1">
+                <div key={t.key} className="flex flex-col items-center gap-1 w-[108px] shrink-0">
                   <div className="text-[10px] font-bold tracking-wide text-[#F5F0E1]">{title(specialName(t.special as string))}</div>
                   <div data-tgroupb>
                     <SketchTile tile={TILE_META[t.key] ?? t} size="sm" />

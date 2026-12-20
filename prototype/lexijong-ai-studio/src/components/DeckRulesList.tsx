@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { X } from 'lucide-react';
 import { activateDeck, classifyTriple, copiesOf, groupMatchesSlot, makeGroup, slotSize, type SlotRule, estimateEnumeration, scoreTileGroups, type ConstructorResult, type HandRule } from '../../shared/mauveProbability.ts';
 import { TILE_META, TYPES, TYPE_INDEX, PROPS, PROP_NAME, FILL_LABEL } from '../../shared/deckConfig.ts';
@@ -24,7 +24,7 @@ function Row({ name: rawName, pts, upper, desc, hideZero }: { name: string; pts?
     <div className="flex justify-between gap-3 text-xs text-[#D0E4D8]">
       <span className={upper ? 'uppercase' : undefined}>{name}</span>
       {desc && <span className="flex-1 min-w-0 text-[11px] text-[#BCD6C6] leading-snug">{desc}</span>}
-      {pts !== undefined && !(hideZero && pts === 0) && <span className="text-[#C48A3F] tabular-nums font-mono font-bold">+{pts}</span>}
+      {pts !== undefined && !(hideZero && pts === 0) && <span className="text-[#C48A3F] tabular-nums font-mono font-extrabold">+{pts}</span>}
     </div>
   );
 }
@@ -33,9 +33,9 @@ function Row({ name: rawName, pts, upper, desc, hideZero }: { name: string; pts?
 function WithPts({ pts, hideZero, children }: { pts?: number; hideZero?: boolean; children: React.ReactNode }) {
   const show = pts !== undefined && !(hideZero && pts === 0);
   return (
-    <div className="flex items-center justify-between gap-3">
-      <div className="min-w-0 flex-1">{children}</div>
-      {show && <span className="text-xs text-[#C48A3F] tabular-nums font-mono font-bold">+{pts}</span>}
+    <div className="relative">
+      <div className="min-w-0 px-11">{children}</div>
+      {show && <span className="absolute right-0 top-1/2 -translate-y-1/2 text-xs text-[#C48A3F] tabular-nums font-mono font-extrabold">+{pts}</span>}
     </div>
   );
 }
@@ -93,7 +93,7 @@ export function useStudyResults(deck: DeckGameDef | null): Record<string, Constr
 }
 
 const groupBox = (g: string[], gi: number, size: 'dict' | 'sm') => (
-  <div key={gi} data-tgroupb className="flex gap-0.5 p-0.5 rounded-md bg-[#12392A] border border-white/10">
+  <div key={gi} data-tgroupb className={`flex ${size === 'sm' ? 'gap-1.5' : 'gap-0.5'} p-0.5 rounded-md bg-[#12392A] border border-white/10`}>
     {g.map((k, ti) => (
       <SketchTile key={ti} tile={TILE_META[k]} size={size} />
     ))}
@@ -140,6 +140,26 @@ function buildHands(study: Study, deck: DeckGameDef): string[][][] {
   return out;
 }
 
+/** Hand type displays share one size: the widest hand (Quads) fills a single row, the others scale the same. */
+const handNat = new Map<object, number>();
+const handSubs = new Set<() => void>();
+let handMax = 0;
+const handWidthSet = (k: object, w: number | null) => {
+  if (w === null) handNat.delete(k);
+  else handNat.set(k, w);
+  const m = Math.max(0, ...handNat.values());
+  if (m !== handMax) {
+    handMax = m;
+    handSubs.forEach((f) => f());
+  }
+};
+const handSub = (f: () => void) => {
+  handSubs.add(f);
+  return () => {
+    handSubs.delete(f);
+  };
+};
+
 function HandExample({ res, manual, study, deck }: { res?: ConstructorResult; manual?: string[][][]; study?: Study; deck?: DeckGameDef | null }) {
   const [n, setN] = useState(0);
   const list = useMemo(() => {
@@ -148,10 +168,42 @@ function HandExample({ res, manual, study, deck }: { res?: ConstructorResult; ma
     if (!all.length && study && deck) return buildHands(study, deck);
     return all;
   }, [res, manual, study, deck]);
-  if (!list.length) return <div className="text-[11px] text-[#8DB8A2]">{res ? 'No example yet (calculate this hand type in the Set sketcher, then Save in the dev panel)' : 'Finding an example...'}</div>;
+  const key = useRef({}).current;
+  const boxRef = useRef<HTMLDivElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [avail, setAvail] = useState(0);
+  const maxNat = useSyncExternalStore(handSub, () => handMax);
+  const cur = list.length ? list[n % list.length] : null;
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    if (!row || !cur) {
+      handWidthSet(key, null);
+      return;
+    }
+    const z = row.style.zoom;
+    row.style.zoom = '1';
+    const w = row.getBoundingClientRect().width;
+    row.style.zoom = z;
+    // Only the example shown counts; a manual example of the same type may be wider than the rest.
+    handWidthSet(key, w);
+  }, [cur, key]);
+  useLayoutEffect(() => () => handWidthSet(key, null), [key]);
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    const m = () => setAvail(box.clientWidth);
+    m();
+    const ro = new ResizeObserver(m);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [cur]);
+  if (!cur) return <div className="text-[11px] text-[#8DB8A2]">{res ? 'No example yet (calculate this hand type in the Set sketcher, then Save in the dev panel)' : 'Finding an example...'}</div>;
+  const zoom = maxNat > 0 && avail > 0 ? Math.max(1, Math.min(3, avail / maxNat)) : 1;
   return (
-    <div className={`flex flex-wrap justify-center gap-1 ${list.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={list.length > 1 ? 'Click for another example' : undefined}>
-      {list[n % list.length].map((g, gi) => groupBox(g, gi, 'dict'))}
+    <div ref={boxRef} className="w-full flex justify-center">
+      <div ref={rowRef} style={{ zoom }} className={`flex flex-nowrap w-max gap-1 ${list.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={list.length > 1 ? 'Click for another example' : undefined}>
+        {cur.map((g, gi) => groupBox(g, gi, 'dict'))}
+      </div>
     </div>
   );
 }
@@ -288,9 +340,10 @@ function SetExamples({ res, manual, slot, deck }: { res?: ConstructorResult; man
       {shown.map((g, i) => {
         const cap = g.length >= 3 ? matchCaption(g) : '';
         return (
-          <div key={i} className="flex flex-wrap items-center justify-center gap-2">
+          <div key={i} className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+            <div />
             {groupBox(g, i, 'sm')}
-            {cap && <div className="text-[13px] text-[#BCD6C6] leading-snug flex-1 min-w-[160px] self-center">{cap}</div>}
+            {cap ? <div className="text-[13px] text-[#BCD6C6] leading-snug self-center">{cap}</div> : <div />}
           </div>
         );
       })}
@@ -407,7 +460,7 @@ export function ExampleHand({ deck, results, breakdown = true, plainLabels = fal
       <div className={`flex flex-wrap justify-center items-start gap-x-2 gap-y-2 ${hands.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={hands.length > 1 ? 'Click for another example hand' : undefined}>
         {groups.map((g, gi) => (
           <div key={gi} className="flex flex-col items-center">
-            <div data-tgroup className="flex gap-0.5">
+            <div data-tgroup className="flex gap-1">
               {g.map((k, ti) => (
                 <SketchTile key={ti} tile={TILE_META[k]} size="dict" />
               ))}
@@ -427,7 +480,7 @@ export function ExampleHand({ deck, results, breakdown = true, plainLabels = fal
         {hp.bonuses.map((b, i) => (
           <div key={i} className="flex justify-between gap-3">
             <span>{b.label}{wholeNote(b.label) ? ` (${wholeNote(b.label)})` : ''}</span>
-            <span className="text-emerald-300 tabular-nums font-bold">
+            <span className="text-emerald-300 tabular-nums font-extrabold">
               {b.points >= 0 ? '+' : ''}
               {b.points}
             </span>

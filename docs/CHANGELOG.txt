@@ -812,3 +812,14 @@ Changed (Leis, by voice):
 
 Changed (Leis, by voice):
 - Property displays reordered COLOR, SHAPE, FILL; shape tiles get a white outline.
+
+------------------------------------------------------------
+2026-12-20  -  9:00 AM EST
+
+Changed (Leis, annotations on How to play, also applied to the startup deck panel):
+- Property displays: spacing between displays x2 (x4 on the startup panel, shrinks to stay on one row), tile spacing inside displays x2, white outline on Fill tiles.
+- 4th display: connector lines x3 thicker, tile spacing x3.
+- Special tiles evenly spaced (about 2x), whole display centered.
+- Example hand tile spacing x2; set type displays tile spacing x3 (also the Triple/2 Property/1 Property row).
+- Set type and hand type rows: display centered on the full width, points on the right and captions beside the display no longer shift the centering.
+- Hand type displays scale so the widest (Quads) fills one row; all score text extra bold.
