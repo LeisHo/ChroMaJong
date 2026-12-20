@@ -117,7 +117,13 @@ function usePageSync() {
     load();
     const t = window.setInterval(load, 400);
     window.addEventListener('hashchange', load);
+    const reload = () => {
+      loaded = false;
+      load();
+    };
+    window.addEventListener('chroma:annotations-loaded', reload);
     return () => {
+      window.removeEventListener('chroma:annotations-loaded', reload);
       window.clearInterval(t);
       window.removeEventListener('hashchange', load);
     };

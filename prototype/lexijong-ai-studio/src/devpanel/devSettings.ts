@@ -107,6 +107,15 @@ async function fetchRemote(url: string): Promise<DevVals | null> {
       setRemoteAppText(p.extra.appText);
       setRemoteRulesList(p.extra.rulesList);
       setRemoteBlockLayout(p.extra.blockLayout);
+      // Annotations saved from the dev panel: a browser that has none of its own takes the saved ones.
+      try {
+        if (p.extra.annotations && !localStorage.getItem('chromajong.annotations')) {
+          localStorage.setItem('chromajong.annotations', JSON.stringify(p.extra.annotations));
+          window.dispatchEvent(new Event('chroma:annotations-loaded'));
+        }
+      } catch {
+        /* ignore */
+      }
     }
     return p && p.controls && typeof p.controls === 'object' ? (p.controls as DevVals) : null;
   } catch {
