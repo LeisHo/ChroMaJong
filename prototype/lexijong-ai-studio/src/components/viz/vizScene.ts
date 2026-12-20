@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { COLOR_HEX, FILL_LABEL, SHAPE_NAME, type ModelTile } from '../../../shared/deckConfig.ts';
 
 /**
  * The three.js side of the hand visualizer (toon shaded).
@@ -23,9 +22,10 @@ export interface SceneHand {
   label: string;
   x: number;
   y: number;
+  z: number;
   selected: boolean;
-  /** Tile keys, to light up their cells in the grid when the hand is selected. */
-  tiles: string[];
+  /** Hue of the first hand type it pays (null = none): the unit is colored by it. */
+  hue: number | null;
 }
 export interface SceneLink {
   handId: string;
@@ -34,11 +34,6 @@ export interface SceneLink {
   style: 'normal' | 'grey' | 'faint';
 }
 export interface SceneModel {
-  tiles: ModelTile[];
-  axisOrder: string[];
-  ext: number;
-  colSp: number;
-  rowSp: number;
   types: SceneType[];
   hands: SceneHand[];
   links: SceneLink[];
@@ -46,37 +41,12 @@ export interface SceneModel {
 export interface SceneCallbacks {
   onMarkerMoved: (id: string, x: number, y: number) => void;
   onHandPicked: (id: string) => void;
+  /** The unit under the mouse (null = none) and where the mouse is on the screen. */
+  onHover: (id: string | null, x: number, y: number) => void;
 }
 
-/** Position of the deck grid in the scene. */
-export const GRID_CENTER = { x: -9, y: 0 };
-const TILE_W = 1;
-const TILE_H = 1.3;
-const THICK = 0.2;
-const WALL = 0.14;
 const MARKER_R = 0.4;
-
-const cap1 = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
-export function valueName(prop: string, v: string): string {
-  if (prop === 'fill') return FILL_LABEL[v] ?? cap1(v);
-  if (prop === 'shape') return SHAPE_NAME[v] ?? cap1(v);
-  return cap1(v);
-}
-
-/** Values of a property across the deck, in the order they sit on its axis. Fill: Solid (base), Hatch (up), Fill (down). */
-export function axisValues(tiles: ModelTile[], prop: string): string[] {
-  const vals: string[] = [];
-  for (const t of tiles) {
-    if (t.special) continue;
-    const v = String(t.props[prop] ?? '');
-    if (v && !vals.includes(v)) vals.push(v);
-  }
-  if (prop === 'fill') {
-    const order = ['filled', 'hatched', 'outlined'];
-    vals.sort((a, b) => (order.indexOf(a) < 0 ? 9 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 9 : order.indexOf(b)));
-  }
-  return vals;
-}
+const UNIT = 0.9;
 
 /** Long names break into lines of about 16 characters. */
 function wrapName(name: string): string {
@@ -135,11 +105,10 @@ export class VizScene {
   private handGroup = new THREE.Group();
   private linkGroup = new THREE.Group();
   private pickGroup = new THREE.Group();
+  private hoverId: string | null = null;
   private markers = new Map<string, { mesh: THREE.Mesh; label: THREE.Sprite; pos: THREE.Vector3 }>();
   private handNodes = new Map<string, THREE.Vector3>();
   private links: Array<{ link: SceneLink; mesh: THREE.Mesh }> = [];
-  private cellMats = new Map<string, THREE.MeshToonMaterial[]>();
-  private cellPos = new Map<string, THREE.Vector3>();
   private model: SceneModel | null = null;
   private raf = 0;
   private dirty = true;
@@ -175,6 +144,7 @@ export class VizScene {
     el.addEventListener('pointerdown', this.onDown);
     el.addEventListener('pointermove', this.onMove);
     el.addEventListener('pointerup', this.onUp);
+    el.addEventListener('pointerleave', this.onLeave);
     el.addEventListener('pointercancel', this.onUp);
     this.controls = new OrbitControls(this.camera, el);
     this.controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
@@ -232,123 +202,14 @@ export class VizScene {
   }
 
   /** Pushes a whole new model in. The camera is left alone. */
-  update(m: SceneModel, parts: { deck: boolean; rest: boolean } = { deck: true, rest: true }) {
+  update(m: SceneModel) {
     this.model = m;
-    if (parts.deck) this.buildDeck(m);
-    if (parts.rest) {
+    {
       this.buildTypes(m);
       this.buildHands(m);
       this.buildLinks(m);
-      this.applySelection(m);
     }
     this.requestRender();
-  }
-
-  // ---- the 3D deck grid ----------------------------------------------------------------------------------------------
-  private buildDeck(m: SceneModel) {
-    this.clear(this.deckGroup);
-    this.cellMats.clear();
-    this.cellPos.clear();
-    const [px, py, pz] = m.axisOrder;
-    const vx = px ? axisValues(m.tiles, px) : [''];
-    const vy = py ? axisValues(m.tiles, py) : [''];
-    const vz = pz ? axisValues(m.tiles, pz) : [''];
-    const ext = THICK * 5 * m.ext;
-    const outer = new THREE.Shape();
-    outer.moveTo(-TILE_W / 2, -TILE_H / 2);
-    outer.lineTo(TILE_W / 2, -TILE_H / 2);
-    outer.lineTo(TILE_W / 2, TILE_H / 2);
-    outer.lineTo(-TILE_W / 2, TILE_H / 2);
-    outer.closePath();
-    const hole = new THREE.Path();
-    const iw = TILE_W / 2 - WALL;
-    const ih = TILE_H / 2 - WALL;
-    hole.moveTo(-iw, -ih);
-    hole.lineTo(-iw, ih);
-    hole.lineTo(iw, ih);
-    hole.lineTo(iw, -ih);
-    hole.closePath();
-    outer.holes.push(hole);
-    const slabGeo = new THREE.BoxGeometry(TILE_W, TILE_H, THICK);
-    const tubeGeo = new THREE.ExtrudeGeometry(outer, { depth: ext, bevelEnabled: false });
-    const edgeMat = new THREE.LineBasicMaterial({ color: '#06120c' });
-    const slabEdges = new THREE.EdgesGeometry(slabGeo);
-    const tubeEdges = new THREE.EdgesGeometry(tubeGeo, 20);
-    const seen = new Set<string>();
-    for (const t of m.tiles) {
-      if (t.special) continue;
-      const ix = Math.max(0, vx.indexOf(String(t.props[px] ?? '')));
-      const iy = Math.max(0, vy.indexOf(String(t.props[py] ?? '')));
-      const iz = Math.max(0, vz.indexOf(String(t.props[pz] ?? '')));
-      const cellId = `${ix}.${iy}.${iz}`;
-      const wx = GRID_CENTER.x + (ix - (vx.length - 1) / 2) * m.colSp;
-      const wy = GRID_CENTER.y + ((vy.length - 1) / 2 - iy) * m.rowSp;
-      this.cellPos.set(t.key, new THREE.Vector3(wx, wy, 0));
-      if (seen.has(cellId)) {
-        const mats = this.cellMats.get(cellId);
-        if (mats) this.cellMats.set(t.key, mats);
-        continue;
-      }
-      seen.add(cellId);
-      const hex = COLOR_HEX[t.color] ?? '#cccccc';
-      const mats: THREE.MeshToonMaterial[] = [];
-      const grp = new THREE.Group();
-      grp.position.set(wx, wy, 0);
-      const slabMat = this.toon(hex);
-      mats.push(slabMat);
-      const slab = new THREE.Mesh(slabGeo, slabMat);
-      slab.position.z = THICK / 2;
-      grp.add(slab, new THREE.LineSegments(slabEdges, edgeMat).translateZ(THICK / 2));
-      if (iz > 0) {
-        // Second value goes up from the slab, the third goes down: hollow tubes, open at the far end.
-        const tubeMat = this.toon(hex, THREE.DoubleSide);
-        mats.push(tubeMat);
-        const tube = new THREE.Mesh(tubeGeo, tubeMat);
-        const z0 = iz === 1 ? THICK : -ext;
-        tube.position.z = z0;
-        const edges = new THREE.LineSegments(tubeEdges, edgeMat);
-        edges.position.z = z0;
-        grp.add(tube, edges);
-      }
-      this.deckGroup.add(grp);
-      this.cellMats.set(cellId, mats);
-      this.cellMats.set(t.key, mats);
-    }
-    // Specials: a flat strip under the grid.
-    const specials = m.tiles.filter((t) => t.special);
-    const stripY = GRID_CENTER.y - ((vy.length - 1) / 2) * m.rowSp - TILE_H - 1.2;
-    specials.forEach((t, i) => {
-      const wx = GRID_CENTER.x + (i - (specials.length - 1) / 2) * 1.25;
-      const mat = this.toon(COLOR_HEX[t.color] ?? '#bbbbbb');
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(TILE_W * 0.9, TILE_H * 0.9, THICK), mat);
-      slab.position.set(wx, stripY, THICK / 2);
-      this.deckGroup.add(slab);
-      const s = labelSprite(t.label, { size: 0.3 });
-      s.position.set(wx, stripY - 0.95 - (i % 2) * 0.45, 0.4);
-      this.deckGroup.add(s);
-      this.cellMats.set(t.key, [mat]);
-      this.cellPos.set(t.key, new THREE.Vector3(wx, stripY, 0));
-    });
-    if (specials.length) {
-      const s = labelSprite('Specials', { size: 0.36, color: '#F4B942' });
-      s.position.set(GRID_CENTER.x, stripY + 1.05, 0.4);
-      this.deckGroup.add(s);
-    }
-    // Axis labels.
-    const top = GRID_CENTER.y + ((vy.length - 1) / 2) * m.rowSp + TILE_H / 2 + 0.7;
-    vx.forEach((v, i) => {
-      const s = labelSprite(valueName(px, v), { size: 0.34 });
-      s.position.set(GRID_CENTER.x + (i - (vx.length - 1) / 2) * m.colSp, top, 0.3);
-      this.deckGroup.add(s);
-    });
-    vy.forEach((v, i) => {
-      const s = labelSprite(valueName(py, v), { size: 0.34 });
-      s.position.set(GRID_CENTER.x - ((vx.length - 1) / 2) * m.colSp - TILE_W / 2 - 1.1, GRID_CENTER.y + ((vy.length - 1) / 2 - i) * m.rowSp, 0.3);
-      this.deckGroup.add(s);
-    });
-    const title = labelSprite(`X ${px ? cap1(px) : ''} · Y ${py ? cap1(py) : ''} · Z ${pz ? cap1(pz) : ''}`, { size: 0.4, color: '#F4B942', sub: pz ? vz.map((v, i) => `${valueName(pz, v)} = ${i === 0 ? 'base' : i === 1 ? 'up' : 'down'}`).join(' · ') : undefined });
-    title.position.set(GRID_CENTER.x, top + 1.1, 0.3);
-    this.deckGroup.add(title);
   }
 
   // ---- hand-type markers -----------------------------------------------------------------------------------------------
@@ -377,16 +238,14 @@ export class VizScene {
     this.clear(this.handGroup);
     this.handNodes.clear();
     for (const h of m.hands) {
-      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.16, 20), this.toon(h.selected ? '#F4B942' : '#e6eee9'));
-      mesh.rotation.x = Math.PI / 2;
-      mesh.position.set(h.x, h.y, 0);
+      const color = h.selected ? new THREE.Color('#F4B942') : h.hue === null ? new THREE.Color('#8b9892') : new THREE.Color().setHSL(h.hue / 360, 0.65, 0.6);
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(UNIT, UNIT, UNIT), this.toon(color));
+      mesh.position.set(h.x, h.y, h.z);
       mesh.userData = { kind: 'hand', id: h.id };
-      const ol = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.2, 20), new THREE.MeshBasicMaterial({ color: '#06120c', side: THREE.BackSide }));
-      mesh.add(ol);
-      const label = labelSprite(h.label, { size: 0.4, color: h.selected ? '#F4B942' : '#ffffff' });
-      label.position.set(h.x, h.y - 0.7, 0.3);
-      this.handGroup.add(mesh, label);
-      this.handNodes.set(h.id, new THREE.Vector3(h.x, h.y, 0));
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: '#06120c' }));
+      mesh.add(edges);
+      this.handGroup.add(mesh);
+      this.handNodes.set(h.id, new THREE.Vector3(h.x, h.y, h.z));
     }
   }
 
@@ -425,40 +284,6 @@ export class VizScene {
     }
   }
 
-  // ---- the selected hand lights up its tiles in the grid -----------------------------------------------------------
-  private applySelection(m: SceneModel) {
-    this.clear(this.pickGroup);
-    const sel = m.hands.find((h) => h.selected);
-    const lit = new Set<THREE.MeshToonMaterial>();
-    const counts = new Map<string, number>();
-    if (sel) for (const k of sel.tiles) counts.set(k, (counts.get(k) ?? 0) + 1);
-    const handPos = sel ? this.handNodes.get(sel.id) : undefined;
-    const drawn = new Set<string>();
-    for (const [k, n] of counts) {
-      const mats = this.cellMats.get(k);
-      const p = this.cellPos.get(k);
-      mats?.forEach((x) => lit.add(x));
-      if (!p || !handPos) continue;
-      const key = `${p.x},${p.y}`;
-      const pts = [handPos.clone(), new THREE.Vector3(p.x, p.y, 1.2)];
-      const geo = new THREE.BufferGeometry().setFromPoints(pts);
-      this.pickGroup.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color: '#F4B942', transparent: true, opacity: 0.55 })));
-      if (!drawn.has(key)) {
-        drawn.add(key);
-        const s = labelSprite(`×${n}`, { size: 0.36, color: '#F4B942' });
-        s.position.set(p.x + 0.55, p.y + 0.62, 1.4);
-        this.pickGroup.add(s);
-      }
-    }
-    for (const mats of new Set(this.cellMats.values())) {
-      for (const mat of mats) {
-        const on = lit.has(mat);
-        mat.emissive.set(on ? '#F4B942' : '#000000');
-        mat.emissiveIntensity = on ? 0.45 : 0;
-      }
-    }
-  }
-
   // ---- picking and dragging ----------------------------------------------------------------------------------------------
   private ndc(e: PointerEvent): THREE.Vector2 {
     const r = this.renderer.domElement.getBoundingClientRect();
@@ -488,7 +313,14 @@ export class VizScene {
     }
   };
   private onMove = (e: PointerEvent) => {
-    if (!this.drag) return;
+    if (!this.drag) {
+      this.ray.setFromCamera(this.ndc(e), this.camera);
+      const hit = this.ray.intersectObjects(this.handGroup.children.filter((o) => (o as THREE.Mesh).isMesh), false)[0];
+      const id = (hit?.object.userData as { id?: string } | undefined)?.id ?? null;
+      this.hoverId = id;
+      this.cb.onHover(id, e.clientX, e.clientY);
+      return;
+    }
     this.ray.setFromCamera(this.ndc(e), this.camera);
     const p = new THREE.Vector3();
     if (!this.ray.ray.intersectPlane(this.drag.plane, p)) return;
@@ -500,6 +332,12 @@ export class VizScene {
     mk.label.position.set(p.x, p.y + MARKER_R * mk.mesh.scale.x + mk.label.scale.y / 2 + 0.1, 0.3);
     this.relink(this.drag.id);
     this.requestRender();
+  };
+  private onLeave = () => {
+    if (this.hoverId) {
+      this.hoverId = null;
+      this.cb.onHover(null, 0, 0);
+    }
   };
   private onUp = (e: PointerEvent) => {
     if (!this.drag) return;
@@ -535,6 +373,7 @@ export class VizScene {
     el.removeEventListener('pointerdown', this.onDown);
     el.removeEventListener('pointermove', this.onMove);
     el.removeEventListener('pointerup', this.onUp);
+    el.removeEventListener('pointerleave', this.onLeave);
     el.removeEventListener('pointercancel', this.onUp);
     this.controls.dispose();
     [this.deckGroup, this.typeGroup, this.handGroup, this.linkGroup, this.pickGroup].forEach((g) => this.clear(g));

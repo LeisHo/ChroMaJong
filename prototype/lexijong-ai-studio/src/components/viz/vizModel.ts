@@ -14,15 +14,15 @@ export interface VizHand {
 export interface VizState {
   version: 1;
   hands: VizHand[];
-  /** Where each hand-type marker was dragged to (types never moved keep their default place in the line). */
-  markers: Record<string, { x: number; y: number }>;
+  /** Where each hand-type marker was dragged to (types never moved keep their default place in the bottom row). */
+  pos: Record<string, { x: number; y: number }>;
   /** Hue (0-360) given to each hand type the first time it was seen, so colors never change afterwards. */
   hues: Record<string, number>;
-  /** Extrusion length multiplier (1 = 5x the tile thickness). */
-  ext: number;
+  /** Gaps between the hand units: columns (x), rows (y), layers (z, a multiple of the column gap). */
   colSp: number;
   rowSp: number;
-  /** Properties in order: 1st = X, 2nd = Y, 3rd = Z (extrusion). */
+  ext: number;
+  /** Hands are ordered by the value they mostly use of each property, first property first. */
   axisOrder: string[];
   /** Specials count when linking hands to hand types. */
   specials: boolean;
@@ -30,13 +30,13 @@ export interface VizState {
   showReplaced: boolean;
 }
 
-export const defaultViz = (): VizState => ({ version: 1, hands: [], markers: {}, hues: {}, ext: 1, colSp: 1.7, rowSp: 2.0, axisOrder: ['color', 'shape', 'fill'], specials: true, showReplaced: false });
+export const defaultViz = (): VizState => ({ version: 1, hands: [], pos: {}, hues: {}, ext: 1, colSp: 1.8, rowSp: 1.8, axisOrder: ['color', 'shape', 'fill'], specials: true, showReplaced: false });
 
 export function loadViz(): VizState {
   try {
     const v = JSON.parse(localStorage.getItem(VIZ_KEY) ?? 'null') as Partial<VizState> | null;
     if (!v || v.version !== 1) return defaultViz();
-    return { ...defaultViz(), ...v, hands: Array.isArray(v.hands) ? v.hands : [], markers: v.markers ?? {}, hues: v.hues ?? {} };
+    return { ...defaultViz(), ...v, hands: Array.isArray(v.hands) ? v.hands : [], pos: v.pos ?? {}, hues: v.hues ?? {} };
   } catch {
     return defaultViz();
   }
@@ -67,6 +67,20 @@ export function handTypesOfDeck(): HandTypeInfo[] {
     out.push({ id: r.conId, name: r.name || 'Hand type', points: r.points });
   }
   return out.sort((a, b) => a.points - b.points || a.name.localeCompare(b.name));
+}
+
+/** The value of a property a hand uses most (special tiles have none for most properties). */
+export function dominantValue(hand: VizHand, prop: string): string {
+  const n = new Map<string, number>();
+  for (const k of [...hand.groups.flat(), ...hand.left]) {
+    const t = TYPES[TYPE_INDEX[k]];
+    const v = t && !t.special ? String(t.props[prop] ?? '') : '';
+    if (v) n.set(v, (n.get(v) ?? 0) + 1);
+  }
+  let best = '';
+  let c = 0;
+  for (const [v, k] of n) if (k > c) { best = v; c = k; }
+  return best;
 }
 
 export const isSpecialKey = (k: string): boolean => !!TYPES[TYPE_INDEX[k]]?.special;

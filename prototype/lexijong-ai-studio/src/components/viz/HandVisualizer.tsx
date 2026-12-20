@@ -9,18 +9,14 @@ import { SketchTile } from '../sketcher/SketchTile.tsx';
 import { bestSplit } from '../sketcher/ScoreBench.tsx';
 import { CopyExampleButton, CopyAllExamplesButton } from '../sketcher/CopyHandButton.tsx';
 import { parseHandsText } from '../sketcher/handShare.ts';
-import { defaultViz, handTypesOfDeck, loadViz, qualify, saveViz, vizUid, type VizHand, type VizState } from './vizModel.ts';
-import { VizScene, valueName, type SceneModel } from './vizScene.ts';
+import { defaultViz, dominantValue, handTypesOfDeck, loadViz, qualify, saveViz, vizUid, type VizHand, type VizState } from './vizModel.ts';
+import { VizScene, type SceneModel } from './vizScene.ts';
 
 /** A full winning hand: four sets of three and a pair. */
 const FULL_HAND = 14;
-/** Spacing of the hand-type line and of the hands in the scene. */
+/** Hand types sit in a row under the hand units. */
 const TYPE_STEP = 4.4;
-const TYPE_LINE_Y = 3.6;
-const TYPE_LINE_X0 = -2;
-const HAND_STEP = 2.5;
-const HAND_ROW_Y = -3.8;
-const HAND_PER_ROW = 14;
+const TYPE_ROW_Y = -4.5;
 
 const btn = 'px-2.5 py-1 rounded-lg text-xs border border-white/15 hover:bg-white/10';
 const btnGo = 'px-2.5 py-1 rounded-lg text-xs border border-emerald-400/50 text-emerald-300 hover:bg-white/10 disabled:opacity-40';
@@ -110,6 +106,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
   }, [viz.axisOrder, ready]);
 
   const [selected, setSelected] = useState<string | null>(null);
+  const [hover, setHover] = useState<{ id: string; x: number; y: number } | null>(null);
   const [open, setOpen] = useState({ hands: true, add: true, grid: true });
 
   // ---- which hand types each hand reaches ----
@@ -128,7 +125,8 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     if (!hostRef.current) return;
     const s = new VizScene(hostRef.current, {
-      onMarkerMoved: (id, x, y) => setViz((v) => ({ ...v, markers: { ...v.markers, [id]: { x, y } } })),
+      onMarkerMoved: (id, x, y) => setViz((v) => ({ ...v, pos: { ...v.pos, [id]: { x, y } } })),
+      onHover: (id, x, y) => setHover(id ? { id, x, y } : null),
       onHandPicked: (id) => setSelected((cur) => (cur === id ? null : id)),
     });
     sceneRef.current = s;
@@ -157,52 +155,66 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
       }
       if (viz.showReplaced) for (const id of q.replaced) if (typeIds.has(id)) links.push({ handId: h.id, typeId: id, style: 'faint' });
     }
-    const lineCenter = TYPE_LINE_X0 + ((types.length - 1) * TYPE_STEP) / 2;
+    // Hands are one unit each in a block that grows with their number. They are ordered by the value they mostly use of each
+    // property (axis order, first property first) and fill the block along x, then y, then z.
+    const n = viz.hands.length;
+    const nx = Math.max(1, Math.ceil(Math.cbrt(n)));
+    const ny = Math.max(1, Math.ceil(Math.sqrt(n / nx)));
+    const valueRank = (p: string, v: string) => {
+      const vals: string[] = [];
+      for (const t of ready.tiles) if (!t.special && !vals.includes(String(t.props[p] ?? ''))) vals.push(String(t.props[p] ?? ''));
+      return vals.indexOf(v);
+    };
+    const ranks = new Map(viz.hands.map((h) => [h.id, axisOrder.map((p) => valueRank(p, dominantValue(h, p)))]));
+    const ordered = [...viz.hands].sort((a, b) => {
+      const ra = ranks.get(a.id)!;
+      const rb = ranks.get(b.id)!;
+      for (let k = 0; k < ra.length; k++) if (ra[k] !== rb[k]) return ra[k] - rb[k];
+      return 0;
+    });
+    const nz = Math.max(1, Math.ceil(n / (nx * ny)));
+    const hue = new Map(types.map((t, i) => [t.id, viz.hues[t.id] ?? (i * 137.508 + 12) % 360]));
+    const place = new Map(ordered.map((h, i) => [h.id, i]));
+    const rowCenter = ((types.length - 1) * TYPE_STEP) / 2;
     return {
-      tiles: ready.tiles,
-      axisOrder,
-      ext: viz.ext,
-      colSp: viz.colSp,
-      rowSp: viz.rowSp,
       types: types.map((t, i) => ({
         id: t.id,
         name: t.name,
         points: t.points,
-        hue: viz.hues[t.id] ?? (i * 137.508 + 12) % 360,
-        x: viz.markers[t.id]?.x ?? TYPE_LINE_X0 + i * TYPE_STEP,
-        y: viz.markers[t.id]?.y ?? TYPE_LINE_Y,
+        hue: hue.get(t.id)!,
+        x: viz.pos[t.id]?.x ?? i * TYPE_STEP - rowCenter,
+        y: viz.pos[t.id]?.y ?? TYPE_ROW_Y,
         count: count.get(t.id) ?? 0,
         greyed: !count.get(t.id) && hadLost.has(t.id),
       })),
       hands: viz.hands.map((h, i) => {
-        const row = Math.floor(i / HAND_PER_ROW);
-        const inRow = Math.min(HAND_PER_ROW, viz.hands.length - row * HAND_PER_ROW);
+        const k = place.get(h.id) ?? i;
+        const first = quals.get(h.id)?.linked.find((id) => typeIds.has(id));
         return {
           id: h.id,
-          label: h.title.length > 12 ? `${h.title.slice(0, 11)}…` : h.title,
-          x: lineCenter + ((i % HAND_PER_ROW) - (inRow - 1) / 2) * HAND_STEP,
-          y: HAND_ROW_Y - row * 1.6,
+          label: h.title,
+          x: ((k % nx) - (nx - 1) / 2) * viz.colSp,
+          y: Math.floor(k / nx) % ny * viz.rowSp,
+          z: (Math.floor(k / (nx * ny)) - (nz - 1) / 2) * viz.colSp * viz.ext,
           selected: h.id === selected,
-          tiles: [...h.groups.flat(), ...h.left],
+          hue: first ? hue.get(first) ?? null : null,
         };
       }),
       links,
     };
   }, [ready, viz, quals, typeIds, axisOrder, selected]);
 
-  const deckSig = model ? `${model.tiles.map((t) => t.key).join(',')}|${model.axisOrder.join(',')}|${model.ext}|${model.colSp}|${model.rowSp}` : '';
-  const lastDeckSig = useRef('');
   useEffect(() => {
     const s = sceneRef.current;
     if (!s || !model) return;
-    const deckChanged = deckSig !== lastDeckSig.current;
-    lastDeckSig.current = deckSig;
-    s.update(model, { deck: deckChanged, rest: true });
+    s.update(model);
     if (!framedRef.current && model.types.length) {
       framedRef.current = true;
-      s.frame(-17, TYPE_LINE_X0 + (model.types.length - 1) * TYPE_STEP + 3, -6, 8.5);
+      const w = Math.max(14, (model.types.length - 1) * TYPE_STEP + 8);
+      const top = Math.max(3, ...model.hands.map((h) => h.y)) + 2;
+      s.frame(-w / 2, w / 2, TYPE_ROW_Y - 2, top);
     }
-  }, [model, deckSig]);
+  }, [model]);
 
   // ---- adding hands ----
   const [importText, setImportText] = useState('');
@@ -251,7 +263,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     next.splice(next.indexOf(to), 0, from);
     patch({ axisOrder: next });
   };
-  const axisRole = ['X · columns', 'Y · rows', 'Z · extrusion'];
+  const axisRole = ['sorted first', 'then', 'then'];
 
   const typeName = (id: string) => ready?.types.find((t) => t.id === id)?.name ?? id;
 
@@ -269,7 +281,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
         <label className="inline-flex items-center gap-1 text-xs" title="Also draw, faintly, hand types a hand meets that a stricter type replaced">
           <input type="checkbox" checked={viz.showReplaced} onChange={(e) => patch({ showReplaced: e.target.checked })} /> Show replaced types
         </label>
-        <span className="ml-auto text-[11px] text-[#8DB8A2]">Drag to rotate · right-drag to pan · scroll to zoom · drag a marker to move it · saved to GitHub with your saves</span>
+        <span className="ml-auto text-[11px] text-[#8DB8A2]">Hover a unit to see its hand · drag to rotate · right-drag to pan · scroll to zoom · drag a marker to move it · saved to GitHub</span>
       </header>
       <div className="flex-1 min-h-0 flex">
         <aside className="w-[360px] shrink-0 overflow-y-auto p-2 space-y-2 border-r border-white/10">
@@ -301,7 +313,6 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
                 </div>
               );
             })}
-            {viz.hands.length > 0 && selected && <div className="text-[10px] text-[#F4B942]">The selected hand lights up its tiles in the 3D grid, with a line to each tile.</div>}
           </Section>
 
           <Section title="Add hands" open={open.add} onToggle={() => setOpen((o) => ({ ...o, add: !o.add }))}>
@@ -348,9 +359,9 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
             )}
           </Section>
 
-          <Section title="3D grid" open={open.grid} onToggle={() => setOpen((o) => ({ ...o, grid: !o.grid }))} right={<button type="button" className="text-[10px] text-[#8DB8A2] hover:text-white" onClick={() => { const d = defaultViz(); patch({ ext: d.ext, colSp: d.colSp, rowSp: d.rowSp, axisOrder: d.axisOrder }); }}>Reset</button>}>
+          <Section title="Hand units" open={open.grid} onToggle={() => setOpen((o) => ({ ...o, grid: !o.grid }))} right={<button type="button" className="text-[10px] text-[#8DB8A2] hover:text-white" onClick={() => { const d = defaultViz(); patch({ ext: d.ext, colSp: d.colSp, rowSp: d.rowSp, axisOrder: d.axisOrder }); }}>Reset</button>}>
             <div className="space-y-1.5 text-[11px]">
-              {([['ext', 'Extrusion scale', 0.3, 2.5, 0.05], ['colSp', 'Column spacing', 1.2, 3.5, 0.05], ['rowSp', 'Row spacing', 1.5, 4, 0.05]] as const).map(([key, label, min, max, step]) => (
+              {([['colSp', 'Column spacing', 1.1, 4, 0.05], ['rowSp', 'Row spacing', 1.1, 4, 0.05], ['ext', 'Layer spacing (x column)', 0.6, 2.5, 0.05]] as const).map(([key, label, min, max, step]) => (
                 <label key={key} className="flex items-center gap-2">
                   <span className="w-28">{label}</span>
                   <input type="range" min={min} max={max} step={step} value={viz[key]} onChange={(e) => patch({ [key]: Number(e.target.value) } as Partial<VizState>)} className="flex-1" />
@@ -358,7 +369,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
                 </label>
               ))}
             </div>
-            <div className="text-[11px] text-[#8DB8A2]">Axis order: drag a property to change which one is X, Y or Z (extrusion).</div>
+            <div className="text-[11px] text-[#8DB8A2]">Each hand is one unit, placed in order of the value it mostly uses of each property (1st first). Drag to change the order.</div>
             <div className="space-y-1">
               {axisOrder.map((p, i) => (
                 <div
@@ -373,20 +384,33 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
                   <GripVertical className="w-3.5 h-3.5 text-[#8DB8A2]" />
                   <span className="tabular-nums text-[#8DB8A2]">{i + 1}.</span>
                   <strong>{PROP_NAME[p] ?? p}</strong>
-                  <span className="ml-auto text-[#F4B942]">{i < 3 ? axisRole[i] : 'not shown'}</span>
+                  <span className="ml-auto text-[#F4B942]">{axisRole[i] ?? 'then'}</span>
                   <button type="button" disabled={i === 0} onClick={() => moveProp(p, axisOrder[i - 1])} className="px-1 hover:text-white disabled:opacity-30" title="Move up">▲</button>
                   <button type="button" disabled={i === axisOrder.length - 1} onClick={() => moveProp(axisOrder[i + 1], p)} className="px-1 hover:text-white disabled:opacity-30" title="Move down">▼</button>
                 </div>
               ))}
             </div>
-            {axisOrder[2] && (
-              <div className="text-[10px] text-[#8DB8A2]">
-                Z: first value = base slab, second = hollow tube up, third = hollow tube down. For Fill that is {valueName('fill', 'filled')} = base, {valueName('fill', 'hatched')} = up, {valueName('fill', 'outlined')} = down.
-              </div>
-            )}
           </Section>
         </aside>
         <div ref={hostRef} className="flex-1 min-w-0 relative" onContextMenu={(e) => e.preventDefault()}>
+          {hover && (() => {
+            const h = viz.hands.find((x) => x.id === hover.id);
+            if (!h || !ready) return null;
+            const q = quals.get(h.id);
+            const rect = hostRef.current?.getBoundingClientRect();
+            const px = Math.min(hover.x - (rect?.left ?? 0) + 14, (rect?.width ?? 800) - 330);
+            const py = Math.min(hover.y - (rect?.top ?? 0) + 14, (rect?.height ?? 600) - 190);
+            return (
+              <div className="absolute z-10 pointer-events-none w-[310px] rounded-xl bg-[#0C2A1D]/95 border border-[#F4B942]/60 p-2 shadow-xl space-y-1" style={{ left: Math.max(4, px), top: Math.max(4, py) }}>
+                <div className="flex items-center gap-2 text-[11px]">
+                  <strong className="text-[#DCEBE2] truncate">{h.title}</strong>
+                  <span className="ml-auto text-emerald-300 tabular-nums">{scoreTileGroups(h.groups, true).total} pts</span>
+                </div>
+                <TileRow groups={h.groups} left={h.left} />
+                <div className="text-[10px] text-[#BCD6C6]">{q && q.linked.length ? q.linked.map(typeName).join(' · ') : 'no hand type'}</div>
+              </div>
+            );
+          })()}
           {!deck && <div className="absolute inset-0 flex items-center justify-center text-sm text-[#8DB8A2] pointer-events-none">Waiting for the main deck (the saved "Pair copy" deck)…</div>}
         </div>
       </div>

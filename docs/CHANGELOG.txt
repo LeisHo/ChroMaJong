@@ -843,3 +843,26 @@ Changed (Leis, by voice):
 
 Changed (Leis, by voice):
 - Examples: each display swaps colors around (valid, same sets) and shuffles set order with its own random seed per visit, so no color always leads; hand type rows no longer grow when clicked (row stretched into its own measured height); every page of set examples has the same number of examples (short last page filled from the start).
+
+--------------------------------------------------------------------------------
+2026-12-20  -  10:00 AM EST
+
+Changed (Leis, by voice): the hand visualizer's 3D part was misread and is
+redone. Not pushed yet when written.
+- Each imported or added hand is now ONE unit (a block) in the 3D matrix. The
+  block of units grows with the number of hands (x, then y, then z), instead of
+  a 3x3x3 deck grid. Units are ordered by the value each hand mostly uses of
+  each property (axis-order panel: first property sorts first); a unit is
+  colored by the first hand type the hand pays (grey = none), amber when
+  selected. Sliders: column, row and layer spacing.
+- The hand types are a row along the bottom of the scene with the units above
+  them; curves run from every unit to its hand types as before.
+- Hovering a unit shows a popup with that hand: title, points, its tiles and
+  the hand types it pays.
+- Saved marker positions moved to a new field (pos) because the layout changed;
+  hands, hues, sliders and settings are kept.
+- New "Copy all examples" button in the header of the Hand types section of
+  the sketcher: copies every example of every hand type (calculated and your
+  own) at once, without duplicates, in the visualizer's import format.
+  Files: viz/HandVisualizer.tsx, viz/vizScene.ts, viz/vizModel.ts,
+  sketcher/ConstructorPanel.tsx.

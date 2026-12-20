@@ -1742,6 +1742,24 @@ export function ConstructorPanel({
             Recalculate all
           </button>
         )}
+        <CopyAllExamplesButton
+          label="Copy all examples"
+          hands={(() => {
+            const seen = new Set<string>();
+            const out: Array<{ groups: string[][]; title: string }> = [];
+            for (const st of shown) {
+              const cached = getCachedResult(calcKey(st.spec, deck, allDiff, dealSize, config, scoring))?.result?.examples as string[][][] | undefined;
+              const list = [...(st.manual ?? []), ...(cached ?? []).slice(0, MAX_EXAMPLES)];
+              list.forEach((ex, i) => {
+                const sig = ex.map((g) => [...g].sort().join('+')).sort().join('|');
+                if (seen.has(sig)) return;
+                seen.add(sig);
+                out.push({ groups: ex, title: `${st.name} ${i + 1}` });
+              });
+            }
+            return out;
+          })()}
+        />
         {!recalc && (
           <button
             type="button"
