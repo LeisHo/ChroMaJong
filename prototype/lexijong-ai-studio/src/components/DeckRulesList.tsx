@@ -60,6 +60,7 @@ export function useStudyResults(deck: DeckGameDef | null): Record<string, Constr
       if (hit) initial[st.id] = hit.result;
       else if (st.savedExamples) initial[st.id] = { examples: st.savedExamples.examples, diverseExample: st.savedExamples.diverse } as unknown as ConstructorResult; // saved with the deck: no search
       else if (estimateEnumeration(st.spec, deck.deck) <= AUTO_LIMIT) todo.push({ study: st, key });
+      else initial[st.id] = { examples: [] } as unknown as ConstructorResult; // too big to search here: say so instead of waiting forever
     }
     setOut(initial);
     if (!todo.length) return;
@@ -147,7 +148,7 @@ function HandExample({ res, manual, study, deck }: { res?: ConstructorResult; ma
     if (!all.length && study && deck) return buildHands(study, deck);
     return all;
   }, [res, manual, study, deck]);
-  if (!list.length) return <div className="text-[11px] text-[#8DB8A2]">{res ? 'No example' : 'Finding an example...'}</div>;
+  if (!list.length) return <div className="text-[11px] text-[#8DB8A2]">{res ? 'No example yet (calculate this hand type in the Set sketcher, then Save in the dev panel)' : 'Finding an example...'}</div>;
   return (
     <div className={`flex flex-wrap gap-1 ${list.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={list.length > 1 ? 'Click for another example' : undefined}>
       {list[n % list.length].map((g, gi) => groupBox(g, gi, 'dict'))}
