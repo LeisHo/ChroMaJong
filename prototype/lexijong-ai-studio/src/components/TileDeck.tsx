@@ -291,10 +291,16 @@ export function FullDeckMatrix({ deck }: { deck: DeckGameDef | null }) {
     return () => ro.disconnect();
   }, [data]);
   if (!deck || !data) return null;
+  // Side by side, each color's matrix reads shape by shape: one row per shape (in the order the shapes come in), one column per fill.
+  // Stacked, the rows stay as they are (color and fill per row, shapes across).
+  const turn = (m: ModelTile[][]): ModelTile[][] => {
+    const cols = Math.max(...m.map((r) => r.length));
+    return Array.from({ length: cols }, (_, c) => m.map((r) => r[c]).filter(Boolean));
+  };
   const cell = (t: ModelTile, n: number) => (
     <div key={t.key} className="relative" data-tgroup>
       <SketchTile tile={t} size="sm" />
-      <span className="absolute top-0 right-0 translate-x-1/4 -translate-y-1/4 rounded-full bg-[#C48A3F] text-[#17211E] text-[9px] font-bold leading-none px-1 py-0.5">x{n}</span>
+      <span className="absolute top-0 right-0 translate-x-1/4 -translate-y-1/4 rounded-full bg-[#C48A3F] text-white text-[9px] font-extrabold leading-none px-1 py-0.5">x{n}</span>
     </div>
   );
   return (
@@ -313,9 +319,9 @@ export function FullDeckMatrix({ deck }: { deck: DeckGameDef | null }) {
           <div className="text-xs font-bold uppercase tracking-wide text-[#BCD6C6]">Standard tiles</div>
           {wide ? (
             <div className="flex flex-nowrap gap-3">
-              {data.mats.map((m, mi) => (
+              {data.mats.map((m0, mi) => (
                 <div key={mi} className="space-y-1.5">
-                  {m.map((row, i) => (
+                  {turn(m0).map((row, i) => (
                     <div key={i} className="flex flex-nowrap gap-1.5">{row.map((t) => cell(t, data.copies))}</div>
                   ))}
                 </div>

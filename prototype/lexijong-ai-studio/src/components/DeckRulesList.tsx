@@ -24,7 +24,7 @@ function Row({ name: rawName, pts, upper, desc, hideZero }: { name: string; pts?
     <div className="flex justify-between gap-3 text-xs text-[#D0E4D8]">
       <span className={upper ? 'uppercase' : undefined}>{name}</span>
       {desc && <span className="flex-1 min-w-0 text-[11px] text-[#BCD6C6] leading-snug">{desc}</span>}
-      {pts !== undefined && !(hideZero && pts === 0) && <span className="text-[#C48A3F] tabular-nums font-mono">+{pts}</span>}
+      {pts !== undefined && !(hideZero && pts === 0) && <span className="text-[#C48A3F] tabular-nums font-mono font-bold">+{pts}</span>}
     </div>
   );
 }
@@ -315,12 +315,12 @@ export function ExampleHand({ deck, results, breakdown = true, plainLabels = fal
       <Blk id="deck.hand-points" home="deck" off={!blk}>
       <div className="rounded-lg bg-[#0C2A1D] border border-white/10 px-2.5 py-1.5 text-[11px] text-[#BCD6C6] space-y-0.5">
         <div className="text-xs text-[#F5F0E1]">
-          This hand is worth <strong className="text-emerald-300 tabular-nums">{total}</strong> {plural(total, 'point', 'points')}
+          This hand is worth <strong className="text-emerald-300 tabular-nums">{total}</strong> <strong>{plural(total, 'point', 'points')}</strong>
         </div>
         {hp.bonuses.map((b, i) => (
           <div key={i} className="flex justify-between gap-3">
             <span>{b.label}{wholeNote(b.label) ? ` (${wholeNote(b.label)})` : ''}</span>
-            <span className="text-emerald-300 tabular-nums">
+            <span className="text-emerald-300 tabular-nums font-bold">
               {b.points >= 0 ? '+' : ''}
               {b.points}
             </span>

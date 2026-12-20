@@ -1,4 +1,5 @@
 import { DEFAULT_MAUVE_CLOCK } from '../../shared/mauveClock.ts';
+import { randomSillyName } from '../utils/sillyNames.ts';
 import { devGame, useDevValues } from '../devpanel/devSettings.ts';
 import { HELPER_KEYS, setHelperFlag, useHelperFlags } from '../devpanel/helperSettings.ts';
 import type { MauveClockConfig } from '../../shared/mauveClock.ts';
@@ -335,7 +336,7 @@ export function LobbyScreen({
   const [colorCodeDiscardsByPlayer, setColorCodeDiscardsByPlayer] = useState<boolean>(true);
 
   const [playerCount, setPlayerCount] = useState<number>(4);
-  const [playerName, setPlayerName] = useState<string>('You');
+  const [playerName, setPlayerName] = useState<string>(() => randomSillyName());
   const [passNames, setPassNames] = useState<string[]>([
     'Player 1',
     'Player 2',
@@ -478,7 +479,7 @@ export function LobbyScreen({
 
     return (
       <div className="min-h-screen mauve-table-felt flex flex-col">
-        <header className="border-b border-white/10 px-3 sm:px-8 min-h-14 flex items-center justify-between gap-2 sm:gap-8">
+        <header className="border-b border-white/10 px-3 sm:px-8 py-3 sm:py-4 min-h-14 flex items-center justify-between gap-2 sm:gap-8">
           <span className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#F5F0E1] whitespace-nowrap shrink-0">
             ChroMaJong
           </span>
@@ -1083,7 +1084,7 @@ export function LobbyScreen({
             </button>
           )}
         </nav>
-        <div className="flex flex-col items-stretch gap-1 shrink-0 py-1">
+        <div className="flex flex-col items-stretch gap-1.5 shrink-0 py-2">
           <button
             type="button"
             onClick={() =>
@@ -1091,7 +1092,7 @@ export function LobbyScreen({
                 ? onStartMauveSolo(playerCount, playerName, currentMauveFlags)
                 : onStartSolo(themeId, playerCount, playerName, currentLexiFlags)
             }
-            className="px-3 sm:px-4 py-2 text-xs font-bold rounded-lg bg-[#C82828] hover:bg-[#DB3A3A] text-[#F5F0E1] whitespace-nowrap transition-colors"
+            className="px-3 sm:px-4 py-1.5 text-xs font-bold rounded-lg border border-[#C82828] bg-[#C82828] hover:bg-[#DB3A3A] hover:border-[#DB3A3A] text-[#F5F0E1] whitespace-nowrap transition-colors"
           >
             Quick Play
           </button>
@@ -1287,7 +1288,7 @@ export function LobbyScreen({
                     <input
                       type="text"
                       value={playerName}
-                      maxLength={16}
+                      maxLength={32}
                       onChange={(e) => setPlayerName(e.target.value)}
                       placeholder="Enter name"
                       className="w-full px-3.5 py-2.5 rounded-xl bg-black/25 border border-white/12 text-sm text-[#F5F0E1] focus:outline-none focus:ring-2 focus:ring-[#C48A3F]"
