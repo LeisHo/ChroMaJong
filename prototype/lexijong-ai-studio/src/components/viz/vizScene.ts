@@ -22,6 +22,8 @@ export interface SceneHand {
   color: string;
   /** Not part of the highlighted hand types: drawn faded. */
   dim?: boolean;
+  /** Random sort key (0 = keep the usual order) used inside a block after the third property. */
+  rnd?: number;
 }
 export interface SceneModel {
   tiles: ModelTile[];
@@ -325,7 +327,7 @@ export class VizScene {
       const [ix, iy] = key.split('.').map(Number);
       const n = list.length;
       const cols = C;
-      list.sort((a, b) => a.iz - b.iz);
+      list.sort((a, b) => a.iz - b.iz || (a.hand.rnd ?? 0) - (b.hand.rnd ?? 0));
       // Blocks gather toward the centre cell of the grid: left columns right-aligned, right columns left-aligned,
       // top rows bottom-aligned, bottom rows top-aligned, the middle ones centred.
       const blockW = Math.min(cols, n) * PITCH_X;

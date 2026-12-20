@@ -113,6 +113,20 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
   const typeIds = useMemo(() => new Set((ready?.types ?? []).map((t) => t.id)), [ready]);
   const typeColor = useMemo(() => new Map((ready?.types ?? []).map((t, i, a) => [t.id, viz.typeColors[t.id] ?? gradColor(i, a.length, viz.gradFrom, viz.gradTo)])), [ready, viz.gradFrom, viz.gradTo, viz.typeColors]);
 
+  // Randomize: a seed (not saved) that re-picks which hands are shown under the cap and re-sorts the units inside each block.
+  const [seed, setSeed] = useState(0);
+  const rndKey = useMemo(() => {
+    const m = new Map<string, number>();
+    if (!seed) return m;
+    for (const h of viz.hands) {
+      let x = (seed * 2654435761) ^ [...h.id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7);
+      x = Math.imul(x ^ (x >>> 15), 2246822519);
+      x = Math.imul(x ^ (x >>> 13), 3266489917);
+      m.set(h.id, ((x ^ (x >>> 16)) >>> 0) / 4294967296 + 1e-9);
+    }
+    return m;
+  }, [seed, viz.hands]);
+
   // A hand that qualifies for a type that is already full (max units) is not shown. Hands are taken in the order they were added.
   const shown = useMemo(() => {
     const counts = new Map<string, number>();
@@ -121,7 +135,9 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     // Highest-scoring types are filled first: hands are taken by their best hand type (most points first), then in the order added.
     const rank = new Map((ready?.types ?? []).map((t, i) => [t.id, i]));
     const best = (id: string) => Math.max(-1, ...(quals.get(id)?.linked ?? []).map((x) => rank.get(x) ?? -1));
-    const ordered = viz.hands.map((h, i) => ({ h, i, b: best(h.id) })).sort((a, b) => b.b - a.b || a.i - b.i).map((x) => x.h);
+    const ordered = seed
+      ? [...viz.hands].sort((a, b) => (rndKey.get(a.id) ?? 0) - (rndKey.get(b.id) ?? 0))
+      : viz.hands.map((h, i) => ({ h, i, b: best(h.id) })).sort((a, b) => b.b - a.b || a.i - b.i).map((x) => x.h);
     for (const h of ordered) {
       const linked = (quals.get(h.id)?.linked ?? []).filter((id) => typeIds.has(id));
       const full = linked.find((id) => (counts.get(id) ?? 0) >= viz.maxPer);
@@ -133,7 +149,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
       for (const id of linked) counts.set(id, (counts.get(id) ?? 0) + 1);
     }
     return { counts, visible, blockedBy };
-  }, [viz.hands, viz.maxPer, quals, typeIds, ready]);
+  }, [viz.hands, viz.maxPer, quals, typeIds, ready, seed, rndKey]);
 
   const links = useMemo(() => {
     const out: Array<{ handId: string; typeId: string; style: 'normal' | 'grey' | 'faint' }> = [];
@@ -226,11 +242,12 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
           vals: axisOrder.map((p) => dominantValue(h, p)),
           selected: h.id === selected,
           color: (axisOrder.includes('color') || ready.props.includes('color')) ? COLOR_HEX[dominantValue(h, 'color')] ?? '#e6eee9' : '#e6eee9',
+          rnd: rndKey.get(h.id) ?? 0,
           dim: viz.active !== null && !(quals.get(h.id)?.linked ?? []).some((id) => viz.active!.includes(id)),
           outline: (quals.get(h.id)?.linked ?? []).filter((id) => typeIds.has(id)).map((id) => typeColor.get(id) ?? '#888888'),
         })),
     };
-  }, [ready, axisOrder, viz.ext, viz.colSp, viz.rowSp, viz.unitSp, viz.groupSp, viz.shell, viz.maxCols, viz.maxRows, viz.unitSize, viz.outlineW, viz.active, viz.hands, shown, selected, quals, typeIds, typeColor]);
+  }, [ready, axisOrder, viz.ext, viz.colSp, viz.rowSp, viz.unitSp, viz.groupSp, viz.shell, viz.maxCols, viz.maxRows, viz.unitSize, viz.outlineW, rndKey, viz.active, viz.hands, shown, selected, quals, typeIds, typeColor]);
   useEffect(() => {
     const s = sceneRef.current;
     if (!s || !sceneModel) return;
@@ -308,6 +325,8 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
         <h1 className="font-semibold text-sm">Hand visualizer</h1>
         <span className="text-[11px] text-[#8DB8A2]">{deck ? `Deck: ${deck.name}` : 'No main deck found yet'}</span>
         <button type="button" onClick={() => sceneRef.current?.fit()} className="text-xs px-2 py-1 rounded-lg border border-white/15 hover:bg-white/10" title="Frame the whole grid">Fit view</button>
+        <button type="button" onClick={() => setSeed((n) => n + 1)} className="text-xs px-2 py-1 rounded-lg border border-emerald-400/50 text-emerald-300 hover:bg-white/10" title="Re-pick which hands are shown (when the max units cap cuts some off) and re-sort the units inside each block">Randomize data set</button>
+        {seed > 0 && <button type="button" onClick={() => setSeed(0)} className="text-xs px-2 py-1 rounded-lg border border-white/15 hover:bg-white/10" title="Back to the usual order">Usual order</button>}
         <span className="ml-auto text-[11px] text-[#8DB8A2]">Hover a unit to see its hand · drag to rotate · right-drag to pan · scroll to zoom · saved to GitHub</span>
       </header>
       {/* Fixed top panel: import, limit and sorting stay in view while the hand list scrolls. */}

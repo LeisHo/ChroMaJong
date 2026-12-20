@@ -970,3 +970,9 @@ pushed yet when written.
   The hand type outline is the unit's silhouette only: no lines where the base meets
   the extrusion. Faded (not highlighted) units have no outline at all.
   File: viz/vizScene.ts.
+
+2026-12-20 11:03 AM EST  Hand visualizer: Randomize data set button
+  Header button "Randomize data set" re-picks which hands are shown when the max
+  units cap cuts some off (random instead of highest-scoring first) and re-sorts the
+  units inside each block; "Usual order" goes back. Not saved (session only).
+  Files: viz/HandVisualizer.tsx, viz/vizScene.ts.
