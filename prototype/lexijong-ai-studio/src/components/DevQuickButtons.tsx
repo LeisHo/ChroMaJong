@@ -39,6 +39,18 @@ export function DevQuickButtons() {
   const panelOn = dev.chkUiPanelEdit === true;
   const btn = (on: boolean) =>
     `px-3 py-2 rounded-full text-xs font-semibold shadow-lg border ${on ? 'bg-[#C82828] text-[#F5F0E1] border-[#F5F0E1]' : 'bg-[#F5F0E1] text-[#1C1C1C] border-[#F5F0E1] hover:bg-[#FFFFFF]'}`;
+  const snapRaw = Number(dev.sliderUiPanelSnap);
+  const snap = Number.isFinite(snapRaw) ? snapRaw : 10;
+  // Drives the dev panel's own "Panel grid snap" slider, so the value is live, in step with the panel and saved by its Save.
+  const setSnap = (raw: string) => {
+    const el = document.getElementById('sliderUiPanelSnap') as HTMLInputElement | null;
+    const n = Math.max(0, Math.min(100, Math.round(Number(raw) || 0)));
+    if (!el) return;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    setter?.call(el, String(n));
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  };
   const click = (id: string) => (document.getElementById(id) as HTMLElement | null)?.click();
   return (
     <div data-no-apptext className="fixed bottom-4 z-40 flex items-center gap-2" style={{ left: fab ? '9.5rem' : '1rem' }}>
@@ -54,6 +66,19 @@ export function DevQuickButtons() {
           <button type="button" className={btn(false)} onClick={() => window.dispatchEvent(new Event('chroma:reset-panels'))} title="Back to the original grid">
             Reset layout
           </button>
+          <label className="inline-flex items-center gap-1.5 rounded-full bg-[#F5F0E1] text-[#1C1C1C] border border-[#F5F0E1] px-3 py-1.5 text-xs font-semibold shadow-lg" title="Grid size panels snap to while you drag or resize (px, 0 = no grid). Saved with the dev panel Save.">
+            Snap grid
+            <input
+              type="number"
+              min={0}
+              max={100}
+              step={1}
+              value={Number.isFinite(snap) ? snap : 10}
+              onChange={(e) => setSnap(e.target.value)}
+              className="w-14 rounded-md border border-[#1C1C1C]/40 bg-white px-1.5 py-0.5 text-xs font-mono text-[#1C1C1C]"
+            />
+            px
+          </label>
         </>
       )}
       <button type="button" className={btn(textOn)} onClick={() => click('btnUiTextFamilyEditor')} title="Click any text to see and change its text family (Esc to stop)">
