@@ -1065,3 +1065,7 @@ pushed yet when written.
 
 2026-12-20 4:10 PM EST - Hand visualizer: Copy hand (HandVisualizer.tsx)
 - The clicked-unit hand panel has a "Copy hand" button: copies a plain-text report (tiles by name and key, each set's property values, points, qualifying hand types, types lost without specials) followed by the import text, so it can be pasted into a chat or back into the visualizer.
+
+2026-12-20 4:30 PM EST - Hand visualizer: lesser (not scored) hand types, units above lines (HandVisualizer.tsx, vizModel.ts, vizScene.ts)
+- "Qualifies" can now include the lesser hand types a hand meets but that are not scored (outranked by, or not stacking with, a scored type). New checkbox "Include lesser (not scored) types" (replaces "Show replaced types", default ON, saved with the visualizer state). When on: dashed lines to those types, marker sizes/counts, unit outlines, type highlights, the "Qualifies for" filter, the hand list, the unit panel ("Also meets, not scored ...") and the Copy hand text include them. Points still count only scored types; the "max units per type" cap still counts only scored links.
+- Faded (dimmed) units are opaque, darkened toward the background, instead of see-through, so the 3D units always cover the connecting lines.

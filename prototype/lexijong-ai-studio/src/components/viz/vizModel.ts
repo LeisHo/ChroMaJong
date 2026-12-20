@@ -49,7 +49,8 @@ export interface VizState {
   /** Specials count when linking hands to hand types. */
   specials: boolean;
   /** Also draw (faintly) the hand types a hand meets but that a stricter type replaced. */
-  showReplaced: boolean;
+  /** Include the lesser hand types a hand meets but that are not scored (outranked by, or not stacking with, a scored type). */
+  lesser: boolean;
   /** Gap between units (x1), gap between property groups (x1). */
   unitSp: number;
   groupSp: number;
@@ -79,7 +80,7 @@ export interface VizState {
   typeColors: Record<string, string>;
 }
 
-export const defaultViz = (): VizState => ({ version: 1, hands: [], mpos: {}, maxPer: 30, hues: {}, ext: 1, colSp: 1.8, rowSp: 1.8, axisOrder: ['color', 'shape', 'fill'], specials: true, showReplaced: false, unitSp: 1, groupSp: 1, active: null, maxCols: 0, maxRows: 0, unitSize: 1, outlineW: 2.4, lineOpacity: 1, minCell: 0, fPts: null, fTypes: null, fTriple: false, fQuad: false, fSp3: false, fSp2: false, fClover: false, gradFrom: 215, gradTo: 0, typeColors: {} });
+export const defaultViz = (): VizState => ({ version: 1, hands: [], mpos: {}, maxPer: 30, hues: {}, ext: 1, colSp: 1.8, rowSp: 1.8, axisOrder: ['color', 'shape', 'fill'], specials: true, lesser: true, unitSp: 1, groupSp: 1, active: null, maxCols: 0, maxRows: 0, unitSize: 1, outlineW: 2.4, lineOpacity: 1, minCell: 0, fPts: null, fTypes: null, fTriple: false, fQuad: false, fSp3: false, fSp2: false, fClover: false, gradFrom: 215, gradTo: 0, typeColors: {} });
 
 export function loadViz(): VizState {
   try {

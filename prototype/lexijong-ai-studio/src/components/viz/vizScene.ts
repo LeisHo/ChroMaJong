@@ -327,12 +327,8 @@ export class VizScene {
       const key = `${fill}|${dim ? 1 : 0}`;
       let mt = matCache.get(key);
       if (!mt) {
-        mt = this.toon(fill, THREE.DoubleSide);
-        if (dim) {
-          mt.transparent = true;
-          mt.opacity = 0.16;
-          mt.depthWrite = false;
-        }
+        // Faded units stay opaque (a see-through unit would show the connecting lines behind it): the color is mixed into the background.
+        mt = this.toon(dim ? `#${new THREE.Color(fill).lerp(new THREE.Color('#0d241b'), 0.84).getHexString()}` : fill, THREE.DoubleSide);
         matCache.set(key, mt);
       }
       return mt;

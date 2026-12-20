@@ -65,10 +65,11 @@ function TileRow({ groups, left }: { groups: string[][]; left?: string[] }) {
 }
 
 /** One hand in the left list. Memoized: a hover, a slider or a camera move never re-renders the 900 cards. */
-const HandCard = memo(function HandCard({ h, i, q, blocked, blockedName, maxPer, selected, names, onSelect, onEdit, onDelete }: {
+const HandCard = memo(function HandCard({ h, i, q, lesser, blocked, blockedName, maxPer, selected, names, onSelect, onEdit, onDelete }: {
   h: VizHand;
   i: number;
   q: ReturnType<typeof qualify> | undefined;
+  lesser: boolean;
   blocked: string | undefined;
   blockedName: string;
   maxPer: number;
@@ -93,6 +94,7 @@ const HandCard = memo(function HandCard({ h, i, q, blocked, blockedName, maxPer,
       <TileRow groups={h.groups} left={h.left} />
       <div className="text-[10px] text-[#8DB8A2]">
         {q && q.linked.length ? q.linked.map(nm).join(' · ') : 'no hand type'}
+        {lesser && q && q.replaced.length > 0 && <span className="text-[#98a49d]"> · not scored: {q.replaced.filter((id) => !q.linked.includes(id)).map(nm).join(', ')}</span>}
         {q && q.lost.length > 0 && <span className="text-[#98a49d]"> · lost without specials: {q.lost.map(nm).join(', ')}</span>}
       </div>
       {blocked && <div className="text-[10px] text-amber-300">Not shown: {blockedName} already has {maxPer} units.</div>}
@@ -115,6 +117,7 @@ const LinkPaths = memo(function LinkPaths({ list, typeColor, selected, active, p
             fill="none"
             stroke={l.style === 'grey' ? '#6d7a73' : typeColor.get(l.typeId) ?? '#888'}
             strokeWidth={sel ? 3 : 1.4}
+            strokeDasharray={l.style === 'faint' ? '5 4' : undefined}
             opacity={lineOpacity * (active !== null && !active.includes(l.typeId) ? 0.06 : 1) * (l.style === 'normal' ? (selected && !sel ? 0.25 : 0.85) : 0.35)}
           />
         );
@@ -161,8 +164,12 @@ function DualRange({ lo, hi, min, max, onCommit }: { lo: number; hi: number; min
   );
 }
 
+/** The hand types a hand qualifies for: the scored ones, plus (when on) the lesser ones it meets but that are not scored. */
+const qualIds = (q: Qualification | undefined, lesser: boolean): string[] => (q ? (lesser ? [...q.linked, ...q.replaced.filter((id) => !q.linked.includes(id))] : q.linked) : []);
+const NOT_SCORED = 'not scored (a higher or non-stacking type is scored instead)';
+
 /** Plain-text report of a hand for pasting into a chat: tiles by name, sets with their property values, points, hand types, and the import text. */
-function buildVizHandReport(h: VizHand, q: Qualification | undefined, props: string[], types: Array<{ id: string; name: string; points: number }>): string {
+function buildVizHandReport(h: VizHand, q: Qualification | undefined, props: string[], types: Array<{ id: string; name: string; points: number }>, lesser: boolean): string {
   const pts = new Map(types.map((t) => [t.id, t]));
   const tileName = (k: string): string => {
     const t = TYPES[TYPE_INDEX[k]];
@@ -182,7 +189,9 @@ function buildVizHandReport(h: VizHand, q: Qualification | undefined, props: str
   L.push('');
   L.push(`Most used value in the whole hand: ${props.map((p) => `${PROP_NAME[p] ?? p} ${valueName(p, dominantValue(h, p)) || 'none'}`).join(', ')}`);
   const nm = (id: string) => { const t = pts.get(id); return t ? `${t.name} (${t.points} pts)` : id; };
-  L.push(`Qualifies for: ${q && q.linked.length ? q.linked.map(nm).join('; ') : 'no hand type'}`);
+  L.push(`Qualifies for (scored): ${q && q.linked.length ? q.linked.map(nm).join('; ') : 'no hand type'}`);
+  const notScored = q ? q.replaced.filter((id) => !q.linked.includes(id)) : [];
+  if (lesser && notScored.length) L.push(`Also meets, ${NOT_SCORED}: ${notScored.map(nm).join('; ')}`);
   if (q?.lost.length) L.push(`Lost when specials do not count: ${q.lost.map(nm).join('; ')}`);
   L.push('');
   L.push('Import text (paste into the visualizer):');
@@ -303,7 +312,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     for (const h of viz.hands) {
       const q = quals.get(h.id);
       const pts = q?.total ?? 0;
-      const nTypes = (q?.linked ?? []).filter((id) => typeIds.has(id)).length;
+      const nTypes = qualIds(q, viz.lesser).filter((id) => typeIds.has(id)).length;
       const f = handFacts(h);
       out.set(h.id,
         (!viz.fPts || (pts >= viz.fPts[0] && pts <= viz.fPts[1])) &&
@@ -311,7 +320,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
         (!viz.fTriple || f.triple) && (!viz.fQuad || f.quad) && (!viz.fSp3 || f.sp3) && (!viz.fSp2 || f.sp2) && (!viz.fClover || f.clover));
     }
     return out;
-  }, [filterOn, viz.hands, viz.fPts, viz.fTypes, viz.fTriple, viz.fQuad, viz.fSp3, viz.fSp2, viz.fClover, quals, typeIds]);
+  }, [filterOn, viz.lesser, viz.hands, viz.fPts, viz.fTypes, viz.fTriple, viz.fQuad, viz.fSp3, viz.fSp2, viz.fClover, quals, typeIds]);
   const shown = useMemo(() => {
     // Rarest hand types are kept first. Rarity = points (the points were set from the odds); hands of equal rarity are taken in the
     // order added, or randomly after Randomize, so Randomize never lets a commoner hand push out a rarer one.
@@ -399,6 +408,15 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     return { counts, visible, blockedBy };
   }, [viz.hands, viz.maxPer, viz.minCell, axisOrder, quals, typeIds, ready, seed, rndKey]);
 
+  // Units shown per hand type (for the marker): scored links, plus the lesser ones when included.
+  const typeUnits = useMemo(() => {
+    const out = new Map<string, number>();
+    for (const h of viz.hands) {
+      if (!shown.visible.has(h.id)) continue;
+      for (const id of qualIds(quals.get(h.id), viz.lesser)) out.set(id, (out.get(id) ?? 0) + 1);
+    }
+    return out;
+  }, [viz.hands, viz.lesser, shown, quals]);
   const links = useMemo(() => {
     const out: Array<{ handId: string; typeId: string; style: 'normal' | 'grey' | 'faint' }> = [];
     const hadLost = new Set<string>();
@@ -408,10 +426,10 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
       if (!q) continue;
       for (const id of q.linked) if (typeIds.has(id)) out.push({ handId: h.id, typeId: id, style: 'normal' });
       for (const id of q.lost) if (typeIds.has(id)) { out.push({ handId: h.id, typeId: id, style: 'grey' }); hadLost.add(id); }
-      if (viz.showReplaced) for (const id of q.replaced) if (typeIds.has(id)) out.push({ handId: h.id, typeId: id, style: 'faint' });
+      if (viz.lesser) for (const id of q.replaced) if (typeIds.has(id) && !q.linked.includes(id)) out.push({ handId: h.id, typeId: id, style: 'faint' });
     }
     return { list: out, hadLost };
-  }, [viz.hands, viz.showReplaced, shown, quals, typeIds]);
+  }, [viz.hands, viz.lesser, shown, quals, typeIds]);
 
   // ---- the 3D scene ----
   const containerRef = useRef<HTMLDivElement>(null);
@@ -507,11 +525,11 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
           color: (axisOrder.includes('color') || ready.props.includes('color')) ? COLOR_HEX[dominantValue(h, 'color')] ?? '#e6eee9' : '#e6eee9',
           rnd: rndKey.get(h.id) ?? 0,
           outside: placeOf(h),
-          dim: (viz.active !== null && placeOf(h) !== 'none' && !(quals.get(h.id)?.linked ?? []).some((id) => viz.active!.includes(id))) || (filterMatch !== null && !filterMatch.get(h.id)),
-          outline: (quals.get(h.id)?.linked ?? []).filter((id) => typeIds.has(id)).map((id) => typeColor.get(id) ?? '#888888'),
+          dim: (viz.active !== null && placeOf(h) !== 'none' && !qualIds(quals.get(h.id), viz.lesser).some((id) => viz.active!.includes(id))) || (filterMatch !== null && !filterMatch.get(h.id)),
+          outline: qualIds(quals.get(h.id), viz.lesser).filter((id) => typeIds.has(id)).map((id) => typeColor.get(id) ?? '#888888'),
         })),
     };
-  }, [ready, axisOrder, viz.ext, viz.colSp, viz.rowSp, viz.unitSp, viz.groupSp, viz.maxCols, viz.maxRows, viz.unitSize, viz.outlineW, rndKey, viz.active, filterMatch, viz.hands, shown, selected, quals, typeIds, typeColor]);
+  }, [ready, axisOrder, viz.ext, viz.colSp, viz.rowSp, viz.unitSp, viz.groupSp, viz.maxCols, viz.maxRows, viz.unitSize, viz.outlineW, rndKey, viz.active, filterMatch, viz.lesser, viz.hands, shown, selected, quals, typeIds, typeColor]);
   useLayoutEffect(() => {
     redraw();
   }, [redraw, links, shown, viz.active, sceneModel]);
@@ -535,12 +553,12 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
   const [rel, setRel] = useState<{ sig: string; ids: string[] } | null>(null);
   const relIds = rel && rel.sig === JSON.stringify(viz.active) ? rel.ids : [];
   // The hand types of the selected unit are lit too (markers and lines), without turning their units on.
-  const selLinked = selected ? (quals.get(selected)?.linked ?? []) : [];
+  const selLinked = selected ? qualIds(quals.get(selected), viz.lesser) : [];
   const lit = useMemo(() => (viz.active === null && selLinked.length === 0 ? null : [...(viz.active ?? []), ...relIds, ...selLinked]), [viz.active, relIds.join('|'), selLinked.join('|')]);
   const relatedOf = (id: string): string[] => {
-    const hands = new Set(links.list.filter((l) => l.typeId === id && l.style === 'normal').map((l) => l.handId));
+    const hands = new Set(links.list.filter((l) => l.typeId === id && l.style !== 'grey').map((l) => l.handId));
     const out = new Set<string>([id]);
-    for (const l of links.list) if (l.style === 'normal' && hands.has(l.handId)) out.add(l.typeId);
+    for (const l of links.list) if (l.style !== 'grey' && hands.has(l.handId)) out.add(l.typeId);
     return [...out];
   };
   const toggleType = (id: string) => {
@@ -656,8 +674,8 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
           <DRange min={0} max={30} step={1} value={viz.minCell} onCommit={(v) => patch({ minCell: v })} className="w-24" />
           <span className="w-6 tabular-nums">{viz.minCell === 0 ? 'off' : viz.minCell}</span>
         </label>
-        <label className="inline-flex items-center gap-1 text-xs" title="Also draw, faintly, hand types a hand meets that a stricter type replaced">
-          <input type="checkbox" checked={viz.showReplaced} onChange={(e) => patch({ showReplaced: e.target.checked })} /> Show replaced types
+        <label className="inline-flex items-center gap-1 text-xs" title="Include the lesser hand types a hand meets but that are not scored (outranked by, or not stacking with, a scored type): lines (dashed), marker sizes, highlights, filters, panel and copied text. Points still count only the scored types.">
+          <input type="checkbox" checked={viz.lesser} onChange={(e) => patch({ lesser: e.target.checked })} /> Include lesser (not scored) types
         </label>
         <div className="inline-flex items-center gap-1 text-xs" title="Click hand type markers to highlight them and their hands">
           <span>Hand types:</span>
@@ -758,7 +776,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
           <Section title={`Hands (${shown.visible.size}${shown.visible.size < viz.hands.length ? ` of ${viz.hands.length} shown` : ''})`} open={open.hands} onToggle={() => setOpen((o) => ({ ...o, hands: !o.hands }))} right={<CopyAllExamplesButton label="Copy all hands" hands={viz.hands.map((h) => ({ groups: h.groups, left: h.left, title: h.title }))} />}>
             {viz.hands.length === 0 && <div className="text-[11px] text-[#8DB8A2]">No hands yet. Import copied hands or press New hand above.</div>}
             {viz.hands.slice(0, listLimit).map((h, i) => (
-              <HandCard key={h.id} h={h} i={i} q={quals.get(h.id)} blocked={shown.blockedBy.get(h.id)} blockedName={typeName(shown.blockedBy.get(h.id) ?? '')} maxPer={viz.maxPer} selected={selected === h.id} names={typeNames} onSelect={onSelectHand} onEdit={onEditHand} onDelete={deleteHand} />
+              <HandCard key={h.id} h={h} i={i} q={quals.get(h.id)} lesser={viz.lesser} blocked={shown.blockedBy.get(h.id)} blockedName={typeName(shown.blockedBy.get(h.id) ?? '')} maxPer={viz.maxPer} selected={selected === h.id} names={typeNames} onSelect={onSelectHand} onEdit={onEditHand} onDelete={deleteHand} />
             ))}
             {viz.hands.length > listLimit && (
               <button type="button" className={btn} onClick={() => setListLimit((n) => n + 60)}>Show 60 more hands ({viz.hands.length - listLimit} not listed; all are still in the 3D view)</button>
@@ -786,7 +804,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
                   <div className="flex items-center gap-2 text-[11px]">
                     <strong className="text-[#DCEBE2] truncate">{h.title}</strong>
                     <span className="text-emerald-300 tabular-nums">{q?.total ?? 0} pts</span>
-                    <button type="button" className="ml-auto text-emerald-300 hover:underline" onClick={async () => { const ok = await copyText(buildVizHandReport(h, q, ready.props, ready.types)); setCopied(ok ? h.id : null); window.setTimeout(() => setCopied((c) => (c === h.id ? null : c)), 1500); }}>{copied === h.id ? 'Copied!' : 'Copy hand'}</button>
+                    <button type="button" className="ml-auto text-emerald-300 hover:underline" onClick={async () => { const ok = await copyText(buildVizHandReport(h, q, ready.props, ready.types, viz.lesser)); setCopied(ok ? h.id : null); window.setTimeout(() => setCopied((c) => (c === h.id ? null : c)), 1500); }}>{copied === h.id ? 'Copied!' : 'Copy hand'}</button>
                     <button type="button" className="text-[#8DB8A2] hover:text-white" aria-label="Close hand panel" onClick={() => setSelected(null)}>✕</button>
                   </div>
                   <TileRow groups={h.groups} left={h.left} />
@@ -810,6 +828,8 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
                   <div className="text-[10px] font-semibold text-[#8DB8A2]">Qualifies for</div>
                   <div className="text-[11px] space-y-0.5">
                     {q && q.linked.length ? q.linked.map((id) => row(id)) : <div className="text-[#98a49d]">No hand type</div>}
+                    {viz.lesser && q && q.replaced.filter((id) => !q.linked.includes(id)).length > 0 && <div className="pt-1 text-[10px] text-[#98a49d]">Also meets, {NOT_SCORED}:</div>}
+                    {viz.lesser && q?.replaced.filter((id) => !q.linked.includes(id)).map((id) => row(id, true))}
                     {q?.lost.map((id) => row(id, true))}
                   </div>
                   {q && q.lost.length > 0 && <div className="text-[10px] text-[#98a49d]">Grey: lost when specials do not count.</div>}
@@ -836,7 +856,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
           <div ref={bandRef} className="relative z-[2] h-[190px] shrink-0 border-t border-white/15">
             {(ready?.types ?? []).map((t, i) => {
               const p = markerPos(t.id, i, nTypes);
-              const n = shown.counts.get(t.id) ?? 0;
+              const n = typeUnits.get(t.id) ?? 0;
               const greyed = !n && links.hadLost.has(t.id);
               const size = Math.min(64, 20 + 3.4 * n);
               const color = greyed ? '#6d7a73' : typeColor.get(t.id) ?? '#888';
