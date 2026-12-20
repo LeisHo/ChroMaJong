@@ -212,29 +212,45 @@ export function ScoreBench({
   const [paste, setPaste] = useState('');
   const [pasteMsg, setPasteMsg] = useState('');
   const [loaded, setLoaded] = useState<LoadedHand[]>(() => loadBench().loaded);
-  /** Splits text holding one or several JSON objects pasted back to back. */
+  /** Finds every game state in pasted text: any {...} that parses as JSON and holds players. Words around it ("explain this one") are ignored. */
   const splitJson = (text: string): string[] => {
     const out: string[] = [];
-    let depth = 0;
-    let start = -1;
-    let inStr = false;
-    let esc = false;
-    for (let i = 0; i < text.length; i++) {
-      const c = text[i];
-      if (inStr) {
-        if (esc) esc = false;
-        else if (c === '\\') esc = true;
-        else if (c === '"') inStr = false;
-        continue;
+    const endOf = (from: number): number => {
+      let depth = 0;
+      let inStr = false;
+      let esc = false;
+      for (let i = from; i < text.length; i++) {
+        const c = text[i];
+        if (inStr) {
+          if (esc) esc = false;
+          else if (c === '\\') esc = true;
+          else if (c === '"') inStr = false;
+          continue;
+        }
+        if (c === '"') inStr = true;
+        else if (c === '{') depth++;
+        else if (c === '}' && --depth === 0) return i;
       }
-      if (c === '"') inStr = true;
-      else if (c === '{') {
-        if (depth === 0) start = i;
-        depth++;
-      } else if (c === '}' && depth > 0) {
-        depth--;
-        if (depth === 0 && start >= 0) out.push(text.slice(start, i + 1));
-      }
+      return -1;
+    };
+    let i = text.indexOf('{');
+    while (i >= 0) {
+      const j = endOf(i);
+      let took = false;
+      if (j > i) {
+        const part = text.slice(i, j + 1);
+        try {
+          const o = JSON.parse(part);
+          if (Array.isArray(o?.state?.players ?? o?.players)) {
+            out.push(part);
+            took = true;
+          }
+        } catch {
+          /* not JSON: look further in */
+        }
+        if (took) i = text.indexOf('{', j + 1);
+        else i = text.indexOf('{', i + 1);
+      } else break;
     }
     return out;
   };
@@ -264,7 +280,7 @@ export function ScoreBench({
     setPasteMsg(
       added.length
         ? `Added ${added.length} hand${added.length === 1 ? '' : 's'}${failed ? `; ${failed} could not be read` : ''}${bad ? `. ${bad} tiles are not in this deck, so they score nothing` : ''}.`
-        : 'That is not a game state copied with "Copy game state".'
+        : 'No game state found in that text. Paste what the in-game "Copy game state" button copies.'
     );
   };
   // Hands tab: +Hand adds a hand with empty sets (from the deck's deal); Sets tab: +Set adds one empty set.
