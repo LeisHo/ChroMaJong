@@ -54,7 +54,7 @@ export function groupName(keys: string[]): string {
 
 const handKey = (g: string[][]) => g.map((x) => [...x].sort().join(',')).sort().join('|');
 
-export function Breakdown({ groups, allDiff }: { groups: string[][]; allDiff: boolean }) {
+export function Breakdown({ groups, allDiff, hideSets }: { groups: string[][]; allDiff: boolean; hideSets?: boolean }) {
   const r = useMemo(() => scoreTileGroups(groups.filter((g) => g.length), allDiff), [groups, allDiff]);
   const paid = new Set(r.paidTypes ?? []);
   const matched = r.matchedTypes ?? [];
@@ -62,8 +62,12 @@ export function Breakdown({ groups, allDiff }: { groups: string[][]; allDiff: bo
   const rest = matched.filter((m) => !(m.id && paid.has(m.id)));
   return (
     <div className="mt-1 text-[10px] leading-snug text-[#8DB8A2]">
-      <span className="text-[#BCD6C6]">{groups.map((g) => groupName(g)).join(' · ')}</span>
-      <br />
+      {!hideSets && (
+        <>
+          <span className="text-[#BCD6C6]">{groups.map((g) => groupName(g)).join(' · ')}</span>
+          <br />
+        </>
+      )}
       <span>Hand type: </span>
       {pays.length ? pays.map((m, i) => <span key={i} className="text-emerald-300">{i ? ', ' : ''}{m.name} +{m.points}</span>) : <span>none</span>}
       {rest.length > 0 && <span> · also fits: {rest.map((m) => m.name).join(', ')}</span>}
