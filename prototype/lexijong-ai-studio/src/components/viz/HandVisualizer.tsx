@@ -158,8 +158,8 @@ function DualRange({ lo, hi, min, max, onCommit }: { lo: number; hi: number; min
     <div className="relative h-5 flex-1 min-w-0">
       <div className="absolute left-0 right-0 top-1/2 h-1 -translate-y-1/2 rounded bg-white/15" />
       <div className="absolute top-1/2 h-1 -translate-y-1/2 rounded bg-[#F4B942]" style={{ left: `${Math.min(100, Math.max(0, ((v[0] - min) / span) * 100))}%`, right: `${Math.min(100, Math.max(0, 100 - ((v[1] - min) / span) * 100))}%` }} />
-      <input type="range" min={min} max={max} step={1} value={v[0]} aria-label="Range minimum" className={`absolute inset-0 w-full pointer-events-none appearance-none bg-transparent ${thumb}`} onChange={(e) => set(Math.min(Number(e.target.value), v[1]), v[1])} />
-      <input type="range" min={min} max={max} step={1} value={v[1]} aria-label="Range maximum" className={`absolute inset-0 w-full pointer-events-none appearance-none bg-transparent ${thumb}`} onChange={(e) => set(v[0], Math.max(Number(e.target.value), v[0]))} />
+      <input type="range" min={min} max={max} step={1} value={v[0]} aria-label="Range minimum" className={`absolute inset-0 w-full pointer-events-none appearance-none bg-transparent ${thumb}`} style={{ zIndex: v[0] > min + span / 2 ? 3 : 1 }} onChange={(e) => set(Math.min(Number(e.target.value), v[1]), v[1])} />
+      <input type="range" min={min} max={max} step={1} value={v[1]} aria-label="Range maximum" className={`absolute inset-0 w-full pointer-events-none appearance-none bg-transparent ${thumb}`} style={{ zIndex: 2 }} onChange={(e) => set(v[0], Math.max(Number(e.target.value), v[0]))} />
     </div>
   );
 }
@@ -197,6 +197,48 @@ function buildVizHandReport(h: VizHand, q: Qualification | undefined, props: str
   L.push('Import text (paste into the visualizer):');
   L.push(buildHandExport(h.groups, h.title, h.left));
   return L.join('\n');
+}
+
+/** A panel floating over the 3D view: drag it by its header, collapse it with the arrow; position and collapsed state are saved. */
+function FloatPanel({ id, panels, onChange, hostRef, width, defX, defY, defRight, border, header, children }: {
+  id: string;
+  panels: VizState['panels'];
+  onChange: (id: string, p: { x?: number; y?: number; collapsed?: boolean }) => void;
+  hostRef: { current: HTMLDivElement | null };
+  width: number;
+  defX?: number;
+  defY: number;
+  defRight?: boolean;
+  border?: string;
+  header: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const p = panels[id] ?? {};
+  const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
+  const start = useRef<{ dx: number; dy: number } | null>(null);
+  const hostW = hostRef.current?.clientWidth ?? 900;
+  const hostH = hostRef.current?.clientHeight ?? 600;
+  const base = { x: p.x ?? (defRight ? Math.max(8, hostW - width - 8) : defX ?? 8), y: p.y ?? defY };
+  const pos = drag ?? base;
+  const clamp = (x: number, y: number) => ({ x: Math.min(Math.max(0, x), Math.max(0, hostW - 60)), y: Math.min(Math.max(0, y), Math.max(0, hostH - 28)) });
+  return (
+    <div className={`absolute z-20 rounded-xl bg-[#0C2A1D]/95 border ${border ?? 'border-white/20'} shadow-xl`} style={{ left: pos.x, top: pos.y, width }}>
+      <div
+        className="flex items-center gap-2 px-2 py-1 text-[11px] cursor-move select-none touch-none"
+        onPointerDown={(e) => {
+          if ((e.target as HTMLElement).closest('button, input, a')) return;
+          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+          start.current = { dx: e.clientX - base.x, dy: e.clientY - base.y };
+        }}
+        onPointerMove={(e) => { if (start.current) setDrag(clamp(e.clientX - start.current.dx, e.clientY - start.current.dy)); }}
+        onPointerUp={() => { if (start.current && drag) onChange(id, { x: drag.x, y: drag.y }); start.current = null; setDrag(null); }}
+      >
+        <button type="button" className="text-[#8DB8A2] hover:text-white w-4" aria-label={p.collapsed ? 'Expand panel' : 'Collapse panel'} onClick={() => onChange(id, { collapsed: !p.collapsed })}>{p.collapsed ? '▸' : '▾'}</button>
+        {header}
+      </div>
+      {!p.collapsed && <div className="px-2 pb-2 max-h-[min(70vh,calc(100vh-260px))] overflow-y-auto">{children}</div>}
+    </div>
+  );
 }
 
 /** Range slider that keeps its own value while dragging and commits (debounced) so the scene is not rebuilt on every tick. */
@@ -562,6 +604,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     for (const l of links.list) if (l.style !== 'grey' && hands.has(l.handId)) out.add(l.typeId);
     return [...out];
   };
+  const setPanel = useCallback((id: string, p: { x?: number; y?: number; collapsed?: boolean }) => setViz((v) => ({ ...v, panels: { ...v.panels, [id]: { ...v.panels[id], ...p } } })), []);
   const toggleType = (id: string) => {
     const cur = viz.active;
     // Turning off a type the selected unit qualifies for deselects the unit.
@@ -689,57 +732,6 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
       </div>
       <div className="flex-1 min-h-0 flex">
         <div className="w-[340px] shrink-0 flex flex-col border-r border-white/10 min-h-0">
-        <div className="shrink-0 p-2 border-b border-white/10 space-y-1 text-[11px] bg-[#0C2A1D]/60">
-          <div className="flex items-center"><span className="font-semibold text-xs flex-1">Spacing and extrusion</span><button type="button" className="text-[10px] text-[#8DB8A2] hover:text-white" onClick={() => { const d = defaultViz(); patch({ unitSp: d.unitSp, groupSp: d.groupSp, ext: d.ext, maxCols: 0, maxRows: 0, unitSize: 1, outlineW: d.outlineW, lineOpacity: d.lineOpacity, gradFrom: d.gradFrom, gradTo: d.gradTo, typeColors: {} }); }}>Reset</button></div>
-          {([['unitSize', 'Unit size', 0.3, 3, 0.05], ['outlineW', 'Outline thickness', 0.5, 10, 0.1], ['lineOpacity', 'Line opacity', 0, 1, 0.05], ['unitSp', 'Unit spacing', 0.9, 2.5, 0.05], ['groupSp', 'Group spacing', 0.2, 4, 0.05], ['ext', 'Extrusion amount', 0.2, 3, 0.05]] as const).map(([key, label, min, max, step]) => (
-            <label key={key} className="flex items-center gap-2">
-              <span className="w-28">{label}</span>
-              <DRange min={min} max={key === 'ext' ? Math.max(max, viz.ext) : max} step={step} value={viz[key]} onCommit={(v) => patch({ [key]: v } as Partial<VizState>)} className="flex-1" />
-              {key === 'ext' ? (
-                <input type="number" min={0.05} step={0.1} value={viz.ext} aria-label="Extrusion amount" title="No upper limit: click and type a value" className="w-14 bg-[#12392A] border border-white/15 rounded px-1 py-0 text-right tabular-nums" onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v) && v > 0) patch({ ext: v }); }} />
-              ) : (
-                <span className="w-9 text-right tabular-nums">{viz[key].toFixed(2)}</span>
-              )}
-            </label>
-          ))}
-          {([['maxCols', 'Max columns'], ['maxRows', 'Max rows']] as const).map(([key, label]) => (
-            <label key={key} className="flex items-center gap-2" title="Limits the shape of each property block; 0 = automatic. Sorting and display rules are unchanged (if both limits cannot hold every hand, the rows limit wins).">
-              <span className="w-28">{label}</span>
-              <DRange min={0} max={20} step={1} value={viz[key]} onCommit={(v) => patch({ [key]: v } as Partial<VizState>)} className="flex-1" />
-              <span className="w-9 text-right tabular-nums">{viz[key] === 0 ? 'auto' : viz[key]}</span>
-            </label>
-          ))}
-          <div className="flex items-center gap-2" title="Colors of the hand types run along this gradient, fewest points first. Right-click a marker to set its own color.">
-            <span className="w-28">Type gradient</span>
-            <div className="flex-1 space-y-0.5">
-              <div className="h-2 rounded" style={{ background: `linear-gradient(90deg, ${Array.from({ length: 8 }, (_, k) => gradColor(k, 8, viz.gradFrom, viz.gradTo)).join(',')})` }} />
-              <DRange min={0} max={360} step={1} value={viz.gradFrom} onCommit={(v) => patch({ gradFrom: v })} className="w-full" aria-label="Gradient start hue" />
-              <DRange min={0} max={360} step={1} value={viz.gradTo} onCommit={(v) => patch({ gradTo: v })} className="w-full" aria-label="Gradient end hue" />
-            </div>
-          </div>
-          <div className="text-[10px] text-[#8DB8A2]">Group spacing = gap between the property blocks. Z: first value = base slab, second = block up, third = block down (Fill: Solid = base, Hatch = up, Fill = down).</div>
-        </div>
-        <details className="shrink-0 border-b border-white/10 bg-[#0C2A1D]/60 text-[11px]" open>
-          <summary className="cursor-pointer px-2 py-1 font-semibold text-xs select-none">Filters (highlight matching units){filterOn && filterMatch ? ` · ${[...shown.visible].filter((id) => filterMatch.get(id)).length} of ${shown.visible.size} shown match` : ''}</summary>
-          <div className="p-2 pt-0 space-y-1.5">
-            <div className="flex items-center gap-2" title="Only units whose hand scores inside this range stay lit.">
-              <span className="w-24 shrink-0">Points</span>
-              <DualRange lo={viz.fPts?.[0] ?? 0} hi={viz.fPts?.[1] ?? ptsMax} min={0} max={ptsMax} onCommit={(a, b) => patch({ fPts: a <= 0 && b >= ptsMax ? null : [a, b] })} />
-              <span className="w-12 shrink-0 text-right tabular-nums">{viz.fPts ? `${viz.fPts[0]}-${viz.fPts[1]}` : 'any'}</span>
-            </div>
-            <div className="flex items-center gap-2" title="Only hands that qualify for this many hand types stay lit.">
-              <span className="w-24 shrink-0">Qualifies for</span>
-              <DualRange lo={viz.fTypes?.[0] ?? 0} hi={viz.fTypes?.[1] ?? typesMax} min={0} max={typesMax} onCommit={(a, b) => patch({ fTypes: a <= 0 && b >= typesMax ? null : [a, b] })} />
-              <span className="w-12 shrink-0 text-right tabular-nums">{viz.fTypes ? `${viz.fTypes[0]}-${viz.fTypes[1]}` : 'any'}</span>
-            </div>
-            <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
-              {([['fTriple', 'Has a triple'], ['fQuad', 'Has a quad'], ['fSp3', 'Specials set (3 tiles)'], ['fSp2', 'Specials pair (2 tiles)'], ['fClover', 'Has a clover set']] as const).map(([key, label]) => (
-                <label key={key} className="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={viz[key]} onChange={(e) => patch({ [key]: e.target.checked } as Partial<VizState>)} />{label}</label>
-              ))}
-            </div>
-            {filterOn && <button type="button" className={btn} onClick={() => patch({ fPts: null, fTypes: null, fTriple: false, fQuad: false, fSp3: false, fSp2: false, fClover: false })}>Clear filters</button>}
-          </div>
-        </details>
         <aside className="flex-1 min-h-0 overflow-y-auto p-2 space-y-2">
           {builder && ready && (
             <div className="rounded-lg bg-[#12392A] border border-[#C48A3F]/50 p-2 space-y-1.5">
@@ -790,6 +782,59 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
         <div ref={containerRef} className="flex-1 min-w-0 relative flex flex-col bg-[#0d241b]" onContextMenu={(e) => e.preventDefault()}>
           <div ref={hostRef} className="flex-1 min-h-0 relative z-[1]">
             {!deck && <div className="absolute inset-0 flex items-center justify-center text-sm text-[#8DB8A2] pointer-events-none">Waiting for the main deck (the saved "Pair copy" deck)…</div>}
+            <FloatPanel id="settings" panels={viz.panels} onChange={setPanel} hostRef={hostRef} width={330} defX={8} defY={8} header={<><span className="font-semibold text-xs flex-1">Spacing and extrusion</span><button type="button" className="text-[10px] text-[#8DB8A2] hover:text-white" onClick={() => { const d = defaultViz(); patch({ unitSp: d.unitSp, groupSp: d.groupSp, ext: d.ext, maxCols: 0, maxRows: 0, unitSize: 1, outlineW: d.outlineW, lineOpacity: d.lineOpacity, gradFrom: d.gradFrom, gradTo: d.gradTo, typeColors: {} }); }}>Reset</button></>}>
+              <div className="p-0 space-y-1 text-[11px]">
+          {([['unitSize', 'Unit size', 0.3, 3, 0.05], ['outlineW', 'Outline thickness', 0.5, 10, 0.1], ['lineOpacity', 'Line opacity', 0, 1, 0.05], ['unitSp', 'Unit spacing', 0.9, 2.5, 0.05], ['groupSp', 'Group spacing', 0.2, 4, 0.05], ['ext', 'Extrusion amount', 0.2, 3, 0.05]] as const).map(([key, label, min, max, step]) => (
+            <label key={key} className="flex items-center gap-2">
+              <span className="w-28">{label}</span>
+              <DRange min={min} max={key === 'ext' ? Math.max(max, viz.ext) : max} step={step} value={viz[key]} onCommit={(v) => patch({ [key]: v } as Partial<VizState>)} className="flex-1" />
+              {key === 'ext' ? (
+                <input type="number" min={0.05} step={0.1} value={viz.ext} aria-label="Extrusion amount" title="No upper limit: click and type a value" className="w-14 bg-[#12392A] border border-white/15 rounded px-1 py-0 text-right tabular-nums" onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v) && v > 0) patch({ ext: v }); }} />
+              ) : (
+                <span className="w-9 text-right tabular-nums">{viz[key].toFixed(2)}</span>
+              )}
+            </label>
+          ))}
+          {([['maxCols', 'Max columns'], ['maxRows', 'Max rows']] as const).map(([key, label]) => (
+            <label key={key} className="flex items-center gap-2" title="Limits the shape of each property block; 0 = automatic. Sorting and display rules are unchanged (if both limits cannot hold every hand, the rows limit wins).">
+              <span className="w-28">{label}</span>
+              <DRange min={0} max={20} step={1} value={viz[key]} onCommit={(v) => patch({ [key]: v } as Partial<VizState>)} className="flex-1" />
+              <span className="w-9 text-right tabular-nums">{viz[key] === 0 ? 'auto' : viz[key]}</span>
+            </label>
+          ))}
+          <div className="flex items-center gap-2" title="Colors of the hand types run along this gradient, fewest points first. Right-click a marker to set its own color.">
+            <span className="w-28">Type gradient</span>
+            <div className="flex-1 space-y-0.5">
+              <div className="h-2 rounded" style={{ background: `linear-gradient(90deg, ${Array.from({ length: 8 }, (_, k) => gradColor(k, 8, viz.gradFrom, viz.gradTo)).join(',')})` }} />
+              <DRange min={0} max={360} step={1} value={viz.gradFrom} onCommit={(v) => patch({ gradFrom: v })} className="w-full" aria-label="Gradient start hue" />
+              <DRange min={0} max={360} step={1} value={viz.gradTo} onCommit={(v) => patch({ gradTo: v })} className="w-full" aria-label="Gradient end hue" />
+            </div>
+          </div>
+          <div className="text-[10px] text-[#8DB8A2]">Group spacing = gap between the property blocks. Z: first value = base slab, second = block up, third = block down (Fill: Solid = base, Hatch = up, Fill = down).</div>
+              </div>
+            </FloatPanel>
+            <FloatPanel id="filters" panels={viz.panels} onChange={setPanel} hostRef={hostRef} width={330} defX={8} defY={380} header={<span className="font-semibold text-xs flex-1 truncate">Filters (highlight matching units){filterOn && filterMatch ? ` · ${[...shown.visible].filter((id) => filterMatch.get(id)).length} of ${shown.visible.size} shown match` : ''}</span>}>
+              <div className="text-[11px]">
+          <div className="p-2 pt-0 space-y-1.5">
+            <div className="flex items-center gap-2" title="Only units whose hand scores inside this range stay lit.">
+              <span className="w-24 shrink-0">Points</span>
+              <DualRange lo={viz.fPts?.[0] ?? 0} hi={viz.fPts?.[1] ?? ptsMax} min={0} max={ptsMax} onCommit={(a, b) => patch({ fPts: a <= 0 && b >= ptsMax ? null : [a, b] })} />
+              <span className="w-12 shrink-0 text-right tabular-nums">{viz.fPts ? `${viz.fPts[0]}-${viz.fPts[1]}` : 'any'}</span>
+            </div>
+            <div className="flex items-center gap-2" title="Only hands that qualify for this many hand types stay lit.">
+              <span className="w-24 shrink-0">Qualifies for</span>
+              <DualRange lo={viz.fTypes?.[0] ?? 0} hi={viz.fTypes?.[1] ?? typesMax} min={0} max={typesMax} onCommit={(a, b) => patch({ fTypes: a <= 0 && b >= typesMax ? null : [a, b] })} />
+              <span className="w-12 shrink-0 text-right tabular-nums">{viz.fTypes ? `${viz.fTypes[0]}-${viz.fTypes[1]}` : 'any'}</span>
+            </div>
+            <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
+              {([['fTriple', 'Has a triple'], ['fQuad', 'Has a quad'], ['fSp3', 'Specials set (3 tiles)'], ['fSp2', 'Specials pair (2 tiles)'], ['fClover', 'Has a clover set']] as const).map(([key, label]) => (
+                <label key={key} className="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={viz[key]} onChange={(e) => patch({ [key]: e.target.checked } as Partial<VizState>)} />{label}</label>
+              ))}
+            </div>
+            {filterOn && <button type="button" className={btn} onClick={() => patch({ fPts: null, fTypes: null, fTriple: false, fQuad: false, fSp3: false, fSp2: false, fClover: false })}>Clear filters</button>}
+          </div>
+              </div>
+            </FloatPanel>
             {selected && ready && (() => {
               const h = viz.hands.find((x) => x.id === selected);
               if (!h) return null;
@@ -803,13 +848,12 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
                 </div>
               );
               return (
-                <div className="absolute z-10 top-2 right-2 w-[330px] max-h-[calc(100%-16px)] overflow-auto rounded-xl bg-[#0C2A1D]/95 border border-[#F4B942]/70 p-2 shadow-xl space-y-1.5">
-                  <div className="flex items-center gap-2 text-[11px]">
+                <FloatPanel id="unit" panels={viz.panels} onChange={setPanel} hostRef={hostRef} width={330} defRight defY={8} border="border-[#F4B942]/70" header={<>
                     <strong className="text-[#DCEBE2] truncate">{h.title}</strong>
                     <span className="text-emerald-300 tabular-nums">{q?.total ?? 0} pts</span>
                     <button type="button" className="ml-auto text-emerald-300 hover:underline" onClick={async () => { const ok = await copyText(buildVizHandReport(h, q, ready.props, ready.types, viz.lesser)); setCopied(ok ? h.id : null); window.setTimeout(() => setCopied((c) => (c === h.id ? null : c)), 1500); }}>{copied === h.id ? 'Copied!' : 'Copy hand'}</button>
                     <button type="button" className="text-[#8DB8A2] hover:text-white" aria-label="Close hand panel" onClick={() => setSelected(null)}>✕</button>
-                  </div>
+                  </>}>
                   <TileRow groups={h.groups} left={h.left} />
                   <div className="text-[10px] font-semibold text-[#8DB8A2]">Sets and their properties</div>
                   <div className="text-[10px] space-y-1">
@@ -836,7 +880,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
                     {q?.lost.map((id) => row(id, true))}
                   </div>
                   {q && q.lost.length > 0 && <div className="text-[10px] text-[#98a49d]">Grey: lost when specials do not count.</div>}
-                </div>
+                </FloatPanel>
               );
             })()}
             {hoverId && ready && (() => {

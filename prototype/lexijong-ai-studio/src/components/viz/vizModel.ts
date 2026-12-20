@@ -68,6 +68,8 @@ export interface VizState {
   /** Minimum desired units for every combination of the three sort properties (a color/shape/fill group); 0 = off. Never hides units: it only picks hands for thin groups first. */
   minCell: number;
   /** Filters (highlight the matching units): points range, number-of-hand-types range (null = off) and hand contents. */
+  /** Floating panels: where each was dragged to and whether it is collapsed. */
+  panels: Record<string, { x?: number; y?: number; collapsed?: boolean }>;
   fPts: [number, number] | null;
   fTypes: [number, number] | null;
   fTriple: boolean;
@@ -80,13 +82,13 @@ export interface VizState {
   typeColors: Record<string, string>;
 }
 
-export const defaultViz = (): VizState => ({ version: 1, hands: [], mpos: {}, maxPer: 30, hues: {}, ext: 1, colSp: 1.8, rowSp: 1.8, axisOrder: ['color', 'shape', 'fill'], specials: true, lesser: true, unitSp: 1, groupSp: 1, active: null, maxCols: 0, maxRows: 0, unitSize: 1, outlineW: 2.4, lineOpacity: 1, minCell: 0, fPts: null, fTypes: null, fTriple: false, fQuad: false, fSp3: false, fSp2: false, fClover: false, gradFrom: 215, gradTo: 0, typeColors: {} });
+export const defaultViz = (): VizState => ({ version: 1, hands: [], mpos: {}, maxPer: 30, hues: {}, ext: 1, colSp: 1.8, rowSp: 1.8, axisOrder: ['color', 'shape', 'fill'], specials: true, lesser: true, unitSp: 1, groupSp: 1, active: null, maxCols: 0, maxRows: 0, unitSize: 1, outlineW: 2.4, lineOpacity: 1, minCell: 0, panels: {}, fPts: null, fTypes: null, fTriple: false, fQuad: false, fSp3: false, fSp2: false, fClover: false, gradFrom: 215, gradTo: 0, typeColors: {} });
 
 export function loadViz(): VizState {
   try {
     const v = JSON.parse(localStorage.getItem(VIZ_KEY) ?? 'null') as Partial<VizState> | null;
     if (!v || v.version !== 1) return defaultViz();
-    return { ...defaultViz(), ...v, hands: Array.isArray(v.hands) ? v.hands : [], mpos: v.mpos ?? {}, hues: v.hues ?? {}, typeColors: v.typeColors ?? {} };
+    return { ...defaultViz(), ...v, hands: Array.isArray(v.hands) ? v.hands : [], mpos: v.mpos ?? {}, hues: v.hues ?? {}, typeColors: v.typeColors ?? {}, panels: v.panels ?? {} };
   } catch {
     return defaultViz();
   }

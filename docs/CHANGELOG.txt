@@ -1075,3 +1075,7 @@ pushed yet when written.
 
 2026-12-20 5:00 PM EST - Hand visualizer: deselect on type off (HandVisualizer.tsx)
 - Turning off a hand type (marker click, or All off) while a unit is selected deselects the unit and closes its panel when the unit qualifies for that type.
+
+2026-12-20 5:30 PM EST - Hand visualizer: floating panels, range slider fix (HandVisualizer.tsx, vizModel.ts)
+- The Points / Qualifies-for range sliders can always be pulled apart again (when both handles sat at the maximum, neither could be dragged down).
+- "Spacing and extrusion" settings, "Filters" and the clicked-unit hand panel are now floating panels over the 3D view: drag one by its header, collapse it with the arrow in its header. Position and collapsed state are saved with the visualizer state (panels). The left column keeps only the hand builder and the hands list.
