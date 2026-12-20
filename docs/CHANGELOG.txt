@@ -976,3 +976,10 @@ pushed yet when written.
   units cap cuts some off (random instead of highest-scoring first) and re-sorts the
   units inside each block; "Usual order" goes back. Not saved (session only).
   Files: viz/HandVisualizer.tsx, viz/vizScene.ts.
+
+2026-12-20 11:08 AM EST  Hand visualizer: Balance 3x3x3 (on by default)
+  Top panel checkbox "Balance 3x3x3": the shown hands are spread about evenly over
+  every color x shape x fill combination (none keeps more than 1.25x the median
+  combination; extras are dropped highest-scoring-first, or randomly after
+  Randomize). Hands cut this way say so in the hand list. Saved (balance).
+  Files: viz/HandVisualizer.tsx, viz/vizModel.ts.
