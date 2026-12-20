@@ -10,7 +10,7 @@ import { bestSplit } from '../sketcher/ScoreBench.tsx';
 import { CopyExampleButton, CopyAllExamplesButton } from '../sketcher/CopyHandButton.tsx';
 import { parseHandsText } from '../sketcher/handShare.ts';
 import { defaultViz, dominantValue, handTypesOfDeck, loadViz, qualify, saveViz, vizScoring, vizUid, type VizHand, type VizState } from './vizModel.ts';
-import { VizScene, type SceneModel } from './vizScene.ts';
+import { VizScene, valueName, type SceneModel } from './vizScene.ts';
 
 /** Hand types get colors along a linear gradient (blue for the fewest points to red for the most). */
 const cap1 = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -122,6 +122,25 @@ const LinkPaths = memo(function LinkPaths({ list, typeColor, selected, active, p
     </>
   );
 });
+
+/** For one set: per property, whether its tiles all share a value, are all different, or mix (special tiles have no value for most properties). */
+function describeSet(group: string[], props: string[]): Array<{ prop: string; text: string; kind: 'same' | 'different' | 'mixed' | 'none' }> {
+  return props.map((prop) => {
+    const vals: string[] = [];
+    let specials = 0;
+    for (const k of group) {
+      const t = TYPES[TYPE_INDEX[k]];
+      const v = t && !t.special ? String(t.props[prop] ?? '') : '';
+      if (v) vals.push(v); else specials++;
+    }
+    const note = specials ? ` (${specials} special)` : '';
+    const uniq = new Set(vals);
+    if (vals.length === 0) return { prop, text: `no value${note}`, kind: 'none' as const };
+    if (uniq.size === 1 && vals.length >= 2) return { prop, text: `${valueName(prop, vals[0])} ×${vals.length}${note}`, kind: 'same' as const };
+    if (uniq.size === vals.length && vals.length >= 2) return { prop, text: `all different: ${vals.map((v) => valueName(prop, v)).join(', ')}${note}`, kind: 'different' as const };
+    return { prop, text: `mixed: ${vals.map((v) => valueName(prop, v)).join(', ')}${note}`, kind: 'mixed' as const };
+  });
+}
 
 /** Range slider that keeps its own value while dragging and commits (debounced) so the scene is not rebuilt on every tick. */
 function DRange({ value, onCommit, min, max, step, className, ...rest }: { value: number; onCommit: (v: number) => void; min: number; max: number; step: number; className?: string; 'aria-label'?: string }) {
@@ -406,7 +425,6 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
       rowSp: viz.rowSp,
       unitSp: viz.unitSp,
       groupSp: viz.groupSp,
-      shell: viz.shell,
       maxCols: viz.maxCols,
       maxRows: viz.maxRows,
       unitSize: viz.unitSize,
@@ -424,7 +442,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
           outline: (quals.get(h.id)?.linked ?? []).filter((id) => typeIds.has(id)).map((id) => typeColor.get(id) ?? '#888888'),
         })),
     };
-  }, [ready, axisOrder, viz.ext, viz.colSp, viz.rowSp, viz.unitSp, viz.groupSp, viz.shell, viz.maxCols, viz.maxRows, viz.unitSize, viz.outlineW, rndKey, viz.active, viz.hands, shown, selected, quals, typeIds, typeColor]);
+  }, [ready, axisOrder, viz.ext, viz.colSp, viz.rowSp, viz.unitSp, viz.groupSp, viz.maxCols, viz.maxRows, viz.unitSize, viz.outlineW, rndKey, viz.active, viz.hands, shown, selected, quals, typeIds, typeColor]);
   useLayoutEffect(() => {
     redraw();
   }, [redraw, links, shown, viz.active, sceneModel]);
@@ -580,8 +598,8 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
       <div className="flex-1 min-h-0 flex">
         <div className="w-[340px] shrink-0 flex flex-col border-r border-white/10 min-h-0">
         <div className="shrink-0 p-2 border-b border-white/10 space-y-1 text-[11px] bg-[#0C2A1D]/60">
-          <div className="flex items-center"><span className="font-semibold text-xs flex-1">Spacing and extrusion</span><button type="button" className="text-[10px] text-[#8DB8A2] hover:text-white" onClick={() => { const d = defaultViz(); patch({ unitSp: d.unitSp, groupSp: d.groupSp, ext: d.ext, shell: d.shell, maxCols: 0, maxRows: 0, unitSize: 1, outlineW: d.outlineW, lineOpacity: d.lineOpacity, gradFrom: d.gradFrom, gradTo: d.gradTo, typeColors: {} }); }}>Reset</button></div>
-          {([['unitSize', 'Unit size', 0.3, 3, 0.05], ['outlineW', 'Outline thickness', 0.5, 10, 0.1], ['lineOpacity', 'Line opacity', 0, 1, 0.05], ['unitSp', 'Unit spacing', 0.9, 2.5, 0.05], ['groupSp', 'Group spacing', 0.2, 4, 0.05], ['ext', 'Extrusion amount', 0.2, 3, 0.05], ['shell', 'Shell thickness', 0.3, 3, 0.05]] as const).map(([key, label, min, max, step]) => (
+          <div className="flex items-center"><span className="font-semibold text-xs flex-1">Spacing and extrusion</span><button type="button" className="text-[10px] text-[#8DB8A2] hover:text-white" onClick={() => { const d = defaultViz(); patch({ unitSp: d.unitSp, groupSp: d.groupSp, ext: d.ext, maxCols: 0, maxRows: 0, unitSize: 1, outlineW: d.outlineW, lineOpacity: d.lineOpacity, gradFrom: d.gradFrom, gradTo: d.gradTo, typeColors: {} }); }}>Reset</button></div>
+          {([['unitSize', 'Unit size', 0.3, 3, 0.05], ['outlineW', 'Outline thickness', 0.5, 10, 0.1], ['lineOpacity', 'Line opacity', 0, 1, 0.05], ['unitSp', 'Unit spacing', 0.9, 2.5, 0.05], ['groupSp', 'Group spacing', 0.2, 4, 0.05], ['ext', 'Extrusion amount', 0.2, 3, 0.05]] as const).map(([key, label, min, max, step]) => (
             <label key={key} className="flex items-center gap-2">
               <span className="w-28">{label}</span>
               <DRange min={min} max={max} step={step} value={viz[key]} onCommit={(v) => patch({ [key]: v } as Partial<VizState>)} className="flex-1" />
@@ -603,7 +621,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
               <DRange min={0} max={360} step={1} value={viz.gradTo} onCommit={(v) => patch({ gradTo: v })} className="w-full" aria-label="Gradient end hue" />
             </div>
           </div>
-          <div className="text-[10px] text-[#8DB8A2]">Group spacing = gap between the property blocks. Z: first value = base slab, second = tube up, third = tube down (Fill: Solid = base, Hatch = up, Fill = down).</div>
+          <div className="text-[10px] text-[#8DB8A2]">Group spacing = gap between the property blocks. Z: first value = base slab, second = block up, third = block down (Fill: Solid = base, Hatch = up, Fill = down).</div>
         </div>
         <aside className="flex-1 min-h-0 overflow-y-auto p-2 space-y-2">
           {builder && ready && (
@@ -655,6 +673,52 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
         <div ref={containerRef} className="flex-1 min-w-0 relative flex flex-col bg-[#0d241b]" onContextMenu={(e) => e.preventDefault()}>
           <div ref={hostRef} className="flex-1 min-h-0 relative z-[1]">
             {!deck && <div className="absolute inset-0 flex items-center justify-center text-sm text-[#8DB8A2] pointer-events-none">Waiting for the main deck (the saved "Pair copy" deck)…</div>}
+            {selected && ready && (() => {
+              const h = viz.hands.find((x) => x.id === selected);
+              if (!h) return null;
+              const q = quals.get(h.id);
+              const pts = new Map(ready.types.map((t) => [t.id, t.points]));
+              const row = (id: string, faint?: boolean) => (
+                <div key={id} className={`flex items-center gap-1.5 ${faint ? 'text-[#98a49d]' : 'text-[#DCEBE2]'}`}>
+                  <span className="inline-block w-2.5 h-2.5 rounded-full shrink-0" style={{ background: typeColor.get(id) ?? '#888' }} />
+                  <span className="truncate">{typeName(id)}</span>
+                  <span className="ml-auto tabular-nums text-[#BCD6C6]">{pts.get(id) ?? 0} pts</span>
+                </div>
+              );
+              return (
+                <div className="absolute z-10 top-2 right-2 w-[330px] max-h-[calc(100%-16px)] overflow-auto rounded-xl bg-[#0C2A1D]/95 border border-[#F4B942]/70 p-2 shadow-xl space-y-1.5">
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <strong className="text-[#DCEBE2] truncate">{h.title}</strong>
+                    <span className="text-emerald-300 tabular-nums">{q?.total ?? 0} pts</span>
+                    <button type="button" className="ml-auto text-[#8DB8A2] hover:text-white" aria-label="Close hand panel" onClick={() => setSelected(null)}>✕</button>
+                  </div>
+                  <TileRow groups={h.groups} left={h.left} />
+                  <div className="text-[10px] font-semibold text-[#8DB8A2]">Sets and their properties</div>
+                  <div className="text-[10px] space-y-1">
+                    {h.groups.map((g, gi) => (
+                      <div key={gi} className="rounded bg-black/20 px-1.5 py-1">
+                        <div className="text-[#DCEBE2] font-semibold">{g.length === 2 ? 'Pair' : `Set ${gi + 1}`} · {g.length} tiles</div>
+                        {describeSet(g, ready.props).map((d) => (
+                          <div key={d.prop} className="flex gap-1.5">
+                            <span className="w-12 shrink-0 text-[#8DB8A2]">{PROP_NAME[d.prop] ?? d.prop}</span>
+                            <span className={d.kind === 'same' ? 'text-emerald-300' : d.kind === 'different' ? 'text-sky-300' : 'text-[#BCD6C6]'}>{d.text}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                    {h.left.length > 0 && <div className="text-[#98a49d]">Left over: {h.left.length} tiles</div>}
+                  </div>
+                  <div className="text-[10px] font-semibold text-[#8DB8A2]">Whole hand (most used value)</div>
+                  <div className="text-[10px] text-[#BCD6C6]">{ready.props.map((pr) => `${PROP_NAME[pr] ?? pr}: ${valueName(pr, dominantValue(h, pr)) || 'none'}`).join(' · ')}</div>
+                  <div className="text-[10px] font-semibold text-[#8DB8A2]">Qualifies for</div>
+                  <div className="text-[11px] space-y-0.5">
+                    {q && q.linked.length ? q.linked.map((id) => row(id)) : <div className="text-[#98a49d]">No hand type</div>}
+                    {q?.lost.map((id) => row(id, true))}
+                  </div>
+                  {q && q.lost.length > 0 && <div className="text-[10px] text-[#98a49d]">Grey: lost when specials do not count.</div>}
+                </div>
+              );
+            })()}
             {hoverId && ready && (() => {
               const h = viz.hands.find((x) => x.id === hoverId);
               if (!h) return null;

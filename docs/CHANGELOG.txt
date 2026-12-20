@@ -1046,3 +1046,11 @@ pushed yet when written.
 2026-12-20 2:50 PM EST - Hand visualizer: right-click menu (HandVisualizer.tsx)
 - "Highlight related" now turns on only the right-clicked type's units, and lights up the markers and lines of the types linked to them without turning those types' units on. It resets when the highlighted set changes.
 - New "Turn On All Related" button does what Highlight related did before (turns on the type and every linked type, units included).
+
+2026-12-20 3:00 PM EST - Hand visualizer: solid extrusions (HandVisualizer.tsx, vizScene.ts, vizModel.ts)
+- Extrusions are solid blocks instead of hollow tubes; the "Shell thickness" slider and its saved value are removed.
+
+2026-12-20 3:10 PM EST - Hand visualizer: hand panel, white selection (HandVisualizer.tsx, vizScene.ts)
+- Clicking a unit opens a panel in the 3D area (top right) with the hand's tiles, its points and the hand types it qualifies for (with each type's color and points; types lost when specials do not count are greyed). Close with the X or click the unit again.
+- A selected unit is white instead of yellow.
+- (3:20 PM EST) The clicked-unit panel also lists each set and the pair with its property values (same value x N, all different, or mixed; special tiles counted), plus the hand's most used value per property.

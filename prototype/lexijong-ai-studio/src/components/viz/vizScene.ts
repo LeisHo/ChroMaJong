@@ -8,7 +8,7 @@ import { FILL_LABEL, SHAPE_NAME, type ModelTile } from '../../../shared/deckConf
 
 /**
  * The three.js side of the hand visualizer (toon shaded): the property grid (X, Y = first two properties, Z = third as
- * hollow extrusions) with every hand as one small unit inside the cell of the values it mostly uses.
+ * solid extrusions) with every hand as one small unit inside the cell of the values it mostly uses.
  * Left drag rotates, right drag pans, the wheel zooms. The hand-type markers are not part of this scene.
  */
 export interface SceneHand {
@@ -36,7 +36,6 @@ export interface SceneModel {
   rowSp: number;
   unitSp: number;
   groupSp: number;
-  shell: number;
   maxCols: number;
   maxRows: number;
   /** Unit size multiplier (the text labels keep their size). */
@@ -52,7 +51,7 @@ export interface SceneCallbacks {
   onFrame: () => void;
 }
 
-/** One unit (a hand): footprint, slab thickness, tube wall, and the distance between neighbours. */
+/** One unit (a hand): footprint, slab thickness and the distance between neighbours. */
 const U_W0 = 0.62;
 const U_H0 = 0.8;
 const U_THICK0 = 0.12;
@@ -261,23 +260,13 @@ export class VizScene {
     const PITCH_X = PITCH_X0 * m.unitSp * K;
     const PITCH_Y = PITCH_Y0 * m.unitSp * K;
     const GAP = GAP0 * m.groupSp * K;
-    const U_WALL = Math.min(U_W / 2 - 0.02 * K, 0.08 * m.shell * K);
-    // Every hand is its own unit: a slab (base) with a hollow tube up or down by its value of the third property.
+    // Every hand is its own unit: a slab (base) with a solid block up or down by its value of the third property.
     const outer = new THREE.Shape();
     outer.moveTo(-U_W / 2, -U_H / 2);
     outer.lineTo(U_W / 2, -U_H / 2);
     outer.lineTo(U_W / 2, U_H / 2);
     outer.lineTo(-U_W / 2, U_H / 2);
     outer.closePath();
-    const hole = new THREE.Path();
-    const iw = U_W / 2 - U_WALL;
-    const ih = U_H / 2 - U_WALL;
-    hole.moveTo(-iw, -ih);
-    hole.lineTo(-iw, ih);
-    hole.lineTo(iw, ih);
-    hole.lineTo(iw, -ih);
-    hole.closePath();
-    outer.holes.push(hole);
     const slabGeo = new THREE.BoxGeometry(U_W, U_H, U_THICK);
     const tubeGeo = new THREE.ExtrudeGeometry(outer, { depth: ext, bevelEnabled: false });
     const slabEdges = new THREE.EdgesGeometry(slabGeo);
@@ -360,7 +349,7 @@ export class VizScene {
     const addUnit = (it: Item, x: number, y: number) => {
       const grp = new THREE.Group();
       grp.position.set(x, y, 0);
-      const fill = it.hand.selected ? '#F4B942' : it.hand.color;
+      const fill = it.hand.selected ? '#FFFFFF' : it.hand.color;
       // The whole unit (slab + extrusion) is ONE mesh and one outline: only the silhouette, no lines where slab and extrusion meet.
       let shape = unitShapes.get(it.iz);
       if (!shape) {
