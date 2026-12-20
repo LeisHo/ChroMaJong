@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { analyzeHand, type HelperResult } from '../../shared/handHelper.ts';
 import { TILE_META_BY_KEY } from '../../shared/mauveEngine.ts';
 import type { MauveExposedMeld, MauveRuleConfig, MauveTile, TileTypeKey } from '../../shared/mauveTypes.ts';
-import { HELPER_KEYS, setHelperFlag, type HelperFlags } from '../devpanel/helperSettings.ts';
 import { MauveTileView } from './MauveTileView.tsx';
 import { completionTile } from './MauveMarkedSets.tsx';
 
@@ -30,10 +29,14 @@ export function useHandAnalysis(
   concealed: MauveTile[],
   melds: MauveExposedMeld[],
   rule: MauveRuleConfig,
-  unseen: Record<TileTypeKey, number>
+  _unseen?: Record<TileTypeKey, number>
 ): HelperResult | null {
-  const sig = `${concealed.map((t) => t.key).sort().join(',')}#${meldsSig(melds)}#${rule.minWinPoints}:${rule.targetTiles}#${enabled ? unseenSig(unseen) : ''}`;
-  return useDeferred(() => analyzeHand(concealed, melds, rule, unseen, 120), sig, enabled);
+  // Tile availability is not part of the answer, so the display does not redraw when opponents draw or discard.
+  const sig = `${concealed.map((t) => t.key).sort().join(',')}#${meldsSig(melds)}#${rule.minWinPoints}:${rule.targetTiles}`;
+  return useDeferred(() => {
+    const plenty = Object.fromEntries(Object.keys(TILE_META_BY_KEY).map((k) => [k, 99])) as Record<TileTypeKey, number>;
+    return analyzeHand(concealed, melds, rule, plenty, 120);
+  }, sig, enabled);
 }
 
 const name = (k: TileTypeKey) => TILE_META_BY_KEY[k]?.label ?? k;
@@ -59,7 +62,7 @@ export function describeResult(r: HelperResult, who?: string): { tone: 'good' | 
     const detail = r.needs.slice(0, 5).map((n) => {
       const tiles = n.keys.map(name).join(' + ');
       const sets = n.setLabels.length ? ` \u2192 ${n.setLabels.join(', ')}` : '';
-      return `${tiles}${sets} (${n.points}pt, ${n.left} left)`;
+      return `${tiles}${sets} (${n.points} Points)`;
     });
     return {
       tone: r.away === 1 ? 'warn' : 'info',
@@ -67,7 +70,7 @@ export function describeResult(r: HelperResult, who?: string): { tone: 'good' | 
       detail,
     };
   }
-  return { tone: 'info', text: r.partial ? `${subj}: far from winning` : `${subj}: not close yet` };
+  return { tone: 'info', text: '' };
 }
 
 const TONE: Record<string, string> = {
@@ -77,76 +80,65 @@ const TONE: Record<string, string> = {
   info: 'text-[#BCD6C6]',
 };
 
-export function HandCheckStrip({ result }: { result: HelperResult | null }) {
+const tileRow = (keys: TileTypeKey[]) =>
+  keys.map((k, i) => <MauveTileView key={i} tile={completionTile(k)} size="dict" showCode={false} />);
+
+/** Own hand only: shown when exactly one tile completes a winning hand. */
+export function HandCheckStrip({
+  result,
+  unseen,
+  totals,
+}: {
+  result: HelperResult | null;
+  unseen: Record<TileTypeKey, number>;
+  totals: Record<TileTypeKey, number>;
+}) {
   if (!result) return null;
-  const d = describeResult(result);
-  const needs = result.status === 'winnable' ? result.needs.slice(0, 5) : [];
+  if (result.status === 'impossible') {
+    const d = describeResult(result);
+    return <div className={`text-[11px] font-semibold ${TONE[d.tone]}`}>{d.text}</div>;
+  }
+  if (result.status !== 'winnable' || result.away !== 1) return null;
+  const needs = [...result.needs.filter((n) => n.keys.length === 1)]
+    .sort((a, b) => (unseen[b.keys[0]] ?? 0) - (unseen[a.keys[0]] ?? 0))
+    .slice(0, 2);
+  if (needs.length === 0) return null;
   return (
-    <div className="text-[11px] leading-snug space-y-1">
-      <div className={`font-semibold ${TONE[d.tone]}`}>{d.text}</div>
-      {needs.length > 0 && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <span className="text-[#BCD6C6]">Need:</span>
-          {needs.map((n, i) => (
-            <span key={i} className="inline-flex items-center gap-1" title={`${n.keys.map(name).join(' + ')}${n.setLabels.length ? ` \u2192 ${n.setLabels.join(', ')}` : ''}`}>
-              {n.keys.map((k, j) => (
-                <span key={j} className="inline-flex items-center gap-1">
-                  {j > 0 && <span className="text-[#8DB8A2]">+</span>}
-                  <MauveTileView tile={completionTile(k)} size="dict" showCode={false} />
+    <div className="space-y-1.5">
+      <div className="text-[12px] font-bold tracking-wide text-[#E6A735]">1 TILE AWAY FROM WINNING HAND</div>
+      {needs.map((n) => {
+        const key = n.keys[0];
+        const newGroup = n.layout.find((g) => g.isNew);
+        const own = newGroup ? [...newGroup.keys] : [];
+        const at = own.indexOf(key);
+        if (at >= 0) own.splice(at, 1);
+        const rest = n.layout.filter((g) => !g.isNew);
+        return (
+          <div key={key} className="space-y-0.5">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="text-[11px] tabular-nums text-[#BCD6C6]">
+                  {unseen[key] ?? 0}/{totals[key] ?? '?'}
                 </span>
-              ))}
-              <span className="text-[10px] text-[#8DB8A2]">
-                {n.points}pt{n.setLabels.length ? ` ${n.setLabels.join(', ')}` : ''} · {n.left} left
+                {tileRow([key])}
               </span>
-            </span>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function OpponentWaitLine({ result }: { result: HelperResult | null }) {
-  if (!result) return null;
-  const d = describeResult(result, 'Hand');
-  const needs = result.status === 'winnable' ? result.needs.slice(0, 3) : [];
-  return (
-    <div className="text-[10px] leading-tight px-1 pt-1">
-      <span className={`font-semibold ${TONE[d.tone]}`}>{d.text}</span>
-      {needs.length > 0 && (
-        <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 ml-1.5 align-middle">
-          {needs.map((n, i) => (
-            <span key={i} className="inline-flex items-center gap-0.5">
-              {n.keys.map((k, j) => (
-                <span key={j} className="inline-flex items-center gap-0.5">
-                  {j > 0 && <span className="text-[#8DB8A2]">+</span>}
-                  <MauveTileView tile={completionTile(k)} size="dict" showCode={false} />
+              {own.length > 0 && <span className="inline-flex items-center gap-0.5">{tileRow(own)}</span>}
+              {rest.map((g, i) => (
+                <span key={i} className="inline-flex items-center gap-0.5">
+                  {tileRow(g.keys)}
                 </span>
               ))}
-            </span>
-          ))}
-        </span>
-      )}
-    </div>
-  );
-}
-
-/** Small on/off chips so the aids can be switched while playing. */
-export function HelperToggles({ flags }: { flags: HelperFlags }) {
-  return (
-    <div className="flex flex-wrap gap-1">
-      {HELPER_KEYS.map((h) => (
-        <button
-          key={h.key}
-          type="button"
-          onClick={() => setHelperFlag(h.key, !flags[h.key])}
-          className={`px-2 py-0.5 rounded-full text-[10px] border transition-colors ${
-            flags[h.key] ? 'bg-[#C48A3F] text-[#1C1C1C] border-[#C48A3F]' : 'bg-transparent text-[#BCD6C6] border-white/20'
-          }`}
-        >
-          {h.label}
-        </button>
-      ))}
+            </div>
+            <div className="text-[10px] font-semibold tracking-wide text-[#DCEBE2]">
+              {n.handType}
+              {n.propNotes.length > 0 ? ` \u00B7 ${n.propNotes.join(' \u00B7 ')}` : ''}
+            </div>
+            <div className="text-[11px] text-[#BCD6C6]">
+              {n.points} {n.points === 1 ? 'Point' : 'Points'}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

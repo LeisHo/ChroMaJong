@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { useDevValues } from './devSettings.ts';
 
-/** Personal play aids (this browser only). Toggled in Game Setup, the dev panel's Game Setup > Display, or on the table. */
+/** Personal play aids (this browser only). Set in Game Setup or the dev panel's Game Setup > Display (not on the table). */
 export interface HelperFlags {
   /** Own hand: can it still reach the minimum, and what is needed when close. */
   handCheck: boolean;
@@ -9,14 +9,11 @@ export interface HelperFlags {
   setLabels: boolean;
   /** Label opponents' exposed sets with their set type. */
   oppSetLabels: boolean;
-  /** Show what each opponent is waiting for. */
-  oppWaits: boolean;
 }
 export const HELPER_KEYS: Array<{ key: keyof HelperFlags; dev: string; label: string }> = [
   { key: 'handCheck', dev: 'HandCheck', label: 'Hand check' },
   { key: 'setLabels', dev: 'SetLabels', label: 'Label my sets' },
   { key: 'oppSetLabels', dev: 'OppSetLabels', label: 'Label opponents\u2019 sets' },
-  { key: 'oppWaits', dev: 'OppWaits', label: 'Opponent waits' },
 ];
 
 const LS = 'chromajong.helpers.v1';

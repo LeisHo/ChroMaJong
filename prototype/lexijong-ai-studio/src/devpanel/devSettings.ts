@@ -459,7 +459,9 @@ export function applyUiOverrides(): void {
     const ls = Number(vals['sliderUiSpacing' + t.key]);
     if (Number.isFinite(ls) && ls > -2) decl.push(`letter-spacing:${ls}px !important`);
     if (vals['chkUiItalic' + t.key] === true) decl.push('font-style:italic !important');
-    if (vals['chkUiCaps' + t.key] === true) decl.push('text-transform:capitalize !important');
+    if (vals['chkUiUpper' + t.key] === true) decl.push('text-transform:uppercase !important');
+    else if (vals['chkUiLower' + t.key] === true) decl.push('text-transform:lowercase !important');
+    else if (vals['chkUiCaps' + t.key] === true) decl.push('text-transform:capitalize !important');
     if (decl.length) css.push(`${t.sel}{${decl.join(';')}}`);
   }
   if (css.length === 0 && !styleEl) return;

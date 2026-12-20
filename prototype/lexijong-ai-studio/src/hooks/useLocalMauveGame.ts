@@ -331,7 +331,7 @@ export function useLocalMauveGame() {
         phase: 'ROUND_OVER',
         winBreakdown: {
           winnerId: '',
-          winnerName: 'Wall Exhausted',
+          winnerName: 'NO WINNER',
           sets: [],
           winType: 'wall_draw',
           setPoints: 0,
@@ -339,7 +339,7 @@ export function useLocalMauveGame() {
           selfDrawBonus: 0,
           totalAwarded: 0,
         },
-        logs: addLog(cur.logs, 'The tile wall is empty — round ends in an exhaustive draw.'),
+        logs: addLog(cur.logs, 'No winner: the round ends.'),
       });
       return;
     }

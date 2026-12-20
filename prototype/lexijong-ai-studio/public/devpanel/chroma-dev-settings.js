@@ -78,7 +78,6 @@
             { key: 'HandCheck', label: 'Hand check: can I still win?', type: 'checkbox', value: false },
             { key: 'SetLabels', label: 'Label my exposed sets', type: 'checkbox', value: false },
             { key: 'OppSetLabels', label: 'Label opponents\' sets', type: 'checkbox', value: false },
-            { key: 'OppWaits', label: 'Show what opponents wait for', type: 'checkbox', value: false },
         ],
     };
     var PREFIX = { slider: 'sliderGs', select: 'selectGs', checkbox: 'chkGs' };
@@ -176,6 +175,21 @@
                 if (showRow) showRow.remove();
             });
         });
+
+        // ---- Sounds: one checkbox per sound effect (ids chkSnd + key; keep in step with src/devpanel/soundSettings.ts) ----
+        var SOUNDS = [
+            ['Win', 'You win'], ['OtherWin', 'Someone else wins'], ['OtherWinMyDiscard', 'Someone else wins on your discard'],
+            ['Claim', 'Someone claims a discard'], ['ClaimSet', 'Someone claims a discard to make a triple or quad'],
+            ['MyTileClaimed', 'Someone claims your discard'], ['MyTileClaimedSet', 'Someone claims your discard to make a triple or quad'],
+            ['Countdown', 'Countdown warning (last 5 seconds)'], ['AllSpecials', 'Any player makes the triples of all specials'],
+            ['Clover', 'Any player makes a triple or quad of clovers'], ['RoundStart', 'Round start (tile shuffle)'],
+            ['Draw', 'Drawing a tile'], ['Discard', 'Discarding a tile'], ['ClaimChance', 'You can claim the discard'],
+            ['TileHandle', 'Selecting and rearranging your tiles']
+        ];
+        var sndSec = createDevGroupElement('Sounds', 'desktop');
+        document.getElementById('desktopTabContent').appendChild(sndSec);
+        addControls(SOUNDS.map(function (s) { return { id: 'chkSnd' + s[0], type: 'checkbox', label: s[1], value: true }; }),
+            sndSec.querySelector(':scope > .dev-section-content'), 'SOUNDS');
     }
 
     // ---------------- UI ----------------
@@ -213,8 +227,29 @@
                 { id: 'sliderUiWeight' + t.key, type: 'slider', label: 'Weight (0 = as designed):', value: 0, min: 0, max: 900, step: 100 },
                 { id: 'sliderUiSpacing' + t.key, type: 'slider', label: 'Letter spacing (px, -2 = as designed):', value: -2, min: -2, max: 12, step: 0.1 },
                 { id: 'chkUiItalic' + t.key, type: 'checkbox', label: 'Italic', value: false },
-                { id: 'chkUiCaps' + t.key, type: 'checkbox', label: 'Capitalize', value: false },
+                { id: 'chkUiCaps' + t.key, type: 'checkbox', label: 'Capitalize (First Letters)', value: false },
+                { id: 'chkUiUpper' + t.key, type: 'checkbox', label: 'ALL CAPS', value: false },
+                { id: 'chkUiLower' + t.key, type: 'checkbox', label: 'Lower case', value: false },
             ];
+    }
+    // The three case checkboxes of a text type are mutually exclusive: turning one on turns the others off.
+    function exclusiveCase(key) {
+        var ids = ['chkUiCaps' + key, 'chkUiUpper' + key, 'chkUiLower' + key];
+        ids.forEach(function (id) {
+            var el = document.getElementById(id);
+            if (!el || el.dataset.caseExcl) return;
+            el.dataset.caseExcl = '1';
+            el.addEventListener('change', function () {
+                if (!el.checked) return;
+                ids.forEach(function (o) {
+                    var other = document.getElementById(o);
+                    if (other && other !== el && other.checked) {
+                        other.checked = false;
+                        other.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                });
+            });
+        });
     }
     function buildTextTypes(uiContent) {
         var textContent = addSubgroup(uiContent, 'Text');
@@ -246,12 +281,14 @@
             SEC_CONTENT[top.key] = content;
             PARENT_CONTENT[top.key] = textContent;
             addControls(typeControls(top), content, 'UI_TEXT_' + top.key.toUpperCase());
+            exclusiveCase(top.key);
             addApplyButton('selectUiFont' + top.key, familyKeys(top));
             (top.subs || []).forEach(function (sub) {
                 var sc = addSubgroup(content, sub.group);
                 SEC_CONTENT[sub.key] = sc;
                 PARENT_CONTENT[sub.key] = content;
                 addControls(typeControls(sub), sc, 'UI_TEXT_' + sub.key.toUpperCase());
+                exclusiveCase(sub.key);
                 addApplyButton('selectUiFont' + sub.key, familyKeys(top));
             });
         });
@@ -288,6 +325,7 @@
         SEC_CONTENT[c.key] = content;
         PARENT_CONTENT[c.key] = where;
         addControls(typeControls(c), content, 'UI_TEXT_' + c.key.toUpperCase());
+        exclusiveCase(c.key);
     }
     // Load a saved state: build any new custom classes (with their saved values), drop ones no longer there.
     function loadTxc(tc, applySaved) {

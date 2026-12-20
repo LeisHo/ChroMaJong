@@ -251,7 +251,7 @@ function finishWithWallDraw(room: InternalMauveRoom): void {
   room.state.pendingDiscard = null;
   room.state.winBreakdown = {
     winnerId: '',
-    winnerName: 'Wall Exhausted',
+    winnerName: 'NO WINNER',
     sets: [],
     winType: 'wall_draw',
     setPoints: 0,
@@ -259,7 +259,7 @@ function finishWithWallDraw(room: InternalMauveRoom): void {
     selfDrawBonus: 0,
     totalAwarded: 0,
   };
-  addLog(room, 'The tile wall is empty — round ends in an exhaustive draw.', 'neutral');
+  addLog(room, 'No winner: the round ends.', 'neutral');
   broadcastMauveRoom(room);
 }
 

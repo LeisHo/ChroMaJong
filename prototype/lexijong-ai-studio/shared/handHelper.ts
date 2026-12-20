@@ -1,5 +1,5 @@
 import type { MauveExposedMeld, MauveRuleConfig, MauveTile, TileTypeKey } from './mauveTypes.ts';
-import { findMauveWaitsForHand, findWinningMauvePartition, MAUVE_SCORING, mauveKongCount, TILE_META_BY_KEY } from './mauveEngine.ts';
+import { classifyThreeTiles, findMauveWaitsForHand, findWinningMauvePartition, MAUVE_SCORING, mauveKongCount, TILE_META_BY_KEY } from './mauveEngine.ts';
 
 /**
  * Hand helper: can this hand still reach the minimum points, and what is needed if it is close?
@@ -17,6 +17,40 @@ export interface HelperNeed {
   setLabels: string[];
   /** Tile types to drop from the hand for this completion. */
   drop: TileTypeKey[];
+  /** The winning hand's concealed groups (tile keys); the group holding the needed tile(s) comes first. */
+  layout: Array<{ keys: TileTypeKey[]; isNew: boolean }>;
+  /** Hand type, e.g. "SINGLE COLOR + 2 NUMBERS" (capitals), and the properties/values behind whole-hand types. */
+  handType: string;
+  propNotes: string[];
+}
+
+const PLAIN_LINES = new Set(['Win', 'Concealed', 'Self-draw', 'Locked in', 'Dealt a winning hand']);
+const PROP_WORDS: Array<[RegExp, string, string]> = [
+  [/colou?rs?/i, 'color', 'COLOR'],
+  [/numbers?/i, 'count', 'NUMBER'],
+  [/shapes?/i, 'shape', 'SHAPE'],
+  [/fills?/i, 'fill', 'FILL'],
+];
+
+function describeHandType(res: NonNullable<ReturnType<typeof findWinningMauvePartition>>): { handType: string; propNotes: string[] } {
+  const labels = res.score.handBonuses.map((b) => b.label).filter((l) => !PLAIN_LINES.has(l) && !l.startsWith('Capped'));
+  const notes: string[] = [];
+  const tiles = res.sets.flatMap((x) => x.tiles);
+  for (const l of labels) {
+    if (!/^(Single|2) /.test(l)) continue;
+    for (const [re, prop, name] of PROP_WORDS) {
+      if (!re.test(l)) continue;
+      const vals = new Set<string>();
+      for (const t of tiles) {
+        const m = TILE_META_BY_KEY[t.key] as unknown as Record<string, unknown> & { props?: Record<string, unknown> };
+        if (!m || (t.special && prop !== 'color')) continue;
+        const v = m.props?.[prop] ?? m[prop];
+        if (v !== undefined) vals.add(String(v));
+      }
+      if (vals.size) notes.push(`${name}: ${[...vals].join(', ').toUpperCase()}`);
+    }
+  }
+  return { handType: labels.length ? labels.join(' + ').toUpperCase() : 'BASIC HAND', propNotes: notes };
 }
 
 export interface HelperResult {
@@ -147,6 +181,11 @@ export function analyzeHand(
           left: Math.min(...adds.map(avail)),
           setLabels: [...new Set(setLabels)],
           drop: [...drop],
+          layout: res.sets
+            .filter((x) => !x.isExposed)
+            .map((x) => ({ keys: x.tiles.map((t) => t.key), isNew: x.tiles.some((t) => t.id.startsWith('need_')) }))
+            .sort((a, b) => Number(b.isNew) - Number(a.isNew)),
+          ...describeHandType(res),
         });
       };
       if (dropN === 0) evalDrop([]);
@@ -231,4 +270,112 @@ export function explainLock(concealed: MauveTile[], melds: MauveExposedMeld[], r
   }
   if (r.away != null && r.away > 1) return `Can't lock: ${r.away} tiles from winning, not 1. Exposed: ${exposed}.`;
   return "Can't lock: your hand is not one tile from winning.";
+}
+
+export interface OrganizeVariant {
+  /** Tile ids in rack order: set after set, then the pair (if the hand needs one), then loose tiles. */
+  ids: string[];
+  /** Rack positions that start a new group (gaps in the rack). */
+  breaks: number[];
+}
+
+/**
+ * Ways to arrange the concealed hand into complete sets (plus one identical pair when the hand needs one) that can
+ * still lead to a winning hand. Most tiles in sets first. Used by the "Organize hand" button to cycle through them.
+ */
+export function organizeVariants(
+  concealed: MauveTile[],
+  melds: MauveExposedMeld[],
+  rule: MauveRuleConfig,
+  maxVariants = 12
+): OrganizeVariant[] {
+  const t0 = Date.now();
+  const tiles = [...concealed].sort((a, b) => a.key.localeCompare(b.key));
+  const n = tiles.length;
+  const exposedCount = melds.reduce((s, m) => s + m.tiles.length, 0);
+  const needPair = (rule.targetTiles + mauveKongCount(melds) - exposedCount) % 3 === 2;
+  const used = new Array(n).fill(false);
+  const groups: number[][] = [];
+  const seen = new Set<string>();
+  const packs: Array<{ groups: number[][]; covered: number; sig: string }> = [];
+  let nodes = 0;
+  const sigOf = () => groups.map((g) => g.map((i) => tiles[i].key).sort().join('+')).sort().join('|');
+  const rec = (from: number, pairUsed: boolean) => {
+    if (nodes++ > 150_000 || packs.length >= 3000) return;
+    let i = from;
+    while (i < n && used[i]) i++;
+    if (i >= n) {
+      const sig = sigOf();
+      if (!seen.has(sig)) {
+        seen.add(sig);
+        packs.push({ groups: groups.map((g) => [...g]), covered: groups.reduce((s, g) => s + g.length, 0), sig });
+      }
+      return;
+    }
+    used[i] = true;
+    const tried = new Set<string>();
+    for (let j = i + 1; j < n; j++) {
+      if (used[j]) continue;
+      for (let k = j + 1; k < n; k++) {
+        if (used[k]) continue;
+        const id = tiles[j].key + '+' + tiles[k].key;
+        if (tried.has(id)) continue;
+        if (!classifyThreeTiles(tiles[i], tiles[j], tiles[k], rule)) continue;
+        tried.add(id);
+        used[j] = used[k] = true;
+        groups.push([i, j, k]);
+        rec(i + 1, pairUsed);
+        groups.pop();
+        used[j] = used[k] = false;
+      }
+      if (needPair && !pairUsed && tiles[j].key === tiles[i].key) {
+        used[j] = true;
+        groups.push([i, j]);
+        rec(i + 1, true);
+        groups.pop();
+        used[j] = false;
+      }
+    }
+    rec(i + 1, pairUsed); // tile i stays loose
+    used[i] = false;
+  };
+  rec(0, false);
+  if (packs.length === 0) return [];
+  packs.sort((a, b) => b.covered - a.covered || a.sig.localeCompare(b.sig));
+  const bestCovered = packs[0].covered;
+  const out: OrganizeVariant[] = [];
+  for (const pk of packs) {
+    if (pk.covered < Math.min(bestCovered, 3)) break;
+    if (out.length >= maxVariants || Date.now() - t0 > 600) break;
+    // Still a possible winning hand with these sets fixed?
+    const triples = pk.groups.filter((g) => g.length === 3);
+    const inSet = new Set(pk.groups.flat());
+    const fake: MauveExposedMeld[] = triples.map((g, x) => ({
+      id: `org_${x}`,
+      setKind: classifyThreeTiles(tiles[g[0]], tiles[g[1]], tiles[g[2]], rule)!.kind,
+      label: 'Set',
+      points: 0,
+      tiles: g.map((i) => tiles[i]),
+      claimedKey: tiles[g[2]].key,
+      fromPlayerId: '',
+      concealedKong: true,
+    }));
+    const restTiles = tiles.filter((_, i) => !(triples.flat() as number[]).includes(i));
+    const plenty = Object.fromEntries(Object.keys(TILE_META_BY_KEY).map((k) => [k, 99])) as Record<TileTypeKey, number>;
+    const r = analyzeHand(restTiles, [...melds, ...fake], rule, plenty, 30);
+    if (r.status === 'impossible') continue;
+    const ids: string[] = [];
+    const breaks: number[] = [];
+    for (const g of pk.groups) {
+      if (ids.length > 0) breaks.push(ids.length);
+      for (const i of g) ids.push(tiles[i].id);
+    }
+    const loose = tiles.filter((_, i) => !inSet.has(i));
+    if (loose.length > 0) {
+      if (ids.length > 0) breaks.push(ids.length);
+      for (const t of loose) ids.push(t.id);
+    }
+    out.push({ ids, breaks });
+  }
+  return out;
 }

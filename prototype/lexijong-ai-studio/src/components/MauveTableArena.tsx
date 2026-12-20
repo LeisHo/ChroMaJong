@@ -8,9 +8,9 @@ import { isDeckMode } from '../../shared/deckGame.ts';
 import { MAUVE_SCORING } from '../../shared/mauveScoring.ts';
 import { useDevValues } from '../devpanel/devSettings.ts';
 import { activeDeckGame } from '../../shared/deckGame.ts';
-import { deckExposeOptions, deckFourNeeds } from '../../shared/deckGame.ts';
-import { HandCheckStrip, describeResult, HelperToggles, OpponentWaitLine, useHandAnalysis, useDeferred, meldsSig, unseenSig } from './HandHelperPanel.tsx';
-import { analyzeHand, analyzeWithSet, explainLock, unwinnableText } from '../../shared/handHelper.ts';
+import { deckExposeOptions } from '../../shared/deckGame.ts';
+import { HandCheckStrip, describeResult, useHandAnalysis, useDeferred, meldsSig, unseenSig } from './HandHelperPanel.tsx';
+import { analyzeHand, analyzeWithSet, explainLock, organizeVariants, unwinnableText } from '../../shared/handHelper.ts';
 import { useHelperFlags } from '../devpanel/helperSettings.ts';
 import { MauveDiscardPool } from './MauveDiscardPool.tsx';
 import { MARK_COLORS, MARK_LETTERS, MarkPicker, MarkSummary, completionTile } from './MauveMarkedSets.tsx';
@@ -71,6 +71,7 @@ import type {
 } from '../../shared/mauveTypes.ts';
 import { getSeatColor } from '../utils/playerColors.ts';
 import { soundFX } from '../utils/sound.ts';
+import { useGameSounds } from '../utils/useGameSounds.ts';
 import { MauveMissingTileHint, MauveTileBack, MauveTileView } from './MauveTileView.tsx';
 
 
@@ -177,10 +178,8 @@ function MauveOpponentSeat({
   targetTiles,
   secondsLeft,
   showSetLabels,
-  waitResult,
 }: {
   showSetLabels?: boolean;
-  waitResult?: import('../../shared/handHelper.ts').HelperResult | null;
   targetTiles: number;
   secondsLeft: number | null;
   player: MauvePlayerState;
@@ -301,25 +300,17 @@ function MauveOpponentSeat({
           </div>
         ))}
       </div>
-      {waitResult !== undefined && <div className="h-[32px] overflow-hidden">{waitResult && <OpponentWaitLine result={waitResult} />}</div>}
 
       {/* Discards summary or individual river (fixed height) */}
       {centerDiscardPool ? (
         <div className="pt-1.5 border-t border-white/10 flex items-center justify-between text-[11px] text-[#8DB8A2] tabular-nums gap-2 h-5 shrink-0 mm-disc">
-          <span>
-            {player.concealedCount} hidden · Discards {player.discards.length}
-          </span>
+          <span />
           {player.discards.length > 0 && (
-            <span className="text-[#E0EDE5] truncate">
-              Last: {TILE_META_BY_KEY[player.discards[player.discards.length - 1].key].label}
-            </span>
+            <MauveTileView tile={player.discards[player.discards.length - 1]} size="dict" showCode={false} />
           )}
         </div>
       ) : (
         <div className="pt-1.5 border-t border-white/10 h-[72px] shrink-0 overflow-hidden">
-          <div className="text-[10px] text-[#8DB8A2] mb-1 tabular-nums">
-            {player.concealedCount} hidden · Discards ({player.discards.length})
-          </div>
           <div className="flex flex-wrap items-end gap-1.5">
             {player.discards.map((tile, idx) => {
               const isTableLatest = latestDiscardTileId === tile.id;
@@ -466,12 +457,6 @@ export function MauveTableArena({
     return () => clearInterval(id);
   }, [state.phase, state.pendingDiscard]);
 
-  useEffect(() => {
-    if (state.phase === 'ROUND_OVER' && state.winBreakdown?.winType !== 'wall_draw') {
-      soundFX.playWinChord();
-    }
-  }, [state.phase, state.winBreakdown]);
-
   const unseenCounts = useMemo(
     () => computeUnseenMauveCounts(state, viewer.id),
     [state, viewer.id]
@@ -482,38 +467,8 @@ export function MauveTableArena({
     [viewer.concealedHand, viewer.exposedMelds, state.ruleConfig]
   );
 
-  const waits = useMemo(
-    () =>
-      findMauveWaitsForHand(
-        viewer.concealedHand,
-        viewer.exposedMelds,
-        state.ruleConfig,
-        unseenCounts
-      ),
-    [viewer.concealedHand, viewer.exposedMelds, state.ruleConfig, unseenCounts]
-  );
 
   const handCheck = useHandAnalysis(aids.handCheck, viewer.concealedHand, viewer.exposedMelds, state.ruleConfig, unseenCounts);
-
-  // Opponents: use their real hand when this client has it (local game); online hands are hidden.
-  const oppSig = aids.oppWaits
-    ? state.players
-        .filter((p) => p.id !== viewer.id)
-        .map((p) => `${p.id}:${p.concealedCount}:${p.concealedHand.map((t) => t.key).sort().join(',')}:${meldsSig(p.exposedMelds)}`)
-        .join('/') + `#${unseenSig(unseenCounts)}`
-    : '';
-  const oppResults: Record<string, ReturnType<typeof analyzeHand> | null> =
-    useDeferred(() => {
-      const out: Record<string, ReturnType<typeof analyzeHand> | null> = {};
-      for (const p of state.players) {
-        if (p.id === viewer.id) continue;
-        out[p.id] =
-          p.concealedHand.length === p.concealedCount && p.concealedCount > 0
-            ? analyzeHand(p.concealedHand, p.exposedMelds, state.ruleConfig, computeUnseenMauveCounts(state, p.id), 45)
-            : null;
-      }
-      return out;
-    }, oppSig, aids.oppWaits) ?? {};
 
   const maxMarkGroups = Math.floor(
     (state.ruleConfig.targetTiles + mauveKongCount(viewer.exposedMelds) - viewer.exposedMelds.reduce((n, m) => n + m.tiles.length, 0)) / 3
@@ -885,6 +840,16 @@ export function MauveTableArena({
 
   const isMyDrawTurn = state.phase === 'TURN_DRAW' && activePlayer?.id === viewer.id;
   const isMyDiscardTurn = state.phase === 'TURN_DISCARD' && activePlayer?.id === viewer.id;
+  // Sounds for table events, plus the countdown warning for the clock that is running on you.
+  useGameSounds(
+    state,
+    viewer.id,
+    isMyDrawTurn || isMyDiscardTurn
+      ? clockSecondsLeft
+      : state.phase === 'CLAIM_WINDOW' && (claimOptions.canWin || claimOptions.melds.length > 0)
+        ? claimSecondsLeft
+        : null
+  );
   const isPrivacyLocked = Boolean(privacyLockedForId && privacyLockedForId === viewer.id);
 
   // Pause after a discard: the draw button waits until everyone has seen the tile land.
@@ -1299,6 +1264,30 @@ export function MauveTableArena({
     onReorderHand(ids, []);
   };
 
+  const organizeRef = useRef<{ sig: string; variants: ReturnType<typeof organizeVariants>; idx: number }>({ sig: '', variants: [], idx: -1 });
+  const [organizeNote, setOrganizeNote] = useState<string | null>(null);
+  // Arrange the rack into sets that can still lead to a win; each click moves to the next arrangement.
+  const handleOrganizeHand = () => {
+    const sig = viewer.concealedHand.map((t) => t.id).sort().join(',') + '#' + viewer.exposedMelds.length;
+    const ref = organizeRef.current;
+    if (ref.sig !== sig || ref.idx < 0) {
+      organizeRef.current = { sig, variants: organizeVariants(viewer.concealedHand, viewer.exposedMelds, state.ruleConfig), idx: -1 };
+    }
+    const cur = organizeRef.current;
+    if (cur.variants.length === 0) {
+      setOrganizeNote('No arrangement into sets found');
+      setTimeout(() => setOrganizeNote(null), 2500);
+      return;
+    }
+    cur.idx = (cur.idx + 1) % cur.variants.length;
+    const v = cur.variants[cur.idx];
+    setAutoSortActive(false);
+    soundFX.playTileClack(1.0);
+    onReorderHand(v.ids, v.breaks);
+    setOrganizeNote(`Arrangement ${cur.idx + 1}/${cur.variants.length}`);
+    setTimeout(() => setOrganizeNote(null), 2500);
+  };
+
   const handleSpecialsRight = () => {
     const next = !specialsRight;
     setSpecialsRight(next);
@@ -1312,19 +1301,6 @@ export function MauveTableArena({
     }
   };
 
-  const fourNeeds = useMemo(() => {
-    if (!aids.handCheck) return [] as string[];
-    const seen = new Set<string>();
-    const out: string[] = [];
-    for (const n of deckFourNeeds(viewer.concealedHand)) {
-      const t = `${n.label}: need ${TILE_META_BY_KEY[n.need]?.label ?? n.need} (${n.exposable ? 'expose on your turn' : ''}${n.exposable && n.claimable ? ', ' : ''}${n.claimable ? 'claimable' : ''})`;
-      if (!seen.has(t)) {
-        seen.add(t);
-        out.push(t);
-      }
-    }
-    return out.slice(0, 4);
-  }, [aids.handCheck, viewer.concealedHand]);
   const exposeOptions = useMemo(
     () => (isMyDiscardTurn && onExposeSet && !viewer.locked && state.wallCount > 0 ? deckExposeOptions(viewer.concealedHand) : []),
     [isMyDiscardTurn, onExposeSet, viewer.locked, state.wallCount, viewer.concealedHand]
@@ -1360,7 +1336,6 @@ export function MauveTableArena({
     if (!isMyDiscardTurn) return;
     const id = lockedForcedId ?? effectiveSelectedId;
     if (!id) return;
-    soundFX.playTileClack(0.85);
     onDiscardTile(id, willLockNow);
     setSelectedTileId(null);
     setLockOnDiscard(false);
@@ -1511,7 +1486,6 @@ export function MauveTableArena({
                 key={opp.id}
                 player={opp}
                 showSetLabels={aids.oppSetLabels}
-                waitResult={aids.oppWaits ? oppResults[opp.id] ?? null : undefined}
                 centerDiscardPool={state.centerDiscardPool}
                 colorCodeDiscardsByPlayer={state.colorCodeDiscardsByPlayer}
                 latestDiscardTileId={latestDiscardTileId}
@@ -1742,7 +1716,6 @@ export function MauveTableArena({
                           }
                           onBlur={() => setHoveredClaimIds(null)}
                           onClick={() => {
-                            soundFX.playWinChord();
                             onClaimWin();
                           }}
                           className="min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-[#07221A] font-bold text-sm inline-flex items-center gap-2 shadow-lg transition-colors"
@@ -1830,7 +1803,7 @@ export function MauveTableArena({
                           </span>
                         </>
                       ) : (
-                        'Wall empty — no winner'
+                        'NO WINNER'
                       )}
                     </div>
                     {won && (
@@ -1989,9 +1962,7 @@ export function MauveTableArena({
 
             {!state.centerDiscardPool && (
               <div className="pb-2.5 border-b border-white/10 h-[88px] overflow-hidden">
-                <div className="text-[11px] text-[#8DB8A2] mb-1.5 tabular-nums">
-                  Your Discards ({viewer.discards.length})
-                </div>
+                <div className="text-[11px] text-[#8DB8A2] mb-1.5">Your Discards</div>
                 <div className="flex flex-wrap items-end gap-1.5">
                   {viewer.discards.map((tile, idx) => {
                     const isTableLatest = latestDiscardTileId === tile.id;
@@ -2049,19 +2020,6 @@ export function MauveTableArena({
                     {partition.meetsThreshold
                       ? `Valid Winning Hand (${partition.totalSetPoints} pts)`
                       : `${partition.sets.length} sets (${partition.totalSetPoints} pts) — below ${state.ruleConfig.minWinPoints}-pt threshold`}
-                  </span>
-                ) : waits.length > 0 ? (
-                  <span className="text-xs text-[#C48A3F]">
-                    1 tile away:{' '}
-                    <span className="font-mono font-semibold">
-                      {waits
-                        .slice(0, 3)
-                        .map(
-                          (w) =>
-                            `${TILE_META_BY_KEY[w.key].label} (${w.remainingInUnseen} left · ${w.bestSetPoints}pt${w.meetsThreshold ? '' : ' <min'})`
-                        )
-                        .join(', ')}
-                    </span>
                   </span>
                 ) : null}
               </div>
@@ -2189,6 +2147,15 @@ export function MauveTableArena({
                 </button>
                 <button
                   type="button"
+                  onClick={handleOrganizeHand}
+                  title="Arrange the hand into sets that can still make a winning hand. Click again for the next arrangement."
+                  className="min-h-[38px] px-2.5 rounded-lg border text-xs font-bold whitespace-nowrap transition-colors bg-[#12392A] hover:bg-[#1B5238] border-white/10 text-[#EAF3EC]"
+                >
+                  Organize hand
+                </button>
+                {organizeNote && <span className="text-[10px] text-[#BCD6C6] whitespace-nowrap">{organizeNote}</span>}
+                <button
+                  type="button"
                   onClick={handleShuffleHand}
                   aria-label="Randomize rack"
                   title="Randomize tiles"
@@ -2200,8 +2167,7 @@ export function MauveTableArena({
             </div>
 
             {/* Play aids: switch on/off while playing */}
-            <div className={`mm-aids flex flex-col gap-1 ${aids.handCheck ? 'h-[104px] overflow-y-auto' : 'min-h-[46px]'}`}>
-              <HelperToggles flags={aids} />
+            <div className={`mm-aids flex flex-col gap-1 ${aids.handCheck ? 'h-[200px] overflow-y-auto' : 'min-h-[46px]'}`}>
               {typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode') && (
                 <div data-no-apptext className="flex items-center gap-2">
                   <button
@@ -2246,12 +2212,7 @@ export function MauveTableArena({
                   {stateCopied && <span className="text-[10px] text-[#BCD6C6]">{stateCopied}</span>}
                 </div>
               )}
-              {aids.handCheck && <HandCheckStrip result={handCheck} />}
-              {fourNeeds.map((t) => (
-                <div key={t} className="text-[11px] text-[#E6A735]">
-                  {t}
-                </div>
-              ))}
+              {aids.handCheck && <HandCheckStrip result={handCheck} unseen={unseenCounts} totals={state.initialTileCounts} />}
               {isMyDiscardTurn && keepWarning && <div className="text-[11px] font-semibold text-[#ff8a8a]">{keepWarning}</div>}
               {markWarnings.map((w) => (
                 <div key={w} className="text-[11px] font-semibold text-[#ff8a8a]">
@@ -2548,7 +2509,6 @@ export function MauveTableArena({
                   <button
                     type="button"
                     onClick={() => {
-                      soundFX.playWinChord();
                       onDeclareWin();
                     }}
                     className="min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-[#07221A] font-bold text-sm inline-flex items-center gap-2 shadow-lg transition-colors"
@@ -2592,7 +2552,6 @@ export function MauveTableArena({
                     type="button"
                     disabled={drawPaused}
                     onClick={() => {
-                      soundFX.playTileClack(1.15);
                       onDrawTile();
                     }}
                     className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#C82828] hover:bg-[#DB3A3A] disabled:opacity-50 text-[#F5F0E1] font-bold text-sm transition-colors"
