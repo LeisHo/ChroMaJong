@@ -431,10 +431,10 @@ details.card>summary{cursor:pointer}
     var nm = a.full.toLowerCase() + ' ' + b.full.toLowerCase(), dm = low.match(/ai|ei|oi|au|eu|ou|oa|ee|ie|ea|ey|ay|oy|uy/g) || [];
     for (var di = 0; di < dm.length; di++) if (nm.indexOf(dm[di]) < 0) return false; // a vowel pair that neither name has changes how the syllables sound (Isa + ilyn = Isailyn)
     if (realSet[low] || r.mods[low]) return false;
-    if (low.indexOf(a.full.toLowerCase()) >= 0 && a.parts.length > 1) return false; // contains a whole name
+    if (!overlap && low.indexOf(a.full.toLowerCase()) >= 0 && a.parts.length > 1) return false; // contains a whole name
     if (!overlap && low.indexOf(b.full.toLowerCase()) >= 0) return false;
     if (!overlap && a.parts.length > 1 && low.indexOf(a.full.toLowerCase().replace(/[aeiouy]+$/, '')) === 0) return false; // just the first name with a new ending: sounds the same as it
-    for (var i = 0; i < r.names.length; i++) { var n = r.names[i]; if (n !== a.full && n !== b.full && lev(n, out) <= 1) return false; }
+    if (!overlap) for (var i = 0; i < r.names.length; i++) { var n = r.names[i]; if (n !== a.full && n !== b.full && lev(n, out) <= 1) return false; }
     return true;
   }
   function doubledJoin(x) { return x.parts.length > 1 && x.parts[0].slice(-1).toLowerCase() === x.parts[1].charAt(0).toLowerCase(); }
@@ -444,6 +444,7 @@ details.card>summary{cursor:pointer}
     if (!cpairs) { cpairs = {}; reserved().names.concat(REAL).forEach(function (n) { var m = n.toLowerCase().match(/(?=([^aeiouy]{2}))/g) || []; var l = n.toLowerCase(); for (var i = 0; i + 1 < l.length; i++) if (!/[aeiouy]/.test(l[i]) && !/[aeiouy]/.test(l[i + 1])) cpairs[l.substr(i, 2)] = 1; }); }
     return !!cpairs[p.toLowerCase()];
   }
+  var WORDNAMES = ['Fat', 'Boob', 'Nip', 'Dick', 'Tit', 'Butt', 'Scrot', 'Scrots', 'Scrote', 'Tubs', 'Poop', 'Poo', 'Pee', 'Titty', 'Balls', 'Hump'];
   var lastInfo = null;
   // Predicted rating 1-5 learned from Leis's ratings: smooth joins that share a sound score high, awkward clusters low.
   function predict(out, info) {
@@ -464,6 +465,7 @@ details.card>summary{cursor:pointer}
       if (doubledJoin(b) && /^r/i.test(b.parts[1])) rest = b.parts[0].slice(-1) + rest; else if (/^r[aeiouy]/i.test(rest)) rest = 'r' + rest;
     }
     var same = stem.slice(-1).toLowerCase() === rest.charAt(0).toLowerCase();
+    var sameC = same && /[^aeiouy]/i.test(stem.slice(-1));
     var classic = { t: same && !doubledJoin(a) && !doubledJoin(b) ? stem + rest.slice(1) : stem + rest, shared: same };
     if (b.parts[0].length > 1) { // B's first syllable sits inside A: overlap them (Marg + Ariel)
       var at = a.full.toLowerCase().indexOf(b.parts[0].toLowerCase(), 1);
@@ -475,8 +477,15 @@ details.card>summary{cursor:pointer}
     // two consonants meeting that never meet inside a real name (Pat + leb, Vanes + gela): reach further into A and drop the onset of B's tail (Patreb, Vanessela, Tiffela)
     if (on && /[bcdfgkpstvxz]$/i.test(stem) && /^[^aeiouy]/i.test(rest) && !cpair(stem.slice(-1) + rest.charAt(0))) c.unshift({ t: stem + on + rest.replace(/^[^aeiouy]+/i, ''), ov: 1 });
     // a long first name cut down to 3 letters plus a 2-letter tail hides both names: keep two syllables of A and B from its first vowel (Henri + enda = Henrienda)
-    if (!same && rest.length <= 2 && a.parts.length > 2 && stem.length * 2.5 <= a.full.length) c.unshift({ t: a.parts[0] + a.parts[1] + b.full.replace(/^[^aeiouy]+/i, ''), ov: 1 });
-    else if (!same && on && rest.length <= 2) { var ext = c.pop(); ext.ov = 1; c.unshift(ext); } // a 2-letter tail alone is too little of the second name: reach one letter further into the first (Pat + r + eb = Patreb)
+    if (!sameC && rest.length <= 2 && a.parts.length > 2 && stem.length * 2.5 <= a.full.length) c.unshift({ t: a.parts[0] + a.parts[1] + b.full.replace(/^[^aeiouy]+/i, ''), ov: 1 });
+    else if (!sameC && rest.length <= 2 && a.full.length >= 5 && /(er|[aeiou])$/i.test(a.full) && !/([^aeiou])\1[aeiou]$/i.test(a.full) && (a.full.replace(/(er|[aeiou]+)$/i, '') + rest).length <= 7) c.unshift({ t: a.full.replace(/(er|[aeiou]+)$/i, '') + rest, ov: 1 }); // a 2-letter tail: keep all of A but its last vowel (Oliv + ic = Olivic)
+    else if (!sameC && on && rest.length <= 2) { var ext = c.pop(); ext.ov = 1; c.unshift(ext); } // a 2-letter tail alone is too little of the second name: reach one letter further into the first (Pat + r + eb = Patreb)
+    // first names whose onsets share their last letter (Ph + Sh): A's onset + B from its first vowel (Pheila); and a short first name that would meet a consonant cluster is kept whole with the cluster dropped (Logan + brielle = Loganielle)
+    var oa = (/^[^aeiouy]+/i.exec(a.full) || [''])[0], ob = (/^[^aeiouy]+/i.exec(b.full) || [''])[0];
+    if (oa.length >= 2 && ob.length >= 2 && oa.toLowerCase() !== ob.toLowerCase() && oa.slice(-1).toLowerCase() === ob.slice(-1).toLowerCase()) c.unshift({ t: oa + b.full.slice(ob.length), ov: 1 });
+    var cl = /^[^aeiouy]*[aeiouy]+([^aeiouy]{2,})([aeiouy].*)$/i.exec(b.full);
+    if (cl && a.full.length <= 5 && /[^aeiouy]$/i.test(a.full) && /^[bcdfgkptv][lr]$/i.test(cl[1])) c.unshift({ t: a.full + cl[2], ov: 1 });
+    if (WORDNAMES.indexOf(a.full) >= 0) c = [{ t: a.full + rest, ov: 1 }]; // joke names are never cut: Fat + liam = Fatliam
     for (var i = 0; i < c.length; i++) { var o = cap1(c[i].t.replace(/(.)\1{2,}/gi, '$1$1').toLowerCase()); if (blendOk(o, a, b, c[i].ov)) { lastInfo = { shared: !!c[i].shared, a: a, b: b }; return o; }
     }
     return '';

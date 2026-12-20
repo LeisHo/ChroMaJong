@@ -203,10 +203,10 @@ const blendOk = (out: string, a: NameEntry, b: NameEntry, overlap: boolean): boo
   for (const dm of low.match(/ai|ei|oi|au|eu|ou|oa|ee|ie|ea|ey|ay|oy|uy/g) ?? []) if (!(la + ' ' + lb).includes(dm)) return false;
   const r = reserved();
   if (r.set.has(low)) return false;
-  if (a.parts.length > 1 && low.includes(la)) return false;
+  if (!overlap && a.parts.length > 1 && low.includes(la)) return false;
   if (!overlap && low.includes(lb)) return false;
   if (!overlap && a.parts.length > 1 && low.indexOf(la.replace(/[aeiouy]+$/, '')) === 0) return false;
-  for (const n of r.names) if (n !== a.full && n !== b.full && lev(n, out) <= 1) return false;
+  if (!overlap) for (const n of r.names) if (n !== a.full && n !== b.full && lev(n, out) <= 1) return false;
   return true;
 };
 const doubledJoin = (x: NameEntry) => x.parts.length > 1 && x.parts[0].slice(-1).toLowerCase() === x.parts[1].charAt(0).toLowerCase();
@@ -223,6 +223,7 @@ const cpair = (p: string): boolean => {
   }
   return cpairs.has(p.toLowerCase());
 };
+const WORD_NAMES = ['Fat', 'Boob', 'Nip', 'Dick', 'Tit', 'Butt', 'Scrot', 'Scrots', 'Scrote', 'Tubs', 'Poop', 'Poo', 'Pee', 'Titty', 'Balls', 'Hump'];
 export const autoBlend = (a: NameEntry, b: NameEntry): string => {
   if (b.parts.length < 2 || a.full === b.full || lev(a.full, b.full) <= 2) return '';
   let stem = stemOf(a), rest = b.parts.slice(1).join('');
@@ -234,6 +235,7 @@ export const autoBlend = (a: NameEntry, b: NameEntry): string => {
   }
   const c: { t: string; ov: boolean }[] = [];
   const same = stem.slice(-1).toLowerCase() === rest.charAt(0).toLowerCase();
+  const sameC = same && /[^aeiouy]/i.test(stem.slice(-1)); // a shared consonant joins smoothly; a shared vowel does not
   const classic = { t: same && !doubledJoin(a) && !doubledJoin(b) ? stem + rest.slice(1) : stem + rest, ov: false };
   if (b.parts[0].length > 1) {
     const lb0 = b.parts[0].toLowerCase();
@@ -247,8 +249,15 @@ export const autoBlend = (a: NameEntry, b: NameEntry): string => {
   // Two consonants that never meet inside a real name (Pat + leb, Vanes + gela): reach further into A and drop the onset of B's tail (Patreb, Vanessela).
   if (on && /[bcdfgkpstvxz]$/i.test(stem) && /^[^aeiouy]/i.test(rest) && !cpair(stem.slice(-1) + rest.charAt(0))) c.unshift({ t: stem + on + rest.replace(/^[^aeiouy]+/i, ''), ov: true });
   // A long first name cut to 3 letters plus a 2-letter tail hides both names: keep two syllables of A and B from its first vowel (Henri + enda).
-  if (!same && rest.length <= 2 && a.parts.length > 2 && stem.length * 2.5 <= a.full.length) c.unshift({ t: a.parts[0] + a.parts[1] + b.full.replace(/^[^aeiouy]+/i, ''), ov: true });
-  else if (!same && on && rest.length <= 2) { const ext = c.pop()!; ext.ov = true; c.unshift(ext); } // a 2-letter tail alone is too little of the second name (Pat + r + eb)
+  if (!sameC && rest.length <= 2 && a.parts.length > 2 && stem.length * 2.5 <= a.full.length) c.unshift({ t: a.parts[0] + a.parts[1] + b.full.replace(/^[^aeiouy]+/i, ''), ov: true });
+  else if (!sameC && rest.length <= 2 && a.full.length >= 5 && /(er|[aeiou])$/i.test(a.full) && !/([^aeiou])\1[aeiou]$/i.test(a.full) && (a.full.replace(/(er|[aeiou]+)$/i, '') + rest).length <= 7) c.unshift({ t: a.full.replace(/(er|[aeiou]+)$/i, '') + rest, ov: true }); // keep all of A but its last vowel (Oliv + ic = Olivic)
+  else if (!sameC && on && rest.length <= 2) { const ext = c.pop()!; ext.ov = true; c.unshift(ext); } // a 2-letter tail alone is too little of the second name (Pat + r + eb)
+  // First names whose onsets share their last letter (Ph + Sh): A's onset + B from its first vowel (Pheila); a tail opening with a consonant cluster after a consonant loses it (Logan + brielle = Loganielle).
+  const oa = /^[^aeiouy]+/i.exec(a.full)?.[0] ?? '', ob = /^[^aeiouy]+/i.exec(b.full)?.[0] ?? '';
+  if (oa.length >= 2 && ob.length >= 2 && oa.toLowerCase() !== ob.toLowerCase() && oa.slice(-1).toLowerCase() === ob.slice(-1).toLowerCase()) c.unshift({ t: oa + b.full.slice(ob.length), ov: true });
+  const cl = /^[^aeiouy]*[aeiouy]+([^aeiouy]{2,})([aeiouy].*)$/i.exec(b.full);
+  if (cl && a.full.length <= 5 && /[^aeiouy]$/i.test(a.full) && /^[bcdfgkptv][lr]$/i.test(cl[1])) c.unshift({ t: a.full + cl[2], ov: true });
+  if (WORD_NAMES.includes(a.full)) c.splice(0, c.length, { t: a.full + rest, ov: true }); // joke names are never cut: Fat + liam = Fatliam
   for (const x of c) {
     const s = x.t.replace(/(.)\1{2,}/gi, '$1$1').toLowerCase();
     const o = s.charAt(0).toUpperCase() + s.slice(1);
