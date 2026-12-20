@@ -120,7 +120,7 @@ const BASE_MODIFIERS: NameModifier[] = [
   { id: 'ster', label: '-ster', role: 'first', rule: 'Adds -ster to the first syllable; a first syllable already ending in s keeps just one s there (Tess → Tesster).', apply: (n) => { const stem = stemOf(n); return /s$/i.test(stem) ? stem + 'ter' : grow(stem, 'ster'); } },
   { id: 'erino', label: '-erino', role: 'first', rule: 'Adds -erino to the first syllable.', apply: suffixOnStem('erino') },
   { id: 'ino', label: '-ino', role: 'first', rule: 'Adds -ino to the first syllable (Bob → Bobbino, Jen → Jennino, Tom → Tommino).', apply: suffixOnStem('ino') },
-  { id: 'ius', label: '-ius', role: 'first', rule: 'Adds -ius to the first syllable, like a Roman emperor.', apply: suffixOnStem('ius') },
+  { id: 'ius', label: '-ius', role: 'first', rule: 'Adds -ius to the first syllable, like a Roman emperor. A first syllable ending in y or i loses it first (Ty → Tius).', apply: (n) => { const stem = stemOf(n); return /(ie|ey)$/i.test(stem) ? stem.slice(0, -2) + 'ius' : /[yi]$/i.test(stem) ? stem.slice(0, -1) + 'ius' : grow(stem, 'ius'); } },
   { id: 'son', label: '-son', role: 'surname', rule: 'Adds -son to the whole name (Donald → Donaldson). Names ending in s are skipped.', apply: (n) => (/s$/i.test(n.full) ? null : n.full + 'son') },
   { id: 'vson', label: '-_son (last vowel + son)', role: 'surname', rule: 'Like -son, but the last vowel of the first syllable comes back before it (Jim → Jimmison, Tom → Tommoson).', apply: vowelSon },
   { id: 'ington', label: '-ington', role: 'surname', rule: 'Adds -ington to the first syllable (the last consonant doubles after one short vowel).', apply: suffixOnStem('ington') },
