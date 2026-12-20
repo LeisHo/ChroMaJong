@@ -22,6 +22,16 @@ function bestSplit(keys: string[], allDiff: boolean): { groups: string[][]; left
     const score = total - left.length * 1000;
     if (!best || score > best.score) best = { groups, left, score };
   };
+  const memo4 = new Map<string, boolean>();
+  const pays4 = (q: string[]) => {
+    const sig = [...q].sort().join(',');
+    let v = memo4.get(sig);
+    if (v === undefined) {
+      v = scoreTileGroups([q], allDiff).total > 0;
+      memo4.set(sig, v);
+    }
+    return v;
+  };
   let nodes = 0;
   const go = (rest: string[], groups: string[][], left: string[], pair: boolean, allowLeft: boolean) => {
     if (++nodes > 60000) return;
@@ -32,13 +42,19 @@ function bestSplit(keys: string[], allDiff: boolean): { groups: string[][]; left
       for (let j = i + 1; j < r.length; j++) {
         const t = [a, r[i], r[j]];
         const sig = [...t].sort().join(',');
-        if (tried.has(sig) || !classifyTriple(t, allDiff)) continue;
-        tried.add(sig);
-        go(r.filter((_x, k) => k !== i && k !== j), [...groups, t], left, pair, allowLeft);
-        // identical four
+        if (!tried.has(sig) && classifyTriple(t, allDiff)) {
+          tried.add(sig);
+          go(r.filter((_x, k) => k !== i && k !== j), [...groups, t], left, pair, allowLeft);
+        }
+        // identical four, or a four that one of the deck's own 4-tile set rules pays for (e.g. ALL SPECIALS)
         for (let k = j + 1; k < r.length; k++) {
           const q = [a, r[i], r[j], r[k]];
-          if (new Set(q).size === 1) go(r.filter((_x, m) => m !== i && m !== j && m !== k), [...groups, q], left, pair, allowLeft);
+          const qsig = 'q' + [...q].sort().join(',');
+          if (tried.has(qsig)) continue;
+          if (new Set(q).size === 1 || pays4(q)) {
+            tried.add(qsig);
+            go(r.filter((_x, m) => m !== i && m !== j && m !== k), [...groups, q], left, pair, allowLeft);
+          }
         }
       }
     }
