@@ -89,7 +89,7 @@ export function mainDeckExamples(): Record<string, { examples: string[][][]; div
         if (st.savedExamples) out[st.id] = st.savedExamples; // keep what was saved before
         continue;
       }
-      const examples = (r.examples ?? []).slice(0, 6) as string[][][];
+      const examples = (r.examples ?? []).slice(0, 30) as string[][][];
       if (examples.length || r.diverseExample) out[st.id] = { examples, diverse: r.diverseExample as string[][] | undefined };
     }
     return out;

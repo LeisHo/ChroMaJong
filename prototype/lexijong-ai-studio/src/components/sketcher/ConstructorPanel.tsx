@@ -82,6 +82,8 @@ const HAND_MODES: Array<{ mode: HandPropMode; label: string }> = [
 ];
 
 const AUTO_RUN_LIMIT = 400_000;
+/** A type keeps at most this many saved examples; Recalculate adds new ones up to it. */
+export const MAX_EXAMPLES = 30;
 /** Recalculate all skips types needing more group combinations than this. */
 const RECALC_LIMIT = 300_000_000;
 
@@ -532,6 +534,9 @@ function StudyCard({
       setRun({ status: 'done', progress: 1, result: hit.result, specJson, resultSig: hit.sig });
       return;
     }
+    // Recalculating a type that already has examples keeps them and looks for more, up to MAX_EXAMPLES in all.
+    const prevEx: string[][][] = force ? ((getCachedResult(specJson)?.result ?? (run.specJson === specJson ? run.result : undefined))?.examples as string[][][] | undefined) ?? [] : [];
+    const prevResult = prevEx.length ? (getCachedResult(specJson)?.result ?? (run.specJson === specJson ? run.result : undefined)) : undefined;
     workerRef.current?.terminate();
     const w = new Worker(new URL('./constructorWorker.ts', import.meta.url), { type: 'module' });
     workerRef.current = w;
@@ -541,9 +546,20 @@ function StudyCard({
       if (e.data.jobId !== jobId) return;
       if (typeof e.data.progress === 'number') setRun((r) => ({ ...r, progress: e.data.progress, phase: e.data.phase }));
       if (e.data.result) {
-        tallyExamples(exampleTally, e.data.result.examples);
-        setRun({ status: 'done', progress: 1, result: e.data.result, specJson, resultSig: sigNow });
-        putCachedResult(specJson, e.data.result, sigNow);
+        let result = e.data.result;
+        if (prevResult) {
+          const sig = (ex: string[][]) => ex.map((g) => [...g].sort().join('.')).sort().join('|');
+          const seen = new Set(prevEx.map((x) => sig(x)));
+          const merged = [...prevEx];
+          for (const x of (result.examples ?? []) as string[][][]) {
+            if (merged.length >= MAX_EXAMPLES) break;
+            if (!seen.has(sig(x))) { seen.add(sig(x)); merged.push(x); }
+          }
+          result = { ...result, examples: merged };
+        }
+        tallyExamples(exampleTally, result.examples);
+        setRun({ status: 'done', progress: 1, result, specJson, resultSig: sigNow });
+        putCachedResult(specJson, result, sigNow);
         w.terminate();
       }
       if (e.data.error) {
@@ -551,7 +567,9 @@ function StudyCard({
         w.terminate();
       }
     };
-    w.postMessage({ jobId, spec, deck, allDiff, dealSize, balance: { ...exampleTally }, studyId: study.id, config, scoring });
+    const balance = { ...exampleTally };
+    if (prevResult) tallyExamples(balance, prevEx as never);
+    w.postMessage({ jobId, spec, deck, allDiff, dealSize, balance, studyId: study.id, config, scoring, maxExamples: prevResult ? MAX_EXAMPLES : undefined });
   };
 
   useEffect(() => {
@@ -1468,7 +1486,7 @@ function StudyCard({
                   <div className="space-y-1">
                     <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Examples</div>
                     <div className="flex flex-wrap gap-2">
-                      {res.examples.slice(0, 6).map((ex, i) => (
+                      {res.examples.slice(0, MAX_EXAMPLES).map((ex, i) => (
                         <div key={i} className="space-y-1">
                         <div
                           onClick={() => setOpenEx((v) => (v === i ? null : i))}
