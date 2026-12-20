@@ -96,6 +96,7 @@ const read = (key: string): DevVals | null => {
 };
 
 let remoteTextClasses: TextClasses | null = null;
+const LAYOUT_CACHE_KEY = 'chromajong.layoutcache.v1';
 async function fetchRemote(url: string): Promise<DevVals | null> {
   try {
     const r = await fetch(url, { cache: 'no-store' });
@@ -109,6 +110,13 @@ async function fetchRemote(url: string): Promise<DevVals | null> {
       setRemoteAppText(p.extra.appText);
       setRemoteRulesList(p.extra.rulesList);
       setRemoteBlockLayout(p.extra.blockLayout);
+      // Kept so the next load shows the saved layout and texts at once, not the default for a second or two.
+      try {
+        const { panelLayout, appText, rulesList, blockLayout } = p.extra;
+        localStorage.setItem(LAYOUT_CACHE_KEY, JSON.stringify({ panelLayout, appText, rulesList, blockLayout }));
+      } catch {
+        /* storage full: not needed */
+      }
       // Annotations saved from the dev panel: a browser that has none of its own takes the saved ones.
       try {
         if (p.extra.annotations && !localStorage.getItem('chromajong.annotations')) {
@@ -138,6 +146,18 @@ export function initDevSettings(): void {
   try {
     const c = localStorage.getItem(DECK_CACHE_KEY);
     if (c) takeRemoteDeck(JSON.parse(c));
+  } catch {
+    /* ignore */
+  }
+  try {
+    const lc = localStorage.getItem(LAYOUT_CACHE_KEY);
+    if (lc) {
+      const x = JSON.parse(lc);
+      setRemotePanelLayout(x.panelLayout);
+      setRemoteAppText(x.appText);
+      setRemoteRulesList(x.rulesList);
+      setRemoteBlockLayout(x.blockLayout);
+    }
   } catch {
     /* ignore */
   }
