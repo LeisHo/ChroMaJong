@@ -220,12 +220,16 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     const ys = others.flatMap((o) => [o.t, o.b, o.t - GAP_DEFAULT, o.b + GAP_DEFAULT]);
     const sx = e.clientX;
     const sy = e.clientY;
+    const sy0 = window.scrollY;
+    const sx0 = window.scrollX;
+    let ptr = { x: e.clientX, y: e.clientY };
     baseRef.current = L;
     let latest: Drag | null = null;
     const minW = MIN_W * boxW;
-    const update = (ev: PointerEvent) => {
-      const dx = ev.clientX - sx;
-      const dy = ev.clientY - sy;
+    // The page may scroll while the panel is held (wheel or edge auto-scroll): the panel follows the pointer through the scroll.
+    const update = () => {
+      const dx = ptr.x - sx + (window.scrollX - sx0);
+      const dy = ptr.y - sy + (window.scrollY - sy0);
       let left = start.x * boxW;
       let top = start.y;
       let right = left + start.w * boxW;
@@ -265,15 +269,36 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
       latest = { id, x: left / boxW, y: top, w: (right - left) / boxW, h: bottom - top };
       setDrag(latest);
     };
+    const onMove = (ev: PointerEvent) => {
+      ptr = { x: ev.clientX, y: ev.clientY };
+      update();
+    };
+    // Auto-scroll when the pointer is near the top or bottom edge of the window.
+    let raf = 0;
+    const tick = () => {
+      const h = window.innerHeight;
+      const edge = 70;
+      let v = 0;
+      if (ptr.y < edge) v = -Math.ceil(((edge - ptr.y) / edge) * 24);
+      else if (ptr.y > h - edge) v = Math.ceil(((ptr.y - (h - edge)) / edge) * 24);
+      if (v) window.scrollBy(0, v);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    window.addEventListener('scroll', update, true);
     const done = () => {
-      window.removeEventListener('pointermove', update);
+      cancelAnimationFrame(raf);
+      window.removeEventListener('scroll', update, true);
+      window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', done);
+      window.removeEventListener('pointercancel', done);
       if (latest && baseRef.current) commit(resolveDrag(baseRef.current, latest, heightsRef.current, boxWRef.current));
       baseRef.current = null;
       setDrag(null);
     };
-    window.addEventListener('pointermove', update);
+    window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', done);
+    window.addEventListener('pointercancel', done);
   };
 
   const addPanel = () => {
