@@ -2023,7 +2023,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
         {/* Feature 3: constructor */}
         <ConstructorPanel collapsed={collapsed.f3} onToggleCollapsed={() => setCollapsed((c) => ({ ...c, f3: !c.f3 }))} deck={deck} allDiff={allDiff} dealSize={dealSize} mode={mode} studies={constructors} onChange={setConstructors} config={config} scoring={scoring} onScoring={setScoring} onAddExample={addExampleRow} onStartExample={startExampleFor} />
 
-        <ScoreBench deck={deck} scoring={scoring} allDiff={allDiff} collapsed={collapsedBench} onToggleCollapsed={() => setCollapsedBench((c) => !c)} />
+        <ScoreBench mode={mode} dealSize={dealSize} deck={deck} scoring={scoring} allDiff={allDiff} collapsed={collapsedBench} onToggleCollapsed={() => setCollapsedBench((c) => !c)} />
         <RulesPanel scoring={scoring} config={config} collapsed={collapsedF4} onToggleCollapsed={() => setCollapsedF4((c) => !c)} onScoring={setScoring} onConfig={(c) => applyConfigHere(c)} />
         <RankHands deck={deck} scoring={scoring} config={config} allDiff={allDiff} dealSize={dealSize} studies={constructors} collapsed={collapsedRank} onToggleCollapsed={() => setCollapsedRank((c) => !c)} />
       </main>

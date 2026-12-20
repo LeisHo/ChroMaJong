@@ -1,11 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { scoreTileGroups, classifyTriple, type DeckSpec } from '../../../shared/mauveProbability.ts';
+import { scoreTileGroups, classifyTriple, copiesOf, PROPS, TYPES, TYPE_INDEX, type DeckSpec } from '../../../shared/mauveProbability.ts';
 import type { DeckScoring } from '../../../shared/deckScoring.ts';
-import { TileGroupBuilder } from './TileGroupBuilder.tsx';
-import { Breakdown } from './RankHands.tsx';
+import { Breakdown, groupName } from './RankHands.tsx';
 import { SketchTile } from './SketchTile.tsx';
-import { TILE_META } from '../../../shared/deckConfig.ts';
+import { TILE_META, PROP_NAME, FILL_LABEL, SHAPE_NAME } from '../../../shared/deckConfig.ts';
 
 
 /** Best way to cut a pile of tiles into sets (triples, identical fours) and at most one pair, by the deck's own points. */
@@ -70,6 +69,127 @@ function bestSplit(keys: string[], allDiff: boolean): { groups: string[][]; left
   return b ? { groups: b.groups, left: b.left } : { groups: [keys], left: [] };
 }
 
+type Slots = Array<string | null>;
+interface LoadedHand {
+  id: number;
+  who: string;
+  exposed: string[][];
+  concealed: string[];
+}
+/** The scoring test hands are kept with the other saves (this key syncs to GitHub with Save study and every other save). */
+const BENCH_KEY = 'chromajong.scoretest.v1';
+interface BenchSaved {
+  hands: Item[];
+  looseSets: Item[];
+  loaded: LoadedHand[];
+}
+function loadBench(): BenchSaved {
+  try {
+    const v = JSON.parse(localStorage.getItem(BENCH_KEY) ?? 'null') as Partial<BenchSaved> | null;
+    return { hands: v?.hands ?? [], looseSets: v?.looseSets ?? [], loaded: v?.loaded ?? [] };
+  } catch {
+    return { hands: [], looseSets: [], loaded: [] };
+  }
+}
+interface Item {
+  id: string;
+  sets: Slots[];
+}
+let uidN = 0;
+const uid = () => `sb${Date.now().toString(36)}${(uidN++).toString(36)}`;
+
+/** Sizes of the sets of a full hand for a deal of n tiles: triples, then a pair (or a four) for what is left over. */
+function handShape(n: number): number[] {
+  const t = Math.floor(n / 3);
+  const r = n % 3;
+  const sizes = Array.from({ length: t }, () => 3);
+  if (r === 2) sizes.push(2);
+  else if (r === 1 && sizes.length) sizes[sizes.length - 1] = 4;
+  return sizes.length ? sizes : [3];
+}
+
+const cap1 = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
+function valueName(p: string, v: unknown): string {
+  const x = String(v);
+  if (p === 'fill') return FILL_LABEL[x] ?? cap1(x);
+  if (p === 'shape') return SHAPE_NAME[x] ?? cap1(x);
+  if (p === 'count') return x;
+  return cap1(x);
+}
+
+/** What a finished set is: its type, the matching properties with their values, and its points if it has any. */
+function describeSet(keys: string[], allDiff: boolean): { name: string; detail: string; points: number; labels: string[] } {
+  const ix = keys.map((k) => TYPE_INDEX[k]);
+  let name = groupName(keys);
+  if (keys.length === 2 && name === 'Group') name = 'Not a pair';
+  let detail = '';
+  if (ix.every((i) => i !== undefined) && keys.length === 3 && !ix.some((i) => TYPES[i].special)) {
+    const shared = PROPS.filter((p) => new Set(ix.map((i) => TYPES[i].props[p])).size === 1);
+    if (shared.length > 0 && shared.length < PROPS.length) detail = shared.map((p) => `${PROP_NAME[p] ?? p}: ${valueName(p, TYPES[ix[0]].props[p])}`).join(' · ');
+  }
+  const hp = scoreTileGroups([keys], allDiff);
+  return { name, detail, points: hp.total, labels: hp.bonuses.filter((b) => b.points).map((b) => `${b.label} ${b.points >= 0 ? '+' : ''}${b.points}`) };
+}
+
+/** One set as empty tile outlines that fill in as tiles are picked; the set and the tile being changed are highlighted. */
+function SetBox({
+  slots,
+  active,
+  activeTile,
+  allDiff,
+  onPickSet,
+  onPickTile,
+  onClear,
+}: {
+  slots: Slots;
+  active: boolean;
+  activeTile: number;
+  allDiff: boolean;
+  onPickSet: () => void;
+  onPickTile: (i: number) => void;
+  onClear: () => void;
+}) {
+  const done = slots.every((k) => k);
+  const info = done ? describeSet(slots as string[], allDiff) : null;
+  return (
+    <div className="max-w-[220px]">
+      <div
+        onClick={onPickSet}
+        className={`flex gap-0.5 p-1 rounded-lg border cursor-pointer ${active ? 'border-[#C48A3F] bg-[#12392A]' : 'border-white/10'}`}
+        title="Click to edit this set"
+      >
+        {slots.map((k, i) => (
+          <span
+            key={i}
+            onClick={(e) => {
+              e.stopPropagation();
+              onPickTile(i);
+            }}
+            className={`rounded-[5px] ${active && activeTile === i ? 'ring-2 ring-[#C48A3F]' : ''}`}
+            title={k ? 'Click to change this tile' : 'Empty tile: click, then pick a tile below'}
+          >
+            {k && TILE_META[k] ? <SketchTile tile={TILE_META[k]} size="dict" /> : <span className="block w-6 h-[30px] rounded-[5px] border border-dashed border-white/30" />}
+          </span>
+        ))}
+      </div>
+      <div className="text-[10px] leading-snug mt-0.5 min-h-[14px]">
+        {info ? (
+          <>
+            <div className="text-[#DCEBE2]">{info.name}</div>
+            {info.detail && <div className="text-[#8DB8A2]">{info.detail}</div>}
+            {info.points > 0 && <div className="text-emerald-300">+{info.points}{info.labels.length ? ` (${info.labels.join(', ')})` : ''}</div>}
+          </>
+        ) : (
+          <span className="text-[#8DB8A2]">{slots.filter(Boolean).length}/{slots.length} tiles</span>
+        )}
+        {slots.some(Boolean) && (
+          <button type="button" onClick={onClear} className="ml-1 text-red-300 hover:underline">clear</button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Section 4: build any groups of tiles by hand and see exactly how the deck's rules score them. Nothing here is saved to the deck. */
 export function ScoreBench({
   deck,
@@ -77,7 +197,11 @@ export function ScoreBench({
   allDiff,
   collapsed,
   onToggleCollapsed,
+  mode,
+  dealSize,
 }: {
+  mode: 'sets' | 'hands';
+  dealSize: number;
   deck: DeckSpec;
   scoring: DeckScoring;
   allDiff: boolean;
@@ -87,48 +211,147 @@ export function ScoreBench({
   // A hand pasted from the game's "Copy game state": exposed sets stay their own groups, the concealed tiles are split into their best sets.
   const [paste, setPaste] = useState('');
   const [pasteMsg, setPasteMsg] = useState('');
-  const [loaded, setLoaded] = useState<Array<{ id: number; who: string; exposed: string[][]; concealed: string[] }>>([]);
-  const loadState = () => {
-    try {
-      const j = JSON.parse(paste);
-      const players = (j?.state?.players ?? j?.players ?? []) as Array<{ id: string; name?: string; concealedHand?: Array<{ key: string }>; exposedMelds?: Array<{ tiles: Array<{ key: string }> }> }>;
-      const me = players.find((pl) => pl.id === (j.viewerId ?? '')) ?? players[0];
-      if (!me) throw new Error('no player');
-      const exposed = (me.exposedMelds ?? []).map((m) => m.tiles.map((t) => t.key));
-      const concealed = (me.concealedHand ?? []).map((t) => t.key);
-      const bad = [...exposed.flat(), ...concealed].filter((k) => !TILE_META[k]).length;
-      setLoaded((prev) => [...prev, { id: Date.now() + prev.length, who: me.name ?? me.id, exposed, concealed }]);
-      setPaste('');
-      setPasteMsg(`Loaded ${me.name ?? me.id}: ${exposed.length} exposed set${exposed.length === 1 ? '' : 's'}, ${concealed.length} concealed tiles${bad ? `. ${bad} tiles are not in this deck, so they score nothing` : ''}.`);
-    } catch {
-      setPasteMsg('That is not a game state copied with "Copy game state".');
+  const [loaded, setLoaded] = useState<LoadedHand[]>(() => loadBench().loaded);
+  /** Splits text holding one or several JSON objects pasted back to back. */
+  const splitJson = (text: string): string[] => {
+    const out: string[] = [];
+    let depth = 0;
+    let start = -1;
+    let inStr = false;
+    let esc = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (c === '\\') esc = true;
+        else if (c === '"') inStr = false;
+        continue;
+      }
+      if (c === '"') inStr = true;
+      else if (c === '{') {
+        if (depth === 0) start = i;
+        depth++;
+      } else if (c === '}' && depth > 0) {
+        depth--;
+        if (depth === 0 && start >= 0) out.push(text.slice(start, i + 1));
+      }
     }
+    return out;
   };
-  const [groups, setGroups] = useState<string[][]>([[]]);
+  const loadState = () => {
+    const parts = splitJson(paste);
+    const added: LoadedHand[] = [];
+    let bad = 0;
+    let failed = 0;
+    parts.forEach((part, n) => {
+      try {
+        const j = JSON.parse(part);
+        const players = (j?.state?.players ?? j?.players ?? []) as Array<{ id: string; name?: string; concealedHand?: Array<{ key: string }>; exposedMelds?: Array<{ tiles: Array<{ key: string }> }> }>;
+        const me = players.find((pl) => pl.id === (j.viewerId ?? '')) ?? players[0];
+        if (!me) throw new Error('no player');
+        const exposed = (me.exposedMelds ?? []).map((m) => m.tiles.map((t) => t.key));
+        const concealed = (me.concealedHand ?? []).map((t) => t.key);
+        bad += [...exposed.flat(), ...concealed].filter((k) => !TILE_META[k]).length;
+        added.push({ id: Date.now() + n, who: me.name ?? me.id, exposed, concealed });
+      } catch {
+        failed++;
+      }
+    });
+    if (added.length) {
+      setLoaded((prev) => [...prev, ...added]);
+      setPaste('');
+    }
+    setPasteMsg(
+      added.length
+        ? `Added ${added.length} hand${added.length === 1 ? '' : 's'}${failed ? `; ${failed} could not be read` : ''}${bad ? `. ${bad} tiles are not in this deck, so they score nothing` : ''}.`
+        : 'That is not a game state copied with "Copy game state".'
+    );
+  };
+  // Hands tab: +Hand adds a hand with empty sets (from the deck's deal); Sets tab: +Set adds one empty set.
+  const [hands, setHands] = useState<Item[]>(() => loadBench().hands);
+  const [looseSets, setLooseSets] = useState<Item[]>(() => loadBench().looseSets);
+  const [sel, setSel] = useState<{ id: string; set: number; tile: number } | null>(null);
   const [selfDraw, setSelfDraw] = useState(false);
   const [concealed, setConcealed] = useState(false);
   const [locked, setLocked] = useState(false);
-  const filled = groups.filter((g) => g.length > 0);
-  // A group of 5+ tiles is a whole hand: cut into its best sets and scored on its own. Smaller groups together make one hand.
-  const hands = useMemo(() => {
-    const out: Array<{ title: string; groups: string[][]; left: string[]; remove: () => void }> = [];
-    const small = filled.filter((g) => g.length <= 4);
-    if (small.length) out.push({ title: 'Sets you built', groups: small, left: [], remove: () => setGroups((prev) => { const n = prev.filter((x) => x.length > 4); return n.length ? n : [[]]; }) });
-    for (const g of filled.filter((x) => x.length > 4)) {
-      const sp = bestSplit(g, allDiff);
-      out.push({ title: `Hand of ${g.length} tiles`, groups: sp.groups, left: sp.left, remove: () => setGroups((prev) => { const n = prev.filter((x) => x !== g); return n.length ? n : [[]]; }) });
+  const shape = useMemo(() => handShape(dealSize), [dealSize]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(BENCH_KEY, JSON.stringify({ hands, looseSets, loaded }));
+    } catch {
+      /* storage full: the hands stay for this visit */
     }
-    return out;
-  }, [filled, allDiff]);
+  }, [hands, looseSets, loaded]);
+  const list = mode === 'hands' ? hands : looseSets;
+  const setList = mode === 'hands' ? setHands : setLooseSets;
+  const addHand = () => {
+    const it: Item = { id: uid(), sets: shape.map((n) => Array.from({ length: n }, () => null)) };
+    setHands((p) => [...p, it]);
+    setSel({ id: it.id, set: 0, tile: 0 });
+  };
+  const addSet = (n: number) => {
+    const it: Item = { id: uid(), sets: [Array.from({ length: n }, () => null)] };
+    setLooseSets((p) => [...p, it]);
+    setSel({ id: it.id, set: 0, tile: 0 });
+  };
+  const used = useMemo(() => {
+    const u: Record<string, number> = {};
+    const it = list.find((x) => x.id === sel?.id);
+    for (const st of it?.sets ?? []) for (const k of st) if (k) u[k] = (u[k] ?? 0) + 1;
+    return u;
+  }, [list, sel]);
+  const pick = (key: string) => {
+    if (!sel) return;
+    const it = list.find((x) => x.id === sel.id);
+    if (!it) return;
+    const ix = TYPES.findIndex((m) => m.key === key);
+    const cur = it.sets[sel.set]?.[sel.tile];
+    if (ix < 0 || ((used[key] ?? 0) >= copiesOf(ix, deck) && cur !== key)) return;
+    const sets = it.sets.map((st) => [...st]);
+    sets[sel.set][sel.tile] = key;
+    // Move on to the next empty tile: the rest of this set, then the following sets.
+    let next = { set: sel.set, tile: sel.tile };
+    outer: for (let o = 0; o < sets.length; o++) {
+      const si = (sel.set + o) % sets.length;
+      for (let t = 0; t < sets[si].length; t++) {
+        if (o === 0 && t <= sel.tile) continue;
+        if (!sets[si][t]) {
+          next = { set: si, tile: t };
+          break outer;
+        }
+      }
+    }
+    setList((p) => p.map((x) => (x.id === it.id ? { ...x, sets } : x)));
+    setSel({ id: it.id, ...next });
+  };
+  const clearSet = (id: string, si: number) => setList((p) => p.map((x) => (x.id === id ? { ...x, sets: x.sets.map((st, i) => (i === si ? st.map(() => null) : st)) } : x)));
+  const removeItem = (id: string) => {
+    setList((p) => p.filter((x) => x.id !== id));
+    setSel((s) => (s?.id === id ? null : s));
+  };
+  const finished = (it: Item) => it.sets.filter((st) => st.every((k) => k)) as string[][];
+  const builtHands = useMemo(
+    () =>
+      hands.map((it, n) => {
+        const groups = finished(it);
+        const open = it.sets.length - groups.length;
+        return { id: it.id, title: `Hand ${n + 1}`, groups, left: [] as string[], note: open ? `${open} set${open === 1 ? ' is' : 's are'} not filled in yet, so ${open === 1 ? 'it is' : 'they are'} not scored.` : '', remove: () => removeItem(it.id), item: it };
+      }),
+    [hands] // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const builtSets = useMemo(() => {
+    const groups = looseSets.map((it) => it.sets[0]).filter((st) => st.every((k) => k)) as string[][];
+    return groups.length ? [{ id: 'loose', title: 'Sets you built', groups, left: [] as string[], note: '', remove: () => setLooseSets([]), item: null as Item | null }] : [];
+  }, [looseSets]);
   const loadedHands = useMemo(() => {
     const ok = (k: string) => !!TILE_META[k];
     return loaded.map((l, n) => {
       const exposed = l.exposed.map((g) => g.filter(ok)).filter((g) => g.length);
       const sp = l.concealed.length ? bestSplit(l.concealed.filter(ok), allDiff) : { groups: [], left: [] };
-      return { title: `Hand from game state ${n + 1} (${l.who})`, groups: [...exposed, ...sp.groups], left: sp.left, remove: () => setLoaded((prev) => prev.filter((x) => x.id !== l.id)) };
+      return { title: `Hand from game state ${n + 1} (${l.who})`, groups: [...exposed, ...sp.groups], left: sp.left, note: '', remove: () => setLoaded((prev) => prev.filter((x) => x.id !== l.id)), item: null as Item | null, id: `l${l.id}` };
     });
   }, [loaded, allDiff]);
-  const scored = [...loadedHands, ...hands].map((h) => {
+  const scored = (mode === 'hands' ? [...loadedHands, ...builtHands] : builtSets).map((h) => {
     const hp = scoreTileGroups(h.groups, allDiff);
     const extras: Array<{ label: string; points: number }> = [];
     if (scoring.baseWinPoints) extras.push({ label: 'Win', points: scoring.baseWinPoints });
@@ -147,16 +370,33 @@ export function ScoreBench({
         </button>
         <h2 className="font-semibold text-sm mr-2">4 · Scoring test</h2>
         {!collapsed && (
-          <button type="button" onClick={() => { setGroups([[]]); setLoaded([]); setPaste(''); setPasteMsg(''); }} className="ml-auto px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:border-white/30">
+          <button type="button" onClick={() => { if (mode === 'hands') { setHands([]); setLoaded([]); } else setLooseSets([]); setSel(null); setPaste(''); setPasteMsg(''); }} className="ml-auto px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:border-white/30">
             Clear
           </button>
         )}
       </div>
       {!collapsed && (
         <div className="mt-3 space-y-3">
-          <div className="text-[11px] text-[#8DB8A2]">Build sets, fours and pairs by hand. A group of 5 or more tiles is read as a whole hand (split into its best sets); each such group is scored as its own hand. Points use the deck's rules as they are now (types switched off don't count).</div>
+          <div className="text-[11px] text-[#8DB8A2]">
+            {mode === 'hands'
+              ? `Add a hand: it comes with ${shape.length} empty sets (${shape.join(' + ')} tiles). Click a set to edit it, click one of its tiles to change just that tile, then pick tiles below.`
+              : 'Add a set, then click its tiles and pick tiles below.'}{' '}
+            Points use the deck's rules as they are now (types switched off don't count). Everything here is saved with your saves.
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {mode === 'hands' ? (
+              <button type="button" onClick={addHand} className="px-3 py-1.5 rounded-lg text-xs border border-emerald-400/50 text-emerald-300 hover:bg-white/10">+ Hand</button>
+            ) : (
+              <>
+                <button type="button" onClick={() => addSet(3)} className="px-3 py-1.5 rounded-lg text-xs border border-emerald-400/50 text-emerald-300 hover:bg-white/10">+ Set</button>
+                <button type="button" onClick={() => addSet(4)} className="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/10">+ Four</button>
+                <button type="button" onClick={() => addSet(2)} className="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/10">+ Pair</button>
+              </>
+            )}
+          </div>
+          {mode === 'hands' && (
           <div className="rounded-lg bg-[#12392A] border border-white/10 p-2 space-y-1.5">
-            <div className="text-[11px] text-[#DCEBE2] font-semibold">Load a hand from a game</div>
+            <div className="text-[11px] text-[#DCEBE2] font-semibold">Load hands from a game (paste one or several copied game states)</div>
             <textarea value={paste} onChange={(e) => setPaste(e.target.value)} rows={2} placeholder='Paste the text from the in-game "Copy game state" button' className="w-full bg-[#0C2A1D] border border-white/15 rounded px-2 py-1 text-[11px] font-mono" />
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" disabled={!paste.trim()} onClick={loadState} className="px-3 py-1 rounded-lg text-xs border border-emerald-400/50 text-emerald-300 hover:bg-white/10 disabled:opacity-40">Show this hand</button>
@@ -176,19 +416,68 @@ export function ScoreBench({
               </div>
             ))}
           </div>
-          <TileGroupBuilder deck={deck} allDiff={allDiff} groups={groups} onChange={setGroups} />
+          )}
+          {mode === 'sets' && looseSets.length > 0 && (
+            <div className="flex flex-wrap gap-3">
+              {looseSets.map((it) => (
+                <div key={it.id}>
+                  <SetBox
+                    slots={it.sets[0]}
+                    active={sel?.id === it.id}
+                    activeTile={sel?.id === it.id ? sel.tile : -1}
+                    allDiff={allDiff}
+                    onPickSet={() => setSel({ id: it.id, set: 0, tile: Math.max(0, it.sets[0].findIndex((k) => !k)) })}
+                    onPickTile={(t) => setSel({ id: it.id, set: 0, tile: t })}
+                    onClear={() => clearSet(it.id, 0)}
+                  />
+                  <button type="button" onClick={() => removeItem(it.id)} className="text-[10px] text-red-300 hover:underline">delete set</button>
+                </div>
+              ))}
+            </div>
+          )}
+          {sel && list.some((x) => x.id === sel.id) ? (
+            <div className="flex flex-wrap gap-0.5 max-h-40 overflow-auto rounded-lg bg-[#0C2A1D] border border-[#C48A3F]/40 p-2">
+              {TYPES.map((m, i) => {
+                const left = copiesOf(i, deck) - (used[m.key] ?? 0);
+                return (
+                  <button key={m.key} type="button" disabled={left <= 0} onClick={() => pick(m.key)} title={`${m.label} (${left} left)`} className="disabled:opacity-25">
+                    <SketchTile tile={TILE_META[m.key]} size="dict" />
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            list.length > 0 && <div className="text-[11px] text-[#8DB8A2]">Click a set or a tile to choose what to fill in.</div>
+          )}
           <div className="flex flex-wrap gap-3 text-[11px] text-[#DCEBE2]">
             <label className="inline-flex items-center gap-1"><input type="checkbox" checked={selfDraw} onChange={(e) => setSelfDraw(e.target.checked)} /> Self-draw</label>
             <label className="inline-flex items-center gap-1"><input type="checkbox" checked={concealed} onChange={(e) => setConcealed(e.target.checked)} /> Fully concealed</label>
             <label className="inline-flex items-center gap-1"><input type="checkbox" checked={locked} onChange={(e) => setLocked(e.target.checked)} /> Locked hand</label>
           </div>
           {scored.map((h, hi) => (
-            <div key={hi} className="rounded-lg bg-[#12392A] border border-white/10 px-2 py-1.5 text-[11px] text-[#BCD6C6] space-y-0.5">
+            <div key={h.id} className="rounded-lg bg-[#12392A] border border-white/10 px-2 py-1.5 text-[11px] text-[#BCD6C6] space-y-0.5">
               <div className="flex items-center gap-2 text-[#DCEBE2] font-semibold">
                 <span>{scored.length > 1 || h.title !== 'Sets you built' ? `${hi + 1}. ` : ''}{h.title}</span>
                 <button type="button" onClick={h.remove} className="ml-auto text-[11px] font-normal text-red-300 hover:underline" title="Delete this hand from the scoring test">Delete</button>
               </div>
-              <Breakdown groups={h.groups} allDiff={allDiff} />
+              {h.item && (
+                <div className="flex flex-wrap gap-3 py-1">
+                  {h.item.sets.map((st, si) => (
+                    <SetBox
+                      key={si}
+                      slots={st}
+                      active={sel?.id === h.item!.id && sel.set === si}
+                      activeTile={sel?.id === h.item!.id && sel.set === si ? sel.tile : -1}
+                      allDiff={allDiff}
+                      onPickSet={() => setSel({ id: h.item!.id, set: si, tile: Math.max(0, st.findIndex((k) => !k)) })}
+                      onPickTile={(t) => setSel({ id: h.item!.id, set: si, tile: t })}
+                      onClear={() => clearSet(h.item!.id, si)}
+                    />
+                  ))}
+                </div>
+              )}
+              {h.note && <div className="text-amber-300">{h.note}</div>}
+              {h.groups.length > 0 && <Breakdown groups={h.groups} allDiff={allDiff} />}
               {h.left.length > 0 && <div className="text-amber-300">{h.left.length} tile{h.left.length === 1 ? '' : 's'} don't fit any set, so they aren't scored.</div>}
               {h.hp.setPoints ? <div>Sets: <strong className="text-emerald-300 tabular-nums">+{h.hp.setPoints}</strong></div> : null}
               {[...h.hp.bonuses, ...h.extras].map((b, i) => (
