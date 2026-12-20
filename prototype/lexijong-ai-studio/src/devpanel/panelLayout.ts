@@ -11,6 +11,8 @@ export interface PanelRect {
   y: number;
   w: number;
   h: number;
+  /** The height was dragged by hand: the panel keeps exactly this height (taller than its content leaves it empty; shorter squeezes the inner spacing). Unset = height follows the content. */
+  fixedH?: boolean;
 }
 export interface CustomPanel {
   id: string;

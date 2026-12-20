@@ -24,7 +24,7 @@ function snapValue(v: number, targets: number[], grid = 0): number {
   return grid > 0 ? Math.round(v / grid) * grid : v;
 }
 
-type Drag = { id: string; x: number; y: number; w: number; h: number };
+type Drag = { id: string; x: number; y: number; w: number; h: number; fixedH?: boolean };
 
 /**
  * The layout while one panel is being moved or resized: the panel being edited sits where the pointer put it, and any other
@@ -32,7 +32,7 @@ type Drag = { id: string; x: number; y: number; w: number; h: number };
  * layout as it was when the drag started, so dragging back puts the others back.
  */
 function resolveDrag(base: PanelLayout, drag: Drag, heights: Record<string, number>, boxW: number): PanelLayout {
-  const hOf = (r: { id: string; h: number }) => heights[r.id] ?? r.h;
+  const hOf = (r: { id: string; h: number }) => (r.id === drag.id && drag.fixedH ? drag.h : heights[r.id] ?? r.h);
   const placed = [{ l: drag.x * boxW, r: (drag.x + drag.w) * boxW, t: drag.y, b: drag.y + hOf(drag) }];
   const ys = new Map<string, number>();
   const others = base.rects.filter((r) => r.id !== drag.id).sort((a, b) => a.y - b.y);
@@ -54,15 +54,16 @@ function resolveDrag(base: PanelLayout, drag: Drag, heights: Record<string, numb
     placed.push({ l, r, t: y, b: y + h });
     ys.set(o.id, y);
   }
-  return { ...base, rects: base.rects.map((r) => (r.id === drag.id ? { ...r, x: drag.x, y: drag.y, w: drag.w, h: drag.h } : { ...r, y: ys.get(r.id) ?? r.y })) };
+  return { ...base, rects: base.rects.map((r) => (r.id === drag.id ? { ...r, x: drag.x, y: drag.y, w: drag.w, h: drag.h, ...(drag.fixedH ? { fixedH: true } : {}) } : { ...r, y: ys.get(r.id) ?? r.y })) };
 }
 
 type Edges = { n?: boolean; s?: boolean; e?: boolean; w?: boolean };
 
-/** Resize handles: the left and right edges (a panel's height always follows its content). */
+/** Resize handles: left and right edges, and the bottom edge (dragging the height keeps it; otherwise a panel's height follows its content). */
 const HANDLES: Array<{ k: string; e: Edges; cls: string; cur: string }> = [
   { k: 'w', e: { w: true }, cls: 'left-[-4px] top-3 bottom-3 w-2', cur: 'ew-resize' },
   { k: 'e', e: { e: true }, cls: 'right-[-4px] top-3 bottom-3 w-2', cur: 'ew-resize' },
+  { k: 's', e: { s: true }, cls: 'bottom-[-4px] left-3 right-3 h-2', cur: 'ns-resize' },
 ];
 
 /**
@@ -177,6 +178,48 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
       window.removeEventListener('chroma:reset-panels', r);
     };
   }, []);
+  // A panel whose height was dragged shorter than its content: the spacing and padding inside shrink to fit (the panel's own outer padding stays).
+  // Tailwind's spacing unit (--spacing) is scaled on the panel's children, so every gap, margin and padding inside follows it.
+  const solveSqueeze = () => {
+    const box = boxRef.current;
+    if (!box) return;
+    box.querySelectorAll<HTMLElement>(':scope > [data-pgfixed]').forEach((wrap) => {
+      const panel = wrap.querySelector<HTMLElement>(':scope > div > [data-panel-id]');
+      if (!panel) return;
+      const target = wrap.getBoundingClientRect().height;
+      const natural = (sc: number) => {
+        wrap.style.setProperty('--pg-sq', String(sc));
+        const prev = panel.style.height;
+        panel.style.height = 'auto';
+        const hh = panel.getBoundingClientRect().height;
+        panel.style.height = prev;
+        return hh;
+      };
+      let best = 1;
+      if (natural(1) > target + 0.5) {
+        let lo = 0.1;
+        let hi = 1;
+        best = lo;
+        for (let i = 0; i < 9; i++) {
+          const mid = (lo + hi) / 2;
+          if (natural(mid) <= target + 0.5) {
+            best = mid;
+            lo = mid;
+          } else hi = mid;
+        }
+      }
+      wrap.style.setProperty('--pg-sq', String(best));
+    });
+  };
+  useLayoutEffect(() => {
+    if (!free) return;
+    solveSqueeze();
+  });
+  useEffect(() => {
+    if (!free) return;
+    const t = window.setInterval(solveSqueeze, 700);
+    return () => window.clearInterval(t);
+  });
   if (!free || !L) {
     return (
       <div ref={boxRef} className="w-full grid lg:grid-cols-12 items-stretch" style={{ gap: GAP }}>
@@ -194,9 +237,9 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
 
   const rectOf = (id: string): PanelRect | undefined => {
     const r = L.rects.find((x) => x.id === id);
-    return r ? { ...r, h: heights[id] ?? r.h } : undefined;
+    return r ? { ...r, h: r.fixedH ? r.h : heights[id] ?? r.h } : undefined;
   };
-  const effRects = L.rects.map((r) => ({ ...r, h: heights[r.id] ?? r.h }));
+  const effRects = L.rects.map((r) => ({ ...r, h: r.fixedH ? r.h : heights[r.id] ?? r.h }));
   // Saved layouts are spaced 20px apart; the panel gap slider widens or narrows that live by moving each panel's inner edges
   // (edges on the outside of the layout stay put).
   const bottomMost = Math.max(0, ...effRects.map((r) => r.y + r.h));
@@ -206,7 +249,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     const dr = r.x + r.w < 0.999 ? d : 0;
     const dt = r.y > 1 ? d : 0;
     // Height is automatic: the bottom edge follows the panel's content.
-    return { left: `calc(${r.x * 100}% + ${dl}px)`, top: r.y + dt, width: `calc(${r.w * 100}% - ${dl + dr}px)` };
+    return { left: `calc(${r.x * 100}% + ${dl}px)`, top: r.y + dt, width: `calc(${r.w * 100}% - ${dl + dr}px)`, ...(r.fixedH ? { height: r.h } : {}) };
   };
   const height = Math.max(200, ...effRects.map((r) => r.y + r.h)) + (editing ? 60 : 0);
   const commit = (next: PanelLayout) => setPanelLayout(next);
@@ -267,7 +310,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
           left = Math.min(right - minW, v);
         }
       }
-      latest = { id, x: left / boxW, y: top, w: (right - left) / boxW, h: bottom - top };
+      latest = { id, x: left / boxW, y: top, w: (right - left) / boxW, h: bottom - top, fixedH: mode !== 'move' && (mode.n || mode.s) ? true : start.fixedH };
       setDrag(latest);
     };
     const onMove = (ev: PointerEvent) => {
@@ -340,8 +383,8 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
         const r = id ? rectOf(id) ?? { id, x: 0.7, y: bottomMost + GAP_DEFAULT, w: 0.3, h: 200 } : undefined;
         if (!id || !r) return null;
         return (
-          <div key={id ?? i} data-panel-id={id} className="absolute" style={placeStyle(r)}>
-            <div className={`rounded-2xl ${editing ? 'outline outline-2 outline-dashed outline-[#C48A3F]/70' : ''}`}>{cloneElement(k as ReactElement<{ style?: React.CSSProperties }>, {})}</div>
+          <div key={id ?? i} data-panel-id={id} data-pgfixed={r.fixedH ? '1' : undefined} className="absolute" style={placeStyle(r)}>
+            <div className={`rounded-2xl ${editing ? 'outline outline-2 outline-dashed outline-[#C48A3F]/70' : ''}`} style={r.fixedH ? { height: '100%' } : undefined}>{cloneElement(k as ReactElement<{ style?: React.CSSProperties }>, {})}</div>
             {chrome(id, false)}
           </div>
         );
