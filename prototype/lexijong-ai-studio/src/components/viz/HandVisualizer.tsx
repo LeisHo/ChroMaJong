@@ -9,7 +9,7 @@ import { SketchTile } from '../sketcher/SketchTile.tsx';
 import { bestSplit } from '../sketcher/ScoreBench.tsx';
 import { CopyExampleButton, CopyAllExamplesButton } from '../sketcher/CopyHandButton.tsx';
 import { parseHandsText } from '../sketcher/handShare.ts';
-import { defaultViz, dominantValue, handTypesOfDeck, loadViz, qualify, saveViz, vizScoring, vizUid, type VizHand, type VizState } from './vizModel.ts';
+import { defaultViz, dominantValue, handFacts, handTypesOfDeck, loadViz, qualify, saveViz, vizScoring, vizUid, type VizHand, type VizState } from './vizModel.ts';
 import { VizScene, valueName, type SceneModel } from './vizScene.ts';
 
 /** Hand types get colors along a linear gradient (blue for the fewest points to red for the most). */
@@ -142,6 +142,25 @@ function describeSet(group: string[], props: string[]): Array<{ prop: string; te
   });
 }
 
+/** Two-handle range slider (both ends on one track). Keeps local values while dragging and commits shortly after. */
+function DualRange({ lo, hi, min, max, onCommit }: { lo: number; hi: number; min: number; max: number; onCommit: (lo: number, hi: number) => void }) {
+  const [v, setV] = useState<[number, number]>([lo, hi]);
+  const t = useRef<number | undefined>(undefined);
+  useEffect(() => { setV([lo, hi]); }, [lo, hi]);
+  useEffect(() => () => window.clearTimeout(t.current), []);
+  const set = (a: number, b: number) => { setV([a, b]); window.clearTimeout(t.current); t.current = window.setTimeout(() => onCommit(a, b), 120); };
+  const span = Math.max(1, max - min);
+  const thumb = '[&::-webkit-slider-thumb]:pointer-events-auto [&::-moz-range-thumb]:pointer-events-auto';
+  return (
+    <div className="relative h-5 flex-1 min-w-0">
+      <div className="absolute left-0 right-0 top-1/2 h-1 -translate-y-1/2 rounded bg-white/15" />
+      <div className="absolute top-1/2 h-1 -translate-y-1/2 rounded bg-[#F4B942]" style={{ left: `${Math.min(100, Math.max(0, ((v[0] - min) / span) * 100))}%`, right: `${Math.min(100, Math.max(0, 100 - ((v[1] - min) / span) * 100))}%` }} />
+      <input type="range" min={min} max={max} step={1} value={v[0]} aria-label="Range minimum" className={`absolute inset-0 w-full pointer-events-none appearance-none bg-transparent ${thumb}`} onChange={(e) => set(Math.min(Number(e.target.value), v[1]), v[1])} />
+      <input type="range" min={min} max={max} step={1} value={v[1]} aria-label="Range maximum" className={`absolute inset-0 w-full pointer-events-none appearance-none bg-transparent ${thumb}`} onChange={(e) => set(v[0], Math.max(Number(e.target.value), v[0]))} />
+    </div>
+  );
+}
+
 /** Range slider that keeps its own value while dragging and commits (debounced) so the scene is not rebuilt on every tick. */
 function DRange({ value, onCommit, min, max, step, className, ...rest }: { value: number; onCommit: (v: number) => void; min: number; max: number; step: number; className?: string; 'aria-label'?: string }) {
   const [local, setLocal] = useState(value);
@@ -244,6 +263,25 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     if (h.groups.some((g) => g.length >= 4) || axisOrder.slice(0, 3).some((p) => !dominantValue(h, p))) return 'outside';
     return (quals.get(h.id)?.linked ?? []).some((id) => typeIds.has(id)) ? null : 'none';
   };
+  // Filters: a hand matches when it passes every filter that is on. Matching units stay lit; the rest are dimmed.
+  const ptsMax = useMemo(() => Math.max(1, ...viz.hands.map((h) => quals.get(h.id)?.total ?? 0)), [viz.hands, quals]);
+  const typesMax = Math.max(1, ready?.types.length ?? 1);
+  const filterOn = viz.fPts !== null || viz.fTypes !== null || viz.fTriple || viz.fQuad || viz.fSp3 || viz.fSp2 || viz.fClover;
+  const filterMatch = useMemo(() => {
+    if (!filterOn) return null;
+    const out = new Map<string, boolean>();
+    for (const h of viz.hands) {
+      const q = quals.get(h.id);
+      const pts = q?.total ?? 0;
+      const nTypes = (q?.linked ?? []).filter((id) => typeIds.has(id)).length;
+      const f = handFacts(h);
+      out.set(h.id,
+        (!viz.fPts || (pts >= viz.fPts[0] && pts <= viz.fPts[1])) &&
+        (!viz.fTypes || (nTypes >= viz.fTypes[0] && nTypes <= viz.fTypes[1])) &&
+        (!viz.fTriple || f.triple) && (!viz.fQuad || f.quad) && (!viz.fSp3 || f.sp3) && (!viz.fSp2 || f.sp2) && (!viz.fClover || f.clover));
+    }
+    return out;
+  }, [filterOn, viz.hands, viz.fPts, viz.fTypes, viz.fTriple, viz.fQuad, viz.fSp3, viz.fSp2, viz.fClover, quals, typeIds]);
   const shown = useMemo(() => {
     // Rarest hand types are kept first. Rarity = points (the points were set from the odds); hands of equal rarity are taken in the
     // order added, or randomly after Randomize, so Randomize never lets a commoner hand push out a rarer one.
@@ -438,11 +476,11 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
           color: (axisOrder.includes('color') || ready.props.includes('color')) ? COLOR_HEX[dominantValue(h, 'color')] ?? '#e6eee9' : '#e6eee9',
           rnd: rndKey.get(h.id) ?? 0,
           outside: placeOf(h),
-          dim: viz.active !== null && placeOf(h) !== 'none' && !(quals.get(h.id)?.linked ?? []).some((id) => viz.active!.includes(id)),
+          dim: (viz.active !== null && placeOf(h) !== 'none' && !(quals.get(h.id)?.linked ?? []).some((id) => viz.active!.includes(id))) || (filterMatch !== null && !filterMatch.get(h.id)),
           outline: (quals.get(h.id)?.linked ?? []).filter((id) => typeIds.has(id)).map((id) => typeColor.get(id) ?? '#888888'),
         })),
     };
-  }, [ready, axisOrder, viz.ext, viz.colSp, viz.rowSp, viz.unitSp, viz.groupSp, viz.maxCols, viz.maxRows, viz.unitSize, viz.outlineW, rndKey, viz.active, viz.hands, shown, selected, quals, typeIds, typeColor]);
+  }, [ready, axisOrder, viz.ext, viz.colSp, viz.rowSp, viz.unitSp, viz.groupSp, viz.maxCols, viz.maxRows, viz.unitSize, viz.outlineW, rndKey, viz.active, filterMatch, viz.hands, shown, selected, quals, typeIds, typeColor]);
   useLayoutEffect(() => {
     redraw();
   }, [redraw, links, shown, viz.active, sceneModel]);
@@ -623,6 +661,27 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
           </div>
           <div className="text-[10px] text-[#8DB8A2]">Group spacing = gap between the property blocks. Z: first value = base slab, second = block up, third = block down (Fill: Solid = base, Hatch = up, Fill = down).</div>
         </div>
+        <details className="shrink-0 border-b border-white/10 bg-[#0C2A1D]/60 text-[11px]" open>
+          <summary className="cursor-pointer px-2 py-1 font-semibold text-xs select-none">Filters (highlight matching units){filterOn && filterMatch ? ` · ${[...shown.visible].filter((id) => filterMatch.get(id)).length} of ${shown.visible.size} shown match` : ''}</summary>
+          <div className="p-2 pt-0 space-y-1.5">
+            <div className="flex items-center gap-2" title="Only units whose hand scores inside this range stay lit.">
+              <span className="w-24 shrink-0">Points</span>
+              <DualRange lo={viz.fPts?.[0] ?? 0} hi={viz.fPts?.[1] ?? ptsMax} min={0} max={ptsMax} onCommit={(a, b) => patch({ fPts: a <= 0 && b >= ptsMax ? null : [a, b] })} />
+              <span className="w-12 shrink-0 text-right tabular-nums">{viz.fPts ? `${viz.fPts[0]}-${viz.fPts[1]}` : 'any'}</span>
+            </div>
+            <div className="flex items-center gap-2" title="Only hands that qualify for this many hand types stay lit.">
+              <span className="w-24 shrink-0">Qualifies for</span>
+              <DualRange lo={viz.fTypes?.[0] ?? 0} hi={viz.fTypes?.[1] ?? typesMax} min={0} max={typesMax} onCommit={(a, b) => patch({ fTypes: a <= 0 && b >= typesMax ? null : [a, b] })} />
+              <span className="w-12 shrink-0 text-right tabular-nums">{viz.fTypes ? `${viz.fTypes[0]}-${viz.fTypes[1]}` : 'any'}</span>
+            </div>
+            <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
+              {([['fTriple', 'Has a triple'], ['fQuad', 'Has a quad'], ['fSp3', 'Specials set (3 tiles)'], ['fSp2', 'Specials pair (2 tiles)'], ['fClover', 'Has a clover set']] as const).map(([key, label]) => (
+                <label key={key} className="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={viz[key]} onChange={(e) => patch({ [key]: e.target.checked } as Partial<VizState>)} />{label}</label>
+              ))}
+            </div>
+            {filterOn && <button type="button" className={btn} onClick={() => patch({ fPts: null, fTypes: null, fTriple: false, fQuad: false, fSp3: false, fSp2: false, fClover: false })}>Clear filters</button>}
+          </div>
+        </details>
         <aside className="flex-1 min-h-0 overflow-y-auto p-2 space-y-2">
           {builder && ready && (
             <div className="rounded-lg bg-[#12392A] border border-[#C48A3F]/50 p-2 space-y-1.5">

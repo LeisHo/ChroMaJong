@@ -1054,3 +1054,6 @@ pushed yet when written.
 - Clicking a unit opens a panel in the 3D area (top right) with the hand's tiles, its points and the hand types it qualifies for (with each type's color and points; types lost when specials do not count are greyed). Close with the X or click the unit again.
 - A selected unit is white instead of yellow.
 - (3:20 PM EST) The clicked-unit panel also lists each set and the pair with its property values (same value x N, all different, or mixed; special tiles counted), plus the hand's most used value per property.
+
+2026-12-20 3:40 PM EST - Hand visualizer: filters (HandVisualizer.tsx, vizModel.ts)
+- New "Filters" panel in the left column (collapsible, saved with the visualizer): a two-handle Points range, a two-handle "Qualifies for" range (number of hand types a hand links to), and checkboxes Has a triple (3 identical tiles), Has a quad, Specials set (3 tiles, all special), Specials pair (2 tiles), Has a clover set (3+ clover tiles). All filters that are on must match; matching units stay lit, the rest are dimmed (same dim as the type highlight, so they can't be hovered). The panel title shows how many shown units match. Clear filters resets them.

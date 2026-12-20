@@ -66,12 +66,20 @@ export interface VizState {
   lineOpacity: number;
   /** Minimum desired units for every combination of the three sort properties (a color/shape/fill group); 0 = off. Never hides units: it only picks hands for thin groups first. */
   minCell: number;
+  /** Filters (highlight the matching units): points range, number-of-hand-types range (null = off) and hand contents. */
+  fPts: [number, number] | null;
+  fTypes: [number, number] | null;
+  fTriple: boolean;
+  fQuad: boolean;
+  fSp3: boolean;
+  fSp2: boolean;
+  fClover: boolean;
   gradFrom: number;
   gradTo: number;
   typeColors: Record<string, string>;
 }
 
-export const defaultViz = (): VizState => ({ version: 1, hands: [], mpos: {}, maxPer: 30, hues: {}, ext: 1, colSp: 1.8, rowSp: 1.8, axisOrder: ['color', 'shape', 'fill'], specials: true, showReplaced: false, unitSp: 1, groupSp: 1, active: null, maxCols: 0, maxRows: 0, unitSize: 1, outlineW: 2.4, lineOpacity: 1, minCell: 0, gradFrom: 215, gradTo: 0, typeColors: {} });
+export const defaultViz = (): VizState => ({ version: 1, hands: [], mpos: {}, maxPer: 30, hues: {}, ext: 1, colSp: 1.8, rowSp: 1.8, axisOrder: ['color', 'shape', 'fill'], specials: true, showReplaced: false, unitSp: 1, groupSp: 1, active: null, maxCols: 0, maxRows: 0, unitSize: 1, outlineW: 2.4, lineOpacity: 1, minCell: 0, fPts: null, fTypes: null, fTriple: false, fQuad: false, fSp3: false, fSp2: false, fClover: false, gradFrom: 215, gradTo: 0, typeColors: {} });
 
 export function loadViz(): VizState {
   try {
@@ -164,4 +172,19 @@ export function qualify(hand: VizHand, specials: boolean): Qualification {
     replaced: [...matched].filter((id) => !paid.has(id)),
     lost: [...paidFull].filter((id) => !paid.has(id)),
   };
+}
+
+/** What a hand contains, for the filter checkboxes. Triple/quad = identical tiles (3 / 4); specials sets = every tile special; clover set = 3+ clover tiles. */
+export function handFacts(h: VizHand): { triple: boolean; quad: boolean; sp3: boolean; sp2: boolean; clover: boolean } {
+  const f = { triple: false, quad: false, sp3: false, sp2: false, clover: false };
+  for (const g of h.groups) {
+    const same = g.length > 0 && g.every((k) => k === g[0]);
+    const allSpecial = g.length > 0 && g.every(isSpecialKey);
+    if (same && g.length === 3) f.triple = true;
+    if (g.length >= 4 && same) f.quad = true;
+    if (allSpecial && g.length === 3) f.sp3 = true;
+    if (allSpecial && g.length === 2) f.sp2 = true;
+    if (g.length >= 3 && g.every((k) => k.includes('clover'))) f.clover = true;
+  }
+  return f;
 }
