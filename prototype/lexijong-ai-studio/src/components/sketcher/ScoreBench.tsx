@@ -87,7 +87,7 @@ export function ScoreBench({
   // A hand pasted from the game's "Copy game state": exposed sets stay their own groups, the concealed tiles are split into their best sets.
   const [paste, setPaste] = useState('');
   const [pasteMsg, setPasteMsg] = useState('');
-  const [loaded, setLoaded] = useState<{ who: string; exposed: string[][]; concealed: string[] } | null>(null);
+  const [loaded, setLoaded] = useState<Array<{ id: number; who: string; exposed: string[][]; concealed: string[] }>>([]);
   const loadState = () => {
     try {
       const j = JSON.parse(paste);
@@ -97,10 +97,10 @@ export function ScoreBench({
       const exposed = (me.exposedMelds ?? []).map((m) => m.tiles.map((t) => t.key));
       const concealed = (me.concealedHand ?? []).map((t) => t.key);
       const bad = [...exposed.flat(), ...concealed].filter((k) => !TILE_META[k]).length;
-      setLoaded({ who: me.name ?? me.id, exposed, concealed });
+      setLoaded((prev) => [...prev, { id: Date.now() + prev.length, who: me.name ?? me.id, exposed, concealed }]);
+      setPaste('');
       setPasteMsg(`Loaded ${me.name ?? me.id}: ${exposed.length} exposed set${exposed.length === 1 ? '' : 's'}, ${concealed.length} concealed tiles${bad ? `. ${bad} tiles are not in this deck, so they score nothing` : ''}.`);
     } catch {
-      setLoaded(null);
       setPasteMsg('That is not a game state copied with "Copy game state".');
     }
   };
@@ -111,23 +111,24 @@ export function ScoreBench({
   const filled = groups.filter((g) => g.length > 0);
   // A group of 5+ tiles is a whole hand: cut into its best sets and scored on its own. Smaller groups together make one hand.
   const hands = useMemo(() => {
-    const out: Array<{ title: string; groups: string[][]; left: string[] }> = [];
+    const out: Array<{ title: string; groups: string[][]; left: string[]; remove: () => void }> = [];
     const small = filled.filter((g) => g.length <= 4);
-    if (small.length) out.push({ title: 'Sets you built', groups: small, left: [] });
+    if (small.length) out.push({ title: 'Sets you built', groups: small, left: [], remove: () => setGroups((prev) => { const n = prev.filter((x) => x.length > 4); return n.length ? n : [[]]; }) });
     for (const g of filled.filter((x) => x.length > 4)) {
       const sp = bestSplit(g, allDiff);
-      out.push({ title: `Hand of ${g.length} tiles`, groups: sp.groups, left: sp.left });
+      out.push({ title: `Hand of ${g.length} tiles`, groups: sp.groups, left: sp.left, remove: () => setGroups((prev) => { const n = prev.filter((x) => x !== g); return n.length ? n : [[]]; }) });
     }
     return out;
   }, [filled, allDiff]);
-  const loadedHand = useMemo(() => {
-    if (!loaded) return null;
+  const loadedHands = useMemo(() => {
     const ok = (k: string) => !!TILE_META[k];
-    const exposed = loaded.exposed.map((g) => g.filter(ok)).filter((g) => g.length);
-    const sp = loaded.concealed.length ? bestSplit(loaded.concealed.filter(ok), allDiff) : { groups: [], left: [] };
-    return { title: `Hand from game state (${loaded.who})`, groups: [...exposed, ...sp.groups], left: sp.left };
+    return loaded.map((l, n) => {
+      const exposed = l.exposed.map((g) => g.filter(ok)).filter((g) => g.length);
+      const sp = l.concealed.length ? bestSplit(l.concealed.filter(ok), allDiff) : { groups: [], left: [] };
+      return { title: `Hand from game state ${n + 1} (${l.who})`, groups: [...exposed, ...sp.groups], left: sp.left, remove: () => setLoaded((prev) => prev.filter((x) => x.id !== l.id)) };
+    });
   }, [loaded, allDiff]);
-  const scored = (loadedHand ? [loadedHand, ...hands] : hands).map((h) => {
+  const scored = [...loadedHands, ...hands].map((h) => {
     const hp = scoreTileGroups(h.groups, allDiff);
     const extras: Array<{ label: string; points: number }> = [];
     if (scoring.baseWinPoints) extras.push({ label: 'Win', points: scoring.baseWinPoints });
@@ -146,7 +147,7 @@ export function ScoreBench({
         </button>
         <h2 className="font-semibold text-sm mr-2">4 · Scoring test</h2>
         {!collapsed && (
-          <button type="button" onClick={() => { setGroups([[]]); setLoaded(null); setPaste(''); setPasteMsg(''); }} className="ml-auto px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:border-white/30">
+          <button type="button" onClick={() => { setGroups([[]]); setLoaded([]); setPaste(''); setPasteMsg(''); }} className="ml-auto px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:border-white/30">
             Clear
           </button>
         )}
@@ -161,18 +162,19 @@ export function ScoreBench({
               <button type="button" disabled={!paste.trim()} onClick={loadState} className="px-3 py-1 rounded-lg text-xs border border-emerald-400/50 text-emerald-300 hover:bg-white/10 disabled:opacity-40">Show this hand</button>
               {pasteMsg && <span className="text-[11px] text-[#BCD6C6]">{pasteMsg}</span>}
             </div>
-            {loaded && (
-              <div className="flex flex-wrap gap-1.5 items-center">
-                {loaded.exposed.map((g, gi) => (
+            {loaded.map((l) => (
+              <div key={l.id} className="flex flex-wrap gap-1.5 items-center">
+                {l.exposed.map((g, gi) => (
                   <div key={gi} className="flex gap-0.5 p-1 rounded-lg border border-[#C48A3F]/50" title="Exposed set">
                     {g.map((k, i) => (TILE_META[k] ? <SketchTile key={i} tile={TILE_META[k]} size="dict" /> : null))}
                   </div>
                 ))}
                 <div className="flex flex-wrap gap-0.5 p-1 rounded-lg border border-white/15" title="Concealed tiles">
-                  {loaded.concealed.map((k, i) => (TILE_META[k] ? <SketchTile key={i} tile={TILE_META[k]} size="dict" /> : null))}
+                  {l.concealed.map((k, i) => (TILE_META[k] ? <SketchTile key={i} tile={TILE_META[k]} size="dict" /> : null))}
                 </div>
+                <button type="button" onClick={() => setLoaded((prev) => prev.filter((x) => x.id !== l.id))} className="text-[11px] text-red-300 hover:underline">remove</button>
               </div>
-            )}
+            ))}
           </div>
           <TileGroupBuilder deck={deck} allDiff={allDiff} groups={groups} onChange={setGroups} />
           <div className="flex flex-wrap gap-3 text-[11px] text-[#DCEBE2]">
@@ -182,7 +184,10 @@ export function ScoreBench({
           </div>
           {scored.map((h, hi) => (
             <div key={hi} className="rounded-lg bg-[#12392A] border border-white/10 px-2 py-1.5 text-[11px] text-[#BCD6C6] space-y-0.5">
-              <div className="text-[#DCEBE2] font-semibold">{scored.length > 1 || h.title !== 'Sets you built' ? `${hi + 1}. ` : ''}{h.title}</div>
+              <div className="flex items-center gap-2 text-[#DCEBE2] font-semibold">
+                <span>{scored.length > 1 || h.title !== 'Sets you built' ? `${hi + 1}. ` : ''}{h.title}</span>
+                <button type="button" onClick={h.remove} className="ml-auto text-[11px] font-normal text-red-300 hover:underline" title="Delete this hand from the scoring test">Delete</button>
+              </div>
               <Breakdown groups={h.groups} allDiff={allDiff} />
               {h.left.length > 0 && <div className="text-amber-300">{h.left.length} tile{h.left.length === 1 ? '' : 's'} don't fit any set, so they aren't scored.</div>}
               {h.hp.setPoints ? <div>Sets: <strong className="text-emerald-300 tabular-nums">+{h.hp.setPoints}</strong></div> : null}
