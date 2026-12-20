@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { FILL_LABEL, SHAPE_NAME, type ModelTile } from '../../../shared/deckConfig.ts';
 
@@ -75,6 +76,19 @@ export function axisValues(tiles: ModelTile[], prop: string): string[] {
     vals.sort((a, b) => (order.indexOf(a) < 0 ? 9 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 9 : order.indexOf(b)));
   }
   return vals;
+}
+
+/** Edge segments (x y z pairs) of a geometry, moved up by dz, without those lying flat in the plane z = zPlane (the joint of slab and extrusion). */
+function edgeSegments(edges: THREE.BufferGeometry, dz: number, zPlane: number | null): number[] {
+  const pos = edges.attributes.position;
+  const out: number[] = [];
+  for (let i = 0; i < pos.count; i += 2) {
+    const z0 = pos.getZ(i) + dz;
+    const z1 = pos.getZ(i + 1) + dz;
+    if (zPlane !== null && Math.abs(z0 - zPlane) < 1e-5 && Math.abs(z1 - zPlane) < 1e-5) continue;
+    out.push(pos.getX(i), pos.getY(i), z0, pos.getX(i + 1), pos.getY(i + 1), z1);
+  }
+  return out;
 }
 
 function labelSprite(text: string, opts: { size?: number; color?: string; sub?: string } = {}): THREE.Sprite {
@@ -306,6 +320,7 @@ export class VizScene {
     const ox = -totalW / 2;
     const oy = totalH / 2;
 
+    const unitShapes = new Map<number, { geo: THREE.BufferGeometry; segs: number[] }>();
     for (const [key, list] of blocks) {
       const [ix, iy] = key.split('.').map(Number);
       const n = list.length;
@@ -336,35 +351,43 @@ export class VizScene {
         grp.position.set(x, y, 0);
         const fill = it.hand.selected ? '#F4B942' : it.hand.color;
         const dimMat = (mt: THREE.MeshToonMaterial) => { if (it.hand.dim) { mt.transparent = true; mt.opacity = 0.16; mt.depthWrite = false; } return mt; };
-        const slab = new THREE.Mesh(slabGeo, dimMat(this.toon(fill)));
-        slab.position.z = U_THICK / 2;
-        slab.userData = it.hand.dim ? {} : { id: it.hand.id }; // faded units cannot be hovered or picked
-        grp.add(slab);
-        // Outline in the colors of the hand types it pays (several types alternate along the edges).
-        const colors = it.hand.outline.length ? it.hand.outline : ['#7d8a83'];
-        const outlineOf = (edges: THREE.EdgesGeometry, z: number) => {
-          const eg = new LineSegmentsGeometry().fromEdgesGeometry(edges);
+        // The whole unit (slab + extrusion) is ONE mesh and one outline: only the silhouette, no lines where slab and extrusion meet.
+        let shape = unitShapes.get(it.iz);
+        if (!shape) {
+          const slabG = slabGeo.clone().toNonIndexed();
+          slabG.translate(0, 0, U_THICK / 2);
+          const parts = [slabG];
+          let segs: number[];
+          if (it.iz === 0) {
+            segs = edgeSegments(slabEdges, U_THICK / 2, null);
+          } else {
+            const z0 = it.iz === 1 ? U_THICK : -ext;
+            const tubeG = tubeGeo.clone();
+            tubeG.translate(0, 0, z0);
+            parts.push(tubeG);
+            const joint = it.iz === 1 ? U_THICK : 0;
+            segs = [...edgeSegments(slabEdges, U_THICK / 2, joint), ...edgeSegments(tubeEdges, z0, joint)];
+          }
+          shape = { geo: mergeGeometries(parts, false) ?? slabG, segs };
+          unitShapes.set(it.iz, shape);
+        }
+        const mesh = new THREE.Mesh(shape.geo, dimMat(this.toon(fill, THREE.DoubleSide)));
+        mesh.userData = it.hand.dim ? {} : { id: it.hand.id }; // faded units cannot be hovered or picked
+        grp.add(mesh);
+        // Outline in the colors of the hand types it pays (several types alternate along the edges). Faded units have none.
+        if (!it.hand.dim) {
+          const colors = it.hand.outline.length ? it.hand.outline : ['#7d8a83'];
+          const eg = new LineSegmentsGeometry();
+          eg.setPositions(shape.segs);
           const arr: number[] = [];
-          const segs = edges.attributes.position.count / 2;
-          for (let s2 = 0; s2 < segs; s2++) {
+          for (let s2 = 0; s2 < shape.segs.length / 6; s2++) {
             const cc = new THREE.Color(colors[s2 % colors.length]);
             arr.push(cc.r, cc.g, cc.b, cc.r, cc.g, cc.b);
           }
           eg.setColors(arr);
-          const lm = new LineMaterial({ linewidth: m.outlineW || 2.4, vertexColors: true, transparent: !!it.hand.dim, opacity: it.hand.dim ? 0.2 : 1, resolution: new THREE.Vector2(w, h) });
+          const lm = new LineMaterial({ linewidth: m.outlineW || 2.4, vertexColors: true, resolution: new THREE.Vector2(w, h) });
           this.lineMats.push(lm);
-          const ol = new LineSegments2(eg, lm);
-          ol.position.z = z;
-          grp.add(ol);
-        };
-        outlineOf(slabEdges, U_THICK / 2);
-        if (it.iz > 0) {
-          const tube = new THREE.Mesh(tubeGeo, dimMat(this.toon(fill, THREE.DoubleSide)));
-          const z0 = it.iz === 1 ? U_THICK : -ext;
-          tube.position.z = z0;
-          tube.userData = it.hand.dim ? {} : { id: it.hand.id };
-          grp.add(tube);
-          outlineOf(tubeEdges, z0);
+          grp.add(new LineSegments2(eg, lm));
         }
         this.handGroup.add(grp);
         this.unitPos.set(it.hand.id, new THREE.Vector3(x, y, U_THICK / 2));

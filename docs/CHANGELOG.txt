@@ -964,3 +964,9 @@ pushed yet when written.
   When type highlighting is active, units that are faded (not highlighted) no
   longer show the hover popup or get selected, and the ray passes through them.
   File: viz/vizScene.ts.
+
+2026-12-20 10:57 AM EST  Hand visualizer: each unit is one mesh, silhouette-only outline
+  Slab + extrusion are merged into a single mesh (hover/click pick the whole unit).
+  The hand type outline is the unit's silhouette only: no lines where the base meets
+  the extrusion. Faded (not highlighted) units have no outline at all.
+  File: viz/vizScene.ts.
