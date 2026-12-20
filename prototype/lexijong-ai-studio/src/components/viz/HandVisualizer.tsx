@@ -430,6 +430,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     if (!hostRef.current) return;
     const s = new VizScene(hostRef.current, {
       onHandPicked: (id) => setSelected((cur) => (cur === id ? null : id)),
+      onEmptyRightClick: () => setSelected(null),
       onHover: (id, x, y) => {
         hoverPos.current = { x, y };
         placePopup();
@@ -503,7 +504,9 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
   // Only valid while the highlighted set is unchanged.
   const [rel, setRel] = useState<{ sig: string; ids: string[] } | null>(null);
   const relIds = rel && rel.sig === JSON.stringify(viz.active) ? rel.ids : [];
-  const lit = useMemo(() => (viz.active === null ? null : [...viz.active, ...relIds]), [viz.active, relIds.join('|')]);
+  // The hand types of the selected unit are lit too (markers and lines), without turning their units on.
+  const selLinked = selected ? (quals.get(selected)?.linked ?? []) : [];
+  const lit = useMemo(() => (viz.active === null && selLinked.length === 0 ? null : [...(viz.active ?? []), ...relIds, ...selLinked]), [viz.active, relIds.join('|'), selLinked.join('|')]);
   const relatedOf = (id: string): string[] => {
     const hands = new Set(links.list.filter((l) => l.typeId === id && l.style === 'normal').map((l) => l.handId));
     const out = new Set<string>([id]);
@@ -640,8 +643,12 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
           {([['unitSize', 'Unit size', 0.3, 3, 0.05], ['outlineW', 'Outline thickness', 0.5, 10, 0.1], ['lineOpacity', 'Line opacity', 0, 1, 0.05], ['unitSp', 'Unit spacing', 0.9, 2.5, 0.05], ['groupSp', 'Group spacing', 0.2, 4, 0.05], ['ext', 'Extrusion amount', 0.2, 3, 0.05]] as const).map(([key, label, min, max, step]) => (
             <label key={key} className="flex items-center gap-2">
               <span className="w-28">{label}</span>
-              <DRange min={min} max={max} step={step} value={viz[key]} onCommit={(v) => patch({ [key]: v } as Partial<VizState>)} className="flex-1" />
-              <span className="w-9 text-right tabular-nums">{viz[key].toFixed(2)}</span>
+              <DRange min={min} max={key === 'ext' ? Math.max(max, viz.ext) : max} step={step} value={viz[key]} onCommit={(v) => patch({ [key]: v } as Partial<VizState>)} className="flex-1" />
+              {key === 'ext' ? (
+                <input type="number" min={0.05} step={0.1} value={viz.ext} aria-label="Extrusion amount" title="No upper limit: click and type a value" className="w-14 bg-[#12392A] border border-white/15 rounded px-1 py-0 text-right tabular-nums" onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v) && v > 0) patch({ ext: v }); }} />
+              ) : (
+                <span className="w-9 text-right tabular-nums">{viz[key].toFixed(2)}</span>
+              )}
             </label>
           ))}
           {([['maxCols', 'Max columns'], ['maxRows', 'Max rows']] as const).map(([key, label]) => (

@@ -1057,3 +1057,8 @@ pushed yet when written.
 
 2026-12-20 3:40 PM EST - Hand visualizer: filters (HandVisualizer.tsx, vizModel.ts)
 - New "Filters" panel in the left column (collapsible, saved with the visualizer): a two-handle Points range, a two-handle "Qualifies for" range (number of hand types a hand links to), and checkboxes Has a triple (3 identical tiles), Has a quad, Specials set (3 tiles, all special), Specials pair (2 tiles), Has a clover set (3+ clover tiles). All filters that are on must match; matching units stay lit, the rest are dimmed (same dim as the type highlight, so they can't be hovered). The panel title shows how many shown units match. Clear filters resets them.
+
+2026-12-20 3:55 PM EST - Hand visualizer: selection and extrusion (HandVisualizer.tsx, vizScene.ts)
+- Clicking a unit also lights the markers and lines of the hand types it qualifies for (their units are not turned on).
+- Right click (no drag) on empty space unselects the unit and closes its hand panel.
+- Extrusion amount has no upper limit: the number next to the slider is editable (type any value above 0); the slider range grows with it.

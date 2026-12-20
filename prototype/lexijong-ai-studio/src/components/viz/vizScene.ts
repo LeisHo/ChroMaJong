@@ -45,6 +45,8 @@ export interface SceneModel {
 }
 export interface SceneCallbacks {
   onHandPicked: (id: string) => void;
+  /** Right click (no drag) on empty space. */
+  onEmptyRightClick?: () => void;
   /** The unit under the mouse (null = none) and where the mouse is on the screen. */
   onHover: (id: string | null, x: number, y: number) => void;
   /** Called after every draw (the camera may have moved): the page redraws its lines to the units. */
@@ -487,8 +489,12 @@ export class VizScene {
   private onUp = (e: PointerEvent) => {
     const d = this.downAt;
     this.downAt = null;
-    if (!d || e.button !== 0 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
+    if (!d || (e.button !== 0 && e.button !== 2) || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
     const id = this.hit(e);
+    if (e.button === 2) {
+      if (!id) this.cb.onEmptyRightClick?.();
+      return;
+    }
     if (id) this.cb.onHandPicked(id);
   };
   private onMove = (e: PointerEvent) => {
