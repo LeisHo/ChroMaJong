@@ -169,6 +169,62 @@ export const blendOf = (pair: { male: boolean; a: string; b: string }): string |
   return a && b && b.parts.length > 1 ? mix(a, b) : null;
 };
 
+
+/** Real names and look-alikes a blend must not collide with (from Leis's blend page rules). */
+const REAL_NAMES = new Set('Mary Marianna Mariel Corgan Maria Marie Marian Mariah Marina Marlene Marla Marty Marcia Marcella Marcy Barb Barbie Bart Sherry Shari Sharona Darla Darlin Daron Carey Kerri Terrie Peterson Peterman Valery Valeria Valerian Connie Connor Bonnie Ellie Ally Allie Annie Anna Anne Lucy Lucille Lila Lily Lola Lori Lara Larissa Larry Laurie Leah Leia Lena Lenny Leon Leona Leroy Leslie Lester Levi Lewis Liam Lincoln Lindsay Lionel Lloyd Lonnie Lorenzo Louis Luca Lucas Luther Lyle Lynn Mabel Mack Maddox Madeline Maggie Malcolm Mandy Manuel Marc Marco Margo Marion Mario Marlon Marsha Martina Marvin Maude Maurice Max Maxine May Maya Maylene Megan Mel Melanie Melody Melvin Mercedes Meredith Mia Michaela Mickey Miguel Mildred Miles Milo Mindy Miranda Miriam Misty Mitchell Molly Mona Monty Moses Muriel Myra Myron Nadia Nancy Naomi Nash Neal Ned Nellie Nelson Nigel Nina Noah Noel Nora Norma Norris Olga Olive Omar Opal Orson Otis Owen Pablo Paige Pamela Pandora Parker Pat Patricia Paulette Pearl Pedro Penny Percy Perry Petra Phoebe Phyllis Pierce Polly Porter Preston Priscilla Quinn Rachael Ralph Ramona Randall Randy Raphael Raquel Ray Rebekah Reed Reggie Rene Renee Rex Rhonda Rita Roberta Rocky Rod Rodney Roland Rory Rosa Rosemary Ross Rowan Roy Ruby Rudy Rufus Russ Ryan Sabrina Sadie Sally Sandy Santiago Sasha Saul Sawyer Scarlett Shane Sheldon Shelly Sherman Sidney Silas Skylar Sonia Spencer Stacy Stuart Sue Sullivan Summer Susie Sven Tabitha Tanya Tara Tate Taylor Teresa Theo Theodore Tina Toby Tracy Trent Trevor Trina Tristan Troy Trudy Tucker Tyler Tyrone Ulysses Uma Vance Vera Vernon Veronica Vicki Violet Virgil Wallace Walt Wanda Warner Wesley Whitney Wilbur Wilma Winston Wyatt Xander Yolanda Zane Zelda Zoe'.toLowerCase().split(' '));
+const lev = (x: string, y: string): number => {
+  x = x.toLowerCase(); y = y.toLowerCase();
+  const d: number[][] = [];
+  for (let i = 0; i <= x.length; i++) d[i] = [i];
+  for (let j = 1; j <= y.length; j++) d[0][j] = j;
+  for (let i = 1; i <= x.length; i++) for (let j = 1; j <= y.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+  return d[x.length][y.length];
+};
+let reservedCache: { names: string[]; set: Set<string> } | null = null;
+const reserved = () => {
+  if (reservedCache) return reservedCache;
+  const names = [...MALE_NAMES, ...FEMALE_NAMES].map((n) => n.full);
+  const set = new Set<string>(REAL_NAMES);
+  for (const n of [...MALE_NAMES, ...FEMALE_NAMES]) {
+    set.add(n.full.toLowerCase());
+    for (const m of MODIFIERS) { const v = m.apply(n); if (v) v.split(',').forEach((x) => set.add(x.trim().toLowerCase())); }
+  }
+  return (reservedCache = { names, set });
+};
+const blendOk = (out: string, a: NameEntry, b: NameEntry, overlap: boolean): boolean => {
+  const low = out.toLowerCase(), la = a.full.toLowerCase(), lb = b.full.toLowerCase();
+  if (!out || low === la || low === lb) return false;
+  const r = reserved();
+  if (r.set.has(low)) return false;
+  if (a.parts.length > 1 && low.includes(la)) return false;
+  if (!overlap && low.includes(lb)) return false;
+  if (!overlap && a.parts.length > 1 && low.indexOf(la.replace(/[aeiouy]+$/, '')) === 0) return false;
+  for (const n of r.names) if (n !== a.full && n !== b.full && lev(n, out) <= 1) return false;
+  return true;
+};
+const doubledJoin = (x: NameEntry) => x.parts.length > 1 && x.parts[0].slice(-1).toLowerCase() === x.parts[1].charAt(0).toLowerCase();
+/** Blend of two index names by Leis's rules (classic join, overlap, extended stem), or '' when the pair doesn't blend. */
+export const autoBlend = (a: NameEntry, b: NameEntry): string => {
+  if (b.parts.length < 2 || a.full === b.full || lev(a.full, b.full) <= 2) return '';
+  const stem = stemOf(a), rest = b.parts.slice(1).join('');
+  const c: { t: string; ov: boolean }[] = [];
+  const same = stem.slice(-1).toLowerCase() === rest.charAt(0).toLowerCase();
+  c.push({ t: same && !doubledJoin(a) && !doubledJoin(b) ? stem + rest.slice(1) : stem + rest, ov: false });
+  if (b.parts[0].length > 1) {
+    const lb0 = b.parts[0].toLowerCase();
+    let at = a.full.toLowerCase().indexOf(lb0, 1);
+    while (at > 0) { c.push({ t: a.full.slice(0, at) + b.full, ov: true }); at = a.full.toLowerCase().indexOf(lb0, at + 1); }
+  }
+  const on = a.parts.length > 1 && /^[^aeiouy]/i.test(a.parts[1]) ? a.parts[1].charAt(0) : '';
+  if (on) c.push({ t: stem + on + rest, ov: false });
+  for (const x of c) {
+    const s = x.t.replace(/(.)\1{2,}/gi, '$1$1').toLowerCase();
+    const o = s.charAt(0).toUpperCase() + s.slice(1);
+    if (blendOk(o, a, b, x.ov)) return o;
+  }
+  return '';
+};
+
 type Rng = () => number;
 const pick = <T,>(a: T[], r: Rng): T => a[Math.floor(r() * a.length)];
 
@@ -194,10 +250,10 @@ const startsWith = (v: string, letter: string) => v.charAt(0).toUpperCase() === 
 /** A silly first (or middle) name starting with `letter`. */
 function sillyFirst(pool: NameEntry[], r: Rng, letter: string, used: Set<string>, only?: NameEntry, rhyme = false): string {
   const byLetter = only ? [only] : pool.filter((n) => n.full[0].toUpperCase() === letter);
-  const pairs = BLEND_PAIRS;
   for (let tries = 0; tries < 120; tries++) {
-    if (!only && r() < 0.15 && !used.has('blend')) {
-      const v = blendOf(pick(pairs, r));
+    if (!only && r() < 0.5 && !used.has('blend')) {
+      const first = pick(byLetter, r), second = pick(pool, r);
+      const v = autoBlend(first, second) || null;
       if (v && startsWith(v, letter)) {
         used.add('blend');
         // A blend takes modifiers like any other name (Billiam -> Billiamson, Jimothy -> Jimothyo).
