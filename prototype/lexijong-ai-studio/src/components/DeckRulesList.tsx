@@ -29,6 +29,17 @@ function Row({ name: rawName, pts, upper, desc, hideZero }: { name: string; pts?
   );
 }
 
+/** Examples on the left, the points vertically centered on them on the right. */
+function WithPts({ pts, hideZero, children }: { pts?: number; hideZero?: boolean; children: React.ReactNode }) {
+  const show = pts !== undefined && !(hideZero && pts === 0);
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <div className="min-w-0 flex-1">{children}</div>
+      {show && <span className="text-xs text-[#C48A3F] tabular-nums font-mono font-bold">+{pts}</span>}
+    </div>
+  );
+}
+
 type Study = NonNullable<DeckGameDef['studies']>[number];
 const AUTO_LIMIT = 400_000;
 
@@ -461,15 +472,15 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
                 const only0 = (st.spec?.slots?.[0]?.kinds ?? []).length === 1 && st.spec.slots[0].kinds[0] === 'set_0same';
                 return B(`deck.set.${st.id}`, (
                   <div key={st.id} className="space-y-2">
-                    <Row name={only0 ? 'Exclusive Set' : st.name || 'Set'} pts={st.points ?? 0} hideZero upper desc={/identical/i.test(st.description ?? '') ? describeSetType(st.spec?.slots?.[0]) : st.description?.trim() || describeSetType(st.spec?.slots?.[0])} />
-                    <SetExamples res={results[st.id]} manual={st.manual} slot={st.spec?.slots?.[0]} deck={deck} />
+                    <Row name={only0 ? 'Exclusive Set' : st.name || 'Set'} upper desc={/identical/i.test(st.description ?? '') ? describeSetType(st.spec?.slots?.[0]) : st.description?.trim() || describeSetType(st.spec?.slots?.[0])} />
+                    <WithPts pts={st.points ?? 0} hideZero><SetExamples res={results[st.id]} manual={st.manual} slot={st.spec?.slots?.[0]} deck={deck} /></WithPts>
                   </div>
                 ));
               })}
               {(S?.customSetRules ?? []).filter((r) => r.id.startsWith('row:') && r.points && (slotSize(r.slot) === 3 || slotSize(r.slot) === 4)).map((r) => (
                 <div key={r.id} className="space-y-2 pt-3">
-                  <Row name={r.name || 'Set'} pts={r.points} hideZero upper />
-                  <SetExamples slot={r.slot} deck={deck} />
+                  <Row name={r.name || 'Set'} upper />
+                  <WithPts pts={r.points} hideZero><SetExamples slot={r.slot} deck={deck} /></WithPts>
                 </div>
               ))}
             </>
@@ -494,9 +505,9 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
             handTypes.map((st) =>
               B(`deck.hand.${st.id}`, (
                 <div key={st.id} className="space-y-2">
-                  <Row name={st.name || 'Hand'} pts={st.points ?? 0} />
+                  <Row name={st.name || 'Hand'} />
                   {st.description?.trim() && <p className="text-[11px] text-[#BCD6C6] leading-snug whitespace-pre-line">{st.description.trim()}</p>}
-                  <HandExample res={results[st.id]} manual={st.manual} study={st} deck={deck} />
+                  <WithPts pts={st.points ?? 0}><HandExample res={results[st.id]} manual={st.manual} study={st} deck={deck} /></WithPts>
                 </div>
               ))
             )
