@@ -32,7 +32,7 @@ export const BASE_VALUES: Record<BaseProp, string[]> = {
 };
 export const FILL_LABEL: Record<string, string> = { filled: 'Solid', outlined: 'Fill', hatched: 'Hatch', hatchborder: 'Empty' };
 /** Leis's own names for the plain shapes (fall back to the symbol label). */
-export const SHAPE_NAME: Record<string, string> = { circle_small: 'Point', square_large: 'Square', line_d1: 'Line', line_d1_long: 'Line' };
+export const SHAPE_NAME: Record<string, string> = { circle_small: 'Dot', square_large: 'Face', line_d1: 'Line', line_d1_long: 'Line' };
 export const MAX_NUMBER = 9;
 
 /** Canonical order of a property's values (color list, numbers ascending, base shapes first, fill list). */

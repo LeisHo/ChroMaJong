@@ -11,13 +11,14 @@ type StudyResults = Record<string, ConstructorResult | undefined>;
 
 /** Names players see for the tile values of a deck. */
 function shapeName(v: string): string {
-  if (v === 'circle_small') return 'POINT';
-  if (v.startsWith('line')) return 'LINE';
-  if (v === 'square_large') return 'SQUARE';
-  return (SHAPE_NAME[v] ?? SYMBOL_LABEL[v] ?? v.charAt(0).toUpperCase() + v.slice(1)).toUpperCase();
+  if (v === 'circle_small') return 'Dot';
+  if (v.startsWith('line')) return 'Line';
+  if (v === 'square_large') return 'Face';
+  const n = SHAPE_NAME[v] ?? SYMBOL_LABEL[v] ?? v;
+  return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase();
 }
-const FILL_NAME: Record<string, string> = { filled: 'SOLID', outlined: 'FILL', hatched: 'HATCH' };
-const valueName = (p: string, v: string): string => (p === 'shape' ? shapeName(v) : p === 'fill' ? FILL_NAME[v] ?? v.toUpperCase() : v.toUpperCase());
+const FILL_NAME: Record<string, string> = { filled: 'Solid', outlined: 'Fill', hatched: 'Hatch' };
+const valueName = (p: string, v: string): string => (p === 'shape' ? shapeName(v) : p === 'fill' ? FILL_NAME[v] ?? title(v) : title(v));
 const specialName = (symbol: string): string => (symbol === 'plus' || symbol === 'cross' ? 'Cross' : symbol === 'clover' ? 'Clover' : SYMBOL_LABEL[symbol] ?? symbol);
 const fillWord = (f?: string, wild?: boolean): string => (wild ? 'wild' : f === 'filled' ? 'solid' : f === 'outlined' ? 'fill' : f === 'hatched' ? 'hatch' : f === 'hatchborder' ? 'empty' : f ? f : '');
 
@@ -36,13 +37,13 @@ function Labeled({ tile, label, sub, bare = false, lines, times, legend = false 
         <SketchTile tile={tile} size="sm" />
       </div>
       {lines ? (
-        <div className={`text-[10px] font-semibold tracking-wide text-center leading-tight space-y-0.5 ${legend ? 'text-[#8DB8A2] uppercase text-right self-end' : 'text-[#F5F0E1]'}`}>
+        <div className={`text-[10px] font-bold tracking-wide text-center leading-tight space-y-0.5 ${legend ? 'text-[#8DB8A2] uppercase text-right self-end' : 'text-[#F5F0E1]'}`}>
           {lines.map((l, i) => (
             <div key={i}>{l}</div>
           ))}
         </div>
       ) : (
-        <div className="text-[10px] font-semibold tracking-wide text-[#F5F0E1] text-center leading-tight">{label}</div>
+        <div className="text-[10px] font-bold tracking-wide text-[#F5F0E1] text-center leading-tight">{label}</div>
       )}
       {sub && <div className="text-[10px] text-[#8DB8A2] text-center leading-tight">{sub}</div>}
       {times !== undefined && <div className={`text-[11px] font-mono font-bold text-[#C48A3F] ${legend ? 'invisible' : ''}`}>×{times}</div>}
@@ -129,7 +130,7 @@ export function TileTypesBlock({ deck }: { deck: DeckGameDef | null }) {
           <p className="text-xs text-[#BCD6C6] leading-snug">
             {info.specials.length} Special tiles with no variations. {info.spCopies} of each per deck.
           </p>
-          <div className="flex flex-wrap gap-x-[72px] gap-y-3">
+          <div className="flex flex-wrap justify-center gap-x-[72px] gap-y-3">
             {info.specials[0] && <Labeled legend tile={TILE_META[info.specials[0].key] ?? info.specials[0]} label="" lines={['Shape', 'Color', 'Fill']} times={0} />}
             {info.specials.map((t) => (
               <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label="" lines={[title(specialName(t.special as string)), title(String(t.color ?? '')), title(fillWord(t.specialFill, t.fillWild))].filter(Boolean)} times={copiesOf(TYPE_INDEX[t.key], deck.deck)} />
@@ -141,57 +142,155 @@ export function TileTypesBlock({ deck }: { deck: DeckGameDef | null }) {
   );
 }
 
-/** The tile properties as three displays side by side: shapes alone, plain color tiles, and the fills drawn with the matching color and shape of the same position in the other two. */
+/** White, transparent stand-ins for the fills: a solid square, an outlined square, and evenly spaced diagonal lines at the Line shape's angle. */
+function FillGlyph({ fill }: { fill: string }) {
+  const id = `hg_${fill}`;
+  return (
+    <svg viewBox="0 0 44 56" className="w-10 h-13 sm:w-11 sm:h-14" aria-hidden>
+      {fill === 'filled' && <rect x="8" y="14" width="28" height="28" fill="#fff" />}
+      {fill === 'outlined' && <rect x="9.5" y="15.5" width="25" height="25" fill="none" stroke="#fff" strokeWidth="3" />}
+      {fill === 'hatched' && (
+        <>
+          <clipPath id={id}>
+            <rect x="4" y="6" width="36" height="44" />
+          </clipPath>
+          <g clipPath={`url(#${id})`} stroke="#fff" strokeWidth="2.2">
+            {Array.from({ length: 13 }, (_, i) => {
+              const o = -40 + i * 8;
+              return <line key={i} x1={4 + o} y1={50} x2={4 + o + 44} y2={6} />;
+            })}
+          </g>
+        </>
+      )}
+    </svg>
+  );
+}
+
+/** The tile properties as displays side by side (shapes alone, plain colors, white fills), then a fourth with three whole tiles tied by colored lines to the value each one uses. */
 export function PropDisplays({ deck }: { deck: DeckGameDef | null }) {
   const look = useTileLook();
-  if (!deck) return null;
-  const cfg = deck.cfg;
-  const has = (p: string) => cfg.props.includes(p);
-  const shapes = has('shape') ? valuesOf(cfg, 'shape') : [];
-  const colors = has('color') ? valuesOf(cfg, 'color') : [];
-  const fills = has('fill') ? valuesOf(cfg, 'fill').filter((v) => FILL_NAME[v]) : [];
-  const color0 = colors[0] ?? valuesOf(cfg, 'color')[0];
-  const shape0 = shapes[0] ?? valuesOf(cfg, 'shape')[0];
-  const at = <T,>(a: T[], i: number): T | undefined => (a.length ? a[i % a.length] : undefined);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [links, setLinks] = useState<Array<{ x1: number; y1: number; x2: number; y2: number; c: string }>>([]);
+  const [dim, setDim] = useState({ w: 0, h: 0 });
+  const cfgOk = !!deck;
+  const cfg = deck?.cfg;
+  const has = (p: string) => !!cfg && cfg.props.includes(p);
+  const shapes = cfg && has('shape') ? valuesOf(cfg, 'shape') : [];
+  const colors = cfg && has('color') ? valuesOf(cfg, 'color') : [];
+  const fills = cfg && has('fill') ? valuesOf(cfg, 'fill').filter((v) => FILL_NAME[v]) : [];
+  const color0 = colors[0] ?? (cfg ? valuesOf(cfg, 'color')[0] : undefined);
+  const shape0 = shapes[0] ?? (cfg ? valuesOf(cfg, 'shape')[0] : undefined);
+  const pick = (list: string[], pred: (v: string) => boolean, i: number): string => list.find(pred) ?? list[i % Math.max(list.length, 1)];
+  const three = shapes.length >= 3 && colors.length >= 3 && fills.length >= 3;
+  const ex = three
+    ? [
+        { color: pick(colors, (v) => v === 'red', 0), shape: pick(shapes, (v) => v === 'circle_small', 0), fill: 'filled' },
+        { color: pick(colors, (v) => v === 'blue', 1), shape: pick(shapes, (v) => v === 'square_large', 1), fill: 'outlined' },
+        { color: pick(colors, (v) => v === 'yellow', 2), shape: pick(shapes, (v) => v.startsWith('line'), 2), fill: 'hatched' },
+      ]
+    : [];
+  const sig = ex.map((e) => `${e.color}${e.shape}${e.fill}`).join();
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    if (!box || !ex.length) return;
+    const measure = () => {
+      const r = box.getBoundingClientRect();
+      const out: typeof links = [];
+      ex.forEach((e, i) => {
+        const src = box.querySelector<HTMLElement>(`[data-ex="${i}"]`);
+        if (!src) return;
+        const sr = src.getBoundingClientRect();
+        const c = look.colors[e.color] ?? COLOR_HEX[e.color] ?? e.color;
+        for (const key of [`shape:${e.shape}`, `color:${e.color}`, `fill:${e.fill}`]) {
+          const t = box.querySelector<HTMLElement>(`[data-pd="${key}"]`);
+          if (!t) continue;
+          const tr = t.getBoundingClientRect();
+          out.push({ x1: sr.left + sr.width / 2 - r.left, y1: sr.top - r.top - 3, x2: tr.left + tr.width / 2 - r.left, y2: tr.bottom - r.top + 3, c });
+        }
+      });
+      setLinks(out);
+      setDim({ w: r.width, h: r.height });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(box);
+    const t = window.setTimeout(measure, 400);
+    return () => {
+      ro.disconnect();
+      window.clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sig, look]);
+  if (!cfgOk || !deck) return null;
   const propBlocks: Array<{ p: BaseProp; node: React.ReactNode }> = [];
   if (shapes.length)
     propBlocks.push({
       p: 'shape',
-      node: shapes.map((v) => <Labeled key={v} bare tile={demo(deck, { color: 'white', shape: v, fill: 'outlined' })} label={shapeName(v)} />),
+      node: shapes.map((v) => (
+        <div key={v} data-pd={`shape:${v}`}>
+          <Labeled bare tile={demo(deck, { color: 'white', shape: v, fill: 'outlined' })} label={shapeName(v)} />
+        </div>
+      )),
     });
   if (colors.length)
     propBlocks.push({
       p: 'color',
       node: colors.map((v) => (
-        <div key={v} className="flex flex-col items-center gap-1">
+        <div key={v} data-pd={`color:${v}`} className="flex flex-col items-center gap-1">
           <div data-tgroupb>
             <div className="w-10 h-13 sm:w-11 sm:h-14 rounded-[7px] border-[2.6px] sm:border-[3.15px] border-white" style={{ background: look.colors[v] ?? COLOR_HEX[v] ?? v }} />
           </div>
-          <div className="text-[10px] font-semibold tracking-wide text-[#F5F0E1] text-center leading-tight">{v.toUpperCase()}</div>
+          <div className="text-[10px] font-bold tracking-wide text-[#F5F0E1] text-center leading-tight">{title(v)}</div>
         </div>
       )),
     });
   if (fills.length)
     propBlocks.push({
       p: 'fill',
-      node: fills.map((v, i) => <Labeled key={v} tile={demo(deck, { color: at(colors, i) ?? color0, shape: at(shapes, i) ?? shape0, fill: v })} label={FILL_NAME[v]} />),
+      node: fills.map((v) => (
+        <div key={v} data-pd={`fill:${v}`} className="flex flex-col items-center gap-1">
+          <div data-tgroupb>
+            <FillGlyph fill={v} />
+          </div>
+          <div className="text-[10px] font-bold tracking-wide text-[#F5F0E1] text-center leading-tight">{FILL_NAME[v]}</div>
+        </div>
+      )),
     });
   if (has('count'))
     propBlocks.push({
       p: 'count',
-      node: valuesOf(cfg, 'count').map((v) => <Labeled key={v} tile={demo(deck, { color: color0, shape: shape0, fill: 'filled', count: Number(v) })} label={v} />),
+      node: valuesOf(deck.cfg, 'count').map((v) => <Labeled key={v} tile={demo(deck, { color: color0, shape: shape0, fill: 'filled', count: Number(v) })} label={v} />),
     });
 
   return (
     <>
       <style>{`.howto-shapeonly .mahjong-tile-face { background: transparent !important; background-image: none !important; box-shadow: none !important; border-color: transparent !important; } .howto-shapeonly svg > rect:first-child { display: none; }`}</style>
-      <div className="flex flex-wrap items-start justify-center gap-x-8 gap-y-4">
-        {propBlocks.map((b) => (
-          <div key={b.p} className="flex flex-col items-center space-y-1.5">
-            <div className="text-xs font-semibold text-[#F5F0E1] text-center">{(PROP_NAME[b.p] ?? b.p).toUpperCase()}</div>
-            <div className="flex gap-3">{b.node}</div>
-          </div>
-        ))}
+      <div ref={boxRef} className="relative">
+        <div className="flex flex-wrap items-start justify-center gap-x-8 gap-y-4">
+          {propBlocks.map((b) => (
+            <div key={b.p} className="flex flex-col items-center space-y-1.5">
+              <div className="text-xs font-semibold text-[#F5F0E1] text-center">{(PROP_NAME[b.p] ?? b.p).toUpperCase()}</div>
+              <div className="flex gap-3">{b.node}</div>
+            </div>
+          ))}
+        </div>
+        {ex.length > 0 && (
+          <>
+            <svg className="absolute left-0 top-0 pointer-events-none" width={dim.w} height={dim.h} aria-hidden>
+              {links.map((l, i) => (
+                <line key={i} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke={l.c} strokeWidth="1.6" strokeLinecap="round" opacity="0.9" />
+              ))}
+            </svg>
+            <div className="flex justify-center gap-6 mt-16">
+              {ex.map((e, i) => (
+                <div key={i} data-ex={i} data-tgroupb>
+                  <SketchTile tile={demo(deck, { color: e.color, shape: e.shape, fill: e.fill })} size="sm" />
+                </div>
+              ))}
+            </div>
+            <p className="text-center text-[#BCD6C6] mt-3 text-xs sm:text-sm">Every combination of the {deck.cfg.props.length} properties make up the standard tiles.</p>
+          </>
+        )}
       </div>
     </>
   );
@@ -243,13 +342,13 @@ export function TileDeckSection({ deck, results, hand }: { deck: DeckGameDef | n
     <div className="space-y-4">
       <h2 className="text-lg font-bold text-[#F5F0E1]">Tile Deck</h2>
       <p className="text-[#BCD6C6]">
-        {info.total} tiles in a deck. {info.copies} of every standard tile, and {info.spCopies} of every special tile.
+        {info.total} tiles in a deck. {info.std * info.copies} standard tiles and {info.specials.length * info.spCopies} special tiles
       </p>
-      <p className="text-[#BCD6C6]">A standard tile has {P} properties:</p>
+      <p className="text-[#BCD6C6]">A tile has {P} properties:</p>
       <PropDisplays deck={deck} />
       <p className="text-[#BCD6C6]">Combine different tiles to create rare sets!</p>
       {chosen.length > 0 && (
-        <div className="flex flex-nowrap gap-4 overflow-x-auto pb-1">
+        <div className="flex flex-nowrap justify-center gap-4 overflow-x-auto pb-1">
           {chosen.map((st) => (
             <SetKind key={st.id} name={dispName(st.name)} text={explain(st.spec.slots[0].kinds[0], P, st.name)} groups={groupsOf(st.id)} />
           ))}
@@ -257,14 +356,29 @@ export function TileDeckSection({ deck, results, hand }: { deck: DeckGameDef | n
       )}
       {specials.length > 0 && (
         <div className="space-y-2">
-          <h3 className="font-semibold text-[#F5F0E1]">Special Tiles</h3>
-          <p className="text-[#BCD6C6]">
-            There are {specials.length} special tiles. You can recognize them by their borders. There are only {info.spCopies} of each. They can only create sets with identical tiles.
+          <h3 className="font-semibold text-[#F5F0E1] text-center">Special Tiles</h3>
+          <p className="text-[#BCD6C6] text-center">
+            {specials.length} Special tiles; recognizable by their special border and shape.
+            <br />
+            Each special tile corresponds to their own color and fill type, which is used when scoring.
+            <br />
+            The Clover tile's properties do not correspond to any standard tile.
           </p>
-          <div className="flex flex-wrap gap-3">
-            {specials.map((t) => (
-              <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label={specialName(t.special as string).toUpperCase()} sub={[t.color, fillWord(t.specialFill, t.fillWild)].filter(Boolean).join(', ').toUpperCase()} />
-            ))}
+          <div className="flex flex-wrap justify-center items-start gap-x-8 gap-y-3">
+            {specials.map((t) => {
+              const clover = t.special === 'clover';
+              return (
+                <div key={t.key} className="flex flex-col items-center gap-1">
+                  <div className="text-[10px] font-bold tracking-wide text-[#F5F0E1]">{title(specialName(t.special as string))}</div>
+                  <div data-tgroupb>
+                    <SketchTile tile={TILE_META[t.key] ?? t} size="sm" />
+                  </div>
+                  <div className="text-[10px] font-bold text-[#F5F0E1] text-center leading-tight max-w-[6rem]">
+                    {clover ? 'The Clover is unique' : [title(String(t.color ?? '')), title(fillWord(t.specialFill, t.fillWild))].filter(Boolean).map((x, i) => <div key={i}>{x}</div>)}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -299,11 +413,15 @@ export function FullDeckMatrix({ deck }: { deck: DeckGameDef | null }) {
   }, [deck]);
   const boxRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLDivElement>(null);
+  const spProbeRef = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(false);
+  const [spRow, setSpRow] = useState(true); // the special tiles fit in one row beside the standard tiles (else they wrap)
   useLayoutEffect(() => {
     const measure = () => {
-      const b = boxRef.current, pr = probeRef.current;
+      const b = boxRef.current, pr = probeRef.current, sp = spProbeRef.current;
       if (b && pr) setWide(pr.offsetWidth <= b.clientWidth);
+      // Side by side the specials keep one row of all their tiles unless that would leave the standard tiles under half the panel.
+      if (b && sp) setSpRow(sp.offsetWidth + 16 <= b.clientWidth * 0.5);
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -334,6 +452,9 @@ export function FullDeckMatrix({ deck }: { deck: DeckGameDef | null }) {
           </div>
         ))}
       </div>
+      <div ref={spProbeRef} aria-hidden className="absolute left-0 top-0 invisible pointer-events-none flex flex-nowrap gap-1.5 w-max">
+        {data.specials.map((t) => cell(t, data.spCopies))}
+      </div>
       <div className={wide ? 'space-y-3' : 'flex gap-4 items-start'}>
         <div className={wide ? 'space-y-3' : 'min-w-0 flex-1 space-y-3'}>
           <div className="text-xs font-bold uppercase tracking-wide text-[#BCD6C6]">Standard tiles</div>
@@ -356,9 +477,9 @@ export function FullDeckMatrix({ deck }: { deck: DeckGameDef | null }) {
           )}
         </div>
         {data.specials.length > 0 && (
-          <div className={wide ? 'space-y-3 pt-3 border-t border-white/10' : 'shrink-0 max-w-[45%] space-y-3 pl-4 border-l border-white/10'}>
+          <div className={wide ? 'space-y-3 pt-3 border-t border-white/10' : `shrink-0 ${spRow ? '' : 'max-w-[45%]'} space-y-3 pl-4 border-l border-white/10`}>
             <div className="text-xs font-bold uppercase tracking-wide text-[#BCD6C6]">Special tiles</div>
-            <div className="flex flex-wrap gap-1.5">{data.specials.map((t) => cell(t, data.spCopies))}</div>
+            <div className={`flex gap-1.5 ${wide || spRow ? 'flex-nowrap' : 'flex-wrap'}`}>{data.specials.map((t) => cell(t, data.spCopies))}</div>
           </div>
         )}
       </div>

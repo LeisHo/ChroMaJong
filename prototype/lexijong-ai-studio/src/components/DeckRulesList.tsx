@@ -150,7 +150,7 @@ function HandExample({ res, manual, study, deck }: { res?: ConstructorResult; ma
   }, [res, manual, study, deck]);
   if (!list.length) return <div className="text-[11px] text-[#8DB8A2]">{res ? 'No example yet (calculate this hand type in the Set sketcher, then Save in the dev panel)' : 'Finding an example...'}</div>;
   return (
-    <div className={`flex flex-wrap gap-1 ${list.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={list.length > 1 ? 'Click for another example' : undefined}>
+    <div className={`flex flex-wrap justify-center gap-1 ${list.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={list.length > 1 ? 'Click for another example' : undefined}>
       {list[n % list.length].map((g, gi) => groupBox(g, gi, 'dict'))}
     </div>
   );
@@ -288,7 +288,7 @@ function SetExamples({ res, manual, slot, deck }: { res?: ConstructorResult; man
       {shown.map((g, i) => {
         const cap = g.length >= 3 ? matchCaption(g) : '';
         return (
-          <div key={i} className="flex flex-wrap items-center gap-2">
+          <div key={i} className="flex flex-wrap items-center justify-center gap-2">
             {groupBox(g, i, 'sm')}
             {cap && <div className="text-[13px] text-[#BCD6C6] leading-snug flex-1 min-w-[160px] self-center">{cap}</div>}
           </div>
@@ -315,7 +315,7 @@ function matchCaption(keys: string[]): string {
   if (shared.includes('fill')) parts.push(FILL_LABEL[val('fill')] ?? cap(val('fill')));
   if (shared.includes('shape')) {
     const sh = val('shape');
-    const n = sh.startsWith('line') ? 'Line' : sh === 'circle_small' ? 'Point' : sh === 'square_large' ? 'Square' : cap(sh);
+    const n = sh.startsWith('line') ? 'Line' : sh === 'circle_small' ? 'Dot' : sh === 'square_large' ? 'Face' : cap(sh);
     parts.push(n.endsWith('s') ? n : `${n}s`);
     return parts.length > 1 ? parts.join(' ') : `All ${parts[0]}`;
   }
@@ -404,7 +404,7 @@ export function ExampleHand({ deck, results, breakdown = true, plainLabels = fal
       </p>
       </Blk>
       <Blk id="deck.hand" home="deck" off={!blk}>
-      <div className={`flex flex-wrap items-start gap-x-2 gap-y-2 ${hands.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={hands.length > 1 ? 'Click for another example hand' : undefined}>
+      <div className={`flex flex-wrap justify-center items-start gap-x-2 gap-y-2 ${hands.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={hands.length > 1 ? 'Click for another example hand' : undefined}>
         {groups.map((g, gi) => (
           <div key={gi} className="flex flex-col items-center">
             <div data-tgroup className="flex gap-0.5">
@@ -587,10 +587,6 @@ function HowToPlayInner({ onClose, deck }: { onClose: () => void; deck: DeckGame
             <p className="text-[#BCD6C6]">Reach the minimum points to win. Each turn you draw a tile, then discard one.</p>
           </div>
           <TileDeckSection deck={deck} results={results} hand={<ExampleHand deck={deck} results={results} />} />
-          <div className="space-y-1.5">
-            <h3 className="font-semibold text-[#F5F0E1]">Sets</h3>
-            <p className="text-[#BCD6C6]">A set of 3 tiles: for each property, all three tiles are the same or all different. Three identical tiles are a Triple. Other sets depend on how many properties match.</p>
-          </div>
           <div className="space-y-1.5">
             <h3 className="font-semibold text-[#F5F0E1]">Claiming</h3>
             <p className="text-[#BCD6C6]">When someone discards, you may claim it to finish a set. Claim rules are in the list below.</p>
