@@ -364,10 +364,10 @@ function slotFromKeys(keys: TileTypeKey[]): { slot: SlotRule; mixed: boolean; an
 
 /** A set row with typed points becomes a custom scoring rule: every group with the same pattern scores those points. */
 function ruleFromRow(row: StudyRow): CustomSetRule | null {
-  if (row.kind !== 'set' || row.points === undefined || row.tiles.length !== 3) return null;
+  if (row.kind !== 'set' || row.points === undefined || row.tiles.length < 3) return null;
   const r = slotFromKeys([...row.tiles].sort((a, b) => a.x - b.x).map((t) => t.key));
   if (!r) return null;
-  return { id: `row:${row.id}`, name: row.name || 'Set', points: row.points, slot: r.slot, makesSet: r.mixed || (r.anySpecial && !r.allSpecial), rowId: row.id };
+  return { id: `row:${row.id}`, name: row.name || 'Set', points: row.points, slot: r.slot, makesSet: row.tiles.length === 3 && (r.mixed || (r.anySpecial && !r.allSpecial)), rowId: row.id };
 }
 
 /** A hand row with typed points becomes a hand rule: a hand that holds groups matching every group of the row scores those points once. */
