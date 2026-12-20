@@ -929,3 +929,8 @@ pushed yet when written.
 2026-12-20 10:32 AM EST  Hand visualizer: hand type markers no longer draggable (Leis)
   Markers sit in the fixed line (least to most points); click still highlights.
   Saved marker positions are ignored. File: viz/HandVisualizer.tsx.
+
+2026-12-20 10:34 AM EST  Hand visualizer: hover popup / click picking fixed
+  Picking only looked at top-level objects, but each unit is a group since the
+  one-unit-per-hand rewrite, so nothing was hit. Now searches recursively.
+  File: viz/vizScene.ts.

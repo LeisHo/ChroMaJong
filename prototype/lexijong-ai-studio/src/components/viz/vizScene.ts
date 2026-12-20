@@ -392,7 +392,7 @@ export class VizScene {
   }
   private hit(e: PointerEvent): string | null {
     this.ray.setFromCamera(this.ndc(e), this.camera);
-    const h = this.ray.intersectObjects(this.handGroup.children.filter((o) => (o as THREE.Mesh).isMesh), false)[0];
+    const h = this.ray.intersectObjects(this.handGroup.children, true).find((x) => (x.object as THREE.Mesh).isMesh && !!(x.object.userData as { id?: string }).id);
     return (h?.object.userData as { id?: string } | undefined)?.id ?? null;
   }
   private onDown = (e: PointerEvent) => {
