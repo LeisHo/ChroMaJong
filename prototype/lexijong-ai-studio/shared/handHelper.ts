@@ -149,7 +149,8 @@ export function analyzeHand(
     for (const k of types) if (avail(k) > 0) addCounts.set(k, avail(k));
     combosOfKeys(addCounts, d, (adds) => {
       if (timedOut) return;
-      if (Date.now() - t0 > timeMs) {
+      // The 1-tile level always finishes, so every winning tile is listed.
+      if (d > 1 && Date.now() - t0 > timeMs) {
         timedOut = true;
         return;
       }
@@ -204,7 +205,7 @@ export function analyzeHand(
       out.bestPoints = best;
       const list = [...found.values()].filter((n) => n.meets);
       list.sort((a, b) => b.left - a.left || b.points - a.points);
-      out.needs = d <= 2 ? list.slice(0, 8) : [];
+      out.needs = d === 1 ? list : d === 2 ? list.slice(0, 8) : [];
       return out;
     }
     if (timedOut) break;

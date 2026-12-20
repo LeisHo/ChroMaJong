@@ -100,8 +100,7 @@ export function HandCheckStrip({
   }
   if (result.status !== 'winnable' || result.away !== 1) return null;
   const needs = [...result.needs.filter((n) => n.keys.length === 1)]
-    .sort((a, b) => (unseen[b.keys[0]] ?? 0) - (unseen[a.keys[0]] ?? 0))
-    .slice(0, 2);
+    .sort((a, b) => (unseen[b.keys[0]] ?? 0) - (unseen[a.keys[0]] ?? 0));
   if (needs.length === 0) return null;
   return (
     <div className="space-y-1.5">
