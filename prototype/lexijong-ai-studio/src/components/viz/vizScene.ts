@@ -23,7 +23,7 @@ export interface SceneHand {
   /** Not part of the highlighted hand types: drawn faded. */
   dim?: boolean;
   /** Does not place in the property matrix (shown in a separate area of the same scene). */
-  outside?: boolean;
+  outside?: 'outside' | 'none' | null;
   /** Random sort key (0 = keep the usual order) used inside a block after the third property. */
   rnd?: number;
 }
@@ -285,7 +285,8 @@ export class VizScene {
     // Group the hands by the values of the first two properties; each group is a block of units. Blocks differ in size, so the
     // layout is ragged: a column of blocks is as wide as its widest block, a row of blocks as tall as its tallest.
     type Item = { hand: SceneHand; ix: number; iy: number; iz: number };
-    const outsideItems: Item[] = m.hands.filter((hd) => hd.outside).map((hand) => ({ hand, ix: 0, iy: 0, iz: Math.max(0, vz.indexOf(hand.vals[2] ?? '')) }));
+    const mkItems = (g: string): Item[] => m.hands.filter((hd) => hd.outside === g).map((hand) => ({ hand, ix: 0, iy: 0, iz: Math.max(0, vz.indexOf(hand.vals[2] ?? '')) }));
+    const sideGroups = [{ label: 'Outside the matrix', items: mkItems('outside') }, { label: 'No hand type', items: mkItems('none') }].filter((g) => g.items.length);
     const items: Item[] = m.hands.filter((hd) => !hd.outside).map((hand) => ({
       hand,
       ix: Math.max(0, vx.indexOf(hand.vals[0] ?? '')),
@@ -402,17 +403,19 @@ export class VizScene {
       });
     }
 
-    // Hands that do not place in the matrix: a separate block to the right, in the same scene.
+    // Hands that do not place in the matrix, and hands with no hand type: separate blocks to the right, in the same scene.
     let rightEdge = ox + totalW;
-    if (outsideItems.length) {
-      const oc = Math.max(1, Math.min(outsideItems.length, Math.max(C, Math.ceil(Math.sqrt(outsideItems.length)))));
-      const sx = ox + totalW + GAP * 2.2;
-      outsideItems.sort((a, b) => a.iz - b.iz || (a.hand.rnd ?? 0) - (b.hand.rnd ?? 0));
-      outsideItems.forEach((it, j) => addUnit(it, sx + (j % oc) * PITCH_X + PITCH_X / 2, oy - Math.floor(j / oc) * PITCH_Y - PITCH_Y / 2));
+    let sx = ox + totalW + GAP * 2.2;
+    for (const g of sideGroups) {
+      const list = g.items;
+      const oc = Math.max(1, Math.min(list.length, Math.max(C, Math.ceil(Math.sqrt(list.length)))));
+      list.sort((a, b) => a.iz - b.iz || (a.hand.rnd ?? 0) - (b.hand.rnd ?? 0));
+      list.forEach((it, j) => addUnit(it, sx + (j % oc) * PITCH_X + PITCH_X / 2, oy - Math.floor(j / oc) * PITCH_Y - PITCH_Y / 2));
+      const lab = labelSprite(g.label, { size: 0.4, color: '#F4B942' });
+      lab.position.set(sx + (oc * PITCH_X) / 2, oy + 0.8, 0.3);
+      this.deckGroup.add(lab);
       rightEdge = sx + oc * PITCH_X;
-      const ol = labelSprite('Outside the matrix', { size: 0.4, color: '#F4B942' });
-      ol.position.set(sx + (oc * PITCH_X) / 2, oy + 0.8, 0.3);
-      this.deckGroup.add(ol);
+      sx = rightEdge + GAP * 2.2;
     }
 
     // Axis labels.

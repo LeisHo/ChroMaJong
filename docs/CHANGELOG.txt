@@ -1007,3 +1007,9 @@ pushed yet when written.
   Units that match no hand type were faded even with every hand type switched on
   (they have no type to be highlighted by). With all types on, no unit is faded now;
   fading only applies when some types are off. File: viz/HandVisualizer.tsx.
+
+2026-12-20 11:42 AM EST  Hand visualizer: "No hand type" group (Leis)
+  Hands that match no hand type leave the main matrix and are drawn in their own
+  block "No hand type" next to "Outside the matrix" in the same 3D scene (never faded
+  by highlighting; they do not count toward a type group's minimum). This replaces
+  the 7b1873c "All on fades nothing" approach. Files: viz/HandVisualizer.tsx, viz/vizScene.ts.

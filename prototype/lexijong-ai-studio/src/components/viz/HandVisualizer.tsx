@@ -128,6 +128,13 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
   }, [seed, viz.hands]);
 
   // A hand that qualifies for a type that is already full (max units) is not shown. Hands are taken in the order they were added.
+  // Where a hand is drawn: in the property matrix (null), or in a separate group of the same scene: "outside" = it does not
+  // place in the matrix (it holds a quad, or has no dominant value on a sort property, e.g. all special tiles); "none" = it
+  // matches no hand type.
+  const placeOf = (h: VizHand): 'outside' | 'none' | null => {
+    if (h.groups.some((g) => g.length >= 4) || axisOrder.slice(0, 3).some((p) => !dominantValue(h, p))) return 'outside';
+    return (quals.get(h.id)?.linked ?? []).some((id) => typeIds.has(id)) ? null : 'none';
+  };
   const shown = useMemo(() => {
     // Rarest hand types are kept first. Rarity = points (the points were set from the odds); hands of equal rarity are taken in the
     // order added, or randomly after Randomize, so Randomize never lets a commoner hand push out a rarer one.
@@ -148,7 +155,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
       const linked = linkedOf(h);
       if (linked.some((id) => (counts.get(id) ?? 0) >= viz.maxPer)) return false;
       visible.add(h.id);
-      cells.set(cellOf(h), (cells.get(cellOf(h)) ?? 0) + 1);
+      if (!placeOf(h)) cells.set(cellOf(h), (cells.get(cellOf(h)) ?? 0) + 1);
       for (const id of linked) counts.set(id, (counts.get(id) ?? 0) + 1);
       return true;
     };
@@ -156,6 +163,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     if (viz.minCell > 0) {
       const byCell = new Map<string, VizHand[]>();
       for (const h of ordered) {
+        if (placeOf(h)) continue; // hands drawn outside the matrix do not count toward a group
         const k = cellOf(h);
         if (!byCell.has(k)) byCell.set(k, []);
         byCell.get(k)!.push(h);
@@ -254,11 +262,6 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     };
   }, []);
 
-  // A hand does not place in the property matrix when it has no dominant value on a sort property (e.g. all special tiles)
-  // or when it holds a quad (a 4-tile set).
-  const outsideOf = (h: VizHand) => h.groups.some((g) => g.length >= 4) || axisOrder.slice(0, 3).some((p) => !dominantValue(h, p));
-  // With every hand type switched on nothing is faded (units that match no type are not hidden by "All on").
-  const allTypesOn = viz.active !== null && viz.active.length > 0 && (ready?.types ?? []).every((t) => viz.active!.includes(t.id));
   const sceneModel = useMemo<SceneModel | null>(() => {
     if (!ready) return null;
     return {
@@ -282,12 +285,12 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
           selected: h.id === selected,
           color: (axisOrder.includes('color') || ready.props.includes('color')) ? COLOR_HEX[dominantValue(h, 'color')] ?? '#e6eee9' : '#e6eee9',
           rnd: rndKey.get(h.id) ?? 0,
-          outside: outsideOf(h),
-          dim: viz.active !== null && !allTypesOn && !(quals.get(h.id)?.linked ?? []).some((id) => viz.active!.includes(id)),
+          outside: placeOf(h),
+          dim: viz.active !== null && placeOf(h) !== 'none' && !(quals.get(h.id)?.linked ?? []).some((id) => viz.active!.includes(id)),
           outline: (quals.get(h.id)?.linked ?? []).filter((id) => typeIds.has(id)).map((id) => typeColor.get(id) ?? '#888888'),
         })),
     };
-  }, [ready, axisOrder, viz.ext, viz.colSp, viz.rowSp, viz.unitSp, viz.groupSp, viz.shell, viz.maxCols, viz.maxRows, viz.unitSize, viz.outlineW, rndKey, viz.active, allTypesOn, viz.hands, shown, selected, quals, typeIds, typeColor]);
+  }, [ready, axisOrder, viz.ext, viz.colSp, viz.rowSp, viz.unitSp, viz.groupSp, viz.shell, viz.maxCols, viz.maxRows, viz.unitSize, viz.outlineW, rndKey, viz.active, viz.hands, shown, selected, quals, typeIds, typeColor]);
   useEffect(() => {
     const s = sceneRef.current;
     if (!s || !sceneModel) return;
