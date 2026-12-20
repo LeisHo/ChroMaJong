@@ -1,7 +1,7 @@
 {
  "app": "chromajong-saves",
  "version": 1,
- "exportedAt": "2026-12-20T06:28:31.953Z",
+ "exportedAt": "2026-12-20T06:28:35.941Z",
  "keys": {
   "chromajong.seeded.quadsintypes.v1": "1",
   "chromajong.scoretest.v1": "{\"hands\":[],\"looseSets\":[],\"loaded\":[{\"id\":1797746495526,\"who\":\"You\",\"exposed\":[[\"yellow_circle_small_filled\",\"yellow_circle_small_outlined\",\"yellow_circle_small_hatched\"],[\"blue_square_large_filled\",\"blue_square_large_filled\",\"blue_square_large_filled\"],[\"yellow_circle_small_filled\",\"yellow_circle_small_hatched\",\"yellow_circle_small_outlined\"]],\"concealed\":[\"red_line_d1_filled\",\"red_line_d1_filled\",\"red_circle_small_filled\",\"red_circle_small_outlined\"]},{\"id\":1797746504630,\"who\":\"You\",\"exposed\":[[\"blue_line_d1_outlined\",\"blue_line_d1_filled\",\"blue_line_d1_hatched\"],[\"yellow_square_large_outlined\",\"blue_square_large_outlined\",\"red_square_large_outlined\"],[\"blue_square_large_filled\",\"blue_square_large_outlined\",\"blue_square_large_hatched\"],[\"yellow_circle_small_filled\",\"yellow_circle_small_filled\",\"yellow_circle_small_filled\",\"yellow_circle_small_filled\"]],\"concealed\":[\"yellow_squiggle_outlined\"]},{\"id\":1797746504631,\"who\":\"You\",\"exposed\":[[\"blue_swirl_hatched\",\"green_clover_hatchborder_wild\",\"yellow_squiggle_outlined\",\"red_plus_filled\"]],\"concealed\":[\"blue_circle_small_filled\",\"blue_circle_small_filled\",\"blue_circle_small_outlined\",\"blue_circle_small_hatched\",\"blue_square_large_filled\",\"blue_square_large_outlined\",\"blue_square_large_hatched\",\"yellow_square_large_filled\",\"yellow_square_large_hatched\",\"yellow_square_large_outlined\",\"blue_square_large_outlined\"]}]}",
