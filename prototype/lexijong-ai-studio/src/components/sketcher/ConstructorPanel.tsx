@@ -561,6 +561,8 @@ function StudyCard({
           result = { ...result, examples: merged };
         }
         tallyExamples(exampleTally, result.examples);
+        // After recalculating, the collapsed card shows a different example (the first new one).
+        if (prevResult) setExCycle(Math.min(prevEx.length, Math.max(0, (result.examples?.length ?? 1) - 1)) + 1);
         setRun({ status: 'done', progress: 1, result, specJson, resultSig: sigNow });
         putCachedResult(specJson, result, sigNow);
         w.terminate();

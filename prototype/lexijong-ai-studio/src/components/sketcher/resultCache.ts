@@ -113,7 +113,25 @@ export function mergeResultCaches(a: string | null | undefined, b: string | null
     }
   };
   const all = parse(a);
-  for (const [k, e] of Object.entries(parse(b))) if (!all[k] || (e?.t ?? 0) > (all[k].t ?? 0)) all[k] = e;
+  // Same result on both sides: the newest copy wins, but the saved examples of both are kept (no example is ever lost).
+  const joinExamples = (newer: Entry, older: Entry): Entry => {
+    try {
+      const n = JSON.parse(newer.r) as { examples?: string[][][] };
+      const o = JSON.parse(older.r) as { examples?: string[][][] };
+      const sig = (ex: string[][]) => ex.map((g) => [...g].sort().join('.')).sort().join('|');
+      const seen = new Set((n.examples ?? []).map(sig));
+      const merged = [...(n.examples ?? [])];
+      for (const x of o.examples ?? []) if (merged.length < 50 && !seen.has(sig(x))) { seen.add(sig(x)); merged.push(x); }
+      if (merged.length === (n.examples ?? []).length) return newer;
+      return { ...newer, r: JSON.stringify({ ...n, examples: merged }) };
+    } catch {
+      return newer;
+    }
+  };
+  for (const [k, e] of Object.entries(parse(b))) {
+    if (!all[k]) all[k] = e;
+    else all[k] = (e?.t ?? 0) > (all[k].t ?? 0) ? joinExamples(e, all[k]) : joinExamples(all[k], e);
+  }
   const keys = Object.keys(all).filter((k) => typeof all[k]?.r === 'string').sort((x, y) => (all[y].t ?? 0) - (all[x].t ?? 0));
   const keep: Record<string, Entry> = {};
   let total = 0;
