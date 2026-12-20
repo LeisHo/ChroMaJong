@@ -10,11 +10,20 @@ export interface NameEntry {
 const entry = (s: string): NameEntry => ({ full: s.replace(/\|/g, ''), parts: s.split('|') });
 
 export const MALE_NAMES = [
-  'Bob', 'Jim', 'Tim', 'Tom', 'Dan', 'Don', 'Ron', 'Ted', 'Fred', 'Greg', 'Doug', 'Chad', 'Brad', 'Rob', 'Bill', 'Will', 'Phil', 'Sam', 'Max', 'Hank',
-  'Carl', 'Walt', 'Gus', 'Stan', 'Lou', 'Moe', 'Ned', 'Hugh', 'Kyle', 'Dale', 'Earl', 'Glen', 'Jack', 'Joe', 'Ken', 'Lee', 'Mike', 'Pete', 'Rick', 'Seth',
-  'Tim|o|thy', 'Don|ald', 'Rob|ert', 'Wil|liam', 'Jon|a|than', 'Rich|ard', 'Chris|to|pher', 'Ben|ja|min', 'Al|bert', 'Mi|chael', 'Ste|ven', 'Ken|neth',
-  'An|drew', 'Nich|o|las', 'Ger|ald', 'Ray|mond', 'Der|ek', 'Ed|ward', 'Wal|ter', 'Gor|don', 'Ar|thur', 'Gil|bert', 'Her|bert', 'Fran|cis', 'Lar|ry',
-  'Ter|ry', 'Ger|ry', 'Bar|ry', 'Har|ry', 'Pat|rick', 'Law|rence', 'Mal|colm', 'Nor|man', 'Ron|ald', 'Vin|cent', 'Zach|a|ry',
+  'Bob', 'Jim', 'Tim', 'Tom', 'Dan', 'Don', 'Ron', 'Ted', 'Fred', 'Greg', 'Doug', 'Chad', 'Brad', 'Rob', 'Bill', 'Will', 'Phil', 'Sam', 'Max',
+  'Hank', 'Carl', 'Walt', 'Gus', 'Stan', 'Lou', 'Moe', 'Ned', 'Hugh', 'Kyle', 'Dale', 'Earl', 'Glen', 'Jack', 'Joe', 'Ken', 'Lee', 'Mike', 'Pete',
+  'Rick', 'Seth', 'Tim|o|thy', 'Don|ald', 'Rob|ert', 'Wil|liam', 'Jon|a|than', 'Rich|ard', 'Chris|to|pher', 'Ben|ja|min', 'Al|bert', 'Mi|chael',
+  'Ste|ven', 'Ken|neth', 'An|drew', 'Nich|o|las', 'Ger|ald', 'Ray|mond', 'Der|ek', 'Ed|ward', 'Wal|ter', 'Gor|don', 'Ar|thur', 'Gil|bert',
+  'Her|bert', 'Fran|cis', 'Lar|ry', 'Ter|ry', 'Ger|ry', 'Bar|ry', 'Har|ry', 'Pat|rick', 'Law|rence', 'Mal|colm', 'Nor|man', 'Ron|ald', 'Vin|cent',
+  'Zach|a|ry', 'Abe', 'Al', 'Art', 'Axel', 'Bart', 'Ben', 'Bert', 'Boyd', 'Burt', 'Cal', 'Cass', 'Chip', 'Clay', 'Clyde', 'Cole', 'Cliff', 'Curt',
+  'Dave', 'Dean', 'Drew', 'Dirk', 'Dwight', 'Ed', 'Eli', 'Evan', 'Finn', 'Floyd', 'Gabe', 'Gary', 'Gene', 'Hal', 'Hans', 'Herb', 'Hugo', 'Ian',
+  'Ike', 'Ivan', 'Jake', 'Jay', 'Jeff', 'Jed', 'Jon', 'Josh', 'Karl', 'Kirk', 'Lance', 'Lars', 'Leo', 'Lyle', 'Mark', 'Matt', 'Mel', 'Milo', 'Nate',
+  'Neil', 'Nick', 'Norm', 'Otis', 'Owen', 'Paul', 'Perry', 'Ray', 'Reed', 'Rex', 'Rudy', 'Russ', 'Ryan', 'Saul', 'Scott', 'Sid', 'Stu', 'Todd',
+  'Troy', 'Vern', 'Wade', 'Wes', 'Zeke', 'Zane', 'Aa|ron', 'Al|an', 'Al|fred', 'Am|brose', 'Ant|o|ny', 'Au|gus|tus', 'Ben|ny', 'Cal|vin',
+  'Cam|er|on', 'Clar|ence', 'Clif|ford', 'Co|lin', 'Cor|nel|ius', 'Dan|iel', 'Dav|id', 'Den|nis', 'Dun|can', 'El|vis', 'El|mer', 'Ern|est',
+  'Eu|gene', 'Ev|er|ett', 'Fer|di|nand', 'Flet|cher', 'Fran|klin', 'Fred|er|ick', 'Gar|rett', 'Geof|frey', 'Gra|ham', 'Gre|go|ry', 'Hor|ace',
+  'Ho|ward', 'Hum|phrey', 'Ja|cob', 'Ja|son', 'Jer|e|my', 'Jo|seph', 'Jus|tin', 'Ke|vin', 'Lamb|ert', 'Leon|ard', 'Lew|is', 'Lin|coln', 'Lu|ther',
+  'Mar|tin', 'Mat|thew',
 ].map(entry);
 
 export const FEMALE_NAMES = [
@@ -22,7 +31,16 @@ export const FEMALE_NAMES = [
   'Peg', 'Lil', 'Nan', 'Tess', 'Dawn', 'Faith', 'Gwen', 'Hope', 'Iris', 'June', 'Kay', 'Lynn', 'Mae', 'Nell', 'Ruth', 'Tina', 'Vera', 'Zoe',
   'Eliz|a|beth', 'Jen|ni|fer', 'Sa|man|tha', 'Mar|ga|ret', 'Cath|er|ine', 'Vic|to|ri|a', 'Ste|pha|nie', 'Bar|ba|ra', 'Pa|tri|cia', 'Deb|o|rah',
   'Nat|a|lie', 'Re|bec|ca', 'Mi|chelle', 'Jac|que|line', 'Chris|tine', 'Ka|ren', 'Sa|rah', 'Han|nah', 'Ju|li|a', 'Hen|ri|et|ta', 'Ger|trude',
-  'Phyl|lis', 'Mil|dred', 'Bet|ty', 'Pol|ly', 'Sal|ly', 'Dol|ly', 'Mol|ly', 'Lau|ra', 'Al|ice', 'Em|i|ly', 'Ol|i|via', 'Wil|ma',
+  'Phyl|lis', 'Mil|dred', 'Bet|ty', 'Pol|ly', 'Sal|ly', 'Dol|ly', 'Mol|ly', 'Lau|ra', 'Al|ice', 'Em|i|ly', 'Ol|i|via', 'Wil|ma', 'Abby', 'Ada',
+  'Aggie', 'Alma', 'Anna', 'Avis', 'Bea', 'Bree', 'Cara', 'Cass', 'Cleo', 'Clio', 'Cora', 'Cyd', 'Dee', 'Di', 'Edna', 'Elsa', 'Emma', 'Enid', 'Erin',
+  'Eve', 'Gert', 'Gina', 'Ida', 'Ina', 'Ivy', 'Jade', 'Jean', 'Jo', 'Lana', 'Lea', 'Lena', 'Lisa', 'Lola', 'Lori', 'Lucy', 'Lulu', 'Mia', 'Mimi',
+  'Nora', 'Opal', 'Pearl', 'Penny', 'Pia', 'Rae', 'Rena', 'Rhea', 'Rita', 'Rona', 'Sky', 'Sara', 'Tara', 'Una', 'Uma', 'Val', 'Viv', 'Wynn', 'Yoko',
+  'Zelda', 'A|bi|gail', 'Ag|nes', 'A|da|line', 'Al|ex|an|dra', 'A|man|da', 'An|drea', 'An|ge|la', 'An|ge|li|ca', 'An|toi|nette', 'Ar|i|el',
+  'Au|drey', 'Beat|rice', 'Be|ver|ly', 'Bri|an|na', 'Bri|dget', 'Brit|ta|ny', 'Cam|i|lla', 'Car|o|line', 'Car|rie', 'Char|lotte', 'Cher|yl',
+  'Clau|dette', 'Con|stance', 'Cyn|thi|a', 'Dai|sy', 'Di|a|na', 'Do|ris', 'Dor|o|thy', 'E|dith', 'El|ea|nor', 'El|la', 'El|o|ise', 'Es|ther',
+  'Eu|ni|ce', 'Flo|ra', 'Flor|ence', 'Fran|ces', 'Gen|e|vieve', 'Geor|gi|a', 'Gla|dys', 'Gra|ce', 'Gre|ta', 'Hel|en', 'Hil|da', 'Ing|rid', 'Ir|ene',
+  'Is|a|bel', 'Jo|an|na', 'Jo|sie', 'Ju|dith', 'Kath|leen', 'Lil|ian', 'Lin|da', 'Lo|ret|ta', 'Lu|cille', 'Ma|bel', 'Mar|i|lyn', 'Mar|tha',
+  'Mau|reen', 'Mel|is|sa', 'Mi|ran|da', 'Mo|ni|ca', 'Na|o|mi', 'Ni|co|la', 'Nor|ma', 'Oc|ta|vi|a', 'Pa|me|la', 'Pau|line', 'Pru|dence',
 ].map(entry);
 
 /** "Bob" + vowel suffix -> "Bobb": the last consonant is doubled after a single vowel (not after "ll", "ss", ...). */
@@ -51,7 +69,8 @@ export interface NameModifier {
 const suffixOnStem = (suffix: string) => (n: NameEntry) => grow(stemOf(n), suffix);
 
 export const MODIFIERS: NameModifier[] = [
-  { id: 'y', label: '-y', role: 'first', rule: 'Adds -y to the whole name (the last consonant doubles after one short vowel). Names already ending in -y/-ie are skipped.', apply: (n) => (endsY(n.full) ? null : grow(n.full, 'y')) },
+  { id: 'y', label: '-y after the first syllable', role: 'first', rule: 'Adds -y to the first syllable and drops the rest (Donald → Donny, Timothy → Timmy); the last consonant doubles after one short vowel. Used most of the time. Names already ending in -y/-ie are skipped.', apply: (n) => (endsY(n.full) ? null : grow(stemOf(n).length < 3 ? n.full : stemOf(n), 'y')) },
+  { id: 'y-whole', label: '-y on the whole name (rare)', role: 'first', rule: 'Adds -y to the end of the whole name (Donald → Donaldy). Picked far less often than the first-syllable -y.', apply: (n) => (endsY(n.full) || single(n) ? null : grow(n.full, 'y')) },
   { id: 'o', label: '-o after the first syllable', role: 'first', rule: 'One-syllable names only: adds -o (Bob → Bobbo).', apply: (n) => (single(n) ? grow(n.full, 'o') : null) },
   { id: 's', label: '-s after the first syllable', role: 'both', rule: 'One-syllable names only: adds -s (Bob → Bobs).', apply: (n) => (single(n) && !/s$/i.test(n.full) ? n.full + 's' : null) },
   { id: 'rep', label: 'Syllable repetition', role: 'both', rule: 'One-syllable names only: the name is said twice with a hyphen (Bob → Bob-Bob).', apply: (n) => (single(n) ? `${n.full}-${n.full}` : null) },
@@ -85,7 +104,12 @@ type Rng = () => number;
 const pick = <T,>(a: T[], r: Rng): T => a[Math.floor(r() * a.length)];
 
 const byId = (id: string) => MODIFIERS.find((m) => m.id === id)!;
-const FIRST_MODS = MODIFIERS.filter((m) => m.role !== 'surname');
+// -y after the first syllable is the common silly first name: it is listed three times so it is drawn about three times as often.
+const FIRST_MODS = (() => {
+  const l = MODIFIERS.filter((m) => m.role !== 'surname' && m.id !== 'y-whole');
+  const y = l.find((m) => m.id === 'y')!;
+  return [...l, y, y, y, byId('y-whole')];
+})();
 const SURNAME_BASE = MODIFIERS.filter((m) => m.role !== 'first' && m.id !== 'mc' && m.id !== 'o-prefix');
 const MC_BASE = ['son', 's', 'ington', 'erton', 'stein'].map(byId);
 
