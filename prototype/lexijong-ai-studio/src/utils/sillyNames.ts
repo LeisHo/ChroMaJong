@@ -7,6 +7,8 @@ export interface NameEntry {
   full: string;
   parts: string[];
 }
+import { ADDED_NAMES, NAME_EDITS } from './nameEdits.ts';
+
 const entry = (s: string): NameEntry => ({ full: s.replace(/\|/g, ''), parts: s.split('|') });
 
 export const MALE_NAMES = [
@@ -24,7 +26,8 @@ export const MALE_NAMES = [
   'Rod|ney', 'Ro|ger', 'Rus|sell', 'Vic|tor', 'War|ren', 'Lu|cas', 'Hun|ter', 'Ma|son', 'Jo|el', 'Ri|ley', 'Mar|shall', 'Os|car', 'Quen|tin',
   'Ev|er|ett', 'Cor|ey', 'Mor|gan', 'Ja|vi|er', 'Xa|vi|er', 'Hen|ry', 'Ker|ry', 'Ad|rian', 'Cal|eb', 'Co|dy', 'Col|in', 'Con|nor', 'Da|mon',
   'Mar|vin', 'Ol|i|ver', 'To|ny', 'An|dy', 'Ber|nard', 'Chris', 'Si|mon', 'Thom|as', 'E|li|jah', 'I|saac', 'Ro|land', 'Ar|nold',
-].map(entry);
+].map(entry).concat(ADDED_NAMES.male.map(entry));
+
 
 export const FEMALE_NAMES = [
   'Ann', 'Meg', 'Kim', 'Liz', 'Pam', 'Deb', 'Jan', 'Pat', 'Jill', 'Kate', 'Jane', 'Jess', 'Beth', 'Rose', 'Peg', 'Nan', 'Tess', 'Dawn', 'Faith',
@@ -43,7 +46,8 @@ export const FEMALE_NAMES = [
   'Ar|i|an|na', 'Ma|ya', 'Syd|ney', 'Le|ah', 'Ni|na', 'Re|gi|na', 'Lo|is', 'Lou|ise', 'Ta|ma|ra', 'Lind|sey', 'Court|ney', 'Ca|ro|lyn', 'Kris|ten',
   'Ros|a|lie', 'Jo|an|na', 'Ja|ne|tte', 'Mar|ga|ri|ta', 'Pat|sy', 'Ter|ri', 'Dar|lene', 'Ron|da', 'Tam|my', 'Wan|da', 'Mar|cia', 'Ma|rie', 'Stel|la',
   'Viv|i|an', 'Ka|tri|na', 'Ab|by', 'Ma|ri|sa', 'Na|o|mi', 'Cas|sie',
-].map(entry);
+].map(entry).concat(ADDED_NAMES.female.map(entry));
+
 
 /** "Bob" + vowel suffix -> "Bobb": the last consonant is doubled after a single vowel (not after "ll", "ss", ...). */
 const grow = (stem: string, suffix: string): string => {
@@ -107,10 +111,11 @@ const vowelSon = (n: NameEntry): string | null => {
 
 const suffixOnStem = (suffix: string) => (n: NameEntry) => grow(stemOf(n), suffix);
 
-export const MODIFIERS: NameModifier[] = [
+const BASE_MODIFIERS: NameModifier[] = [
   { id: 'y', label: '-y after the first syllable', role: 'first', rule: 'Adds -y to the first syllable and drops the rest (Donald → Donny, Timothy → Timmy, Alfred → Alfy); the last consonant doubles after one short vowel. Skipped when the first syllable ends in a vowel sound or the result is the name itself (Benny).', apply: nickY },
   { id: 'y-whole', label: '-y on the whole name (rare)', role: 'first', rule: 'Adds -y to the end of the whole name when it ends in a consonant (Donald → Donaldy). Picked far less often than the first-syllable -y.', apply: (n) => (endsY(n.full) || single(n) || /[aeiou]$/i.test(n.full) ? null : grow(n.full, 'y')) },
   { id: 'o', label: '-o after the first syllable', role: 'first', rule: 'Adds -o to the first syllable (Bob → Bobbo, Benjamin → Benjo). Skipped when the first syllable ends in a vowel sound.', apply: nickO },
+  { id: 'o-whole', label: '-o on the whole name', role: 'first', rule: 'Adds -o to the end of the whole name when it ends in a consonant (Donald → Donaldo, Benjamin → Benjamino). Skipped for names ending in a vowel sound.', apply: (n) => (/[aeiouy]$/i.test(n.full) ? null : n.full + 'o') },
   { id: 's', label: '-s after the first syllable', role: 'both', rule: 'One-syllable names only: adds -s (Bob → Bobs).', apply: (n) => (single(n) && !/s$/i.test(n.full) ? n.full + 's' : null) },
   { id: 'ster', label: '-ster', role: 'first', rule: 'Adds -ster to the first syllable.', apply: suffixOnStem('ster') },
   { id: 'erino', label: '-erino', role: 'first', rule: 'Adds -erino to the first syllable.', apply: suffixOnStem('erino') },
@@ -128,6 +133,17 @@ export const MODIFIERS: NameModifier[] = [
   { id: 'ford', label: '-ford', role: 'surname', rule: 'Adds -ford to the first syllable.', apply: suffixOnStem('ford') },
   { id: 'mc', label: 'Mc- prefix', role: 'surname', rule: 'Puts Mc in front. Stackable: it also goes on top of -son, -s, -ington, -erton, -stein and the plain name (McBob, McBobson, McBobs).', apply: (n) => 'Mc' + n.full },
 ];
+
+/** Every modifier follows Leis's per-name edits first (NAME_EDITS), then its own rule. A result equal to the name itself counts as "not applied". */
+export const MODIFIERS: NameModifier[] = BASE_MODIFIERS.map((m) => ({
+  ...m,
+  apply: (n: NameEntry) => {
+    const k = `${n.full}:${m.id}`;
+    const v = k in NAME_EDITS ? NAME_EDITS[k].trim() || null : m.apply(n);
+    return v && v.toLowerCase() !== n.full.toLowerCase() ? v : null;
+  },
+}));
+
 
 /** Bill + William = Billiam: the first syllable of A, then B without its first syllable (a shared letter is written once). */
 const mix = (a: NameEntry, b: NameEntry): string => {
