@@ -400,11 +400,52 @@
 
   // ---------- blending
   function entry(key) { var g = key.charAt(0), name = key.slice(2); if (g !== 'm' && g !== 'f') return null; var l = list(g); for (var i = 0; i < l.length; i++) if (l[i].full === name) return l[i]; return null; }
+  // Blending (Leis's rules from the saved blends): the first syllable of A plus the rest of B, with a doubled consonant at the join kept (Jen + nis = Jennis);
+  // a blend that is a real name, or a name or modifier result we already have, or that sounds like either name, is not allowed; very similar names (Larry, Barry) are not blended.
+  var REAL = 'Mary Marianna Mariel Corgan Maria Marie Marian Mariah Marina Marlene Marla Marty Marcia Marcella Marcy Barb Barbie Bart Sherry Shari Sharona Darla Darlin Daron Carey Kerri Terrie Peterson Peterman Valery Valeria Valerian Connie Connor Bonnie Ellie Ally Allie Annie Anna Anne Lucy Lucille Lila Lily Lola Lori Lara Larissa Larry Laurie Leah Leia Lena Lenny Leon Leona Leroy Leslie Lester Levi Lewis Liam Lincoln Lindsay Lionel Lloyd Lonnie Lorenzo Louis Luca Lucas Luther Lyle Lynn Mabel Mack Maddox Madeline Maggie Malcolm Mandy Manuel Marc Marco Margo Marion Mario Marlon Marsha Martina Marvin Maude Maurice Max Maxine May Maya Maylene Megan Mel Melanie Melody Melvin Mercedes Meredith Mia Michaela Mickey Miguel Mildred Miles Milo Mindy Miranda Miriam Misty Mitchell Molly Mona Monty Moses Muriel Myra Myron Nadia Nancy Naomi Nash Neal Ned Nellie Nelson Nigel Nina Noah Noel Nora Norma Norris Olga Olive Omar Opal Orson Otis Owen Pablo Paige Pamela Pandora Parker Pat Patricia Paulette Pearl Pedro Penny Percy Perry Petra Phoebe Phyllis Pierce Polly Porter Preston Priscilla Quinn Rachael Ralph Ramona Randall Randy Raphael Raquel Ray Rebekah Reed Reggie Rene Renee Rex Rhonda Rita Roberta Rocky Rod Rodney Roland Rory Rosa Rosemary Ross Rowan Roy Ruby Rudy Rufus Russ Ryan Sabrina Sadie Sally Sandy Santiago Sasha Saul Sawyer Scarlett Shane Sheldon Shelly Sherman Sidney Silas Skylar Sonia Spencer Stacy Stuart Sue Sullivan Summer Susie Sven Tabitha Tanya Tara Tate Taylor Teresa Theo Theodore Tina Toby Tracy Trent Trevor Trina Tristan Troy Trudy Tucker Tyler Tyrone Ulysses Uma Vance Vera Vernon Veronica Vicki Violet Virgil Wallace Walt Wanda Warner Wesley Whitney Wilbur Wilma Winston Wyatt Xander Yolanda Zane Zelda Zoe'.split(' ');
+  var reservedCache = null, realSet = null;
+  function lev(x, y) {
+    x = x.toLowerCase(); y = y.toLowerCase();
+    var d = [], i, j;
+    for (i = 0; i <= x.length; i++) { d[i] = [i]; }
+    for (j = 1; j <= y.length; j++) d[0][j] = j;
+    for (i = 1; i <= x.length; i++) for (j = 1; j <= y.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+    return d[x.length][y.length];
+  }
+  function reserved() {
+    if (reservedCache) return reservedCache;
+    var names = [], mods = {};
+    ['m', 'f'].forEach(function (g) { visible(g).forEach(function (e) { names.push(e.full); Object.keys(RULES).forEach(function (id) { var v = RULES[id](e); if (v) String(v).split(',').forEach(function (x) { mods[x.trim().toLowerCase()] = 1; }); }); }); });
+    realSet = {}; REAL.concat(names).forEach(function (n) { realSet[n.toLowerCase()] = 1; });
+    reservedCache = { names: names, mods: mods };
+    return reservedCache;
+  }
+  function blendOk(out, a, b, overlap) {
+    var r = reserved(), low = out.toLowerCase();
+    if (!out || low === a.full.toLowerCase() || low === b.full.toLowerCase()) return false;
+    if (realSet[low] || r.mods[low]) return false;
+    if (low.indexOf(a.full.toLowerCase()) >= 0 && a.parts.length > 1) return false; // contains a whole name
+    if (!overlap && low.indexOf(b.full.toLowerCase()) >= 0) return false;
+    if (a.parts.length > 1 && low.indexOf(a.full.toLowerCase().replace(/[aeiouy]+$/, '')) === 0) return false; // just the first name with a new ending: sounds the same as it
+    for (var i = 0; i < r.names.length; i++) { var n = r.names[i]; if (n !== a.full && n !== b.full && lev(n, out) <= 1) return false; }
+    return true;
+  }
+  function doubledJoin(x) { return x.parts.length > 1 && x.parts[0].slice(-1).toLowerCase() === x.parts[1].charAt(0).toLowerCase(); }
+  function cap1(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
   function autoBlend(a, b) {
-    if (!a || !b || b.parts.length < 2) return '';
-    var stem = stemOf(a), rest = b.parts.slice(1).join('');
-    var out = stem.slice(-1).toLowerCase() === rest.charAt(0).toLowerCase() ? stem + rest.slice(1) : stem + rest;
-    return out.charAt(0).toUpperCase() + out.slice(1);
+    if (!a || !b || b.parts.length < 2 || a.full === b.full) return '';
+    if (lev(a.full, b.full) <= 2) return ''; // very similar names
+    var stem = stemOf(a), rest = b.parts.slice(1).join(''), c = [];
+    var same = stem.slice(-1).toLowerCase() === rest.charAt(0).toLowerCase();
+    c.push({ t: same && !doubledJoin(a) && !doubledJoin(b) ? stem + rest.slice(1) : stem + rest });
+    if (b.parts[0].length > 1) { // B's first syllable sits inside A: overlap them (Marg + Ariel)
+      var at = a.full.toLowerCase().indexOf(b.parts[0].toLowerCase(), 1);
+      while (at > 0) { if (a.full.slice(0, at).toLowerCase() !== b.parts[0].toLowerCase()) c.push({ t: a.full.slice(0, at) + b.full, ov: 1 }); at = a.full.toLowerCase().indexOf(b.parts[0].toLowerCase(), at + 1); }
+    }
+    var on = a.parts.length > 1 && /^[^aeiouy]/i.test(a.parts[1]) ? a.parts[1].charAt(0) : ''; // reach one letter further into A
+    if (on) c.push({ t: stem + on + rest });
+    for (var i = 0; i < c.length; i++) { var o = cap1(c[i].t.replace(/(.)\1{2,}/gi, '$1$1').toLowerCase()); if (blendOk(o, a, b, c[i].ov)) return o; }
+    return '';
   }
   function fillSelects() {
     ['selA', 'selB'].forEach(function (id) {
@@ -432,7 +473,7 @@
   function findSaved() { var k = pairKey(); for (var i = 0; i < state.blends.length; i++) if (state.blends[i].pair === k) return state.blends[i]; return null; }
   function refreshBlend() {
     var a = entry($('selA').value), b = entry($('selB').value), auto = autoBlend(a, b);
-    $('auto').textContent = b && b.parts.length < 2 ? 'Automatic blend: none (the second name has only one syllable). Type your own if one works.' : 'Automatic blend: ' + auto + ' (first syllable of the first name + the second name without its first syllable)';
+    $('auto').textContent = !auto ? 'Automatic blend: none (the second name needs 2+ syllables, or this pair fails your blend rules). Type your own if one works.' : 'Automatic blend: ' + auto + ' (first syllable of the first name + the second name without its first syllable)';
     var sv = findSaved();
     $('mine').value = sv ? sv.text : auto;
     $('saveBlend').textContent = sv ? 'Update saved blend' : 'Save this blend';
@@ -486,11 +527,8 @@
   function rime(s) { var m = /[aeiouy][^aeiouy]*$/i.exec(s); return m ? m[0].toLowerCase() : ''; }
   function blendable(a, b) {
     if (a.full === b.full || b.parts.length < 2) return false;
-    var bl = autoBlend(a, b);
-    if (!bl || bl.toLowerCase() === a.full.toLowerCase() || bl.toLowerCase() === b.full.toLowerCase()) return false;
-    if (PAIRS.indexOf(a.full + '+' + b.full) >= 0) return true;
-    var r = rime(stemOf(a));
-    return r.length > 1 && r === rime(b.parts[0]);
+    var cheap = PAIRS.indexOf(a.full + '+' + b.full) >= 0 || (rime(stemOf(a)).length > 1 && rime(stemOf(a)) === rime(b.parts[0])) || (b.parts[0].length > 1 && a.full.toLowerCase().indexOf(b.parts[0].toLowerCase(), 1) > 0);
+    return cheap && !!autoBlend(a, b);
   }
   $('rand').addEventListener('click', function () {
     var all = [];
@@ -527,6 +565,7 @@
   }
   function setGender(g) { gender = g; $('gM').className = 'tab sub' + (g === 'm' ? ' on' : ''); $('gF').className = 'tab sub' + (g === 'f' ? ' on' : ''); renderAll(); }
   function renderAll() {
+    reservedCache = null;
     $('gen').value = state.general || '';
     count();
     if (view === 'n') renderNames(); else if (view === 'm') renderMatrix(); else { fillSelects(); refreshBlend(); renderSaved(); renderRemovedBlends(); }
