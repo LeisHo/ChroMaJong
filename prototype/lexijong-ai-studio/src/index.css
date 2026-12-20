@@ -191,3 +191,7 @@ body.tile-picking { cursor: crosshair; }
 /* Startup panels whose height was dragged by hand (PanelGrid): fill the dragged height; the inner spacing scales with --pg-sq. */
 [data-pgfixed] > div > [data-panel-id] { height: 100%; box-sizing: border-box; }
 [data-pgfixed] > div > [data-panel-id] > * { --spacing: calc(0.25rem * var(--pg-sq, 1)); }
+
+/* Tiles never shrink with a panel's squeezed spacing (their size comes from the spacing unit). */
+[data-pgfixed] [data-tsize], [data-pgfixed] [data-tileplace] { --spacing: 0.25rem; }
+/* Tile displays (full deck, deck panel, how to play) keep their gaps and size when the panel is resized; only the panel's other spacing squeezes. */
