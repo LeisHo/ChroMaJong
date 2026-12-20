@@ -14,7 +14,6 @@ import { MauveTableArena } from './components/MauveTableArena.tsx';
 import { LexiconModal, RulesModal, TileBagModal } from './components/Modals.tsx';
 import { TableArena } from './components/TableArena.tsx';
 import { SetSketcher } from './components/sketcher/SetSketcher.tsx';
-import { DevQuickButtons } from './components/DevQuickButtons.tsx';
 import { useLocalGame } from './hooks/useLocalGame.ts';
 import { TileSkinContext } from './components/tileSkin.ts';
 import { isDeckMode } from '../shared/deckGame.ts';
@@ -213,13 +212,13 @@ export default function App() {
       <button
         type="button"
         onClick={openSketcher}
+        data-sketcher-fab
         title="Open the set sketcher"
         className="fixed bottom-4 left-4 z-40 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#F4B942] text-[#1C1226] text-xs font-semibold shadow-lg hover:bg-[#f7c763]"
       >
         <Shapes className="w-4 h-4" /> Set sketcher
       </button>
       )}
-      <DevQuickButtons left={!activeMauveState && !activeLexiState ? '9.5rem' : '1rem'} inGame={!!activeMauveState} />
       {activeMauveState ? (
         <MauveTableArena
           state={activeMauveState}

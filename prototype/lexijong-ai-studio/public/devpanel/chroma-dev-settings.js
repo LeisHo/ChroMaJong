@@ -549,6 +549,7 @@
             { id: 'sliderUiTileDeckPanel', type: 'slider', label: 'Draw, discard, build sets: hand display tiles (%):', value: 100, min: 40, max: 250, step: 1 },
             { id: 'sliderUiTileDeckPanelB', type: 'slider', label: 'Draw, discard, build sets: example tiles (B) (%):', value: 100, min: 40, max: 250, step: 1 },
             { id: 'sliderUiTileHowTo', type: 'slider', label: 'How to play tiles (%):', value: 100, min: 40, max: 250, step: 1 },
+            { id: 'sliderUiSketchWidth', type: 'slider', label: 'Set sketcher: width of all section panels (px):', value: 1400, min: 600, max: 3000, step: 10 },
             { id: 'sliderUiTileFullDeck', type: 'slider', label: 'Full deck tiles (%):', value: 100, min: 40, max: 250, step: 1 },
             { id: 'sliderUiTileHowToB', type: 'slider', label: 'How to play tiles (B) (%):', value: 100, min: 40, max: 250, step: 1 },
             { id: 'sliderUiPanelGap', type: 'slider', label: 'Panel gap (px):', value: 20, min: 0, max: 80, step: 1 },

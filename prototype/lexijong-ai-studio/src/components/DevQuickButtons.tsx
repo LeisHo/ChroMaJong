@@ -2,18 +2,25 @@ import { useEffect, useState } from 'react';
 import { useDevValues } from '../devpanel/devSettings.ts';
 
 /**
- * Dev-mode shortcuts at the bottom left, right of the Set sketcher button: panel sizing mode, text family edit mode and
+ * Dev-mode shortcuts on every page, at the bottom left (right of the Set sketcher button on the startup page): panel sizing mode, text family edit mode and
  * Copy game state. They drive the same controls as the dev panel (clicking its own checkbox / button), so both stay in step.
  */
-export function DevQuickButtons({ left, inGame }: { left: string; inGame: boolean }) {
+export function DevQuickButtons() {
   const dev = useDevValues();
   const [textOn, setTextOn] = useState(false);
   const [msg, setMsg] = useState('');
+  // Page-dependent bits, read from the page: the Set sketcher button (startup page only) and the in-game copy button.
+  const [fab, setFab] = useState(false);
+  const [inGame, setInGame] = useState(false);
   const isDev = typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode');
 
   useEffect(() => {
     if (!isDev) return;
-    const read = () => setTextOn(/ON\s*$/i.test(document.getElementById('btnUiTextFamilyEditor')?.textContent ?? ''));
+    const read = () => {
+      setFab(!!document.querySelector('[data-sketcher-fab]'));
+      setInGame(!!document.querySelector('[data-copy-state-btn]'));
+      setTextOn(/ON\s*$/i.test(document.getElementById('btnUiTextFamilyEditor')?.textContent ?? ''));
+    };
     read();
     const t = window.setInterval(read, 400);
     const onCopied = (e: Event) => {
@@ -30,10 +37,10 @@ export function DevQuickButtons({ left, inGame }: { left: string; inGame: boolea
   if (!isDev) return null;
   const panelOn = dev.chkUiPanelEdit === true;
   const btn = (on: boolean) =>
-    `px-3 py-2 rounded-full text-xs font-semibold shadow-lg border ${on ? 'bg-[#C48A3F] text-[#17211E] border-[#C48A3F]' : 'bg-[#0C2A1D] text-[#F5F0E1] border-white/25 hover:border-white/50'}`;
+    `px-3 py-2 rounded-full text-xs font-semibold shadow-lg border ${on ? 'bg-[#C82828] text-[#F5F0E1] border-[#F5F0E1]' : 'bg-[#F5F0E1] text-[#1C1C1C] border-[#F5F0E1] hover:bg-[#FFFFFF]'}`;
   const click = (id: string) => (document.getElementById(id) as HTMLElement | null)?.click();
   return (
-    <div data-no-apptext className="fixed bottom-4 z-40 flex items-center gap-2" style={{ left }}>
+    <div data-no-apptext className="fixed bottom-4 z-40 flex items-center gap-2" style={{ left: fab ? '9.5rem' : '1rem' }}>
       <button type="button" className={btn(panelOn)} onClick={() => click('chkUiPanelEdit')} title="Panel sizing mode: drag, resize, add and delete panels on the startup page">
         Panel sizing: {panelOn ? 'ON' : 'OFF'}
       </button>

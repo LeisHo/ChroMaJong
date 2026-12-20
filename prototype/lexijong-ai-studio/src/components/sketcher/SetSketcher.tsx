@@ -1316,7 +1316,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
         )}
       </header>
 
-      <main className="max-w-[1400px] mx-auto px-4 pt-4 space-y-6">
+      <main data-sketcher-main className="max-w-[1400px] mx-auto px-4 pt-4 space-y-6">
         {/* Sets / Hands mode */}
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-xs text-[#8DB8A2]">Studying</span>

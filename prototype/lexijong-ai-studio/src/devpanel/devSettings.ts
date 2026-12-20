@@ -427,6 +427,8 @@ export function applyUiOverrides(): void {
     const z = place === 'deckPanel' ? r / 200 : r / 100;
     if (z !== 1) css.push(`[data-tileplace="${place}"] [data-${attr}]{zoom:${z.toFixed(4)}}`);
   }
+  const sk = Number(vals.sliderUiSketchWidth);
+  if (Number.isFinite(sk) && sk > 0 && sk !== 1400) css.push(`[data-sketcher-main]{max-width:${sk}px}`);
   const round = Number(vals.sliderUiRadius);
   if (Number.isFinite(round) && round !== 100) {
     css.push(`:root{${Object.entries(RADII).map(([k, r]) => `--radius-${k}:${((r * round) / 100).toFixed(3)}rem`).join(';')}}`);
