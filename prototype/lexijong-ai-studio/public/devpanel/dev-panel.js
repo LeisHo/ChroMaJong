@@ -8169,6 +8169,7 @@
             // captures it too, not just Undo/Redo.
             if (devSaveCaptureExtra) payload.extra = devSaveCaptureExtra();
             localStorage.setItem(DEV_PANEL_LOCALSTORAGE_KEY, JSON.stringify(payload));
+            try { if (window.chromaDev && window.chromaDev.cacheSaved) window.chromaDev.cacheSaved(payload); } catch (e) { /* ignore */ }
             chromaRemoteSave(payload); // GitHub (see api/save-settings.js); localStorage above is the fallback
             // A real gap, found and fixed 2026-09-28: this function was
             // ALWAYS meant to draw a hard undo/redo line at every Save

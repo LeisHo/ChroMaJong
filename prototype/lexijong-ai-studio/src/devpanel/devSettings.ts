@@ -97,6 +97,18 @@ const read = (key: string): DevVals | null => {
 
 let remoteTextClasses: TextClasses | null = null;
 const LAYOUT_CACHE_KEY = 'chromajong.layoutcache.v1';
+/** A dev panel Save refreshes the caches the next load starts from, so it never starts from the settings before the Save. */
+function cacheSaved(payload: { controls?: DevVals; extra?: Record<string, unknown> }): void {
+  try {
+    const x = payload?.extra ?? {};
+    if (payload?.controls) localStorage.setItem(CACHE_KEY, JSON.stringify({ controls: payload.controls, extra: { textClasses: x.textClasses ?? null } }));
+    localStorage.setItem(LAYOUT_CACHE_KEY, JSON.stringify({ panelLayout: x.panelLayout, appText: x.appText, rulesList: x.rulesList, blockLayout: x.blockLayout }));
+    const d = x.mainDeck as RemoteDeck | undefined;
+    if (d && typeof d.id === 'string' && d.workspace) localStorage.setItem(DECK_CACHE_KEY, JSON.stringify(d));
+  } catch {
+    /* storage full: not needed */
+  }
+}
 async function fetchRemote(url: string): Promise<DevVals | null> {
   try {
     const r = await fetch(url, { cache: 'no-store' });
@@ -142,6 +154,7 @@ export function initDevSettings(): void {
     getTextClasses: () => textClasses,
     textClassOf,
     pathOf,
+    cacheSaved,
   };
   try {
     const c = localStorage.getItem(DECK_CACHE_KEY);
