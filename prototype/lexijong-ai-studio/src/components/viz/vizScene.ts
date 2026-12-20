@@ -198,9 +198,12 @@ export class VizScene {
     this.dirty = true;
   }
 
+  private lastSize = { w: 0, h: 0 };
   private resize() {
     const w = Math.max(1, this.host.clientWidth);
     const h = Math.max(1, this.host.clientHeight);
+    if (w === this.lastSize.w && h === this.lastSize.h) return;
+    this.lastSize = { w, h };
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -327,11 +330,37 @@ export class VizScene {
     const oy = totalH / 2;
 
     const unitShapes = new Map<number, { geo: THREE.BufferGeometry; segs: number[] }>();
+    // Shared by all units: one toon material per fill/faded look, and ONE merged outline for every unit (few draw calls).
+    const matCache = new Map<string, THREE.MeshToonMaterial>();
+    const unitMat = (fill: string, dim: boolean) => {
+      const key = `${fill}|${dim ? 1 : 0}`;
+      let mt = matCache.get(key);
+      if (!mt) {
+        mt = this.toon(fill, THREE.DoubleSide);
+        if (dim) {
+          mt.transparent = true;
+          mt.opacity = 0.16;
+          mt.depthWrite = false;
+        }
+        matCache.set(key, mt);
+      }
+      return mt;
+    };
+    const linePos: number[] = [];
+    const lineCol: number[] = [];
+    const colorCache = new Map<string, THREE.Color>();
+    const colorOf = (c: string) => {
+      let v = colorCache.get(c);
+      if (!v) {
+        v = new THREE.Color(c);
+        colorCache.set(c, v);
+      }
+      return v;
+    };
     const addUnit = (it: Item, x: number, y: number) => {
       const grp = new THREE.Group();
       grp.position.set(x, y, 0);
       const fill = it.hand.selected ? '#F4B942' : it.hand.color;
-      const dimMat = (mt: THREE.MeshToonMaterial) => { if (it.hand.dim) { mt.transparent = true; mt.opacity = 0.16; mt.depthWrite = false; } return mt; };
       // The whole unit (slab + extrusion) is ONE mesh and one outline: only the silhouette, no lines where slab and extrusion meet.
       let shape = unitShapes.get(it.iz);
       if (!shape) {
@@ -352,23 +381,21 @@ export class VizScene {
         shape = { geo: mergeGeometries(parts, false) ?? slabG, segs };
         unitShapes.set(it.iz, shape);
       }
-      const mesh = new THREE.Mesh(shape.geo, dimMat(this.toon(fill, THREE.DoubleSide)));
+      const mesh = new THREE.Mesh(shape.geo, unitMat(fill, !!it.hand.dim));
       mesh.userData = it.hand.dim ? {} : { id: it.hand.id }; // faded units cannot be hovered or picked
       grp.add(mesh);
       // Outline in the colors of the hand types it pays (several types alternate along the edges). Faded units have none.
       if (!it.hand.dim) {
         const colors = it.hand.outline.length ? it.hand.outline : ['#7d8a83'];
-        const eg = new LineSegmentsGeometry();
-        eg.setPositions(shape.segs);
-        const arr: number[] = [];
-        for (let s2 = 0; s2 < shape.segs.length / 6; s2++) {
-          const cc = new THREE.Color(colors[s2 % colors.length]);
-          arr.push(cc.r, cc.g, cc.b, cc.r, cc.g, cc.b);
+        const n = shape.segs.length / 6;
+        for (let s2 = 0; s2 < n; s2++) {
+          const cc = colorOf(colors[s2 % colors.length]);
+          for (let e = 0; e < 2; e++) {
+            const o = s2 * 6 + e * 3;
+            linePos.push(shape.segs[o] + x, shape.segs[o + 1] + y, shape.segs[o + 2]);
+            lineCol.push(cc.r, cc.g, cc.b);
+          }
         }
-        eg.setColors(arr);
-        const lm = new LineMaterial({ linewidth: m.outlineW || 2.4, vertexColors: true, resolution: new THREE.Vector2(w, h) });
-        this.lineMats.push(lm);
-        grp.add(new LineSegments2(eg, lm));
       }
       this.handGroup.add(grp);
       this.unitPos.set(it.hand.id, new THREE.Vector3(x, y, U_THICK / 2));
@@ -416,6 +443,18 @@ export class VizScene {
       this.deckGroup.add(lab);
       rightEdge = sx + oc * PITCH_X;
       sx = rightEdge + GAP * 2.2;
+    }
+
+    if (linePos.length) {
+      const eg = new LineSegmentsGeometry();
+      eg.setPositions(linePos);
+      eg.setColors(lineCol);
+      const lm = new LineMaterial({ linewidth: m.outlineW || 2.4, vertexColors: true, resolution: new THREE.Vector2(w, h) });
+      this.lineMats.push(lm);
+      const ol = new LineSegments2(eg, lm);
+      ol.frustumCulled = false;
+      ol.raycast = () => {};
+      this.handGroup.add(ol);
     }
 
     // Axis labels.

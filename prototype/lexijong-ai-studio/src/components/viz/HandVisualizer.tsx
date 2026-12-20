@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ChevronDown, GripVertical } from 'lucide-react';
 import { activateDeck, copiesOf, scoreTileGroups } from '../../../shared/mauveProbability.ts';
 import { COLOR_HEX, PROP_NAME, TILE_META, TYPES, TYPE_INDEX } from '../../../shared/deckConfig.ts';
@@ -64,22 +64,100 @@ function TileRow({ groups, left }: { groups: string[][]; left?: string[] }) {
   );
 }
 
+/** One hand in the left list. Memoized: a hover, a slider or a camera move never re-renders the 900 cards. */
+const HandCard = memo(function HandCard({ h, i, q, blocked, blockedName, maxPer, selected, names, onSelect, onEdit, onDelete }: {
+  h: VizHand;
+  i: number;
+  q: ReturnType<typeof qualify> | undefined;
+  blocked: string | undefined;
+  blockedName: string;
+  maxPer: number;
+  selected: boolean;
+  names: Map<string, string>;
+  onSelect: (id: string) => void;
+  onEdit: (h: VizHand) => void;
+  onDelete: (id: string) => void;
+}) {
+  const nm = (id: string) => names.get(id) ?? id;
+  return (
+    <div onClick={() => onSelect(h.id)} className={`rounded-lg bg-[#12392A] border px-2 py-1.5 space-y-1 cursor-pointer ${blocked ? 'opacity-55' : ''} ${selected ? 'border-[#F4B942]' : 'border-white/10'}`}>
+      <div className="flex items-center gap-2 text-[11px]">
+        <strong className="text-[#DCEBE2] truncate">{i + 1}. {h.title}</strong>
+        <span className="text-emerald-300 tabular-nums">{q?.total ?? 0} pts</span>
+        <span className="ml-auto flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+          <CopyExampleButton groups={h.groups} left={h.left} title={h.title} />
+          <button type="button" className="text-emerald-300 hover:underline" onClick={() => onEdit(h)}>Edit</button>
+          <button type="button" className="text-red-300 hover:underline" onClick={() => onDelete(h.id)}>Delete</button>
+        </span>
+      </div>
+      <TileRow groups={h.groups} left={h.left} />
+      <div className="text-[10px] text-[#8DB8A2]">
+        {q && q.linked.length ? q.linked.map(nm).join(' · ') : 'no hand type'}
+        {q && q.lost.length > 0 && <span className="text-[#98a49d]"> · lost without specials: {q.lost.map(nm).join(', ')}</span>}
+      </div>
+      {blocked && <div className="text-[10px] text-amber-300">Not shown: {blockedName} already has {maxPer} units.</div>}
+    </div>
+  );
+});
+
+type LinkItem = { handId: string; typeId: string; style: 'normal' | 'grey' | 'faint' };
+/** The lines from units to hand type markers. Memoized: only a change of links, colors, selection or highlight redraws them. */
+const LinkPaths = memo(function LinkPaths({ list, typeColor, selected, active, pathEls }: { list: LinkItem[]; typeColor: Map<string, string>; selected: string | null; active: string[] | null; pathEls: { current: Map<string, SVGPathElement> } }) {
+  return (
+    <>
+      {list.map((l) => {
+        const sel = selected === l.handId;
+        const k = `${l.handId}|${l.typeId}`;
+        return (
+          <path
+            key={k}
+            ref={(el) => { if (el) pathEls.current.set(k, el); else pathEls.current.delete(k); }}
+            fill="none"
+            stroke={l.style === 'grey' ? '#6d7a73' : typeColor.get(l.typeId) ?? '#888'}
+            strokeWidth={sel ? 3 : 1.4}
+            opacity={(active !== null && !active.includes(l.typeId) ? 0.06 : 1) * (l.style === 'normal' ? (selected && !sel ? 0.25 : 0.85) : 0.35)}
+          />
+        );
+      })}
+    </>
+  );
+});
+
+/** Range slider that keeps its own value while dragging and commits (debounced) so the scene is not rebuilt on every tick. */
+function DRange({ value, onCommit, min, max, step, className, ...rest }: { value: number; onCommit: (v: number) => void; min: number; max: number; step: number; className?: string; 'aria-label'?: string }) {
+  const [local, setLocal] = useState(value);
+  const t = useRef<number | undefined>(undefined);
+  useEffect(() => { setLocal(value); }, [value]);
+  useEffect(() => () => window.clearTimeout(t.current), []);
+  return <input type="range" min={min} max={max} step={step} value={local} className={className} {...rest}
+    onChange={(e) => { const v = Number(e.target.value); setLocal(v); window.clearTimeout(t.current); t.current = window.setTimeout(() => onCommit(v), 120); }} />;
+}
 export function HandVisualizer({ onBack }: { onBack: () => void }) {
   const devVals = useDevValues();
-  // The main deck, re-read now and then (the copy saved on GitHub can arrive a moment after the page opens).
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => setTick((n) => n + 1), 2500);
-    return () => clearInterval(t);
-  }, []);
+  // The main deck, re-read now and then (the copy saved on GitHub can arrive a moment after the page opens). The page only
+  // re-renders when the deck actually changed.
   const deckRef = useRef<{ sig: string; deck: DeckGameDef | null }>({ sig: '', deck: null });
-  const deck = useMemo(() => {
-    const d = resolveMainDeck(loadPlayableDecks(), devVals);
+  const devValsRef = useRef(devVals);
+  devValsRef.current = devVals;
+  const readDeck = (): boolean => {
+    const d = resolveMainDeck(loadPlayableDecks(), devValsRef.current);
     const sig = d ? `${d.id}|${JSON.stringify(d.cfg)}|${JSON.stringify((d.scoring.customHandRules ?? []).map((r) => [r.conId, r.name, r.points, r.slots.length]))}` : '';
-    if (sig === deckRef.current.sig) return deckRef.current.deck;
+    if (sig === deckRef.current.sig) return false;
     deckRef.current = { sig, deck: d };
-    return d;
-  }, [devVals, tick]);
+    return true;
+  };
+  const [deck, setDeck] = useState<DeckGameDef | null>(() => {
+    readDeck();
+    return deckRef.current.deck;
+  });
+  useEffect(() => {
+    const run = () => {
+      if (readDeck()) setDeck(deckRef.current.deck);
+    };
+    run();
+    const t = setInterval(run, 2500);
+    return () => clearInterval(t);
+  }, [devVals]);
   // Activate before anything reads the tile list or scores a hand.
   const ready = useMemo(() => {
     if (!deck) return null;
@@ -101,7 +179,18 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
   }, [viz.axisOrder, ready]);
 
   const [selected, setSelected] = useState<string | null>(null);
-  const [hover, setHover] = useState<{ id: string; x: number; y: number } | null>(null);
+  // Hover: only the hand id is state (so the page re-renders when it changes); the popup follows the mouse without re-rendering.
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  const hoverPos = useRef({ x: 0, y: 0 });
+  const popupRef = useRef<HTMLDivElement>(null);
+  const placePopup = useCallback(() => {
+    const el = popupRef.current;
+    const host = hostRef.current;
+    if (!el || !host) return;
+    const rect = host.getBoundingClientRect();
+    el.style.left = `${Math.max(4, Math.min(hoverPos.current.x - rect.left + 14, rect.width - 330))}px`;
+    el.style.top = `${Math.max(4, Math.min(hoverPos.current.y - rect.top + 14, rect.height - 190))}px`;
+  }, []);
   const [open, setOpen] = useState({ hands: true, grid: true });
 
   // ---- which hand types each hand reaches ----
@@ -253,31 +342,37 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     const hr = host.getBoundingClientRect();
     const ox = hr.left - cr.left;
     const oy = hr.top - cr.top;
+    // Read every marker's position once (one layout read per marker, not per line).
+    const centers = new Map<string, { x: number; y: number }>();
+    for (const [id, m] of markerEls.current) {
+      const mr = m.getBoundingClientRect();
+      centers.set(id, { x: mr.left + mr.width / 2 - cr.left, y: mr.top + mr.height / 2 - cr.top });
+    }
     for (const l of linksRef.current) {
       const el = pathEls.current.get(`${l.handId}|${l.typeId}`);
-      const m = markerEls.current.get(l.typeId);
+      const mc = centers.get(l.typeId);
       const u = sc.screenPos(l.handId);
-      if (!el || !m || !u) continue;
-      const mr = m.getBoundingClientRect();
+      if (!el || !mc || !u) continue;
       const ux = ox + u.x;
       const uy = oy + u.y;
-      const mx = mr.left + mr.width / 2 - cr.left;
-      const my = mr.top + mr.height / 2 - cr.top;
+      const mx = mc.x;
+      const my = mc.y;
       const midY = (uy + my) / 2;
       el.setAttribute('d', `M${ux},${uy} C${ux},${midY} ${mx},${midY} ${mx},${my}`);
     }
   }, []);
   const redrawRef = useRef(redraw);
   redrawRef.current = redraw;
-  useLayoutEffect(() => {
-    redraw();
-  });
 
   useEffect(() => {
     if (!hostRef.current) return;
     const s = new VizScene(hostRef.current, {
       onHandPicked: (id) => setSelected((cur) => (cur === id ? null : id)),
-      onHover: (id, x, y) => setHover(id ? { id, x, y } : null),
+      onHover: (id, x, y) => {
+        hoverPos.current = { x, y };
+        placePopup();
+        setHoverId((prev) => (prev === id ? prev : id));
+      },
       onFrame: () => redrawRef.current(),
     });
     sceneRef.current = s;
@@ -325,6 +420,10 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
         })),
     };
   }, [ready, axisOrder, viz.ext, viz.colSp, viz.rowSp, viz.unitSp, viz.groupSp, viz.shell, viz.maxCols, viz.maxRows, viz.unitSize, viz.outlineW, rndKey, viz.active, viz.hands, shown, selected, quals, typeIds, typeColor]);
+  useLayoutEffect(() => {
+    redraw();
+  }, [redraw, links, shown, viz.active, sceneModel]);
+
   useEffect(() => {
     const s = sceneRef.current;
     if (!s || !sceneModel) return;
@@ -375,11 +474,15 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     setViz((v) => ({ ...v, hands: builder.editId ? v.hands.map((x) => (x.id === h.id ? h : x)) : [...v.hands, h] }));
     setBuilder(null);
   };
-  const deleteHand = (id: string) => {
+  const [listLimit, setListLimit] = useState(60);
+  const typeNames = useMemo(() => new Map((ready?.types ?? []).map((t) => [t.id, t.name])), [ready]);
+  const onSelectHand = useCallback((id: string) => setSelected((s) => (s === id ? null : id)), []);
+  const onEditHand = useCallback((h: VizHand) => setBuilder({ editId: h.id, title: h.title, tiles: [...h.groups.flat(), ...h.left] }), []);
+  const deleteHand = useCallback((id: string) => {
     setViz((v) => ({ ...v, hands: v.hands.filter((h) => h.id !== id) }));
     setSelected((s) => (s === id ? null : s));
     setBuilder((b) => (b?.editId === id ? null : b));
-  };
+  }, []);
 
   // ---- axis order (drag to reorder) ----
   const [dragProp, setDragProp] = useState<string | null>(null);
@@ -445,7 +548,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
         <span className="text-[11px] text-[#BCD6C6] tabular-nums" title="Units shown, per value of each sort property">{axisOrder.slice(0, 3).map((p) => `${cap1(p)}: ${[...valueCounts.get(p) ?? []].map(([v, n]) => `${v} ${n}`).join(' · ')}`).join('   |   ')}</span>
         <label className="inline-flex items-center gap-1.5 text-xs" title="Minimum desired units for every type group (a color / shape / fill combination). It only picks hands for thin groups first and never hides units that could be shown; Max units per hand type still has priority.">
           Min units per type group
-          <input type="range" min={0} max={30} step={1} value={viz.minCell} onChange={(e) => patch({ minCell: Number(e.target.value) })} className="w-24" />
+          <DRange min={0} max={30} step={1} value={viz.minCell} onCommit={(v) => patch({ minCell: v })} className="w-24" />
           <span className="w-6 tabular-nums">{viz.minCell === 0 ? 'off' : viz.minCell}</span>
         </label>
         <label className="inline-flex items-center gap-1 text-xs" title="Also draw, faintly, hand types a hand meets that a stricter type replaced">
@@ -465,14 +568,14 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
           {([['unitSize', 'Unit size', 0.3, 3, 0.05], ['outlineW', 'Outline thickness', 0.5, 10, 0.1], ['unitSp', 'Unit spacing', 0.9, 2.5, 0.05], ['groupSp', 'Group spacing', 0.2, 4, 0.05], ['ext', 'Extrusion amount', 0.2, 3, 0.05], ['shell', 'Shell thickness', 0.3, 3, 0.05]] as const).map(([key, label, min, max, step]) => (
             <label key={key} className="flex items-center gap-2">
               <span className="w-28">{label}</span>
-              <input type="range" min={min} max={max} step={step} value={viz[key]} onChange={(e) => patch({ [key]: Number(e.target.value) } as Partial<VizState>)} className="flex-1" />
+              <DRange min={min} max={max} step={step} value={viz[key]} onCommit={(v) => patch({ [key]: v } as Partial<VizState>)} className="flex-1" />
               <span className="w-9 text-right tabular-nums">{viz[key].toFixed(2)}</span>
             </label>
           ))}
           {([['maxCols', 'Max columns'], ['maxRows', 'Max rows']] as const).map(([key, label]) => (
             <label key={key} className="flex items-center gap-2" title="Limits the shape of each property block; 0 = automatic. Sorting and display rules are unchanged (if both limits cannot hold every hand, the rows limit wins).">
               <span className="w-28">{label}</span>
-              <input type="range" min={0} max={20} step={1} value={viz[key]} onChange={(e) => patch({ [key]: Number(e.target.value) } as Partial<VizState>)} className="flex-1" />
+              <DRange min={0} max={20} step={1} value={viz[key]} onCommit={(v) => patch({ [key]: v } as Partial<VizState>)} className="flex-1" />
               <span className="w-9 text-right tabular-nums">{viz[key] === 0 ? 'auto' : viz[key]}</span>
             </label>
           ))}
@@ -480,8 +583,8 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
             <span className="w-28">Type gradient</span>
             <div className="flex-1 space-y-0.5">
               <div className="h-2 rounded" style={{ background: `linear-gradient(90deg, ${Array.from({ length: 8 }, (_, k) => gradColor(k, 8, viz.gradFrom, viz.gradTo)).join(',')})` }} />
-              <input type="range" min={0} max={360} step={1} value={viz.gradFrom} onChange={(e) => patch({ gradFrom: Number(e.target.value) })} className="w-full" aria-label="Gradient start hue" />
-              <input type="range" min={0} max={360} step={1} value={viz.gradTo} onChange={(e) => patch({ gradTo: Number(e.target.value) })} className="w-full" aria-label="Gradient end hue" />
+              <DRange min={0} max={360} step={1} value={viz.gradFrom} onCommit={(v) => patch({ gradFrom: v })} className="w-full" aria-label="Gradient start hue" />
+              <DRange min={0} max={360} step={1} value={viz.gradTo} onCommit={(v) => patch({ gradTo: v })} className="w-full" aria-label="Gradient end hue" />
             </div>
           </div>
           <div className="text-[10px] text-[#8DB8A2]">Group spacing = gap between the property blocks. Z: first value = base slab, second = tube up, third = tube down (Fill: Solid = base, Hatch = up, Fill = down).</div>
@@ -524,52 +627,27 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
           )}
           <Section title={`Hands (${shown.visible.size}${shown.visible.size < viz.hands.length ? ` of ${viz.hands.length} shown` : ''})`} open={open.hands} onToggle={() => setOpen((o) => ({ ...o, hands: !o.hands }))} right={<CopyAllExamplesButton label="Copy all hands" hands={viz.hands.map((h) => ({ groups: h.groups, left: h.left, title: h.title }))} />}>
             {viz.hands.length === 0 && <div className="text-[11px] text-[#8DB8A2]">No hands yet. Import copied hands or press New hand above.</div>}
-            {viz.hands.map((h, i) => {
-              const q = quals.get(h.id);
-              const sc = ready ? scoreTileGroups(h.groups, true).total : 0;
-              const blocked = shown.blockedBy.get(h.id);
-              return (
-                <div
-                  key={h.id}
-                  onClick={() => setSelected((s) => (s === h.id ? null : h.id))}
-                  className={`rounded-lg bg-[#12392A] border px-2 py-1.5 space-y-1 cursor-pointer ${blocked ? 'opacity-55' : ''} ${selected === h.id ? 'border-[#F4B942]' : 'border-white/10'}`}
-                >
-                  <div className="flex items-center gap-2 text-[11px]">
-                    <strong className="text-[#DCEBE2] truncate">{i + 1}. {h.title}</strong>
-                    <span className="text-emerald-300 tabular-nums">{sc} pts</span>
-                    <span className="ml-auto flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                      <CopyExampleButton groups={h.groups} left={h.left} title={h.title} />
-                      <button type="button" className="text-emerald-300 hover:underline" onClick={() => setBuilder({ editId: h.id, title: h.title, tiles: [...h.groups.flat(), ...h.left] })}>Edit</button>
-                      <button type="button" className="text-red-300 hover:underline" onClick={() => deleteHand(h.id)}>Delete</button>
-                    </span>
-                  </div>
-                  <TileRow groups={h.groups} left={h.left} />
-                  <div className="text-[10px] text-[#8DB8A2]">
-                    {q && q.linked.length ? q.linked.map((id) => typeName(id)).join(' · ') : 'no hand type'}
-                    {q && q.lost.length > 0 && <span className="text-[#98a49d]"> · lost without specials: {q.lost.map(typeName).join(', ')}</span>}
-                  </div>
-                  {blocked && <div className="text-[10px] text-amber-300">Not shown: {typeName(blocked)} already has {viz.maxPer} units.</div>}
-                </div>
-              );
-            })}
+            {viz.hands.slice(0, listLimit).map((h, i) => (
+              <HandCard key={h.id} h={h} i={i} q={quals.get(h.id)} blocked={shown.blockedBy.get(h.id)} blockedName={typeName(shown.blockedBy.get(h.id) ?? '')} maxPer={viz.maxPer} selected={selected === h.id} names={typeNames} onSelect={onSelectHand} onEdit={onEditHand} onDelete={deleteHand} />
+            ))}
+            {viz.hands.length > listLimit && (
+              <button type="button" className={btn} onClick={() => setListLimit((n) => n + 60)}>Show 60 more hands ({viz.hands.length - listLimit} not listed; all are still in the 3D view)</button>
+            )}
           </Section>
         </aside>
         </div>
         <div ref={containerRef} className="flex-1 min-w-0 relative flex flex-col bg-[#0d241b]" onContextMenu={(e) => e.preventDefault()}>
           <div ref={hostRef} className="flex-1 min-h-0 relative z-[1]">
             {!deck && <div className="absolute inset-0 flex items-center justify-center text-sm text-[#8DB8A2] pointer-events-none">Waiting for the main deck (the saved "Pair copy" deck)…</div>}
-            {hover && (() => {
-              const h = viz.hands.find((x) => x.id === hover.id);
-              if (!h || !ready) return null;
+            {hoverId && ready && (() => {
+              const h = viz.hands.find((x) => x.id === hoverId);
+              if (!h) return null;
               const q = quals.get(h.id);
-              const rect = hostRef.current?.getBoundingClientRect();
-              const px = Math.min(hover.x - (rect?.left ?? 0) + 14, (rect?.width ?? 800) - 330);
-              const py = Math.min(hover.y - (rect?.top ?? 0) + 14, (rect?.height ?? 600) - 190);
               return (
-                <div className="absolute z-10 pointer-events-none w-[310px] rounded-xl bg-[#0C2A1D]/95 border border-[#F4B942]/60 p-2 shadow-xl space-y-1" style={{ left: Math.max(4, px), top: Math.max(4, py) }}>
+                <div ref={(el) => { popupRef.current = el; if (el) placePopup(); }} className="absolute z-10 pointer-events-none w-[310px] rounded-xl bg-[#0C2A1D]/95 border border-[#F4B942]/60 p-2 shadow-xl space-y-1">
                   <div className="flex items-center gap-2 text-[11px]">
                     <strong className="text-[#DCEBE2] truncate">{h.title}</strong>
-                    <span className="ml-auto text-emerald-300 tabular-nums">{scoreTileGroups(h.groups, true).total} pts</span>
+                    <span className="ml-auto text-emerald-300 tabular-nums">{q?.total ?? 0} pts</span>
                   </div>
                   <TileRow groups={h.groups} left={h.left} />
                   <div className="text-[10px] text-[#BCD6C6]">{q && q.linked.length ? q.linked.map(typeName).join(' · ') : 'no hand type'}</div>
@@ -606,19 +684,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
             )}
           </div>
           <svg className="absolute inset-0 z-0 w-full h-full pointer-events-none overflow-visible">
-            {links.list.map((l) => {
-              const sel = selected === l.handId;
-              return (
-                <path
-                  key={`${l.handId}|${l.typeId}`}
-                  ref={(el) => { const k = `${l.handId}|${l.typeId}`; if (el) pathEls.current.set(k, el); else pathEls.current.delete(k); }}
-                  fill="none"
-                  stroke={l.style === 'grey' ? '#6d7a73' : typeColor.get(l.typeId) ?? '#888'}
-                  strokeWidth={sel ? 3 : 1.4}
-                  opacity={(viz.active !== null && !viz.active.includes(l.typeId) ? 0.06 : 1) * (l.style === 'normal' ? (selected && !sel ? 0.25 : 0.85) : 0.35)}
-                />
-              );
-            })}
+            <LinkPaths list={links.list} typeColor={typeColor} selected={selected} active={viz.active} pathEls={pathEls} />
           </svg>
         </div>
       </div>

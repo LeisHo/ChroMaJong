@@ -111,6 +111,8 @@ export function dominantValue(hand: VizHand, prop: string): string {
 export const isSpecialKey = (k: string): boolean => !!TYPES[TYPE_INDEX[k]]?.special;
 
 export interface Qualification {
+  /** Points the hand scores with the deck's rules (cached here so the page never scores a hand twice). */
+  total: number;
   /** Hand types linked with the current Specials setting. */
   linked: string[];
   /** Met, but a stricter type replaced them (only when "show replaced" is on). */
@@ -130,12 +132,13 @@ export function qualify(hand: VizHand, specials: boolean): Qualification {
   const matchedFull = new Set((full.matchedTypes ?? []).map((m) => m.id).filter((x): x is string => !!x));
   const hasSpecial = hand.groups.some((g) => g.some(isSpecialKey));
   if (specials || !hasSpecial) {
-    return { linked: [...paidFull], replaced: [...matchedFull].filter((id) => !paidFull.has(id)), lost: [] };
+    return { total: full.total, linked: [...paidFull], replaced: [...matchedFull].filter((id) => !paidFull.has(id)), lost: [] };
   }
   const part = scoreTileGroupsNeutralSpecials(hand.groups, true);
   const paid = new Set(part.paidTypes ?? []);
   const matched = new Set((part.matchedTypes ?? []).map((m) => m.id).filter((x): x is string => !!x));
   return {
+    total: full.total,
     linked: [...paid],
     replaced: [...matched].filter((id) => !paid.has(id)),
     lost: [...paidFull].filter((id) => !paid.has(id)),

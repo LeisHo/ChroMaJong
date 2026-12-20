@@ -1031,3 +1031,9 @@ pushed yet when written.
   three sort properties. The min units per group fill uses the same acceptance check.
   Quads hand type: engine links fine; Leis's saved hands contain no quad hand (4-tile
   group), import the Quads type's "Copy all examples". Files: viz/HandVisualizer.tsx.
+
+2026-12-20 2:20 PM EST - Hand visualizer speed-up (HandVisualizer.tsx, vizScene.ts, vizModel.ts)
+- Page no longer re-renders everything every 2.5 s or on every hover; hand list shows 60 hands with a "Show 60 more hands" button, cards/links memoized, points cached per hand (no re-scoring).
+- 3D: one merged outline for all units, shared materials, no resize work when size is unchanged, outline not raycast.
+- Sliders commit 120 ms after you stop dragging (no scene rebuild or 437 KB re-save per tick).
+- Same behaviour otherwise; open time on Leis's 929 hands went from about 80 s to a few seconds in the test browser.
