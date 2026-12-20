@@ -106,7 +106,7 @@
     <div id="viewB" style="display:none">
       <div class="card">
         <h2>Blend two names</h2>
-        <div class="pick"><select id="selA"></select><span>+</span><select id="selB"></select><button class="plain" id="swap" type="button">Swap</button></div>
+        <div class="pick"><select id="selA"></select><span>+</span><select id="selB"></select><button class="plain" id="swap" type="button">Swap</button><button class="plain" id="rand" type="button" title="Pick two random names that blend">Randomize</button></div>
         <div class="auto" id="auto"></div>
         <div class="pick"><input type="text" class="big" id="mine" placeholder="Your version of the blend"><button class="plain" id="saveBlend" type="button">Save this blend</button></div>
         <div class="auto">Pick two names, fix the blend to how you want it, then save. Each saved blend is kept so the pattern can be learned from all of them.</div>
@@ -447,6 +447,30 @@
   $('selA').addEventListener('change', refreshBlend);
   $('selB').addEventListener('change', refreshBlend);
   $('swap').addEventListener('click', function () { var a = $('selA').value; $('selA').value = $('selB').value; $('selB').value = a; refreshBlend(); });
+  // Blendable = the first name's first syllable sounds like the second name's (Jim + Timothy, Bob + Robert), or a pair picked by hand.
+  var PAIRS = ['Jim+Timothy', 'Tom+Timothy', 'Bill+William', 'Bob+Robert', 'Dan+Jonathan', 'Ron+Jonathan', 'Nick+Nicholas', 'Ted+Edward', 'Rick+Richard', 'Liz+Elizabeth', 'Ann+Elizabeth', 'Kate+Catherine', 'Bess+Elizabeth', 'Pam+Samantha', 'Kim+Samantha', 'Jill+Julia'];
+  function rime(s) { var m = /[aeiouy][^aeiouy]*$/i.exec(s); return m ? m[0].toLowerCase() : ''; }
+  function blendable(a, b) {
+    if (a.full === b.full || b.parts.length < 2) return false;
+    var bl = autoBlend(a, b);
+    if (!bl || bl.toLowerCase() === a.full.toLowerCase() || bl.toLowerCase() === b.full.toLowerCase()) return false;
+    if (PAIRS.indexOf(a.full + '+' + b.full) >= 0) return true;
+    var r = rime(stemOf(a));
+    return r.length > 1 && r === rime(b.parts[0]);
+  }
+  $('rand').addEventListener('click', function () {
+    var all = [];
+    ['m', 'f'].forEach(function (g) { visible(g).forEach(function (e) { all.push({ g: g, e: e }); }); });
+    var pairs = [];
+    all.forEach(function (a) { all.forEach(function (b) { if (blendable(a.e, b.e)) pairs.push([a, b]); }); });
+    if (!pairs.length) return;
+    var fresh = pairs.filter(function (r) { var key = r[0].g + ':' + r[0].e.full + ' + ' + r[1].g + ':' + r[1].e.full; return !state.blends.some(function (s) { return s.pair === key; }); });
+    var pool = fresh.length ? fresh : pairs;
+    var r = pool[Math.floor(Math.random() * pool.length)];
+    $('selA').value = r[0].g + ':' + r[0].e.full;
+    $('selB').value = r[1].g + ':' + r[1].e.full;
+    refreshBlend();
+  });
   $('saveBlend').addEventListener('click', function () {
     var a = entry($('selA').value), b = entry($('selB').value), sv = findSaved();
     if (sv) sv.text = $('mine').value; else state.blends.push({ pair: pairKey(), auto: autoBlend(a, b), text: $('mine').value });
