@@ -40,6 +40,22 @@ export function setRemotePanelLayout(l: unknown): void {
     emit();
   }
 }
+/** True once the saved settings have been fetched (or failed), so sizing mode never captures the grid over a layout still on its way. */
+let settled = typeof window === 'undefined';
+export function markPanelLayoutSettled(): void {
+  settled = true;
+  emit();
+}
+export function usePanelLayoutSettled(): boolean {
+  return useSyncExternalStore(
+    (f) => {
+      subs.add(f);
+      return () => subs.delete(f);
+    },
+    () => settled,
+    () => settled
+  );
+}
 export function setPanelLayout(l: PanelLayout | null): void {
   local = l;
   cleared = l === null; // Reset layout: the original grid, even over a saved layout, until the next Save

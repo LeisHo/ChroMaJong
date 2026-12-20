@@ -2,7 +2,7 @@ import { Children, cloneElement, isValidElement, useEffect, useLayoutEffect, use
 import { Plus, X } from 'lucide-react';
 import { useDevValues } from '../devpanel/devSettings.ts';
 import { BlockHost } from './Blocks.tsx';
-import { setPanelLayout, usePanelLayout, type PanelLayout, type PanelRect } from '../devpanel/panelLayout.ts';
+import { setPanelLayout, usePanelLayout, usePanelLayoutSettled, type PanelLayout, type PanelRect } from '../devpanel/panelLayout.ts';
 
 const GAP_DEFAULT = 20; // spacing between panels (dev panel App Look > Sizes > Panel gap): panels snap to this distance
 const SNAP = 12;
@@ -76,6 +76,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
   const gridRaw = Number(dev.sliderUiPanelSnap);
   const GRID = Number.isFinite(gridRaw) && gridRaw >= 0 ? gridRaw : 10;
   const layout = usePanelLayout();
+  const settled = usePanelLayoutSettled();
   const editing = enabled && dev.chkUiPanelEdit === true && typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode');
   const boxRef = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 1024);
@@ -103,7 +104,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
 
   // Entering sizing mode without a layout: start from where the panels are now.
   useLayoutEffect(() => {
-    if (!editing || layout || !boxRef.current) return;
+    if (!editing || layout || !settled || !boxRef.current) return;
     const box = boxRef.current.getBoundingClientRect();
     const rects: PanelRect[] = [];
     boxRef.current.querySelectorAll<HTMLElement>(':scope > [data-panel-id]').forEach((el) => {
@@ -111,7 +112,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
       rects.push({ id: el.dataset.panelId as string, x: (r.left - box.left) / box.width, y: r.top - box.top, w: r.width / box.width, h: r.height });
     });
     if (rects.length) setPanelLayout({ rects, custom: [] });
-  }, [editing, layout]);
+  }, [editing, layout, settled]);
 
   const L = draft ?? layout;
   const idKey = L ? L.rects.map((r) => r.id).join(',') : '';

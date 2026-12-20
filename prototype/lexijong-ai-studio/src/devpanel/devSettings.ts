@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { setRemotePanelLayout } from './panelLayout.ts';
+import { markPanelLayoutSettled, setRemotePanelLayout } from './panelLayout.ts';
 import { setRemoteAppText } from './appText.ts';
 import { setRemoteRulesList } from './rulesList.ts';
 import { setRemoteBlockLayout } from './blockLayout.ts';
@@ -158,6 +158,7 @@ export function initDevSettings(): void {
   const isLocalHost = /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname);
   void (async () => {
     const remote = (await fetchRemote('/api/save-settings')) ?? (isLocalHost ? await fetchRemote(REMOTE) : null);
+    markPanelLayoutSettled();
     if (!remote) return;
     try {
       localStorage.setItem(CACHE_KEY, JSON.stringify({ controls: remote, extra: { textClasses: remoteTextClasses } }));
