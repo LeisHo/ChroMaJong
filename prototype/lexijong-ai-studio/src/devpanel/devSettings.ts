@@ -472,7 +472,9 @@ export function applyUiOverrides(): void {
     // The startup panel's tiles start at half size (100% on this slider = that half size).
     // B (example) tiles are the same size as the A tiles of their panel at 100%.
     const z = place === 'deckPanel' ? r / 200 : r / 100;
-    if (z !== 1) css.push(`[data-tileplace="${place}"] [data-${attr}]{zoom:${z.toFixed(4)}}`);
+    // Objects of the startup panels are drawn through a portal into the panel's host, outside the data-tileplace element.
+    const host = place === 'deckPanel' ? `,[data-block-host="deck"] [data-${attr}]` : '';
+    if (z !== 1) css.push(`[data-tileplace="${place}"] [data-${attr}]${host}{zoom:${z.toFixed(4)}}`);
   }
   const sk = Number(vals.sliderUiSketchWidth);
   if (Number.isFinite(sk) && sk > 0 && sk !== 1400) css.push(`[data-sketcher-main]{max-width:${sk}px}`);
