@@ -1020,3 +1020,14 @@ pushed yet when written.
   (2) Within one rarity tier, hands were taken in the order added, so a limit filled up
   with whichever color came first; they are now taken round-robin across the
   color/shape/fill groups. Files: viz/HandVisualizer.tsx, viz/vizModel.ts.
+
+2026-12-20 12:05 PM EST  Hand visualizer: balance across ALL properties and values
+  Selection is now acceptance-aware: each pick is the hand whose values (every deck
+  property, every value) are least used among the hands actually SHOWN (then the least
+  used color/shape/fill combination), within rarity tiers (rarest first). Before, the
+  balance counted hands that were later blocked by the Max-units cap, so red hands got
+  through more often (red 176 vs 88/92 on Leis's saved set; now 126/110/110, the rest
+  being the "No hand type" group). The top panel shows the shown count per value of the
+  three sort properties. The min units per group fill uses the same acceptance check.
+  Quads hand type: engine links fine; Leis's saved hands contain no quad hand (4-tile
+  group), import the Quads type's "Copy all examples". Files: viz/HandVisualizer.tsx.

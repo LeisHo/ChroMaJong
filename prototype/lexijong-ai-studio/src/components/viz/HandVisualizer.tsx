@@ -13,6 +13,7 @@ import { defaultViz, dominantValue, handTypesOfDeck, loadViz, qualify, saveViz, 
 import { VizScene, type SceneModel } from './vizScene.ts';
 
 /** Hand types get colors along a linear gradient (blue for the fewest points to red for the most). */
+const cap1 = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 function gradColor(i: number, n: number, from = 215, to = 0): string {
   const h = n <= 1 ? from : from + ((to - from) * i) / (n - 1);
   const sN = 0.75, lN = 0.55;
@@ -143,69 +144,77 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     const ranked = viz.hands
       .map((h, i) => ({ h, i, t: tier(h.id), r: rndKey.get(h.id) ?? 0 }))
       .sort((a, b) => b.t - a.t || (seed ? a.r - b.r : a.i - b.i));
-    // Inside one rarity tier hands are taken round-robin across the color/shape/fill groups, so a limit (Max units per hand type)
-    // never fills up with one color just because those hands were added first.
-    const cellKey = (h: VizHand) => axisOrder.slice(0, 3).map((p) => dominantValue(h, p)).join('|');
-    const ordered: VizHand[] = [];
-    for (let a = 0; a < ranked.length; ) {
-      let b = a;
-      while (b < ranked.length && ranked[b].t === ranked[a].t) b++;
-      const lists = new Map<string, VizHand[]>();
-      for (const x of ranked.slice(a, b)) {
-        const k = cellKey(x.h);
-        if (!lists.has(k)) lists.set(k, []);
-        lists.get(k)!.push(x.h);
-      }
-      const cols = [...lists.entries()].sort((p, q) => (seed ? (rndKey.get(p[1][0].id) ?? 0) - (rndKey.get(q[1][0].id) ?? 0) : p[0].localeCompare(q[0]))).map((e) => e[1]);
-      for (let k = 0; ordered.length < b; k++) for (const col of cols) if (k < col.length) ordered.push(col[k]);
-      a = b;
-    }
-    // A group = one combination of the three sort properties (up to 3x3x3 = 27).
+    // Selection. Every pick is the hand whose values (EVERY property: color, shape, fill, ... and EVERY value of it) are the least
+    // used among the hands already SHOWN, then the least used color/shape/fill combination, so a limit (Max units per hand type) never
+    // fills up with one value because those hands were added first or fit under the caps more easily.
+    const bal = (ready?.props ?? []).length ? ready!.props : axisOrder;
+    const vals = new Map<string, string[]>(viz.hands.map((h) => [h.id, bal.map((p) => dominantValue(h, p))]));
     const cellOf = (h: VizHand) => axisOrder.slice(0, 3).map((p) => dominantValue(h, p)).join('|');
+    const used = bal.map(() => new Map<string, number>());
     const counts = new Map<string, number>();
     const cells = new Map<string, number>();
     const visible = new Set<string>();
     const blockedBy = new Map<string, string>();
     const linkedOf = (h: VizHand) => (quals.get(h.id)?.linked ?? []).filter((id) => typeIds.has(id));
-    const tryAdd = (h: VizHand): boolean => {
-      const linked = linkedOf(h);
-      if (linked.some((id) => (counts.get(id) ?? 0) >= viz.maxPer)) return false;
+    const fits = (h: VizHand) => !linkedOf(h).some((id) => (counts.get(id) ?? 0) >= viz.maxPer);
+    const add = (h: VizHand) => {
       visible.add(h.id);
-      if (!placeOf(h)) cells.set(cellOf(h), (cells.get(cellOf(h)) ?? 0) + 1);
-      for (const id of linked) counts.set(id, (counts.get(id) ?? 0) + 1);
-      return true;
+      if (!placeOf(h)) {
+        // Only hands drawn in the matrix count toward the balance.
+        const cell = cellOf(h);
+        cells.set(cell, (cells.get(cell) ?? 0) + 1);
+        vals.get(h.id)!.forEach((x, j) => used[j].set(x, (used[j].get(x) ?? 0) + 1));
+      }
+      for (const id of linkedOf(h)) counts.set(id, (counts.get(id) ?? 0) + 1);
     };
-    // 1) Reach the minimum desired units per group first, thinnest group first (Max units per hand type still wins).
+    const score = (h: VizHand) => {
+      const v = vals.get(h.id)!;
+      let sc = 0;
+      for (let j = 0; j < v.length; j++) sc += used[j].get(v[j]) ?? 0;
+      return sc + 0.5 * (cells.get(cellOf(h)) ?? 0);
+    };
+    // 1) Reach the minimum desired units per type group (a color/shape/fill combination) first, thinnest group first.
     if (viz.minCell > 0) {
-      const byCell = new Map<string, VizHand[]>();
-      for (const h of ordered) {
-        if (placeOf(h)) continue; // hands drawn outside the matrix do not count toward a group
-        const k = cellOf(h);
-        if (!byCell.has(k)) byCell.set(k, []);
-        byCell.get(k)!.push(h);
-      }
-      const dead = new Set<string>();
       for (;;) {
-        let pick: string | null = null;
-        for (const k of byCell.keys()) {
-          if (dead.has(k) || (cells.get(k) ?? 0) >= viz.minCell) continue;
-          if (pick === null || (cells.get(k) ?? 0) < (cells.get(pick) ?? 0)) pick = k;
+        let best: VizHand | null = null;
+        let bk: [number, number, number] = [Infinity, 0, 0];
+        for (const x of ranked) {
+          const h = x.h;
+          if (visible.has(h.id) || placeOf(h) || !fits(h)) continue;
+          const c = cells.get(cellOf(h)) ?? 0;
+          if (c >= viz.minCell) continue;
+          const k: [number, number, number] = [c, -x.t, score(h)];
+          if (!best || k[0] < bk[0] || (k[0] === bk[0] && (k[1] < bk[1] || (k[1] === bk[1] && k[2] < bk[2])))) {
+            best = h;
+            bk = k;
+          }
         }
-        if (pick === null) break;
-        const queue = byCell.get(pick)!;
-        let added = false;
-        while (queue.length && !added) {
-          const h = queue.shift()!;
-          if (!visible.has(h.id)) added = tryAdd(h);
-        }
-        if (!added) dead.add(pick);
+        if (!best) break;
+        add(best);
       }
     }
-    // 2) Everything else that can still be shown, in the usual order (types fill up to Max units per hand type).
-    for (const h of ordered) {
-      if (visible.has(h.id)) continue;
-      if (!tryAdd(h)) blockedBy.set(h.id, linkedOf(h).find((id) => (counts.get(id) ?? 0) >= viz.maxPer) ?? '');
+    // 2) Everything else that can still be shown: rarest tier first; inside a tier the least represented values first.
+    for (let a = 0; a < ranked.length; ) {
+      let b = a;
+      while (b < ranked.length && ranked[b].t === ranked[a].t) b++;
+      const pool = ranked.slice(a, b).map((x) => x.h).filter((h) => !visible.has(h.id));
+      for (;;) {
+        let bi = -1;
+        let bs = Infinity;
+        for (let i = 0; i < pool.length; i++) {
+          if (!fits(pool[i])) continue;
+          const sc = score(pool[i]);
+          if (sc < bs) {
+            bs = sc;
+            bi = i;
+          }
+        }
+        if (bi < 0) break;
+        add(pool.splice(bi, 1)[0]);
+      }
+      a = b;
     }
+    for (const h of viz.hands) if (!visible.has(h.id)) blockedBy.set(h.id, linkedOf(h).find((id) => (counts.get(id) ?? 0) >= viz.maxPer) ?? '');
     return { counts, visible, blockedBy };
   }, [viz.hands, viz.maxPer, viz.minCell, axisOrder, quals, typeIds, ready, seed, rndKey]);
 
@@ -278,6 +287,15 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     };
   }, []);
 
+  const valueCounts = useMemo(() => {
+    const out = new Map<string, Map<string, number>>();
+    for (const p of axisOrder.slice(0, 3)) {
+      const m = new Map<string, number>();
+      for (const h of viz.hands) if (shown.visible.has(h.id)) m.set(dominantValue(h, p) || '—', (m.get(dominantValue(h, p) || '—') ?? 0) + 1);
+      out.set(p, m);
+    }
+    return out;
+  }, [viz.hands, shown, axisOrder]);
   const sceneModel = useMemo<SceneModel | null>(() => {
     if (!ready) return null;
     return {
@@ -424,6 +442,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
           <input type="checkbox" checked={viz.specials} onChange={(e) => patch({ specials: e.target.checked })} /> Specials
         </label>
         <span className="text-xs font-semibold text-[#F4B942] tabular-nums" title="Hands drawn as units (out of all imported/added hands)">Units shown: {shown.visible.size} of {viz.hands.length}</span>
+        <span className="text-[11px] text-[#BCD6C6] tabular-nums" title="Units shown, per value of each sort property">{axisOrder.slice(0, 3).map((p) => `${cap1(p)}: ${[...valueCounts.get(p) ?? []].map(([v, n]) => `${v} ${n}`).join(' · ')}`).join('   |   ')}</span>
         <label className="inline-flex items-center gap-1.5 text-xs" title="Minimum desired units for every type group (a color / shape / fill combination). It only picks hands for thin groups first and never hides units that could be shown; Max units per hand type still has priority.">
           Min units per type group
           <input type="range" min={0} max={30} step={1} value={viz.minCell} onChange={(e) => patch({ minCell: Number(e.target.value) })} className="w-24" />
