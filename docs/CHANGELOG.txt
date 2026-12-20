@@ -831,3 +831,9 @@ Changed (Leis, by voice):
 - Property displays: 20% less tile spacing, white Fill tile, thinner round opaque connector lines (leftmost on top), thinner shape/fill borders.
 - Hand type tiles about 5% bigger (Quads still one row); scaled with a transform so borders stay even.
 - Small (dict) tiles: borders, special borders and subborders now proportional to tile size (were too thick). Hatch/shape strokes already scale with the tile.
+
+------------------------------------------------------------
+2026-12-20  -  9:20 AM EST
+
+Changed (Leis, by voice):
+- Example displays balanced and randomized: Goal/example hand picks the hand with the most even color/shape/fill spread (plain hands first, random start among the best, set order rotated, pair last); 1/2 Property and set type examples rotate evenly across which property matches and every value; every example display starts at a random example per load, so no red-first pattern.

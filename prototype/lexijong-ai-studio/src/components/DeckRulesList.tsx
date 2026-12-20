@@ -169,12 +169,13 @@ function HandExample({ res, manual, study, deck }: { res?: ConstructorResult; ma
     return all;
   }, [res, manual, study, deck]);
   const key = useRef({}).current;
+  const off = useRef(Math.random()).current;
   const boxRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const [avail, setAvail] = useState(0);
   const [natH, setNatH] = useState(0);
   const maxNat = useSyncExternalStore(handSub, () => handMax);
-  const cur = list.length ? list[n % list.length] : null;
+  const cur = list.length ? list[(Math.floor(off * list.length) + n) % list.length] : null;
   useLayoutEffect(() => {
     const row = rowRef.current;
     if (!row || !cur) {
@@ -269,8 +270,36 @@ const PER_PAGE = 3;
 const WANT_EXAMPLES = 30;
 
 /** Examples of a set type: at least 30 when the deck has them, found straight from the rule. Click to see the next ones. */
+/** Reorders set examples so they rotate evenly: across which properties match, and within those across every matched value. */
+export function evenRotate(groups: string[][]): string[][] {
+  const byProps = new Map<string, Map<string, string[][]>>();
+  for (const g of groups) {
+    const ix = g.map((k) => TYPE_INDEX[k]);
+    if (ix.some((i) => i === undefined)) continue;
+    const shared = PROPS.filter((p) => new Set(ix.map((i) => TYPES[i].props[p])).size === 1);
+    const pk = shared.join(',');
+    const vk = shared.map((p) => String(TYPES[ix[0]].props[p])).join(',');
+    if (!byProps.has(pk)) byProps.set(pk, new Map());
+    const vm = byProps.get(pk)!;
+    if (!vm.has(vk)) vm.set(vk, []);
+    vm.get(vk)!.push(g);
+  }
+  // Inside each property combination: one per value, round and round.
+  const lanes = Array.from(byProps.values()).map((vm) => {
+    const qs = Array.from(vm.values()).map((q) => [...q]);
+    const out: string[][] = [];
+    while (qs.some((q) => q.length)) for (const q of qs) if (q.length) out.push(q.shift()!);
+    return out;
+  });
+  const out: string[][] = [];
+  const pos = lanes.map(() => 0);
+  while (lanes.some((l, i) => pos[i] < l.length)) lanes.forEach((l, i) => { if (pos[i] < l.length) out.push(l[pos[i]++]); });
+  return out;
+}
+
 function SetExamples({ res, manual, slot, deck }: { res?: ConstructorResult; manual?: string[][][]; slot?: SlotRule; deck: DeckGameDef | null }) {
   const [page, setPage] = useState(0);
+  const off = useRef(Math.random()).current;
   const pagesList = useMemo(() => {
     const mine = validManual(manual);
     const seen = new Set<string>();
@@ -296,7 +325,7 @@ function SetExamples({ res, manual, slot, deck }: { res?: ConstructorResult; man
     if (slot && deck) {
       const size = slotSize(slot);
       if (size >= 3 && size <= 4) {
-        const found = groupsForSlot(slot, deck).filter(ok);
+        const found = evenRotate(groupsForSlot(slot, deck).filter(ok));
         // Deterministic spread: take evenly spaced groups so the examples differ.
         const step = Math.max(1, Math.floor(found.length / Math.max(WANT_EXAMPLES, 1)));
         for (let i = 0; i < found.length && out.length < Math.max(WANT_EXAMPLES, mine.length); i += step) add(found[i]);
@@ -332,8 +361,9 @@ function SetExamples({ res, manual, slot, deck }: { res?: ConstructorResult; man
   if (!pagesList.length) return <div className="text-[11px] text-[#8DB8A2]">{res ? 'No example' : 'Finding examples...'}</div>;
   const pages = pagesList.length;
   const total = pagesList.reduce((a, b) => a + b.length, 0);
-  const p = page % pages;
-  const shown = pagesList[p];
+  const p = (page + Math.floor(off * pages)) % pages;
+  const pg0 = pagesList[p];
+  const shown = [...pg0.slice(Math.floor(off * 7) % pg0.length), ...pg0.slice(0, Math.floor(off * 7) % pg0.length)];
   return (
     <div className={`space-y-2 ${pages > 1 ? 'cursor-pointer' : ''}`} onClick={() => setPage((x) => x + 1)} title={pages > 1 ? `Click for other examples (${total} in all)` : undefined}>
       {shown.map((g, i) => {
@@ -381,6 +411,7 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 /** A whole winning hand of the deck, its groups bracketed and named, with what it is worth. Click for another example. */
 export function ExampleHand({ deck, results, breakdown = true, plainLabels = false, blk = false }: { deck: DeckGameDef | null; results: StudyResults; breakdown?: boolean; plainLabels?: boolean; blk?: boolean }) {
   const [n, setN] = useState(0);
+  const off = useRef(Math.random()).current;
   const hands = useMemo(() => {
     if (!deck?.studies) return [] as Array<{ groups: string[][]; from: string }>;
     const out: Array<{ groups: string[][]; from: string }> = [];
@@ -425,10 +456,15 @@ export function ExampleHand({ deck, results, breakdown = true, plainLabels = fal
     return out.map((h, i) => ({ h, i, sc: spread(h) })).sort((x, y) => x.sc - y.sc || x.i - y.i).map((x) => x.h);
   }, [deck, results]);
   if (!deck) return null;
-  const cur = hands.length ? hands[n % hands.length] : null;
+  const isPlain = (h: { groups: string[][] }) => !h.groups.flat().some((k) => TYPE_INDEX[k] !== undefined && TYPES[TYPE_INDEX[k]].special);
+  const plainN = hands.filter(isPlain).length;
+  const cur = hands.length ? hands[(Math.floor(off * Math.max(1, Math.min(plainN || 1, 6))) + n) % hands.length] : null;
   if (!cur) return <div className="text-[11px] text-[#8DB8A2]">Finding an example hand...</div>;
   activateDeck(deck.cfg, deck.scoring);
-  const groups = cur.groups;
+  // Set order shuffled too (the pair stays last), so no color always leads.
+  const sets0 = cur.groups.filter((g) => g.length !== 2);
+  const rot = sets0.length ? Math.floor(off * 97) % sets0.length : 0;
+  const groups = [...sets0.slice(rot), ...sets0.slice(0, rot), ...cur.groups.filter((g) => g.length === 2)];
   const label = (g: string[]): string => {
     if (g.length === 2) return 'Pair';
     if (plainLabels) return `${g.length} Tiles`;

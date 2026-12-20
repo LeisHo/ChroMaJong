@@ -3,7 +3,7 @@ import { activateDeck, copiesOf, TYPE_INDEX, type ConstructorResult } from '../.
 import { PROP_NAME, SHAPE_NAME, SYMBOL_LABEL, TILE_META, TYPES, valuesOf, type BaseProp, type ModelTile } from '../../shared/deckConfig.ts';
 import type { DeckGameDef } from '../../shared/deckGame.ts';
 import { SketchTile } from './sketcher/SketchTile.tsx';
-import { dispName } from './DeckRulesList.tsx';
+import { dispName, evenRotate } from './DeckRulesList.tsx';
 import { useTileLook } from './sketcher/tileLook.ts';
 import { COLOR_HEX } from '../../shared/deckConfig.ts';
 
@@ -62,9 +62,11 @@ function explain(kind: string, props: number, name: string): string {
   return `${k} of the ${props} properties are the same, the rest are all different.`;
 }
 
-function SetKind({ name, text, groups }: { name: string; text: string; groups: string[][] }) {
+function SetKind({ name, text, groups: raw }: { name: string; text: string; groups: string[][] }) {
   const [n, setN] = useState(0);
-  const g = groups.length ? groups[n % groups.length] : null;
+  const off = useRef(Math.random()).current;
+  const groups = useMemo(() => evenRotate(raw), [raw]);
+  const g = groups.length ? groups[(Math.floor(off * groups.length) + n) % groups.length] : null;
   return (
     <div className={`flex flex-col items-center gap-1 ${groups.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={groups.length > 1 ? 'Click for another example' : undefined}>
       {g ? (
