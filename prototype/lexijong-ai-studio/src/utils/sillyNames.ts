@@ -98,7 +98,6 @@ export const MODIFIERS: NameModifier[] = [
   { id: 'y-whole', label: '-y on the whole name (rare)', role: 'first', rule: 'Adds -y to the end of the whole name when it ends in a consonant (Donald → Donaldy). Picked far less often than the first-syllable -y.', apply: (n) => (endsY(n.full) || single(n) || /[aeiou]$/i.test(n.full) ? null : grow(n.full, 'y')) },
   { id: 'o', label: '-o after the first syllable', role: 'first', rule: 'Adds -o to the first syllable (Bob → Bobbo, Benjamin → Benjo). Skipped when the first syllable ends in a vowel sound.', apply: nickO },
   { id: 's', label: '-s after the first syllable', role: 'both', rule: 'One-syllable names only: adds -s (Bob → Bobs).', apply: (n) => (single(n) && !/s$/i.test(n.full) ? n.full + 's' : null) },
-  { id: 'rep', label: 'Syllable repetition', role: 'both', rule: 'One-syllable names only: the name is said twice with a hyphen (Bob → Bob-Bob).', apply: (n) => (single(n) ? `${n.full}-${n.full}` : null) },
   { id: 'ster', label: '-ster', role: 'first', rule: 'Adds -ster to the first syllable.', apply: suffixOnStem('ster') },
   { id: 'erino', label: '-erino', role: 'first', rule: 'Adds -erino to the first syllable.', apply: suffixOnStem('erino') },
   { id: 'ino', label: '-ino', role: 'first', rule: 'Adds -ino to the first syllable (Bob → Bobbino, Jen → Jennino, Tom → Tommino).', apply: suffixOnStem('ino') },
@@ -154,11 +153,11 @@ const MC_BASE = ['son', 's', 'ington', 'erton', 'stein'].map(byId);
 const startsWith = (v: string, letter: string) => v.charAt(0).toUpperCase() === letter;
 
 /** A silly first (or middle) name starting with `letter`. */
-function sillyFirst(pool: NameEntry[], r: Rng, letter: string, used: Set<string>): string {
-  const byLetter = pool.filter((n) => n.full[0].toUpperCase() === letter);
+function sillyFirst(pool: NameEntry[], r: Rng, letter: string, used: Set<string>, only?: NameEntry, rhyme = false): string {
+  const byLetter = only ? [only] : pool.filter((n) => n.full[0].toUpperCase() === letter);
   const pairs = BLEND_PAIRS.filter((p) => (pool === MALE_NAMES) === p.male);
   for (let tries = 0; tries < 120; tries++) {
-    if (r() < 0.15 && !used.has('blend')) {
+    if (!only && r() < 0.15 && !used.has('blend')) {
       const v = blendOf(pick(pairs, r));
       if (v && startsWith(v, letter)) {
         used.add('blend');
@@ -167,11 +166,10 @@ function sillyFirst(pool: NameEntry[], r: Rng, letter: string, used: Set<string>
     }
     const m = pick(FIRST_MODS, r);
     const base = pick(byLetter, r);
-    if (used.has(m.id) || used.has('name:' + base.full)) continue;
+    if (used.has(m.id) || (rhyme && !keepsRhyme(m.id, base))) continue;
     const v = m.apply(base);
     if (v && startsWith(cap(v), letter)) {
       used.add(m.id);
-      used.add('name:' + base.full);
       return cap(v);
     }
   }
@@ -179,8 +177,8 @@ function sillyFirst(pool: NameEntry[], r: Rng, letter: string, used: Set<string>
 }
 
 /** A silly surname starting with `letter` (Mc- only fits M). */
-function sillySurname(any: NameEntry[], r: Rng, letter: string, used: Set<string>): string {
-  const byLetter = any.filter((n) => n.full[0].toUpperCase() === letter);
+function sillySurname(any: NameEntry[], r: Rng, letter: string, used: Set<string>, only?: NameEntry, rhyme = false): string {
+  const byLetter = only ? [only] : any.filter((n) => n.full[0].toUpperCase() === letter);
   for (let tries = 0; tries < 120; tries++) {
     const roll = r();
     let v: string | null = null;
@@ -188,36 +186,77 @@ function sillySurname(any: NameEntry[], r: Rng, letter: string, used: Set<string
     let base = pick(byLetter, r);
     if (roll < 0.35) {
       if (letter !== 'M' || used.has('mc')) continue;
-      base = pick(any, r);
+      base = only ?? pick(any, r);
       const mod = pick(MC_BASE, r);
-      if (used.has(mod.id)) continue;
+      if (used.has(mod.id) || (rhyme && !keepsRhyme(mod.id, base))) continue;
       const inner = mod.apply(base);
       v = inner ? 'Mc' + inner : null;
       ids.push('mc', mod.id);
     } else {
       const mod = pick(SURNAME_BASE, r);
-      if (used.has(mod.id)) continue;
+      if (used.has(mod.id) || (rhyme && !keepsRhyme(mod.id, base))) continue;
       v = mod.apply(base);
       ids.push(mod.id);
     }
-    if (used.has('name:' + base.full)) continue;
     if (v && startsWith(cap(v), letter)) {
       ids.forEach((i) => used.add(i));
-      used.add('name:' + base.full);
       return cap(v);
     }
   }
   return cap(pick(SURNAME_BASE, r).apply(pick(byLetter, r)) ?? pick(byLetter, r).full);
 }
 
-/** A fresh silly full name: first and surname, sometimes with a middle name, all starting with the same letter ("Billy Bobbington"). No modifier (and no base name) is used twice in one name. */
+/**
+ * Names whose first syllables really rhyme (hand-picked: spelling alone fools you, Garry does not rhyme with Jerry).
+ * Each group is a set of base names that all share that one sound.
+ */
+const RHYME_GROUPS: string[][] = [
+  ['Jim', 'Tim', 'Timothy', 'Kim', 'Kimberly'], ['Bob', 'Rob', 'Robert', 'Robin'], ['Ted', 'Fred', 'Frederick', 'Edward'],
+  ['Dan', 'Stan', 'Daniel', 'Jan', 'Nan', 'Nancy'], ['Don', 'Ron', 'Jon', 'Donald', 'Ronald', 'Jonathan', 'Donna', 'Ronda'],
+  ['Ken', 'Ben', 'Jen', 'Kenneth', 'Benjamin', 'Jennifer', 'Dennis', 'Henry', 'Gwen', 'Wendy'],
+  ['Terry', 'Gerry', 'Kerry', 'Jeremy', 'Derek', 'Gerald', 'Terri'], ['Barry', 'Harry', 'Larry', 'Carol', 'Carrie', 'Darren', 'Sharon'],
+  ['Sam', 'Pam', 'Cam', 'Cameron', 'Samantha', 'Camilla'], ['Chad', 'Brad', 'Madison'], ['Jack', 'Zack'], ['Rick', 'Nick', 'Richard', 'Nicholas'],
+  ['Bill', 'Will', 'Jill', 'Phil', 'William'], ['Hank', 'Frank'], ['Jess', 'Tess', 'Bess', 'Jessica'], ['Greg', 'Meg', 'Peg', 'Megan'],
+  ['Seth', 'Beth', 'Ethan'], ['Shawn', 'Dawn'], ['Jean', 'Dean', 'Sean'], ['Jake', 'Blake'], ['Wayne', 'Jane'], ['Claire', 'Blair'],
+  ['Carl', 'Pearl'], ['Keith', 'Faith'], ['Vin', 'Vincent', 'Linda', 'Cindy'], ['Al', 'Albert', 'Alan', 'Alfred', 'Cal', 'Calvin', 'Sally'],
+];
+/** Whether a modifier keeps the sound of the first syllable (the ones that use the whole name, like -son on Donald, break the rhyme). */
+const keepsRhyme = (modId: string, base: NameEntry): boolean => {
+  if (modId === 'y-whole') return false;
+  if (modId === 'son' || modId === 's' || modId === 'mc') return single(base);
+  return true;
+};
+
+/**
+ * A fresh silly full name: first and surname, sometimes with a middle name ("Billy Bobbington"). No modifier is used twice in one name,
+ * but the same base name may come back ("Jerry Jerrison"). The names either all start with the same letter, or rhyme ("Gerry Terrison");
+ * in a set with a middle name the one that doesn't rhyme just matches the starting letter of either of the others ("Gerry Terry Gerrison").
+ */
 export function randomSillyName(r: Rng = Math.random): string {
   const pool = r() < 0.5 ? MALE_NAMES : FEMALE_NAMES;
   const any = [...MALE_NAMES, ...FEMALE_NAMES];
+  const used = new Set<string>();
+  if (r() < 0.3) {
+    // Rhyming set: two base names from one rhyme group, starting with different letters.
+    const byName = (f: string) => any.find((n) => n.full === f);
+    const groups = RHYME_GROUPS.filter((g) => new Set(g.filter(byName).map((f) => f[0])).size > 1);
+    const g = pick(groups, r).filter((f) => byName(f));
+    const a = pool.filter((n) => g.includes(n.full));
+    if (a.length) {
+      const first0 = pick(a, r);
+      const others = g.map((f) => byName(f)!).filter((n) => n.full[0] !== first0.full[0]);
+      const b = pick(others, r);
+      const la = first0.full[0].toUpperCase();
+      const lb = b.full[0].toUpperCase();
+      const first = sillyFirst(pool, r, la, used, first0, true);
+      const middle = r() < 0.3 ? sillyFirst(pool, r, r() < 0.5 ? la : lb, used) : '';
+      const last = sillySurname(any, r, lb, used, b, true);
+      return [first, middle, last].filter(Boolean).join(' ');
+    }
+  }
   const count = (l: NameEntry[], c: string) => l.filter((n) => n.full[0].toUpperCase() === c).length;
   const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').filter((c) => count(pool, c) >= 3 && count(any, c) >= 3);
   const letter = pick(letters, r);
-  const used = new Set<string>();
   const first = sillyFirst(pool, r, letter, used);
   const middle = r() < 0.25 ? sillyFirst(pool, r, letter, used) : '';
   const last = sillySurname(any, r, letter, used);
