@@ -175,18 +175,18 @@ function HandExample({ res, manual, study, deck }: { res?: ConstructorResult; ma
   const [avail, setAvail] = useState(0);
   const [natH, setNatH] = useState(0);
   const maxNat = useSyncExternalStore(handSub, () => handMax);
-  const cur = list.length ? list[(Math.floor(off * list.length) + n) % list.length] : null;
+  const cur0 = list.length ? list[(Math.floor(off * list.length) + n) % list.length] : null;
+  const cur = useMemo(() => (cur0 ? swapColors(shuffled(cur0, off + n * 0.137), (off * 1.7 + n * 0.31) % 1) : null), [cur0, off, n]);
   useLayoutEffect(() => {
     const row = rowRef.current;
-    if (!row || !cur) {
-      handWidthSet(key, null);
-      return;
-    }
-    const w = row.offsetWidth;
+    if (!row || !cur) return;
     setNatH(row.offsetHeight);
-    // Only the example shown counts; a manual example of the same type may be wider than the rest.
-    handWidthSet(key, w);
   }, [cur, key]);
+  // Every row is sized from the widest example it could show, so cycling examples never changes any size.
+  const natMax = useMemo(() => Math.max(0, ...list.map((h) => { const t = h.reduce((a, g) => a + g.length, 0); return 24 * t + 2 * (t - h.length) + 6 * h.length + 4 * (h.length - 1); })), [list]);
+  useLayoutEffect(() => {
+    handWidthSet(key, list.length ? natMax : null);
+  }, [natMax, list.length, key]);
   useLayoutEffect(() => () => handWidthSet(key, null), [key]);
   useLayoutEffect(() => {
     const box = boxRef.current;
@@ -201,7 +201,7 @@ function HandExample({ res, manual, study, deck }: { res?: ConstructorResult; ma
   const zoom = maxNat > 0 && avail > 0 ? Math.max(1, Math.min(3, avail / maxNat)) : 1;
   return (
     <div ref={boxRef} className="w-full flex justify-center" style={natH ? { height: natH * zoom } : undefined}>
-      <div ref={rowRef} style={{ transform: `scale(${zoom})`, transformOrigin: 'center top' }} className={`flex flex-nowrap w-max gap-1 ${list.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={list.length > 1 ? 'Click for another example' : undefined}>
+      <div ref={rowRef} style={{ transform: `scale(${zoom})`, transformOrigin: 'center top' }} className={`flex flex-nowrap w-max self-start gap-1 ${list.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={list.length > 1 ? 'Click for another example' : undefined}>
         {cur.map((g, gi) => groupBox(g, gi, 'dict'))}
       </div>
     </div>
@@ -270,6 +270,45 @@ const PER_PAGE = 3;
 const WANT_EXAMPLES = 30;
 
 /** Examples of a set type: at least 30 when the deck has them, found straight from the rule. Click to see the next ones. */
+/** Seeded random numbers, so a display keeps its own look for the whole visit but differs from every other display. */
+function rng(seed: number): () => number {
+  let a = Math.floor(seed * 4294967296) >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+export function shuffled<T>(a: T[], seed: number): T[] {
+  const r = rng(seed);
+  const o = [...a];
+  for (let i = o.length - 1; i > 0; i--) {
+    const j = Math.floor(r() * (i + 1));
+    [o[i], o[j]] = [o[j], o[i]];
+  }
+  return o;
+}
+/** The same example with the colors swapped around (a bijection, so the sets and the hand keep their kind): no color always leads. */
+export function swapColors(groups: string[][], seed: number): string[][] {
+  const colors = Array.from(new Set(TYPES.filter((t) => !t.special).map((t) => String(t.props.color))));
+  if (colors.length < 2) return groups;
+  const to = shuffled(colors, seed);
+  const perm: Record<string, string> = {};
+  colors.forEach((c, i) => (perm[c] = to[i]));
+  const byProps = new Map<string, string>();
+  for (const t of TYPES) if (!t.special) byProps.set(`${t.props.color}|${t.props.shape}|${t.props.fill}|${t.props.count ?? ''}`, t.key);
+  return groups.map((g) =>
+    g.map((k) => {
+      const i = TYPE_INDEX[k];
+      if (i === undefined || TYPES[i].special) return k;
+      const t = TYPES[i];
+      return byProps.get(`${perm[String(t.props.color)]}|${t.props.shape}|${t.props.fill}|${t.props.count ?? ''}`) ?? k;
+    }),
+  );
+}
+
 /** Reorders set examples so they rotate evenly: across which properties match, and within those across every matched value. */
 export function evenRotate(groups: string[][]): string[][] {
   const byProps = new Map<string, Map<string, string[][]>>();
@@ -356,6 +395,19 @@ function SetExamples({ res, manual, slot, deck }: { res?: ConstructorResult; man
       while (pg.length < PER_PAGE && rest.length) pg.push(rest.shift()!);
       pages.push(pg);
     }
+    // A short last page is filled up from the start of the list, so every page shows the same number of examples.
+    const last = pages[pages.length - 1];
+    if (last && last.length < PER_PAGE && out.length >= PER_PAGE) {
+      const have = new Set(last.map((g) => [...g].sort().join(',')));
+      for (const g of out) {
+        if (last.length >= PER_PAGE) break;
+        const id = [...g].sort().join(',');
+        if (!have.has(id)) {
+          have.add(id);
+          last.push(g);
+        }
+      }
+    }
     return pages;
   }, [res, manual, slot, deck]);
   if (!pagesList.length) return <div className="text-[11px] text-[#8DB8A2]">{res ? 'No example' : 'Finding examples...'}</div>;
@@ -363,7 +415,7 @@ function SetExamples({ res, manual, slot, deck }: { res?: ConstructorResult; man
   const total = pagesList.reduce((a, b) => a + b.length, 0);
   const p = (page + Math.floor(off * pages)) % pages;
   const pg0 = pagesList[p];
-  const shown = [...pg0.slice(Math.floor(off * 7) % pg0.length), ...pg0.slice(0, Math.floor(off * 7) % pg0.length)];
+  const shown = swapColors(shuffled(pg0, off), off * 1.7 % 1);
   return (
     <div className={`space-y-2 ${pages > 1 ? 'cursor-pointer' : ''}`} onClick={() => setPage((x) => x + 1)} title={pages > 1 ? `Click for other examples (${total} in all)` : undefined}>
       {shown.map((g, i) => {
@@ -462,9 +514,8 @@ export function ExampleHand({ deck, results, breakdown = true, plainLabels = fal
   if (!cur) return <div className="text-[11px] text-[#8DB8A2]">Finding an example hand...</div>;
   activateDeck(deck.cfg, deck.scoring);
   // Set order shuffled too (the pair stays last), so no color always leads.
-  const sets0 = cur.groups.filter((g) => g.length !== 2);
-  const rot = sets0.length ? Math.floor(off * 97) % sets0.length : 0;
-  const groups = [...sets0.slice(rot), ...sets0.slice(0, rot), ...cur.groups.filter((g) => g.length === 2)];
+  const swapped = swapColors(cur.groups, (off * 1.7 + n * 0.31) % 1);
+  const groups = [...shuffled(swapped.filter((g) => g.length !== 2), off + n * 0.137), ...swapped.filter((g) => g.length === 2)];
   const label = (g: string[]): string => {
     if (g.length === 2) return 'Pair';
     if (plainLabels) return `${g.length} Tiles`;

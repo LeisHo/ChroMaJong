@@ -3,7 +3,7 @@ import { activateDeck, copiesOf, TYPE_INDEX, type ConstructorResult } from '../.
 import { PROP_NAME, SHAPE_NAME, SYMBOL_LABEL, TILE_META, TYPES, valuesOf, type BaseProp, type ModelTile } from '../../shared/deckConfig.ts';
 import type { DeckGameDef } from '../../shared/deckGame.ts';
 import { SketchTile } from './sketcher/SketchTile.tsx';
-import { dispName, evenRotate } from './DeckRulesList.tsx';
+import { dispName, evenRotate, swapColors } from './DeckRulesList.tsx';
 import { useTileLook } from './sketcher/tileLook.ts';
 import { COLOR_HEX } from '../../shared/deckConfig.ts';
 
@@ -66,7 +66,8 @@ function SetKind({ name, text, groups: raw }: { name: string; text: string; grou
   const [n, setN] = useState(0);
   const off = useRef(Math.random()).current;
   const groups = useMemo(() => evenRotate(raw), [raw]);
-  const g = groups.length ? groups[(Math.floor(off * groups.length) + n) % groups.length] : null;
+  const g0 = groups.length ? groups[(Math.floor(off * groups.length) + n) % groups.length] : null;
+  const g = g0 ? swapColors([g0], (off * 1.7 + n * 0.31) % 1)[0] : null;
   return (
     <div className={`flex flex-col items-center gap-1 ${groups.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={groups.length > 1 ? 'Click for another example' : undefined}>
       {g ? (

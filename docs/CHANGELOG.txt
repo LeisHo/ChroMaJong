@@ -837,3 +837,9 @@ Changed (Leis, by voice):
 
 Changed (Leis, by voice):
 - Example displays balanced and randomized: Goal/example hand picks the hand with the most even color/shape/fill spread (plain hands first, random start among the best, set order rotated, pair last); 1/2 Property and set type examples rotate evenly across which property matches and every value; every example display starts at a random example per load, so no red-first pattern.
+
+------------------------------------------------------------
+2026-12-20  -  9:28 AM EST
+
+Changed (Leis, by voice):
+- Examples: each display swaps colors around (valid, same sets) and shuffles set order with its own random seed per visit, so no color always leads; hand type rows no longer grow when clicked (row stretched into its own measured height); every page of set examples has the same number of examples (short last page filled from the start).
