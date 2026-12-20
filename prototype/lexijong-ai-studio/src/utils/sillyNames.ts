@@ -405,7 +405,7 @@ export function randomSillyName(r: Rng = Math.random): string {
       const la = first0.full[0].toUpperCase();
       const lb = b.full[0].toUpperCase();
       const first = sillyFirst(pool, r, la, used, first0, true);
-      const middle = r() < 0.3 ? sillyFirst(pool, r, r() < 0.5 ? la : lb, used) : '';
+      const middle = r() < 0.35 ? sillyFirst(pool, r, r() < 0.5 ? la : lb, used) : '';
       const last = sillySurname(any, r, lb, used, b, true);
       // The rhyming pair always sits side by side; a middle name goes before the pair or after it.
       return (middle && r() < 0.5 ? [middle, first, last] : [first, last, middle]).filter(Boolean).join(' ');
@@ -415,7 +415,7 @@ export function randomSillyName(r: Rng = Math.random): string {
   const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').filter((c) => count(pool, c) >= 3 && count(any, c) >= 3);
   const letter = pick(letters, r);
   const first = sillyFirst(pool, r, letter, used);
-  const middle = r() < 0.25 ? sillyFirst(pool, r, letter, used) : '';
+  const middle = r() < 0.35 ? sillyFirst(pool, r, letter, used) : '';
   const last = sillySurname(any, r, letter, used);
   return [first, middle, last].filter(Boolean).join(' ');
 }
