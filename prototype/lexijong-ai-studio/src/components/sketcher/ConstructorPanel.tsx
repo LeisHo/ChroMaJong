@@ -84,8 +84,9 @@ const HAND_MODES: Array<{ mode: HandPropMode; label: string }> = [
 const AUTO_RUN_LIMIT = 400_000;
 /** A type keeps at most this many saved examples; Recalculate adds new ones up to it. */
 export const MAX_EXAMPLES = 50;
-/** Recalculate all skips types needing more group combinations than this. */
-const RECALC_LIMIT = 300_000_000;
+/** Recalculate all runs the quick types first and the huge ones (counted by sampling random deals) last. */
+const byWorkSize = (list: ConstructorStudy[], deck: DeckSpec): string[] =>
+  list.map((x, i) => ({ id: x.id, i, e: estimateEnumeration(x.spec, deck) })).sort((p, q) => p.e - q.e || p.i - q.i).map((x) => x.id);
 
 // ---------------------------------------------------------------------------
 // Presets (Leis's examples and the brief's patterns)
@@ -524,11 +525,6 @@ function StudyCard({
     if (tooManyTiles) {
       workerRef.current?.terminate();
       setRun({ status: 'error', progress: 0, error: `Impossible: the groups need ${specTileCount(spec)} tiles but the deal is ${dealSize}.`, specJson });
-      return;
-    }
-    if (force && recalcRef.current && estimate > RECALC_LIMIT) {
-      workerRef.current?.terminate();
-      setRun({ status: 'error', progress: 0, error: `Skipped: about ${estimate.toExponential(1)} combinations is too many. Run it by hand if you want it.`, specJson, ...(run.specJson === specJson && run.result ? { result: run.result, resultSig: run.resultSig } : {}) });
       return;
     }
     const hit = force ? null : getCachedResult(specJson);
@@ -1673,7 +1669,7 @@ export function ConstructorPanel({
     if (autoUncalc.length > 0) {
       resetExampleBalance();
       setAutoPending(true);
-      setRecalc({ ids: autoUncalc.map((x) => x.id), i: 0 });
+      setRecalc({ ids: byWorkSize(autoUncalc, deck), i: 0 });
     } else applyAutoPoints();
   };
   useEffect(() => {
@@ -1738,7 +1734,7 @@ export function ConstructorPanel({
             <button type="button" onClick={() => setRecalc(null)} className="underline hover:text-white">Cancel</button>
           </span>
         ) : (
-          <button type="button" disabled={shown.length === 0} onClick={() => { resetExampleBalance(); setRecalc({ ids: shown.map((x) => x.id), i: 0 }); }} title="Recalculate every type here one after another, ignoring the saved results" className="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/10 disabled:opacity-40">
+          <button type="button" disabled={shown.length === 0} onClick={() => { resetExampleBalance(); setRecalc({ ids: byWorkSize(shown, deck), i: 0 }); }} title="Recalculate every type here one after another, ignoring the saved results" className="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/10 disabled:opacity-40">
             Recalculate all
           </button>
         )}
@@ -1764,7 +1760,7 @@ export function ConstructorPanel({
           <button
             type="button"
             disabled={uncalculated.length === 0}
-            onClick={() => { resetExampleBalance(); setRecalc({ ids: uncalculated.map((x) => x.id), i: 0 }); }}
+            onClick={() => { resetExampleBalance(); setRecalc({ ids: byWorkSize(uncalculated, deck), i: 0 }); }}
             title="Calculate only the types that have no result yet, one after another"
             className="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/10 disabled:opacity-40"
           >
