@@ -36,7 +36,7 @@ export const FEMALE_NAMES = [
   'Pa|tri|cia', 'Deb|o|rah', 'Nat|a|lie', 'Re|bec|ca', 'Mi|chelle', 'Jac|que|line', 'Chris|tine', 'Ka|ren', 'Sa|rah', 'Han|nah', 'Ju|li|a', 'Lau|ra',
   'Al|ice', 'Em|i|ly', 'Ol|i|via', 'Mel|is|sa', 'A|man|da', 'An|drea', 'An|ge|la', 'Ash|ley', 'Ni|cole', 'Ra|chel', 'Ka|tie', 'A|me|lia',
   'Ab|i|gail', 'Em|ma', 'So|phi|a', 'Is|a|bel|la', 'Mad|i|son', 'Ma|ri|a', 'Mon|i|ca', 'Lin|da', 'Su|san', 'Bet|ty', 'Dor|o|thy', 'San|dra',
-  'Don|na', 'Car|ol', 'Shar|on', 'Kim|ber|ly', 'Lau|ren', 'Dan|i|elle', 'Bri|an|na', 'Hai|ley', 'Jes|si|ca', 'Brit|ta|ny', 'Tif|fa|ny', 'Heath|er',
+  'Don|na', 'Car|ol', 'Shar|on', 'Kim|ber|ly', 'Lau|ren', 'Dan|i|elle', 'Bri|an|na', 'Hail|ey', 'Jes|si|ca', 'Brit|ta|ny', 'Tif|fa|ny', 'Heath|er',
   'Am|ber', 'Meg|an', 'Kel|ly', 'Er|in', 'Ja|net', 'Joy|ce', 'Ju|dy', 'Ka|thy', 'Li|sa', 'Lo|ri', 'Mar|tha', 'Nan|cy', 'Pol|ly', 'Sal|ly',
   'Shir|ley', 'Te|re|sa', 'Di|ane', 'Chris|ti|na', 'Cin|dy', 'Con|nie', 'Den|ise', 'Glo|ri|a', 'Pe|nel|o|pe', 'Va|ler|ie', 'Vi|o|let', 'Wen|dy',
   'Bev|er|ly', 'Car|rie', 'Hel|en', 'Ju|lie', 'Dai|sy', 'Lu|cy', 'Rob|in', 'Bon|nie', 'Mar|i|lyn', 'Ir|ene', 'Ju|dith', 'Kath|leen', 'Lil|ian',
@@ -171,7 +171,7 @@ export const blendOf = (pair: { male: boolean; a: string; b: string }): string |
 
 
 /** Real names and look-alikes a blend must not collide with (from Leis's blend page rules). */
-const REAL_NAMES = new Set('Mary Marianna Mariel Corgan Maria Marie Marian Mariah Marina Marlene Marla Marty Marcia Marcella Marcy Barb Barbie Bart Sherry Shari Sharona Darla Darlin Daron Carey Kerri Terrie Peterson Peterman Valery Valeria Valerian Connie Connor Bonnie Ellie Ally Allie Annie Anna Anne Lucy Lucille Lila Lily Lola Lori Lara Larissa Larry Laurie Leah Leia Lena Lenny Leon Leona Leroy Leslie Lester Levi Lewis Liam Lincoln Lindsay Lionel Lloyd Lonnie Lorenzo Louis Luca Lucas Luther Lyle Lynn Mabel Mack Maddox Madeline Maggie Malcolm Mandy Manuel Marc Marco Margo Marion Mario Marlon Marsha Martina Marvin Maude Maurice Max Maxine May Maya Maylene Megan Mel Melanie Melody Melvin Mercedes Meredith Mia Michaela Mickey Miguel Mildred Miles Milo Mindy Miranda Miriam Misty Mitchell Molly Mona Monty Moses Muriel Myra Myron Nadia Nancy Naomi Nash Neal Ned Nellie Nelson Nigel Nina Noah Noel Nora Norma Norris Olga Olive Omar Opal Orson Otis Owen Pablo Paige Pamela Pandora Parker Pat Patricia Paulette Pearl Pedro Penny Percy Perry Petra Phoebe Phyllis Pierce Polly Porter Preston Priscilla Quinn Rachael Ralph Ramona Randall Randy Raphael Raquel Ray Rebekah Reed Reggie Rene Renee Rex Rhonda Rita Roberta Rocky Rod Rodney Roland Rory Rosa Rosemary Ross Rowan Roy Ruby Rudy Rufus Russ Ryan Sabrina Sadie Sally Sandy Santiago Sasha Saul Sawyer Scarlett Shane Sheldon Shelly Sherman Sidney Silas Skylar Sonia Spencer Stacy Stuart Sue Sullivan Summer Susie Sven Tabitha Tanya Tara Tate Taylor Teresa Theo Theodore Tina Toby Tracy Trent Trevor Trina Tristan Troy Trudy Tucker Tyler Tyrone Ulysses Uma Vance Vera Vernon Veronica Vicki Violet Virgil Wallace Walt Wanda Warner Wesley Whitney Wilbur Wilma Winston Wyatt Xander Yolanda Zane Zelda Zoe'.toLowerCase().split(' '));
+const REAL_NAMES = new Set('Deric Thomson Kristine Kristin Christen Mary Marianna Mariel Corgan Maria Marie Marian Mariah Marina Marlene Marla Marty Marcia Marcella Marcy Barb Barbie Bart Sherry Shari Sharona Darla Darlin Daron Carey Kerri Terrie Peterson Peterman Valery Valeria Valerian Connie Connor Bonnie Ellie Ally Allie Annie Anna Anne Lucy Lucille Lila Lily Lola Lori Lara Larissa Larry Laurie Leah Leia Lena Lenny Leon Leona Leroy Leslie Lester Levi Lewis Liam Lincoln Lindsay Lionel Lloyd Lonnie Lorenzo Louis Luca Lucas Luther Lyle Lynn Mabel Mack Maddox Madeline Maggie Malcolm Mandy Manuel Marc Marco Margo Marion Mario Marlon Marsha Martina Marvin Maude Maurice Max Maxine May Maya Maylene Megan Mel Melanie Melody Melvin Mercedes Meredith Mia Michaela Mickey Miguel Mildred Miles Milo Mindy Miranda Miriam Misty Mitchell Molly Mona Monty Moses Muriel Myra Myron Nadia Nancy Naomi Nash Neal Ned Nellie Nelson Nigel Nina Noah Noel Nora Norma Norris Olga Olive Omar Opal Orson Otis Owen Pablo Paige Pamela Pandora Parker Pat Patricia Paulette Pearl Pedro Penny Percy Perry Petra Phoebe Phyllis Pierce Polly Porter Preston Priscilla Quinn Rachael Ralph Ramona Randall Randy Raphael Raquel Ray Rebekah Reed Reggie Rene Renee Rex Rhonda Rita Roberta Rocky Rod Rodney Roland Rory Rosa Rosemary Ross Rowan Roy Ruby Rudy Rufus Russ Ryan Sabrina Sadie Sally Sandy Santiago Sasha Saul Sawyer Scarlett Shane Sheldon Shelly Sherman Sidney Silas Skylar Sonia Spencer Stacy Stuart Sue Sullivan Summer Susie Sven Tabitha Tanya Tara Tate Taylor Teresa Theo Theodore Tina Toby Tracy Trent Trevor Trina Tristan Troy Trudy Tucker Tyler Tyrone Ulysses Uma Vance Vera Vernon Veronica Vicki Violet Virgil Wallace Walt Wanda Warner Wesley Whitney Wilbur Wilma Winston Wyatt Xander Yolanda Zane Zelda Zoe'.toLowerCase().split(' '));
 const lev = (x: string, y: string): number => {
   x = x.toLowerCase(); y = y.toLowerCase();
   const d: number[][] = [];
@@ -199,6 +199,8 @@ const stackTaken = (w: string): boolean => {
 const blendOk = (out: string, a: NameEntry, b: NameEntry, overlap: boolean): boolean => {
   const low = out.toLowerCase(), la = a.full.toLowerCase(), lb = b.full.toLowerCase();
   if (!out || low === la || low === lb) return false;
+  // A vowel pair that neither name has changes how the syllables sound (Isa + ilyn = Isailyn).
+  for (const dm of low.match(/ai|ei|oi|au|eu|ou|oa|ee|ie|ea|ey|ay|oy|uy/g) ?? []) if (!(la + ' ' + lb).includes(dm)) return false;
   const r = reserved();
   if (r.set.has(low)) return false;
   if (a.parts.length > 1 && low.includes(la)) return false;
@@ -209,19 +211,44 @@ const blendOk = (out: string, a: NameEntry, b: NameEntry, overlap: boolean): boo
 };
 const doubledJoin = (x: NameEntry) => x.parts.length > 1 && x.parts[0].slice(-1).toLowerCase() === x.parts[1].charAt(0).toLowerCase();
 /** Blend of two index names by Leis's rules (classic join, overlap, extended stem), or '' when the pair doesn't blend. */
+let cpairs: Set<string> | null = null;
+/** Whether two consonants meet inside some real name (so a join making them meet sounds natural). */
+const cpair = (p: string): boolean => {
+  if (!cpairs) {
+    cpairs = new Set();
+    for (const n of [...reserved().names, ...REAL_NAMES]) {
+      const l = n.toLowerCase();
+      for (let i = 0; i + 1 < l.length; i++) if (!/[aeiouy]/.test(l[i]) && !/[aeiouy]/.test(l[i + 1])) cpairs.add(l.slice(i, i + 2));
+    }
+  }
+  return cpairs.has(p.toLowerCase());
+};
 export const autoBlend = (a: NameEntry, b: NameEntry): string => {
   if (b.parts.length < 2 || a.full === b.full || lev(a.full, b.full) <= 2) return '';
-  const stem = stemOf(a), rest = b.parts.slice(1).join('');
+  let stem = stemOf(a), rest = b.parts.slice(1).join('');
+  const used0 = a.parts[0].length < 3 && a.parts.length > 1 ? 2 : 1;
+  if (/i$/i.test(stem) && a.parts[used0] && /^a/i.test(a.parts[used0])) stem += 'a'; // Ari + a + rren (Arianna)
+  if (/[aeiouy]$/i.test(stem)) { // after a vowel the r of the second name is doubled (Ari + rren)
+    if (doubledJoin(b) && /^r/i.test(b.parts[1])) rest = b.parts[0].slice(-1) + rest;
+    else if (/^r[aeiouy]/i.test(rest)) rest = 'r' + rest;
+  }
   const c: { t: string; ov: boolean }[] = [];
   const same = stem.slice(-1).toLowerCase() === rest.charAt(0).toLowerCase();
-  c.push({ t: same && !doubledJoin(a) && !doubledJoin(b) ? stem + rest.slice(1) : stem + rest, ov: false });
+  const classic = { t: same && !doubledJoin(a) && !doubledJoin(b) ? stem + rest.slice(1) : stem + rest, ov: false };
   if (b.parts[0].length > 1) {
     const lb0 = b.parts[0].toLowerCase();
     let at = a.full.toLowerCase().indexOf(lb0, 1);
     while (at > 0) { c.push({ t: a.full.slice(0, at) + b.full, ov: true }); at = a.full.toLowerCase().indexOf(lb0, at + 1); }
   }
-  const on = a.parts.length > 1 && /^[^aeiouy]/i.test(a.parts[1]) ? a.parts[1].charAt(0) : '';
+  // A classic join that just re-attaches a whole first name ending in a vowel (Coryfeo) loses to an overlap (Corfeo).
+  if (/[aeiouy]$/i.test(a.full) && classic.t.toLowerCase().includes(a.full.toLowerCase())) c.push(classic); else c.unshift(classic);
+  const on = a.parts[used0] && /^[^aeiouy]/i.test(a.parts[used0]) ? a.parts[used0].charAt(0) : '';
   if (on) c.push({ t: stem + on + rest, ov: false });
+  // Two consonants that never meet inside a real name (Pat + leb, Vanes + gela): reach further into A and drop the onset of B's tail (Patreb, Vanessela).
+  if (on && /[bcdfgkpstvxz]$/i.test(stem) && /^[^aeiouy]/i.test(rest) && !cpair(stem.slice(-1) + rest.charAt(0))) c.unshift({ t: stem + on + rest.replace(/^[^aeiouy]+/i, ''), ov: true });
+  // A long first name cut to 3 letters plus a 2-letter tail hides both names: keep two syllables of A and B from its first vowel (Henri + enda).
+  if (!same && rest.length <= 2 && a.parts.length > 2 && stem.length * 2.5 <= a.full.length) c.unshift({ t: a.parts[0] + a.parts[1] + b.full.replace(/^[^aeiouy]+/i, ''), ov: true });
+  else if (!same && on && rest.length <= 2) { const ext = c.pop()!; ext.ov = true; c.unshift(ext); } // a 2-letter tail alone is too little of the second name (Pat + r + eb)
   for (const x of c) {
     const s = x.t.replace(/(.)\1{2,}/gi, '$1$1').toLowerCase();
     const o = s.charAt(0).toUpperCase() + s.slice(1);
