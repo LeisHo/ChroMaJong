@@ -252,6 +252,9 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     };
   }, []);
 
+  // A hand does not place in the property matrix when it has no dominant value on a sort property (e.g. all special tiles)
+  // or when it holds a quad (a 4-tile set).
+  const outsideOf = (h: VizHand) => h.groups.some((g) => g.length >= 4) || axisOrder.slice(0, 3).some((p) => !dominantValue(h, p));
   const sceneModel = useMemo<SceneModel | null>(() => {
     if (!ready) return null;
     return {
@@ -275,6 +278,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
           selected: h.id === selected,
           color: (axisOrder.includes('color') || ready.props.includes('color')) ? COLOR_HEX[dominantValue(h, 'color')] ?? '#e6eee9' : '#e6eee9',
           rnd: rndKey.get(h.id) ?? 0,
+          outside: outsideOf(h),
           dim: viz.active !== null && !(quals.get(h.id)?.linked ?? []).some((id) => viz.active!.includes(id)),
           outline: (quals.get(h.id)?.linked ?? []).filter((id) => typeIds.has(id)).map((id) => typeColor.get(id) ?? '#888888'),
         })),

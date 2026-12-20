@@ -990,3 +990,9 @@ pushed yet when written.
   units: it only picks hands for the thinnest groups first; Max units per hand type
   still has priority. Also a text "Units shown: N of M" in the top panel.
   Files: viz/HandVisualizer.tsx, viz/vizModel.ts.
+
+2026-12-20 11:27 AM EST  Hand visualizer: hands outside the matrix in a separate area
+  Hands that do not place in the property matrix (they hold a quad, or have no
+  dominant value on a sort property, e.g. all special tiles) are drawn as units in
+  a separate block labelled "Outside the matrix", to the right of the matrix in the
+  same 3D scene. Files: viz/HandVisualizer.tsx, viz/vizScene.ts.

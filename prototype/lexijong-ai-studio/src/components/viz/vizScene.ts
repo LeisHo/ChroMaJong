@@ -22,6 +22,8 @@ export interface SceneHand {
   color: string;
   /** Not part of the highlighted hand types: drawn faded. */
   dim?: boolean;
+  /** Does not place in the property matrix (shown in a separate area of the same scene). */
+  outside?: boolean;
   /** Random sort key (0 = keep the usual order) used inside a block after the third property. */
   rnd?: number;
 }
@@ -283,7 +285,8 @@ export class VizScene {
     // Group the hands by the values of the first two properties; each group is a block of units. Blocks differ in size, so the
     // layout is ragged: a column of blocks is as wide as its widest block, a row of blocks as tall as its tallest.
     type Item = { hand: SceneHand; ix: number; iy: number; iz: number };
-    const items: Item[] = m.hands.map((hand) => ({
+    const outsideItems: Item[] = m.hands.filter((hd) => hd.outside).map((hand) => ({ hand, ix: 0, iy: 0, iz: Math.max(0, vz.indexOf(hand.vals[2] ?? '')) }));
+    const items: Item[] = m.hands.filter((hd) => !hd.outside).map((hand) => ({
       hand,
       ix: Math.max(0, vx.indexOf(hand.vals[0] ?? '')),
       iy: Math.max(0, vy.indexOf(hand.vals[1] ?? '')),
@@ -323,6 +326,52 @@ export class VizScene {
     const oy = totalH / 2;
 
     const unitShapes = new Map<number, { geo: THREE.BufferGeometry; segs: number[] }>();
+    const addUnit = (it: Item, x: number, y: number) => {
+      const grp = new THREE.Group();
+      grp.position.set(x, y, 0);
+      const fill = it.hand.selected ? '#F4B942' : it.hand.color;
+      const dimMat = (mt: THREE.MeshToonMaterial) => { if (it.hand.dim) { mt.transparent = true; mt.opacity = 0.16; mt.depthWrite = false; } return mt; };
+      // The whole unit (slab + extrusion) is ONE mesh and one outline: only the silhouette, no lines where slab and extrusion meet.
+      let shape = unitShapes.get(it.iz);
+      if (!shape) {
+        const slabG = slabGeo.clone().toNonIndexed();
+        slabG.translate(0, 0, U_THICK / 2);
+        const parts = [slabG];
+        let segs: number[];
+        if (it.iz === 0) {
+          segs = edgeSegments(slabEdges, U_THICK / 2, null);
+        } else {
+          const z0 = it.iz === 1 ? U_THICK : -ext;
+          const tubeG = tubeGeo.clone();
+          tubeG.translate(0, 0, z0);
+          parts.push(tubeG);
+          const joint = it.iz === 1 ? U_THICK : 0;
+          segs = [...edgeSegments(slabEdges, U_THICK / 2, joint), ...edgeSegments(tubeEdges, z0, joint)];
+        }
+        shape = { geo: mergeGeometries(parts, false) ?? slabG, segs };
+        unitShapes.set(it.iz, shape);
+      }
+      const mesh = new THREE.Mesh(shape.geo, dimMat(this.toon(fill, THREE.DoubleSide)));
+      mesh.userData = it.hand.dim ? {} : { id: it.hand.id }; // faded units cannot be hovered or picked
+      grp.add(mesh);
+      // Outline in the colors of the hand types it pays (several types alternate along the edges). Faded units have none.
+      if (!it.hand.dim) {
+        const colors = it.hand.outline.length ? it.hand.outline : ['#7d8a83'];
+        const eg = new LineSegmentsGeometry();
+        eg.setPositions(shape.segs);
+        const arr: number[] = [];
+        for (let s2 = 0; s2 < shape.segs.length / 6; s2++) {
+          const cc = new THREE.Color(colors[s2 % colors.length]);
+          arr.push(cc.r, cc.g, cc.b, cc.r, cc.g, cc.b);
+        }
+        eg.setColors(arr);
+        const lm = new LineMaterial({ linewidth: m.outlineW || 2.4, vertexColors: true, resolution: new THREE.Vector2(w, h) });
+        this.lineMats.push(lm);
+        grp.add(new LineSegments2(eg, lm));
+      }
+      this.handGroup.add(grp);
+      this.unitPos.set(it.hand.id, new THREE.Vector3(x, y, U_THICK / 2));
+    };
     for (const [key, list] of blocks) {
       const [ix, iy] = key.split('.').map(Number);
       const n = list.length;
@@ -349,51 +398,21 @@ export class VizScene {
         const rowVis = fy === 1 ? nR - 1 - r : r;
         const x = ox + colX[ix] + dx + (c + cShift) * PITCH_X + PITCH_X / 2;
         const y = oy - rowY[iy] - dy - rowVis * PITCH_Y - PITCH_Y / 2;
-        const grp = new THREE.Group();
-        grp.position.set(x, y, 0);
-        const fill = it.hand.selected ? '#F4B942' : it.hand.color;
-        const dimMat = (mt: THREE.MeshToonMaterial) => { if (it.hand.dim) { mt.transparent = true; mt.opacity = 0.16; mt.depthWrite = false; } return mt; };
-        // The whole unit (slab + extrusion) is ONE mesh and one outline: only the silhouette, no lines where slab and extrusion meet.
-        let shape = unitShapes.get(it.iz);
-        if (!shape) {
-          const slabG = slabGeo.clone().toNonIndexed();
-          slabG.translate(0, 0, U_THICK / 2);
-          const parts = [slabG];
-          let segs: number[];
-          if (it.iz === 0) {
-            segs = edgeSegments(slabEdges, U_THICK / 2, null);
-          } else {
-            const z0 = it.iz === 1 ? U_THICK : -ext;
-            const tubeG = tubeGeo.clone();
-            tubeG.translate(0, 0, z0);
-            parts.push(tubeG);
-            const joint = it.iz === 1 ? U_THICK : 0;
-            segs = [...edgeSegments(slabEdges, U_THICK / 2, joint), ...edgeSegments(tubeEdges, z0, joint)];
-          }
-          shape = { geo: mergeGeometries(parts, false) ?? slabG, segs };
-          unitShapes.set(it.iz, shape);
-        }
-        const mesh = new THREE.Mesh(shape.geo, dimMat(this.toon(fill, THREE.DoubleSide)));
-        mesh.userData = it.hand.dim ? {} : { id: it.hand.id }; // faded units cannot be hovered or picked
-        grp.add(mesh);
-        // Outline in the colors of the hand types it pays (several types alternate along the edges). Faded units have none.
-        if (!it.hand.dim) {
-          const colors = it.hand.outline.length ? it.hand.outline : ['#7d8a83'];
-          const eg = new LineSegmentsGeometry();
-          eg.setPositions(shape.segs);
-          const arr: number[] = [];
-          for (let s2 = 0; s2 < shape.segs.length / 6; s2++) {
-            const cc = new THREE.Color(colors[s2 % colors.length]);
-            arr.push(cc.r, cc.g, cc.b, cc.r, cc.g, cc.b);
-          }
-          eg.setColors(arr);
-          const lm = new LineMaterial({ linewidth: m.outlineW || 2.4, vertexColors: true, resolution: new THREE.Vector2(w, h) });
-          this.lineMats.push(lm);
-          grp.add(new LineSegments2(eg, lm));
-        }
-        this.handGroup.add(grp);
-        this.unitPos.set(it.hand.id, new THREE.Vector3(x, y, U_THICK / 2));
+        addUnit(it, x, y);
       });
+    }
+
+    // Hands that do not place in the matrix: a separate block to the right, in the same scene.
+    let rightEdge = ox + totalW;
+    if (outsideItems.length) {
+      const oc = Math.max(1, Math.min(outsideItems.length, Math.max(C, Math.ceil(Math.sqrt(outsideItems.length)))));
+      const sx = ox + totalW + GAP * 2.2;
+      outsideItems.sort((a, b) => a.iz - b.iz || (a.hand.rnd ?? 0) - (b.hand.rnd ?? 0));
+      outsideItems.forEach((it, j) => addUnit(it, sx + (j % oc) * PITCH_X + PITCH_X / 2, oy - Math.floor(j / oc) * PITCH_Y - PITCH_Y / 2));
+      rightEdge = sx + oc * PITCH_X;
+      const ol = labelSprite('Outside the matrix', { size: 0.4, color: '#F4B942' });
+      ol.position.set(sx + (oc * PITCH_X) / 2, oy + 0.8, 0.3);
+      this.deckGroup.add(ol);
     }
 
     // Axis labels.
@@ -410,7 +429,7 @@ export class VizScene {
     const title = labelSprite(`X ${px ? cap1(px) : ''} · Y ${py ? cap1(py) : ''} · Z ${pz ? cap1(pz) : ''}`, { size: 0.46, color: '#F4B942', sub: pz ? vz.map((v, i) => `${valueName(pz, v)} = ${i === 0 ? 'base' : i === 1 ? 'up' : 'down'}`).join(' · ') : undefined });
     title.position.set(0, oy + 2.2, 0.3);
     this.deckGroup.add(title);
-    this.bounds = { left: ox - 2.5, right: ox + totalW + 1, bottom: oy - totalH - 1, top: oy + 3.2 };
+    this.bounds = { left: ox - 2.5, right: rightEdge + 1, bottom: oy - totalH - 1, top: oy + 3.2 };
   }
 
   private bounds = { left: -6, right: 6, bottom: -5, top: 6 };
