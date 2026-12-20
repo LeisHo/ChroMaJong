@@ -260,7 +260,6 @@ export class VizScene {
     const tubeGeo = new THREE.ExtrudeGeometry(outer, { depth: ext, bevelEnabled: false });
     const slabEdges = new THREE.EdgesGeometry(slabGeo);
     const tubeEdges = new THREE.EdgesGeometry(tubeGeo, 20);
-    const darkEdge = new THREE.LineBasicMaterial({ color: '#06120c' });
     const w = this.host.clientWidth;
     const h = this.host.clientHeight;
 
@@ -334,27 +333,29 @@ export class VizScene {
         grp.add(slab);
         // Outline in the colors of the hand types it pays (several types alternate along the edges).
         const colors = it.hand.outline.length ? it.hand.outline : ['#7d8a83'];
-        const eg = new LineSegmentsGeometry().fromEdgesGeometry(slabEdges);
-        const arr: number[] = [];
-        const segs = slabEdges.attributes.position.count / 2;
-        for (let s2 = 0; s2 < segs; s2++) {
-          const cc = new THREE.Color(colors[s2 % colors.length]);
-          arr.push(cc.r, cc.g, cc.b, cc.r, cc.g, cc.b);
-        }
-        eg.setColors(arr);
-        const lm = new LineMaterial({ linewidth: 2.4, vertexColors: true, transparent: !!it.hand.dim, opacity: it.hand.dim ? 0.2 : 1, resolution: new THREE.Vector2(w, h) });
-        this.lineMats.push(lm);
-        const ol = new LineSegments2(eg, lm);
-        ol.position.z = U_THICK / 2;
-        grp.add(ol);
+        const outlineOf = (edges: THREE.EdgesGeometry, z: number) => {
+          const eg = new LineSegmentsGeometry().fromEdgesGeometry(edges);
+          const arr: number[] = [];
+          const segs = edges.attributes.position.count / 2;
+          for (let s2 = 0; s2 < segs; s2++) {
+            const cc = new THREE.Color(colors[s2 % colors.length]);
+            arr.push(cc.r, cc.g, cc.b, cc.r, cc.g, cc.b);
+          }
+          eg.setColors(arr);
+          const lm = new LineMaterial({ linewidth: 2.4, vertexColors: true, transparent: !!it.hand.dim, opacity: it.hand.dim ? 0.2 : 1, resolution: new THREE.Vector2(w, h) });
+          this.lineMats.push(lm);
+          const ol = new LineSegments2(eg, lm);
+          ol.position.z = z;
+          grp.add(ol);
+        };
+        outlineOf(slabEdges, U_THICK / 2);
         if (it.iz > 0) {
           const tube = new THREE.Mesh(tubeGeo, dimMat(this.toon(fill, THREE.DoubleSide)));
           const z0 = it.iz === 1 ? U_THICK : -ext;
           tube.position.z = z0;
           tube.userData = { id: it.hand.id };
-          const te = new THREE.LineSegments(tubeEdges, darkEdge);
-          te.position.z = z0;
-          grp.add(tube, te);
+          grp.add(tube);
+          outlineOf(tubeEdges, z0);
         }
         this.handGroup.add(grp);
         this.unitPos.set(it.hand.id, new THREE.Vector3(x, y, U_THICK / 2));
