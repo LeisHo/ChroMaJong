@@ -146,9 +146,14 @@ export function TileTypesBlock({ deck }: { deck: DeckGameDef | null }) {
 function FillGlyph({ fill }: { fill: string }) {
   const id = `hg_${fill}`;
   return (
-    <svg viewBox="0 0 44 56" preserveAspectRatio="xMidYMid slice" className="w-10 h-13 sm:w-11 sm:h-14 rounded-[7px] border-[2.6px] sm:border-[3.15px] border-white box-border" aria-hidden>
+    <svg viewBox="0 0 44 56" preserveAspectRatio="xMidYMid slice" className="w-10 h-13 sm:w-11 sm:h-14 rounded-[7px] border-[2.2px] sm:border-[2.68px] border-white box-border" aria-hidden>
       {fill === 'filled' && <rect x="8" y="14" width="28" height="28" fill="#fff" />}
-      {fill === 'outlined' && <rect x="9.5" y="15.5" width="25" height="25" fill="none" stroke="#fff" strokeWidth="3" />}
+      {fill === 'outlined' && (
+        <>
+          <rect x="0" y="0" width="44" height="56" fill="#fff" />
+          <rect x="9.5" y="15.5" width="25" height="25" fill="none" stroke="#0C2A1D" strokeWidth="3" />
+        </>
+      )}
       {fill === 'hatched' && (
         <>
           <clipPath id={id}>
@@ -281,21 +286,21 @@ export function PropDisplays({ deck, gapX = 64 }: { deck: DeckGameDef | null; ga
 
   return (
     <>
-      <style>{`.howto-shapeonly .mahjong-tile-face { background: transparent !important; background-image: none !important; box-shadow: none !important; border: 3px solid #fff !important; border-radius: 7px !important; } .howto-shapeonly svg > rect:first-child { display: none; }`}</style>
+      <style>{`.howto-shapeonly .mahjong-tile-face { background: transparent !important; background-image: none !important; box-shadow: none !important; border: 2.55px solid #fff !important; border-radius: 7px !important; } .howto-shapeonly svg > rect:first-child { display: none; }`}</style>
       <div ref={boxRef} className="relative">
         <div ref={rowRef} className="flex flex-nowrap items-start justify-center" style={{ columnGap: gx }}>
           {propBlocks.map((b) => (
             <div key={b.p} data-pb className="flex flex-col items-center space-y-1.5 shrink-0">
               <div className="text-xs font-semibold text-[#F5F0E1] text-center">{(PROP_NAME[b.p] ?? b.p).toUpperCase()}</div>
-              <div className="flex gap-6">{b.node}</div>
+              <div className="flex gap-[19px]">{b.node}</div>
             </div>
           ))}
         </div>
         {ex.length > 0 && (
           <>
             <svg className="absolute left-0 top-0 pointer-events-none" width={dim.w} height={dim.h} aria-hidden>
-              {links.map((l, i) => (
-                <line key={i} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke={l.c} strokeWidth="4.8" strokeLinecap="round" opacity="0.9" />
+              {[...links].sort((a, b) => b.x2 - a.x2).map((l, i) => (
+                <line key={i} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke={l.c} strokeWidth="3.36" strokeLinecap="round" />
               ))}
             </svg>
             <div className="flex justify-center gap-[72px] mt-16">
