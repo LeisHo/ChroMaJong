@@ -30,11 +30,11 @@ function Row({ name: rawName, pts, upper, desc, hideZero }: { name: string; pts?
 }
 
 /** Examples on the left, the points vertically centered on them on the right. */
-function WithPts({ pts, hideZero, children }: { pts?: number; hideZero?: boolean; children: React.ReactNode }) {
+function WithPts({ pts, hideZero, tight, children }: { pts?: number; hideZero?: boolean; tight?: boolean; children: React.ReactNode }) {
   const show = pts !== undefined && !(hideZero && pts === 0);
   return (
     <div className="relative">
-      <div className="min-w-0 px-11">{children}</div>
+      <div className={`min-w-0 ${tight ? 'px-7' : 'px-11'}`}>{children}</div>
       {show && <span className="absolute right-0 top-1/2 -translate-y-1/2 text-xs text-[#C48A3F] tabular-nums font-mono font-extrabold">+{pts}</span>}
     </div>
   );
@@ -562,7 +562,7 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
                 <div key={st.id} className="space-y-2">
                   <Row name={st.name || 'Hand'} />
                   {st.description?.trim() && <p className="text-[11px] text-[#BCD6C6] leading-snug whitespace-pre-line">{st.description.trim()}</p>}
-                  <WithPts pts={st.points ?? 0}><HandExample res={results[st.id]} manual={st.manual} study={st} deck={deck} /></WithPts>
+                  <WithPts pts={st.points ?? 0} tight><HandExample res={results[st.id]} manual={st.manual} study={st} deck={deck} /></WithPts>
                 </div>
               ))
             )
