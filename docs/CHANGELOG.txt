@@ -938,3 +938,9 @@ pushed yet when written.
 2026-12-20 10:37 AM EST  Hand visualizer: hand type outline covers the whole unit
   The hand type colored outline now also traces the extrusion tube (up or down),
   not just the base slab. File: viz/vizScene.ts.
+
+2026-12-20 10:41 AM EST  Hand visualizer: type gradient + per-type colors
+  Two hue sliders (start/end) with a preview bar set the gradient the hand types
+  are colored along; right-click a marker to pick its own color (Reset returns it
+  to the gradient). Saved (gradFrom, gradTo, typeColors).
+  Files: viz/HandVisualizer.tsx, viz/vizModel.ts.
