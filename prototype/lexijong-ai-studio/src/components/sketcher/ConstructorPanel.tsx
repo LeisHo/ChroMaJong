@@ -528,7 +528,7 @@ function StudyCard({
     }
     if (force && recalcRef.current && estimate > RECALC_LIMIT) {
       workerRef.current?.terminate();
-      setRun({ status: 'error', progress: 0, error: `Skipped: about ${estimate.toExponential(1)} combinations is too many. Run it by hand if you want it.`, specJson });
+      setRun({ status: 'error', progress: 0, error: `Skipped: about ${estimate.toExponential(1)} combinations is too many. Run it by hand if you want it.`, specJson, ...(run.specJson === specJson && run.result ? { result: run.result, resultSig: run.resultSig } : {}) });
       return;
     }
     const hit = force ? null : getCachedResult(specJson);
@@ -544,7 +544,9 @@ function StudyCard({
     const w = new Worker(new URL('./constructorWorker.ts', import.meta.url), { type: 'module' });
     workerRef.current = w;
     const jobId = ++jobRef.current;
-    setRun({ status: 'running', progress: 0, specJson });
+    // Recalculating keeps the old result on screen (display and examples) while the new one is worked out.
+    const shownBefore = force ? (getCachedResult(specJson)?.result ?? (run.specJson === specJson ? run.result : undefined)) : undefined;
+    setRun({ status: 'running', progress: 0, specJson, ...(shownBefore ? { result: shownBefore, resultSig: getCachedResult(specJson)?.sig ?? run.resultSig } : {}) });
     w.onmessage = (e) => {
       if (e.data.jobId !== jobId) return;
       if (typeof e.data.progress === 'number') setRun((r) => ({ ...r, progress: e.data.progress, phase: e.data.phase }));
