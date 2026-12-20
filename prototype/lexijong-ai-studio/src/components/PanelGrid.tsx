@@ -204,7 +204,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     const ro = new ResizeObserver(read);
     els.forEach((el) => ro.observe(el));
     // A panel with a fixed box does not resize when its content does, so the content height is also checked now and then.
-    const iv = window.setInterval(read, 700);
+    const iv = window.setInterval(read, 1500);
     return () => {
       ro.disconnect();
       window.clearInterval(iv);
@@ -265,6 +265,10 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
         panel.style.height = prev;
         return hh;
       };
+      // Cheap check first: when the current scale still fits (and is not needlessly small), nothing changes, so no search runs.
+      const cur = parseFloat(wrap.style.getPropertyValue('--pg-sq')) || 1;
+      const hc = natural(cur);
+      if (hc <= target + 0.5 && (cur >= 0.999 || hc >= target - 6)) return;
       let best = 1;
       if (natural(1) > target + 0.5) {
         let lo = 0.1;
@@ -281,15 +285,20 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
       wrap.style.setProperty('--pg-sq', String(best));
     });
   };
+  // Coalesced to one run per frame (it used to run synchronously on every render, forcing layout each time).
+  const squeezeRaf = useRef(0);
+  const squeezeRef = useRef(solveSqueeze);
+  squeezeRef.current = solveSqueeze;
   useLayoutEffect(() => {
     if (!free) return;
-    solveSqueeze();
+    cancelAnimationFrame(squeezeRaf.current);
+    squeezeRaf.current = requestAnimationFrame(() => squeezeRef.current());
   });
   useEffect(() => {
     if (!free) return;
-    const t = window.setInterval(solveSqueeze, 700);
+    const t = window.setInterval(() => squeezeRef.current(), 1500);
     return () => window.clearInterval(t);
-  });
+  }, [free]);
   if (!free || !L) {
     return (
       <div ref={boxRef} className="w-full grid lg:grid-cols-12 items-stretch" style={{ gap: GAP }}>
