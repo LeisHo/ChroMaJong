@@ -8149,6 +8149,7 @@
                 const current = await chromaFetchJson(ep).catch(() => ({}));
                 const merged = Object.assign({}, current, payload);
                 if (current.controls && payload.controls) merged.controls = Object.assign({}, current.controls, payload.controls);
+                if (current.extra && payload.extra) merged.extra = Object.assign({}, current.extra, payload.extra); // a Save never drops other saved extras (deck, layout, text edits)
                 const r = await fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dev-Panel-Secret': secret }, body: JSON.stringify(merged) });
                 if (r.status === 401) { flashDevHeaderSyncStatus(false, 'Save secret rejected by the server - saved locally only'); return; }
                 if (!r.ok || (r.headers.get('content-type') || '').indexOf('json') < 0) continue;

@@ -31,7 +31,8 @@ const valid = (l: unknown): l is PanelLayout => !!l && typeof l === 'object' && 
 const emit = () => subs.forEach((f) => f());
 
 /** What is shown: this browser's own layout, else the one saved with the dev panel settings. */
-export const getPanelLayout = (): PanelLayout | null => local ?? remote;
+let cleared = false;
+export const getPanelLayout = (): PanelLayout | null => (cleared ? null : local ?? remote);
 export const getLocalPanelLayout = (): PanelLayout | null => local;
 export function setRemotePanelLayout(l: unknown): void {
   if (valid(l)) {
@@ -41,6 +42,7 @@ export function setRemotePanelLayout(l: unknown): void {
 }
 export function setPanelLayout(l: PanelLayout | null): void {
   local = l;
+  cleared = l === null; // Reset layout: the original grid, even over a saved layout, until the next Save
   // In memory only: lost on reload unless the dev panel Save uploads it.
   emit();
 }
@@ -54,4 +56,4 @@ export function usePanelLayout(): PanelLayout | null {
     getPanelLayout
   );
 }
-if (typeof window !== 'undefined') (window as unknown as { chromaPanelLayout: unknown }).chromaPanelLayout = { get: getLocalPanelLayout };
+if (typeof window !== 'undefined') (window as unknown as { chromaPanelLayout: unknown }).chromaPanelLayout = { get: getPanelLayout };

@@ -590,7 +590,7 @@
             var out = prevCapture ? prevCapture() : {};
             if (window.chromaAppText) { var t = window.chromaAppText.get(); if (Object.keys(t).length) out.appText = t; }
             if (window.chromaRulesList) { var rl = window.chromaRulesList.get(); if (rl) out.rulesList = rl; }
-            if (window.chromaPanelLayout) { var l = window.chromaPanelLayout.get(); if (l) out.panelLayout = l; }
+            if (window.chromaPanelLayout) { var l = window.chromaPanelLayout.get(); out.panelLayout = l || null; }
             return out;
         };
         // The dev panel's text edit button also turns on editing of the app's own text.

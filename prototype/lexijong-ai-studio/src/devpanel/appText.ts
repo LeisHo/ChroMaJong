@@ -93,6 +93,7 @@ function onClick(e: MouseEvent) {
     el.textContent = '';
     el.appendChild(textNode);
     if (typed && typed !== key) local[key] = typed;
+    else if (remote[key] !== undefined) local[key] = key; // back to the original: overrides a saved edit
     else delete local[key];
     textNode.nodeValue = orig;
     originals.delete(textNode);
@@ -111,7 +112,7 @@ function onClick(e: MouseEvent) {
 
 export function initAppText(): void {
   if (typeof document === 'undefined') return;
-  (window as unknown as { chromaAppText: unknown }).chromaAppText = { get: getAppText };
+  (window as unknown as { chromaAppText: unknown }).chromaAppText = { get: () => effective() };
   document.addEventListener('click', onClick, true);
   new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
   schedule();
