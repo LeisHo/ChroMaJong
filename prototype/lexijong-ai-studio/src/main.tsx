@@ -1,3 +1,5 @@
+// Must stay the first import: from here on every read or write of the big saves goes through the tile library (see tileLibrary.ts).
+import './installStorage.ts';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import {TileStylePanel} from './components/sketcher/TileStylePanel.tsx';

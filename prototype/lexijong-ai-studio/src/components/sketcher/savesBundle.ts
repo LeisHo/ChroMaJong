@@ -1,4 +1,5 @@
 import { mergeResultCaches, RESULTS_KEY } from './resultCache.ts';
+import { bundleLib, decodeWith, rawSave, TILE_LIB_KEY } from './tileLibrary.ts';
 /** Everything the sketcher keeps in the browser (decks, studies, tile looks and styles, results), as one JSON bundle. */
 export const BUNDLE_APP = 'chromajong-saves';
 export interface SavesBundle {
@@ -6,6 +7,8 @@ export interface SavesBundle {
   version: 1;
   exportedAt: string;
   keys: Record<string, string>;
+  /** Upload only: exportedAt of the GitHub copy this one was built on; the server refuses an upload when GitHub has moved on (removed before storing). */
+  baseSynced?: string | null;
 }
 export const SYNC_KEY = 'chromajong.syncmeta';
 /** Result caches of older versions are never read again; keeping them out keeps the bundle small (Vercel limits a request to 4.5 MB). */
@@ -16,10 +19,17 @@ export function collectSaves(): SavesBundle {
   const keys: Record<string, string> = {};
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
-    if (k && isSaveKey(k)) keys[k] = localStorage.getItem(k) ?? '';
+    // Compact text as stored (tile numbers + the tile library that explains them), so the bundle stays small.
+    if (k && isSaveKey(k)) keys[k] = rawSave(k) ?? '';
   }
   return { app: BUNDLE_APP, version: 1, exportedAt: new Date().toISOString(), keys };
 }
+
+/** One save of a bundle as plain text (bundles of older versions hold plain text already; newer ones hold tile numbers). */
+export const bundlePlain = (b: Pick<SavesBundle, 'keys'>, k: string): string | undefined => {
+  const v = b.keys?.[k];
+  return typeof v === 'string' ? decodeWith(v, bundleLib(b.keys)) : undefined;
+};
 
 export function parseBundle(text: string): SavesBundle {
   const b = JSON.parse(text) as Partial<SavesBundle>;
@@ -48,9 +58,13 @@ export function applySaves(b: SavesBundle): number {
     }
   };
   // Results first: they are what the collapsed hand type cards show.
+  // The tile library of this browser is never replaced (its numbers must keep their meaning): incoming values are turned back into
+  // plain text with the bundle's own library, and the browser compacts them again with its own.
+  const lib = bundleLib(b.keys);
   const entries = Object.entries(b.keys).sort(([a], [c]) => Number(c === RESULTS_KEY) - Number(a === RESULTS_KEY));
-  for (const [k, v] of entries) {
-    if (!isSaveKey(k) || typeof v !== 'string') continue;
+  for (let [k, v] of entries) {
+    if (!isSaveKey(k) || typeof v !== 'string' || k === TILE_LIB_KEY) continue;
+    v = decodeWith(v, lib);
     // The result cache is only ever added to: calculations from both copies are kept.
     if (put(k, k === RESULTS_KEY ? mergeResultCaches(localStorage.getItem(k), v) : v)) n++;
   }

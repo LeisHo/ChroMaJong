@@ -65,7 +65,14 @@ export async function handleSaves(method: string, passcode: string | undefined, 
         const c = await gh(`${api}/git/refs`, { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: base.object.sha }) });
         if (!c.ok) throw new Error(`could not create branch (${c.status})`);
       }
-      const existing = await read(false);
+      // Never replace a newer copy (see api/saves.js): the browser must name the copy it built this one on.
+      const existing = await read(true);
+      if (existing) {
+        let remoteAt: string | null = null;
+        try { remoteAt = (JSON.parse(existing.text) as { exportedAt?: string }).exportedAt || null; } catch { /* unreadable copy */ }
+        if (remoteAt && (bundle as { baseSynced?: string }).baseSynced !== remoteAt) return { status: 409, body: { configured: true, error: 'stale', remoteAt } };
+      }
+      delete (bundle as { baseSynced?: string }).baseSynced;
       const put = await gh(`${api}/contents/${path}`, {
         method: 'PUT',
         body: JSON.stringify({
@@ -75,6 +82,7 @@ export async function handleSaves(method: string, passcode: string | undefined, 
           ...(existing ? { sha: existing.sha } : {}),
         }),
       });
+      if (put.status === 409 || put.status === 422) return { status: 409, body: { configured: true, error: 'stale' } };
       if (!put.ok) throw new Error(`GitHub ${put.status}`);
       return { status: 200, body: { configured: true, ok: true, savedAt: (bundle as { exportedAt?: string }).exportedAt } };
     }

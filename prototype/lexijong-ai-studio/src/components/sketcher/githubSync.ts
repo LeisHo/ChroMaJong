@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { mergeResultCaches, RESULTS_KEY } from './resultCache.ts';
-import { applySaves, collectSaves, isSaveKey, SYNC_KEY, type SavesBundle } from './savesBundle.ts';
+import { TILE_LIB_KEY } from './tileLibrary.ts';
+import { applySaves, bundlePlain, collectSaves, isSaveKey, SYNC_KEY, type SavesBundle } from './savesBundle.ts';
 
 /**
  * Keeps this browser's saves in step with the copy in GitHub (through /api/saves, see shared/githubSaves.ts).
@@ -21,6 +22,8 @@ interface Meta {
   /** Local saves changed since then. */
   dirty?: boolean;
   passcode?: string;
+  /** Hash of every save as plain text, as it was when both sides last agreed: tells which side changed a save since. */
+  base?: Record<string, string>;
 }
 const readMeta = (): Meta => {
   try {
@@ -144,34 +147,112 @@ export function pushNow(): Promise<boolean> {
   return inflight;
 }
 
+/** Short fingerprint of a save's plain text. */
+function fp(s: string): string {
+  let h1 = 0xdeadbeef ^ s.length;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  return `${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}${s.length.toString(36)}`;
+}
+/** What both sides hold right now (a bundle that was just uploaded or downloaded), for telling later which side changed what. */
+const baseOf = (b: SavesBundle): Record<string, string> => {
+  const base: Record<string, string> = {};
+  for (const k of Object.keys(b.keys)) if (isSaveKey(k) && k !== TILE_LIB_KEY) base[k] = fp(bundlePlain(b, k) ?? '');
+  return base;
+};
+
+/**
+ * GitHub's copy changed since this browser last agreed with it (another device, or this one in another tab). A save changed only there is
+ * taken over; a save changed only here stays; a save changed on both sides keeps this browser's version (GitHub keeps the older one in the
+ * branch history). Returns how many saves were taken over, or null when there is no record of the last agreement (then GitHub's copy wins as a
+ * whole, with this browser's copy kept as the backup) .
+ */
+function takeOverRemoteChanges(remote: SavesBundle, base: Record<string, string> | undefined): { taken: number; both: number } | null {
+  if (!base) return null;
+  let taken = 0;
+  let both = 0;
+  for (const k of Object.keys(remote.keys)) {
+    if (!isSaveKey(k) || k === TILE_LIB_KEY || k === RESULTS_KEY) continue;
+    const rp = bundlePlain(remote, k);
+    if (rp === undefined) continue;
+    const lp = localStorage.getItem(k);
+    if (lp === rp) continue;
+    const remoteChanged = fp(rp) !== base[k];
+    const localChanged = lp !== null && fp(lp) !== base[k];
+    if (remoteChanged && !localChanged) {
+      localStorage.setItem(k, rp);
+      taken++;
+    } else if (remoteChanged && localChanged) both++;
+  }
+  return { taken, both };
+}
+
 async function pushOnce(): Promise<boolean> {
   const cur = state;
   set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null, busy: true });
-  // Calculations only accumulate: fold GitHub's results in first so this upload never drops ones made on another device.
-  try {
-    const g = await call('GET');
-    const rr = g.json?.bundle?.keys?.[RESULTS_KEY];
-    if (rr) {
-      const merged = mergeResultCaches(localStorage.getItem(RESULTS_KEY), rr);
-      if (merged !== localStorage.getItem(RESULTS_KEY)) localStorage.setItem(RESULTS_KEY, merged);
+  let tookOver = 0;
+  let both = 0;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    // Look at GitHub's copy first: this upload must never replace a newer one, and calculations only accumulate (fold GitHub's results in).
+    let remote: SavesBundle | null = null;
+    try {
+      const g = await call('GET');
+      if (g.status === 401) {
+        set({ kind: 'needs-passcode' });
+        return false;
+      }
+      if (g.status !== 200 || !g.json?.configured) throw new Error('read failed');
+      remote = g.json.bundle ?? null;
+    } catch {
+      // Without GitHub's copy an upload could replace a newer one: wait and retry.
+      set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null, error: 'GitHub did not answer (will retry)' });
+      return false;
     }
-  } catch { /* upload goes on without the merge */ }
-  const seq = changeSeq;
-  const b = collectSaves();
-  const r = await call('PUT', b);
-  if (r.status === 401) {
-    set({ kind: 'needs-passcode' });
+    if (remote) {
+      const rr = bundlePlain(remote, RESULTS_KEY);
+      if (rr) {
+        const merged = mergeResultCaches(localStorage.getItem(RESULTS_KEY), rr);
+        if (merged !== localStorage.getItem(RESULTS_KEY)) localStorage.setItem(RESULTS_KEY, merged);
+      }
+      const meta = readMeta();
+      if (remote.exportedAt !== meta.synced) {
+        const r = takeOverRemoteChanges(remote, meta.base);
+        if (!r) {
+          pullRemote(remote); // no record of the last agreement: GitHub's copy wins, this browser's copy is kept as the backup (reloads)
+          return true;
+        }
+        tookOver += r.taken;
+        both += r.both;
+      }
+    }
+    const seq = changeSeq;
+    const b = collectSaves();
+    b.baseSynced = remote?.exportedAt ?? null;
+    const r = await call('PUT', b);
+    if (r.status === 401) {
+      set({ kind: 'needs-passcode' });
+      return false;
+    }
+    if (r.status === 409) continue; // GitHub changed while this was on its way: look again
+    if (r.status === 200 && r.json?.configured) {
+      // Anything saved while this upload was running is still waiting: keep it marked, and upload again.
+      const changedMeanwhile = changeSeq !== seq;
+      delete b.baseSynced;
+      writeMeta({ ...readMeta(), synced: b.exportedAt, base: baseOf(b), dirty: changedMeanwhile });
+      set({ kind: 'ok', savedAt: b.exportedAt, ...(both ? { error: `${both} saves were changed here and elsewhere: kept this browser's version (the older one is in GitHub's history)` } : {}) });
+      if (changedMeanwhile) again = true;
+      // Saves taken over from GitHub were not on screen yet: reload so nothing shown (or saved next) is the old copy.
+      if (tookOver) window.location.reload();
+      return true;
+    }
+    set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null, error: r.json?.error ?? (r.status === 413 ? 'save is too big for the server (4.5 MB)' : r.status === 0 ? 'GitHub did not answer (will retry)' : `could not save to GitHub (status ${r.status})`) });
     return false;
   }
-  if (r.status === 200 && r.json?.configured) {
-    // Anything saved while this upload was running is still waiting: keep it marked, and upload again.
-    const changedMeanwhile = changeSeq !== seq;
-    writeMeta({ ...readMeta(), synced: b.exportedAt, dirty: changedMeanwhile });
-    set({ kind: 'ok', savedAt: b.exportedAt });
-    if (changedMeanwhile) again = true;
-    return true;
-  }
-  set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null, error: r.json?.error ?? (r.status === 413 ? 'save is too big for the server (4.5 MB)' : r.status === 0 ? 'GitHub did not answer (will retry)' : `could not save to GitHub (status ${r.status})`) });
+  set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null, error: 'GitHub kept changing while saving (will retry)' });
   return false;
 }
 
@@ -209,7 +290,7 @@ export function pullRemote(b: SavesBundle): void {
     /* no room for a backup: the pull goes on */
   }
   applySaves(b);
-  writeMeta({ ...readMeta(), synced: b.exportedAt, dirty: false });
+  writeMeta({ ...readMeta(), synced: b.exportedAt, base: baseOf(b), dirty: false });
   window.location.reload();
 }
 
@@ -221,8 +302,9 @@ export async function initSync(): Promise<void> {
   const remote = r.json.bundle ?? null;
   const meta = readMeta();
   // Calculated results only ever accumulate: whichever copy wins below, the other copy's calculations are folded in first.
-  if (remote?.keys?.[RESULTS_KEY] && hasLocalSaves()) {
-    const merged = mergeResultCaches(localStorage.getItem(RESULTS_KEY), remote.keys[RESULTS_KEY]);
+  const remoteResults = remote ? bundlePlain(remote, RESULTS_KEY) : undefined;
+  if (remoteResults && hasLocalSaves()) {
+    const merged = mergeResultCaches(localStorage.getItem(RESULTS_KEY), remoteResults);
     if (merged !== localStorage.getItem(RESULTS_KEY)) localStorage.setItem(RESULTS_KEY, merged);
   }
   if (!remote) {

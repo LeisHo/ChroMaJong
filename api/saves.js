@@ -60,7 +60,15 @@ module.exports = async function handler(req, res) {
         const c = await gh(`${api}/git/refs`, { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: base.object.sha }) });
         if (!c.ok) throw new Error(`could not create branch (${c.status})`);
       }
-      const existing = await read(false);
+      // Never replace a newer copy: the browser says which copy of GitHub it built this one on (baseSynced). A browser that is behind
+      // (an old tab, an old version of the app that sends no baseSynced) is refused with 409 and must read GitHub's copy first.
+      const existing = await read(true);
+      if (existing) {
+        let remoteAt = null;
+        try { remoteAt = JSON.parse(existing.text).exportedAt || null; } catch { /* unreadable copy: nothing to compare */ }
+        if (remoteAt && bundle.baseSynced !== remoteAt) return send(409, { configured: true, error: 'stale', remoteAt });
+      }
+      delete bundle.baseSynced;
       const put = await gh(`${api}/contents/${path}`, {
         method: 'PUT',
         body: JSON.stringify({
@@ -70,6 +78,7 @@ module.exports = async function handler(req, res) {
           ...(existing ? { sha: existing.sha } : {}),
         }),
       });
+      if (put.status === 409 || put.status === 422) return send(409, { configured: true, error: 'stale' }); // GitHub's copy changed while this one was on its way
       if (!put.ok) throw new Error(`GitHub ${put.status}`);
       return send(200, { configured: true, ok: true, savedAt: bundle.exportedAt });
     }
