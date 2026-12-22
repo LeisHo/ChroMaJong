@@ -493,6 +493,15 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
           left = Math.min(right - minW, v);
         }
       }
+      // Never past the sides of the browser. A resized edge stops at the side (the other edge stays where it is); a moved panel keeps its width.
+      if (mode === 'move') {
+        const w = right - left;
+        left = Math.max(0, Math.min(boxW - w, left));
+        right = left + w;
+      } else {
+        if (mode.w) left = Math.max(0, Math.min(left, right - minW));
+        if (mode.e) right = Math.min(boxW, Math.max(right, left + minW));
+      }
       // Never closer to another panel than the gap, sideways or up and down (an overlap is dealt with by pushing the others down).
       for (let k = 0; k < 3; k++) {
         for (const o of others) {
