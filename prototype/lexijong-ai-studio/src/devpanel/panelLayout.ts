@@ -14,6 +14,10 @@ export interface PanelRect {
   h: number;
   /** The height was dragged by hand: the panel keeps exactly this height (taller than its content leaves it empty; shorter squeezes the inner spacing). Unset = height follows the content. */
   fixedH?: boolean;
+  /** Locked in panel sizing mode: it cannot be moved or resized, and no other panel pushes it; neighbours stop at the gap. */
+  locked?: boolean;
+  /** Panels with the same group id move together when one of them is dragged. */
+  group?: string;
 }
 export interface CustomPanel {
   id: string;

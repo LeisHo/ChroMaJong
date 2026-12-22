@@ -81,22 +81,28 @@ const panelOf = (all: Record<string, string[]>, inst: string): string | null => 
 
 // ---- editing state: selection and clipboard ----
 let selected: string | null = null;
-let dragging = '';
+/** Boxes picked together (Ctrl/Shift+click, or a click on a grouped box picks its whole group). */
+let picked: string[] = [];
+let dragIds: string[] = [];
+let menuAt: { x: number; y: number } | null = null;
 const layoutNow = () => getBlockLayout();
 let clip: string | null = null;
 const selSubs = new Set<() => void>();
 const setSelected = (s: string | null) => {
   selected = s;
+  picked = s ? [s] : [];
+  menuAt = null;
   selSubs.forEach((f) => f());
 };
+const emitSel = () => selSubs.forEach((f) => f());
 const useSelected = () =>
   useSyncExternalStore(
     (f) => {
       selSubs.add(f);
       return () => selSubs.delete(f);
     },
-    () => selected,
-    () => selected
+    () => `${selected}|${picked.join(',')}|${menuAt ? 1 : 0}`,
+    () => `${selected}|${picked.join(',')}|${menuAt ? 1 : 0}`
   );
 
 const isDev = () => typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode');
@@ -112,37 +118,103 @@ function materialize(): { layout: BlockLayout; all: Record<string, string[]> } {
   const all = effectiveAll(cur);
   return { layout: { panels: all, hidden: [...(cur?.hidden ?? [])], clones: { ...(cur?.clones ?? {}) }, sizes: { ...(cur?.sizes ?? {}) }, rows: 1 }, all };
 }
-/** Moves a box. join = it sits beside the box before it (in that box's row, taking at most `c` columns); else it starts a row of its own. */
-function moveTo(inst: string, panel: string, index: number, join = false, c?: number) {
+/** Moves one box, or a picked / grouped set of boxes together (kept in their order and rows). join = the first one sits beside the box before it (in that box's row, taking at most `c` columns); else it starts a row of its own. */
+function moveTo(idsIn: string[], panel: string, index: number, join = false, c?: number) {
   const { layout, all } = materialize();
   const sizes = { ...layout.sizes };
-  // The box after the one that leaves must not be pulled into the row above: it takes the leaving box's place as the start of its row.
-  const old = panelOf(all, inst);
-  if (old) {
-    const l = all[old];
-    const next = l[l.indexOf(inst) + 1];
-    if (next && !sizes[inst]?.j && sizes[next]?.j) {
-      const e = { ...sizes[next] };
-      delete e.j;
-      if (e.c === undefined && e.h === undefined) delete sizes[next];
-      else sizes[next] = e;
+  const order = (x: string) => {
+    const p = panelOf(all, x);
+    return p ? `${p}|${String(all[p].indexOf(x)).padStart(6, '0')}` : '';
+  };
+  const ids = [...idsIn].filter((x) => panelOf(all, x)).sort((x, y) => order(x).localeCompare(order(y)));
+  if (!ids.length) return;
+  const mem = new Set(ids);
+  const setJ = (x: string, on: boolean) => {
+    const e = { ...(sizes[x] ?? {}) };
+    if (on) e.j = true;
+    else delete e.j;
+    if (e.c === undefined && e.h === undefined && !e.j && !e.g) delete sizes[x];
+    else sizes[x] = e;
+  };
+  // A box that stays behind and was joined to a leaving row start takes over as the start of its row.
+  for (const l of Object.values(all)) {
+    for (let i = 0; i + 1 < l.length; i++) {
+      if (mem.has(l[i]) && !sizes[l[i]]?.j && !mem.has(l[i + 1]) && sizes[l[i + 1]]?.j) setJ(l[i + 1], false);
     }
   }
+  // The members keep the rows they had with each other; the first takes its place from the drop.
+  const oldList = all[panelOf(all, ids[0]) as string];
+  const wasJoined = ids.map((x, k) => k > 0 && oldList.indexOf(x) === oldList.indexOf(ids[k - 1]) + 1 && !!sizes[x]?.j);
   const panels: Record<string, string[]> = {};
-  for (const [p, l] of Object.entries(all)) panels[p] = l.filter((x) => x !== inst);
+  for (const [p, l] of Object.entries(all)) panels[p] = l.filter((x) => !mem.has(x));
   const target = (panels[panel] ??= []);
-  target.splice(Math.max(0, Math.min(index, target.length)), 0, inst);
-  const cur = { ...(sizes[inst] ?? {}) };
-  if (join) cur.j = true;
-  else delete cur.j;
+  target.splice(Math.max(0, Math.min(index, target.length)), 0, ...ids);
+  ids.forEach((x, k) => setJ(x, k === 0 ? join : wasJoined[k]));
   if (c !== undefined) {
-    if (c >= COLS) delete cur.c;
-    else cur.c = c;
+    const e = { ...(sizes[ids[0]] ?? {}) };
+    if (c >= COLS) delete e.c;
+    else e.c = c;
+    if (e.c === undefined && e.h === undefined && !e.j && !e.g) delete sizes[ids[0]];
+    else sizes[ids[0]] = e;
   }
-  if (cur.c === undefined && cur.h === undefined && !cur.j) delete sizes[inst];
-  else sizes[inst] = cur;
-  // A box that was the start of its row and gets a joined box after it is fine; one that now sits before a joined box without being joined itself starts that row.
   setBlockLayout({ ...layout, panels, sizes });
+}
+/** Picked boxes (same panel) become a group: dragging one moves them all. */
+function groupPicked() {
+  const { layout, all } = materialize();
+  const first = picked[0];
+  const panel = first ? panelOf(all, first) : null;
+  const ids = picked.filter((x) => panel && all[panel].includes(x));
+  if (!panel || ids.length < 2) return;
+  const g = `g_${Date.now().toString(36)}`;
+  const sizes = { ...layout.sizes };
+  const old = new Set(ids.map((x) => sizes[x]?.g).filter(Boolean));
+  for (const x of all[panel]) if (ids.includes(x) || (sizes[x]?.g && old.has(sizes[x]!.g))) sizes[x] = { ...(sizes[x] ?? {}), g };
+  setBlockLayout({ ...layout, sizes });
+  picked = all[panel].filter((x) => sizes[x]?.g === g);
+  emitSel();
+}
+function ungroupPicked() {
+  const { layout } = materialize();
+  const gs = new Set(picked.map((x) => layout.sizes?.[x]?.g).filter(Boolean));
+  if (!gs.size) return;
+  const sizes = { ...layout.sizes };
+  for (const [x, e] of Object.entries(sizes)) {
+    if (e.g && gs.has(e.g)) {
+      const n = { ...e };
+      delete n.g;
+      if (n.c === undefined && n.h === undefined && !n.j) delete sizes[x];
+      else sizes[x] = n;
+    }
+  }
+  setBlockLayout({ ...layout, sizes });
+  emitSel();
+}
+/** The boxes that move together with this one: its group, else the picked boxes it belongs to, else itself. */
+function movers(inst: string): string[] {
+  if (picked.length > 1 && picked.includes(inst)) return picked;
+  const lay = getBlockLayout();
+  const g = lay?.sizes?.[inst]?.g;
+  if (!g) return [inst];
+  const all = effectiveAll(lay);
+  const p = panelOf(all, inst);
+  return p ? all[p].filter((x) => lay?.sizes?.[x]?.g === g) : [inst];
+}
+/** Picking: Ctrl/Shift+click adds or removes a box; a plain click on a grouped box picks its whole group. */
+function pick(inst: string, add: boolean) {
+  const lay = getBlockLayout();
+  const g = lay?.sizes?.[inst]?.g;
+  const group = g ? movers(inst).filter((x) => lay?.sizes?.[x]?.g === g) : [inst];
+  if (add) {
+    const has = picked.includes(inst);
+    picked = has ? picked.filter((x) => !group.includes(x)) : [...new Set([...picked, ...group])];
+    selected = has ? picked[picked.length - 1] ?? null : inst;
+  } else {
+    picked = group;
+    selected = inst;
+  }
+  menuAt = null;
+  emitSel();
 }
 const COLS = 12;
 const GAPX = 'calc(var(--spacing) * 4)';
@@ -160,7 +232,7 @@ function setSize(inst: string, patch: { c?: number; h?: number | null }) {
     else cur.h = patch.h;
   }
   const sizes = { ...layout.sizes };
-  if (cur.c === undefined && cur.h === undefined && !cur.j) delete sizes[inst];
+  if (cur.c === undefined && cur.h === undefined && !cur.j && !cur.g) delete sizes[inst];
   else sizes[inst] = cur;
   setBlockLayout({ ...layout, sizes });
 }
@@ -174,7 +246,7 @@ export function setBlockSizes(cols: Record<string, number>, order?: { panel: str
     else cur.c = c;
     if (joined.includes(inst)) cur.j = true;
     else delete cur.j;
-    if (cur.c === undefined && cur.h === undefined && !cur.j) delete sizes[inst];
+    if (cur.c === undefined && cur.h === undefined && !cur.j && !cur.g) delete sizes[inst];
     else sizes[inst] = cur;
   }
   let panels = all;
@@ -209,7 +281,7 @@ export function deleteBlock(inst: string) {
   if (nx && !sizes[inst]?.j && sizes[nx]?.j) {
     const e = { ...sizes[nx] };
     delete e.j;
-    if (e.c === undefined && e.h === undefined) delete sizes[nx];
+    if (e.c === undefined && e.h === undefined && !e.g) delete sizes[nx];
     else sizes[nx] = e;
   }
   delete sizes[inst];
@@ -247,8 +319,18 @@ if (typeof window !== 'undefined') {
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && selected) {
       deleteBlock(selected);
       e.preventDefault();
+    } else if (mod && (e.key === 'g' || e.key === 'G')) {
+      e.preventDefault();
+      if (e.shiftKey) ungroupPicked();
+      else groupPicked();
     } else if (e.key === 'Escape' && selected) setSelected(null);
   });
+  window.addEventListener('pointerdown', (e) => {
+    if (menuAt && !(e.target as HTMLElement | null)?.closest?.('[data-boxmenu]')) {
+      menuAt = null;
+      emitSel();
+    }
+  }, true);
 }
 
 /** Where a panel's objects go. */
@@ -270,7 +352,8 @@ export function BlockHost({ panel, className = '' }: { panel: string; className?
   // Where a drop lands: beside the box it is dropped on the right half of (if its row has room), else on a row of its own right under that row, or
   // above the row it is dropped on the left half of. Never into the middle of a row, so a box can always be put under another.
   const dropAt = (x: number, y: number, inst: string): { index: number; join: boolean; c?: number } => {
-    const els = sortedEls().filter((el) => el.dataset.blockId !== inst);
+    const skip = dragIds.length ? dragIds : [inst];
+    const els = sortedEls().filter((el) => !skip.includes(el.dataset.blockId ?? ''));
     let i = 0;
     for (const el of els) {
       const r = el.getBoundingClientRect();
@@ -306,9 +389,9 @@ export function BlockHost({ panel, className = '' }: { panel: string; className?
       onDragOver={(e) => {
         if (!editing) return;
         e.preventDefault();
-        const d = dropAt(e.clientX, e.clientY, dragging);
+        const d = dropAt(e.clientX, e.clientY, dragIds[0] ?? '');
         const host = ref.current!.getBoundingClientRect();
-        const a = sortedEls().filter((el) => el.dataset.blockId !== dragging);
+        const a = sortedEls().filter((el) => !dragIds.includes(el.dataset.blockId ?? ''));
         if (d.join && a[d.index - 1]) {
           const r = a[d.index - 1].getBoundingClientRect();
           setMark({ left: r.right - host.left + 2, top: r.top - host.top, width: 4, height: r.height });
@@ -330,10 +413,16 @@ export function BlockHost({ panel, className = '' }: { panel: string; className?
         const inst = e.dataTransfer.getData('text/plain');
         const d = dropAt(e.clientX, e.clientY, inst);
         setMark(null);
-        if (inst && inst.length < 200) moveTo(inst, panel, d.index, d.join, d.c);
+        const ids = dragIds.length && dragIds.includes(inst) ? dragIds : [inst];
+        dragIds = [];
+        if (inst && inst.length < 200) moveTo(ids, panel, d.index, d.join, d.c);
       }}
       onClick={(e) => {
         if (editing && e.target === e.currentTarget) setSelected(null);
+      }}
+      onDragEnd={() => {
+        dragIds = [];
+        setMark(null);
       }}
     >
       {editing && mark !== null && ref.current && <div className="absolute rounded bg-[#C82828] pointer-events-none z-30" style={mark} />}
@@ -352,8 +441,11 @@ function rowRange(els: HTMLElement[], i: number): [number, number] {
 
 function Wrap({ inst, order, autoC, autoJoin, children }: { inst: string; order: number; autoC?: number; autoJoin?: boolean; children: ReactNode }) {
   const editing = useEditing();
-  const sel = useSelected() === inst;
+  useSelected();
+  const sel = picked.includes(inst);
+  const multi = picked.length > 1;
   const layout = useBlockLayout();
+  const grouped = !!layout?.sizes?.[inst]?.g;
   const ref = useRef<HTMLDivElement>(null);
   const size = layout?.sizes?.[inst];
   const cols = autoC ?? size?.c ?? COLS;
@@ -406,20 +498,37 @@ function Wrap({ inst, order, autoC, autoJoin, children }: { inst: string; order:
         draggable
         onDragStart={(e) => {
           e.dataTransfer.setData('text/plain', inst);
-          dragging = inst;
+          if (!picked.includes(inst)) pick(inst, false);
+          dragIds = movers(inst);
           e.dataTransfer.effectAllowed = 'move';
           if (ref.current) e.dataTransfer.setDragImage(ref.current, 10, 10);
-          setSelected(inst);
         }}
         onClick={(e) => {
           e.stopPropagation();
-          setSelected(inst);
+          pick(inst, e.ctrlKey || e.metaKey || e.shiftKey);
         }}
-        title="Drag to move or reorder (boxes line up in rows of 12 columns). Click to select: Ctrl+C / Ctrl+V copies, Delete removes. Drag the right edge for width, the bottom edge for height."
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!picked.includes(inst)) pick(inst, false);
+          menuAt = { x: e.clientX, y: e.clientY };
+          emitSel();
+        }}
+        title="Drag to move or reorder (boxes line up in rows of 12 columns). Click to select, Ctrl/Shift+click picks several, Ctrl+G groups them (right-click for the menu). Ctrl+C / Ctrl+V copies, Delete removes. Drag the right edge for width, the bottom edge for height."
         className="absolute inset-0 z-20 cursor-grab bg-transparent"
       />
       <div data-no-apptext onPointerDown={drag('w')} onDoubleClick={() => setSize(inst, { c: COLS })} title={`Width: ${cols} of ${COLS} columns (double-click: full row)`} className="absolute top-0 -right-1 bottom-0 w-2 z-30 cursor-ew-resize bg-[#C48A3F]/50 hover:bg-[#C82828]" style={{ touchAction: 'none' }} />
       <div data-no-apptext onPointerDown={drag('h')} onDoubleClick={() => setSize(inst, { h: null })} title="Height (double-click: automatic)" className="absolute left-0 right-0 -bottom-1 h-2 z-30 cursor-ns-resize bg-[#C48A3F]/50 hover:bg-[#C82828]" style={{ touchAction: 'none' }} />
+      {grouped && <div data-no-apptext className="absolute -top-3 left-1 z-30 px-1 rounded bg-[#C48A3F] text-[#1C1C1C] text-[9px] font-bold pointer-events-none">group</div>}
+      {sel && menuAt && picked[picked.length - 1] === inst && createPortal(
+        <div data-boxmenu data-no-apptext style={{ position: 'fixed', left: menuAt.x, top: menuAt.y, zIndex: 100000 }} className="rounded-md bg-[#1C1C1C] border border-[#F5F0E1]/40 text-[#F5F0E1] text-xs shadow-lg py-1 min-w-[10rem]">
+          {multi && <button type="button" className="block w-full text-left px-3 py-1 hover:bg-[#C82828]" onClick={() => { groupPicked(); menuAt = null; emitSel(); }}>Group (Ctrl+G)</button>}
+          {picked.some((x) => layout?.sizes?.[x]?.g) && <button type="button" className="block w-full text-left px-3 py-1 hover:bg-[#C82828]" onClick={() => { ungroupPicked(); menuAt = null; emitSel(); }}>Ungroup (Ctrl+Shift+G)</button>}
+          <button type="button" className="block w-full text-left px-3 py-1 hover:bg-[#C82828]" onClick={() => { copyBlock(inst); pasteBlock(); }}>Duplicate</button>
+          <button type="button" className="block w-full text-left px-3 py-1 hover:bg-[#C82828]" onClick={() => { menuAt = null; deleteBlock(inst); }}>Delete</button>
+        </div>,
+        document.body
+      )}
       {sel && (
         <div className="absolute -top-3 right-1 z-30 flex gap-1" data-no-apptext>
           <button type="button" className="px-1.5 py-0.5 rounded bg-[#F5F0E1] text-[#1C1C1C] text-[10px] font-bold" onClick={() => { copyBlock(inst); pasteBlock(); }} title="Duplicate">

@@ -1,5 +1,5 @@
 import { Children, isValidElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Lock, LockOpen, Plus, X } from 'lucide-react';
 import { useDevValues } from '../devpanel/devSettings.ts';
 import { BlockHost } from './Blocks.tsx';
 import { solveFit, stillOver } from '../devpanel/tileFit.ts';
@@ -31,7 +31,7 @@ function snapValue(v: number, targets: number[], grid = 0): number {
   return bd <= SNAP ? best : v;
 }
 
-type Drag = { id: string; x: number; y: number; w: number; h: number; fixedH?: boolean };
+type Drag = { id: string; x: number; y: number; w: number; h: number; fixedH?: boolean; also?: Array<{ id: string; x: number; y: number; w: number; h: number }> };
 
 /** A panel's height: the height dragged by hand, else its content; on the grid (content rounds UP so it always fits). */
 function effH(r: { id: string; h: number; fixedH?: boolean }, heights: Record<string, number>, g: number, mins: Mins = {}): number {
@@ -52,7 +52,9 @@ type PxRect = { id: string; l: number; r: number; t: number; b: number };
  * Where every panel really sits, in px: on the grid (when there is one), and never closer to another panel than the gap, sideways or
  * up and down. A panel too close sideways gets narrower from its left side; one too close above or below is moved down.
  */
-function resolvePx(rects: PanelRect[], heights: Record<string, number>, boxW: number, g: number, gap: number, pin?: string, mins: Mins = {}): Map<string, PxRect> {
+function resolvePx(rects: PanelRect[], heights: Record<string, number>, boxW: number, g: number, gap: number, pin?: string | string[], mins: Mins = {}): Map<string, PxRect> {
+  const pins = new Set(Array.isArray(pin) ? pin : pin ? [pin] : []);
+  const lk = new Set(rects.filter((r) => r.locked).map((r) => r.id));
   const minW = Math.max(g, gup(MIN_W * boxW, g));
   const P: PxRect[] = rects.map((r) => {
     const l = gsn(r.x * boxW, g);
@@ -83,6 +85,13 @@ function resolvePx(rects: PanelRect[], heights: Record<string, number>, boxW: nu
     for (const p of P) {
       for (const q of P) {
         if (p === q || !(p.t < q.b && p.b > q.t)) continue;
+        if (lk.has(p.id)) {
+          // A locked panel stays; the panel left of it gives way.
+          if (!lk.has(q.id) && q.r <= p.l && p.l - q.r < gap) {
+            q.r = Math.max(q.l + minW, p.l - gap);
+          }
+          continue;
+        }
         if (p.l > q.l && p.l >= q.r && p.l - q.r < gap) {
           p.l = q.r + gap;
           if (p.r - p.l < minW) p.r = p.l + minW;
@@ -95,6 +104,15 @@ function resolvePx(rects: PanelRect[], heights: Record<string, number>, boxW: nu
       const p = order[i];
       for (let k = 0; k < i; k++) {
         const q = order[k];
+        if (lk.has(p.id)) {
+          // Nothing pushes a locked panel: the panel above it that is too close goes below it instead.
+          if (!lk.has(q.id) && p.l < q.r && p.r > q.l && p.t < q.b + gap) {
+            const h = q.b - q.t;
+            q.t = gup(p.b + gap, g);
+            q.b = q.t + h;
+          }
+          continue;
+        }
         if (p.l < q.r && p.r > q.l && p.t < q.b + gap) {
           const d = gup(q.b + gap, g) - p.t;
           p.t += d;
@@ -106,12 +124,12 @@ function resolvePx(rects: PanelRect[], heights: Record<string, number>, boxW: nu
   // Panels float up: each one rises until it meets the panel above it (plus the gap) or the top of the layout, so moving a panel away
   // closes the space it left. The panel being dragged (pin) stays where the pointer put it.
   if (P.length) {
-    const free = P.filter((p) => p.id !== pin);
+    const free = P.filter((p) => !pins.has(p.id));
     const top0 = Math.min(...(free.length ? free : P).map((p) => p.t));
     const order = [...P].sort((a, b) => a.t - b.t || a.l - b.l);
     for (let i = 0; i < order.length; i++) {
       const p = order[i];
-      if (p.id === pin) continue;
+      if (pins.has(p.id) || lk.has(p.id)) continue;
       let want = top0;
       for (let k = 0; k < i; k++) {
         const q = order[k];
@@ -124,7 +142,7 @@ function resolvePx(rects: PanelRect[], heights: Record<string, number>, boxW: nu
     // A panel that rose beside another one is now closer to it sideways than the gap allows (it was below it when the sideways check ran):
     // its facing side gives way, so the gap holds on load, after a refresh and when the window is resized.
     for (const p of P) {
-      if (p.id === pin) continue;
+      if (pins.has(p.id) || lk.has(p.id)) continue;
       for (const q of P) {
         if (p === q || !(p.t < q.b && p.b > q.t)) continue;
         if (p.l >= q.r && p.l - q.r < gap) {
@@ -150,13 +168,25 @@ function resolveDrag(base: PanelLayout, drag: Drag, heights: Record<string, numb
   const dl = gsn(drag.x * boxW, g);
   const dt = gsn(drag.y, g);
   const placed = [{ l: dl, r: gsn((drag.x + drag.w) * boxW, g), t: dt, b: dt + effH(drag, heights, g, mins) }];
+  // The other members of a dragged group are placed with it.
+  const alsoIds = new Set((drag.also ?? []).map((a) => a.id));
+  for (const a of drag.also ?? []) {
+    const ar = base.rects.find((r) => r.id === a.id);
+    if (ar) placed.push({ l: gsn(a.x * boxW, g), r: gsn((a.x + a.w) * boxW, g), t: gsn(a.y, g), b: gsn(a.y, g) + effH({ ...ar, h: a.h }, heights, g, mins) });
+  }
   const ys = new Map<string, number>();
-  const others = base.rects.filter((r) => r.id !== drag.id).sort((a, b) => a.y - b.y);
+  // Locked panels never move: they are placed first, and the others are pushed around them.
+  const others = base.rects.filter((r) => r.id !== drag.id && !alsoIds.has(r.id)).sort((a, b) => Number(!!b.locked) - Number(!!a.locked) || a.y - b.y);
   for (const o of others) {
     const l = gsn(o.x * boxW, g);
     const r = gsn((o.x + o.w) * boxW, g);
     const h = effH(o, heights, g, mins);
     let y = gsn(o.y, g);
+    if (o.locked) {
+      placed.push({ l, r, t: y, b: y + h });
+      ys.set(o.id, y);
+      continue;
+    }
     for (let guard = 0; guard < 60; guard++) {
       let moved = false;
       for (const p of placed) {
@@ -170,7 +200,15 @@ function resolveDrag(base: PanelLayout, drag: Drag, heights: Record<string, numb
     placed.push({ l, r, t: y, b: y + h });
     ys.set(o.id, y);
   }
-  return { ...base, rects: base.rects.map((r) => (r.id === drag.id ? { ...r, x: drag.x, y: drag.y, w: drag.w, h: drag.h, ...(drag.fixedH ? { fixedH: true } : {}) } : { ...r, y: ys.get(r.id) ?? r.y })) };
+  return {
+    ...base,
+    rects: base.rects.map((r) => {
+      if (r.id === drag.id) return { ...r, x: drag.x, y: drag.y, w: drag.w, h: drag.h, ...(drag.fixedH ? { fixedH: true } : {}) };
+      const a = drag.also?.find((x) => x.id === r.id);
+      if (a) return { ...r, x: a.x, y: a.y };
+      return { ...r, y: ys.get(r.id) ?? r.y };
+    }),
+  };
 }
 
 /** The height a panel's content needs: a panel with a fixed box is measured with its height released for a moment. */
@@ -216,6 +254,9 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
   const boxRef = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 1024);
   const [drag, setDrag] = useState<Drag | null>(null);
+  // Panel sizing mode: panels picked with Ctrl/Shift+click (to group, ungroup or lock), and the right-click menu.
+  const [sel, setSel] = useState<string[]>([]);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const baseRef = useRef<PanelLayout | null>(null);
   const [boxW, setBoxW] = useState(1200);
   // Real heights of the panels: a panel's bottom edge follows its content.
@@ -263,6 +304,70 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
   }, [editing, layout, settled]);
 
   const L = draft ?? layout;
+  const lRef = useRef<PanelLayout | null>(null);
+  lRef.current = layout;
+  const selRef = useRef<string[]>([]);
+  selRef.current = sel;
+  // Group / ungroup / lock the picked panels (one undo step each).
+  const patchRects = (ids: string[], f: (r: PanelRect) => PanelRect) => {
+    const cur = lRef.current;
+    if (!cur) return;
+    setPanelLayout({ ...cur, rects: cur.rects.map((r) => (ids.includes(r.id) ? f(r) : r)) });
+  };
+  const groupSel = () => {
+    const ids = selRef.current;
+    const cur = lRef.current;
+    if (!cur || ids.length < 2) return;
+    const g = `g_${Date.now().toString(36)}`;
+    // Panels that were in a group with a picked panel join the new group too.
+    const old = new Set(cur.rects.filter((r) => ids.includes(r.id) && r.group).map((r) => r.group));
+    setPanelLayout({ ...cur, rects: cur.rects.map((r) => (ids.includes(r.id) || (r.group && old.has(r.group)) ? { ...r, group: g } : r)) });
+  };
+  const ungroupSel = () => {
+    const cur = lRef.current;
+    if (!cur) return;
+    const gs = new Set(cur.rects.filter((r) => selRef.current.includes(r.id) && r.group).map((r) => r.group));
+    if (!gs.size) return;
+    setPanelLayout({ ...cur, rects: cur.rects.map((r) => {
+      if (!r.group || !gs.has(r.group)) return r;
+      const { group: _g, ...rest } = r;
+      void _g;
+      return rest;
+    }) });
+  };
+  const lockSel = (on: boolean, ids?: string[]) =>
+    patchRects(ids ?? selRef.current, (r) => {
+      const { locked: _l, ...rest } = r;
+      void _l;
+      return on ? { ...rest, locked: true } : rest;
+    });
+  useEffect(() => {
+    if (!editing) {
+      setSel([]);
+      setMenu(null);
+      return;
+    }
+    const key = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'g' || e.key === 'G') && selRef.current.length) {
+        e.preventDefault();
+        if (e.shiftKey) ungroupSel();
+        else groupSel();
+      } else if (e.key === 'Escape') {
+        setMenu(null);
+        setSel([]);
+      }
+    };
+    const close = () => setMenu(null);
+    window.addEventListener('keydown', key);
+    window.addEventListener('pointerdown', close);
+    return () => {
+      window.removeEventListener('keydown', key);
+      window.removeEventListener('pointerdown', close);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing]);
   const idKey = L ? L.rects.map((r) => r.id).join(',') : '';
   useEffect(() => {
     const box = boxRef.current;
@@ -448,7 +553,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
   }
 
   // Where every panel really is, in px: on the grid, and never closer than the gap to another panel.
-  const PX = resolvePx(L.rects, heights, boxW, GRID, gapEff, drag?.id, mins);
+  const PX = resolvePx(L.rects, heights, boxW, GRID, gapEff, drag ? [drag.id, ...(drag.also ?? []).map((a) => a.id)] : undefined, mins);
   const snapOn = GRID > 0;
   const rectOf = (id: string): PanelRect | undefined => {
     const r = L.rects.find((x) => x.id === id);
@@ -473,9 +578,22 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
   const startDrag = (e: React.PointerEvent, id: string, mode: 'move' | Edges) => {
     e.preventDefault();
     e.stopPropagation();
-    const start = rectOf(id);
-    if (!start) return;
-    const others = effRects.filter((r) => r.id !== id).map((r) => ({ l: r.x * boxW, t: r.y, r: (r.x + r.w) * boxW, b: r.y + r.h }));
+    const start0 = rectOf(id);
+    if (!start0) return;
+    // A locked panel cannot be moved or resized; a group with a locked panel cannot be moved.
+    if (start0.locked) return;
+    const members = mode === 'move' && start0.group ? effRects.filter((r) => r.id !== id && r.group === start0.group) : [];
+    if (members.some((m) => m.locked)) return;
+    // A group moves as one box: the box around all its panels is what snaps and keeps the gaps.
+    const all = [start0, ...members];
+    const ul = Math.min(...all.map((r) => r.x * boxW));
+    const ut = Math.min(...all.map((r) => r.y));
+    const ur = Math.max(...all.map((r) => (r.x + r.w) * boxW));
+    const ub = Math.max(...all.map((r) => r.y + r.h));
+    const start: PanelRect = members.length ? { ...start0, x: ul / boxW, y: ut, w: (ur - ul) / boxW, h: ub - ut } : start0;
+    const memberIds = new Set(members.map((m) => m.id));
+    const lockedBoxes = effRects.filter((r) => r.locked && r.id !== id && !memberIds.has(r.id)).map((r) => ({ l: r.x * boxW, t: r.y, r: (r.x + r.w) * boxW, b: r.y + r.h }));
+    const others = effRects.filter((r) => r.id !== id && !memberIds.has(r.id)).map((r) => ({ l: r.x * boxW, t: r.y, r: (r.x + r.w) * boxW, b: r.y + r.h }));
     const xs = others.flatMap((o) => [o.l, o.r, o.l - gapEff, o.r + gapEff]);
     const ys = others.flatMap((o) => [o.t, o.b, o.t - gapEff, o.b + gapEff]);
     const sx = e.clientX;
@@ -487,7 +605,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     document.documentElement.classList.add('chroma-dragging'); // pauses the dev panel's polling while a panel is held
     dragModeRef.current = mode === 'move' ? 'move' : 'size';
     const px0 = PX.get(id);
-    dragStart.current = mode === 'move' && px0 ? { id, l: px0.l, t: px0.t } : null;
+    dragStart.current = mode === 'move' && px0 && !members.length ? { id, l: px0.l, t: px0.t } : null;
     let latest: Drag | null = null;
     const minW = Math.max(GRID, MIN_W * boxW, minsRef.current[id]?.w ?? 0);
     const minHh = Math.max(MIN_H, GRID, minsRef.current[id]?.h ?? 0);
@@ -576,7 +694,50 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
           }
         }
       }
-      latest = { id, x: left / boxW, y: top, w: (right - left) / boxW, h: bottom - top, fixedH: mode !== 'move' && (mode.n || mode.s) ? true : start.fixedH };
+      // Locked panels are never moved: the held panel (or group) stops at the gap from them.
+      for (let k = 0; k < 3; k++) {
+        for (const o of lockedBoxes) {
+          if (!(left < o.r + gapEff && right > o.l - gapEff && top < o.b + gapEff && bottom > o.t - gapEff)) continue;
+          if (mode === 'move') {
+            const w = right - left;
+            const h = bottom - top;
+            const opts = [
+              { d: o.l - gapEff - right, ax: 'x' },
+              { d: o.r + gapEff - left, ax: 'x' },
+              { d: o.t - gapEff - bottom, ax: 'y' },
+              { d: o.b + gapEff - top, ax: 'y' },
+            ].sort((a, b) => Math.abs(a.d) - Math.abs(b.d))[0];
+            if (opts.ax === 'x') {
+              left += opts.d;
+              right = left + w;
+            } else {
+              top += opts.d;
+              bottom = top + h;
+            }
+          } else {
+            if (mode.e && left < o.l && right > o.l - gapEff) right = Math.max(left + minW, o.l - gapEff);
+            if (mode.w && right > o.r && left < o.r + gapEff) left = Math.min(right - minW, o.r + gapEff);
+            if (mode.s && top < o.t && bottom > o.t - gapEff) bottom = Math.max(top + MIN_H, o.t - gapEff);
+            if (mode.n && bottom > o.b && top < o.b + gapEff) top = Math.min(bottom - MIN_H, o.b + gapEff);
+          }
+        }
+      }
+      if (mode === 'move') {
+        const w = right - left;
+        left = Math.max(0, Math.min(boxW - w, left));
+        right = left + w;
+      }
+      const ddx = left / boxW - start.x;
+      const ddy = top - start.y;
+      latest = {
+        id,
+        x: start0.x + ddx,
+        y: start0.y + ddy,
+        w: members.length ? start0.w : (right - left) / boxW,
+        h: members.length ? start0.h : bottom - top,
+        fixedH: mode !== 'move' && (mode.n || mode.s) ? true : start0.fixedH,
+        ...(members.length ? { also: members.map((m) => ({ id: m.id, x: m.x + ddx, y: m.y + ddy, w: m.w, h: m.h })) } : {}),
+      };
       setDrag(latest);
     };
     // At most one layout update per frame, however many pointer events come (a fast mouse sends well over 60 a second).
@@ -633,26 +794,70 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
   const removePanel = (id: string) => commit({ rects: L.rects.filter((r) => r.id !== id), custom: L.custom.filter((c) => c.id !== id) });
   const patchCustom = (id: string, p: { title?: string; body?: string }) => commit({ ...L, custom: L.custom.map((c) => (c.id === id ? { ...c, ...p } : c)) });
 
-  const chrome = (id: string, deletable: boolean) =>
-    editing && (
+  const chrome = (id: string, deletable: boolean) => {
+    if (!editing) return null;
+    const me = L.rects.find((r) => r.id === id);
+    const locked = !!me?.locked;
+    const picked = sel.includes(id);
+    return (
       <>
         <div
           data-no-apptext
-          onPointerDown={(e) => startDrag(e, id, 'move')}
-          className="absolute top-0 left-0 right-0 h-6 z-20 cursor-move bg-[#C48A3F]/80 text-[10px] font-bold text-[#17211E] flex items-center justify-between px-2 select-none touch-none"
+          onPointerDown={(e) => {
+            if (e.ctrlKey || e.metaKey || e.shiftKey) {
+              e.preventDefault();
+              e.stopPropagation();
+              setSel((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]));
+              return;
+            }
+            if (e.button === 2) return;
+            if (!picked) setSel([id]);
+            startDrag(e, id, 'move');
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!picked) setSel([id]);
+            setMenu({ x: e.clientX, y: e.clientY });
+          }}
+          className={`absolute top-0 left-0 right-0 h-6 z-20 ${locked ? 'cursor-not-allowed' : 'cursor-move'} ${picked ? 'bg-[#C82828]' : 'bg-[#C48A3F]/80'} text-[10px] font-bold text-[#17211E] flex items-center justify-between px-2 select-none touch-none`}
+          title="Drag to move. Ctrl/Shift+click picks several; Ctrl+G groups them; right-click for the menu."
         >
-          <span>{id.startsWith('custom_') ? 'Panel' : id}</span>
+          <span className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => lockSel(!locked, picked && sel.length > 1 ? sel : [id])}
+              className={`p-0.5 rounded hover:bg-black/20 ${locked ? 'bg-black/30' : ''}`}
+              title={locked ? 'Locked: it cannot be moved or resized, and nothing pushes it. Click to unlock.' : 'Lock this panel in place'}
+            >
+              {locked ? <Lock className="w-3 h-3" /> : <LockOpen className="w-3 h-3" />}
+            </button>
+            {id.startsWith('custom_') ? 'Panel' : id}
+            {me?.group && <span className="px-1 rounded bg-black/25" title="Grouped: dragging one moves them all">group</span>}
+          </span>
           {deletable && (
             <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={() => removePanel(id)} className="p-0.5 rounded hover:bg-black/20" title="Delete this panel">
               <X className="w-3 h-3" />
             </button>
           )}
         </div>
-        {HANDLES.map((h) => (
-          <div key={h.k} data-no-apptext onPointerDown={(e) => startDrag(e, id, h.e)} className={`absolute z-30 select-none touch-none ${h.cls}`} style={{ cursor: h.cur }} title="Drag to resize" />
-        ))}
+        {!locked &&
+          HANDLES.map((h) => (
+            <div key={h.k} data-no-apptext onPointerDown={(e) => startDrag(e, id, h.e)} className={`absolute z-30 select-none touch-none ${h.cls}`} style={{ cursor: h.cur }} title="Drag to resize" />
+          ))}
       </>
     );
+  };
+  const anyGrouped = L.rects.some((r) => sel.includes(r.id) && r.group);
+  const anyLocked = L.rects.some((r) => sel.includes(r.id) && r.locked);
+  const menuEl = editing && menu && (
+    <div data-no-apptext onPointerDown={(e) => e.stopPropagation()} className="fixed z-[100] min-w-[11rem] rounded-lg bg-[#17211E] border border-[#C48A3F]/70 shadow-xl text-xs text-[#F5F0E1] py-1" style={{ left: menu.x, top: menu.y }}>
+      {sel.length >= 2 && <button type="button" className="block w-full text-left px-3 py-1.5 hover:bg-white/10" onClick={() => { groupSel(); setMenu(null); }}>Group {sel.length} panels (Ctrl+G)</button>}
+      {anyGrouped && <button type="button" className="block w-full text-left px-3 py-1.5 hover:bg-white/10" onClick={() => { ungroupSel(); setMenu(null); }}>Ungroup (Ctrl+Shift+G)</button>}
+      <button type="button" className="block w-full text-left px-3 py-1.5 hover:bg-white/10" onClick={() => { lockSel(!anyLocked); setMenu(null); }}>{anyLocked ? 'Unlock' : 'Lock'} {sel.length > 1 ? `${sel.length} panels` : 'this panel'}</button>
+    </div>
+  );
 
   // Guides of Panel sizing mode, behind the panels: the snap grid, and the lines that bound each panel's gap.
   const guideLayer = editing && (guides.grid || guides.gaps) && (
@@ -685,6 +890,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     <div style={{ width: vw, marginLeft: `calc(50% - ${vw / 2}px)`, paddingLeft: EDGE, paddingRight: EDGE, boxSizing: 'border-box' }}>
     <div ref={boxRef} className="w-full relative" style={{ height }}>
       {guideLayer}
+      {menuEl}
       {kids.map((k, i) => {
         const id = k.props['data-panel-id'];
         // A panel added after the layout was saved has no rect yet: it goes under the others until it is placed.

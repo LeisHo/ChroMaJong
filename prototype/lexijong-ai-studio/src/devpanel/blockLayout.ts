@@ -14,7 +14,7 @@ export interface BlockLayout {
   panels: Record<string, string[]>;
   hidden: string[];
   clones: Record<string, string>;
-  sizes?: Record<string, { c?: number; h?: number; j?: boolean }>;
+  sizes?: Record<string, { c?: number; h?: number; j?: boolean; g?: string }>;
   /** 1 once the 2026-12-22 row rules were applied: a box starts its own row unless its size entry says j (joined to the box before it). */
   rows?: number;
 }
