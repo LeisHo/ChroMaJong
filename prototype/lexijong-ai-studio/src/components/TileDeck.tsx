@@ -5,6 +5,7 @@ import type { DeckGameDef } from '../../shared/deckGame.ts';
 import { SketchTile } from './sketcher/SketchTile.tsx';
 import { dispName, evenRotate, swapColors } from './DeckRulesList.tsx';
 import { useTileLook } from './sketcher/tileLook.ts';
+import { Blk } from './Blocks.tsx';
 import { COLOR_HEX } from '../../shared/deckConfig.ts';
 
 type StudyResults = Record<string, ConstructorResult | undefined>;
@@ -89,7 +90,7 @@ const ORDER = ['shape', 'color', 'fill', 'count'];
 const title = (v: string): string => v.charAt(0).toUpperCase() + v.slice(1).toLowerCase();
 
 /** Start page: what the tiles are. Standard tiles with three different examples, and the special tiles, each labelled with its properties. */
-export function TileTypesBlock({ deck }: { deck: DeckGameDef | null }) {
+export function TileTypesBlock({ deck, blocks = false }: { deck: DeckGameDef | null; blocks?: boolean }) {
   const info = useMemo(() => {
     if (!deck) return null;
     activateDeck(deck.cfg, deck.scoring);
@@ -120,25 +121,33 @@ export function TileTypesBlock({ deck }: { deck: DeckGameDef | null }) {
   };
   const linesOf = (t: ModelTile): string[] => info.props.map((p) => valueTitle(t, p));
   const propNames = info.props.map((p) => (PROP_NAME[p as BaseProp] ?? p).toLowerCase()).join(', ');
+  // On the startup page every piece is its own movable box: each text (by its family) and each display; a display's own captions stay with it.
+  const K = (id: string, node: React.ReactNode): React.ReactNode => (blocks ? <Blk key={id} id={id} home="deck">{node}</Blk> : node);
   return (
-    <div className="space-y-3">
-      <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Tile types</div>
-      <p className="text-xs text-[#BCD6C6] leading-snug">
-        Every tile has {info.props.length} properties: {propNames}. There are {info.copies} of each unique variation.
-      </p>
-      <PropDisplays deck={deck} gapX={128} />
+    <div className={blocks ? 'contents' : 'space-y-3'}>
+      {K('deck.tt.h', <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Tile types</div>)}
+      {K('deck.tt.p', (
+        <p className="text-xs text-[#BCD6C6] leading-snug">
+          Every tile has {info.props.length} properties: {propNames}. There are {info.copies} of each unique variation.
+        </p>
+      ))}
+      {K('deck.tiletypes', <PropDisplays deck={deck} gapX={128} />)}
       {info.specials.length > 0 && (
-        <div className="space-y-3">
-          <div className="text-xs font-semibold text-[#F5F0E1]">Special Tiles</div>
-          <p className="text-xs text-[#BCD6C6] leading-snug">
-            {info.specials.length} Special tiles with no variations. {info.spCopies} of each per deck.
-          </p>
-          <div className="flex flex-wrap justify-center gap-x-[72px] gap-y-3">
-            {info.specials[0] && <Labeled legend tile={TILE_META[info.specials[0].key] ?? info.specials[0]} label="" lines={['Shape', 'Color', 'Fill']} times={0} />}
-            {info.specials.map((t) => (
-              <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label="" lines={[title(specialName(t.special as string)), title(String(t.color ?? '')), title(fillWord(t.specialFill, t.fillWild))].filter(Boolean)} times={copiesOf(TYPE_INDEX[t.key], deck.deck)} />
-            ))}
-          </div>
+        <div className={blocks ? 'contents' : 'space-y-3'}>
+          {K('deck.tt.sh', <div className="text-xs font-semibold text-[#F5F0E1]">Special Tiles</div>)}
+          {K('deck.tt.sp', (
+            <p className="text-xs text-[#BCD6C6] leading-snug">
+              {info.specials.length} Special tiles with no variations. {info.spCopies} of each per deck.
+            </p>
+          ))}
+          {K('deck.tt.sd', (
+            <div className="flex flex-wrap justify-center gap-x-[72px] gap-y-3">
+              {info.specials[0] && <Labeled legend tile={TILE_META[info.specials[0].key] ?? info.specials[0]} label="" lines={['Shape', 'Color', 'Fill']} times={0} />}
+              {info.specials.map((t) => (
+                <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label="" lines={[title(specialName(t.special as string)), title(String(t.color ?? '')), title(fillWord(t.specialFill, t.fillWild))].filter(Boolean)} times={copiesOf(TYPE_INDEX[t.key], deck.deck)} />
+              ))}
+            </div>
+          ))}
         </div>
       )}
     </div>
@@ -245,7 +254,7 @@ export function PropDisplays({ deck, gapX = 64 }: { deck: DeckGameDef | null; ga
           <div data-tgroupb>
             <div className="w-10 h-13 sm:w-11 sm:h-14 rounded-[7px] border-[2.6px] sm:border-[3.15px] border-white" style={{ background: look.colors[v] ?? COLOR_HEX[v] ?? v }} />
           </div>
-          <div className="text-[10px] font-bold tracking-wide text-[#F5F0E1] text-center leading-tight">{title(v)}</div>
+          <div className="text-[10px] font-bold tracking-wide text-[#F5F0E1] text-center leading-tight w-0 min-w-full break-words">{title(v)}</div>
         </div>
       )),
     });
@@ -266,7 +275,7 @@ export function PropDisplays({ deck, gapX = 64 }: { deck: DeckGameDef | null; ga
           <div data-tgroupb>
             <FillGlyph fill={v} />
           </div>
-          <div className="text-[10px] font-bold tracking-wide text-[#F5F0E1] text-center leading-tight">{FILL_NAME[v]}</div>
+          <div className="text-[10px] font-bold tracking-wide text-[#F5F0E1] text-center leading-tight w-0 min-w-full break-words">{FILL_NAME[v]}</div>
         </div>
       )),
     });

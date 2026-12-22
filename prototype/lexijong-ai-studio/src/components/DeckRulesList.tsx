@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { X } from 'lucide-react';
 import { activateDeck, classifyTriple, copiesOf, groupMatchesSlot, makeGroup, slotSize, type SlotRule, estimateEnumeration, scoreTileGroups, type ConstructorResult, type HandRule } from '../../shared/mauveProbability.ts';
 import { TILE_META, TYPES, TYPE_INDEX, PROPS, PROP_NAME, FILL_LABEL } from '../../shared/deckConfig.ts';
@@ -626,7 +626,7 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
   return (
     <div data-tileplace={place} className={panelMode ? 'contents' : 'mt-6 pt-5 border-t border-white/10 space-y-5'}>
       {place === 'deckPanel' && <ExampleHand deck={deck} results={results} breakdown={false} plainLabels blk />}
-      {place === 'deckPanel' && <Blk id="deck.tiletypes" home="deck"><TileTypesBlock deck={deck} /></Blk>}
+      {place === 'deckPanel' && <TileTypesBlock deck={deck} blocks />}
       <div className={panelMode ? 'contents' : 'space-y-2'}>
         {B('deck.settypes-h', <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Set types</div>)}
         {deck ? (
@@ -635,20 +635,24 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
               {missingExclusive && exclusiveRow}
               {setTypes.map((st) => {
                 const only0 = (st.spec?.slots?.[0]?.kinds ?? []).length === 1 && st.spec.slots[0].kinds[0] === 'set_0same';
-                return B(`deck.set.${st.id}`, (
-                  <div key={st.id} className="space-y-2">
-                    <Row name={only0 ? 'Exclusive Set' : st.name || 'Set'} upper desc={/identical/i.test(st.description ?? '') ? describeSetType(st.spec?.slots?.[0]) : st.description?.trim() || describeSetType(st.spec?.slots?.[0])} />
+                const desc = /identical/i.test(st.description ?? '') ? describeSetType(st.spec?.slots?.[0]) : st.description?.trim() || describeSetType(st.spec?.slots?.[0]);
+                return (
+                  <Fragment key={st.id}>
+                  {B(`deck.set.${st.id}.t`, <Row name={only0 ? 'Exclusive Set' : st.name || 'Set'} upper />)}
+                  {desc ? B(`deck.set.${st.id}.d`, <p className="text-[11px] text-[#BCD6C6] leading-snug">{desc}</p>) : null}
+                  {B(`deck.set.${st.id}`, (
+                  <div className="space-y-2">
                     <WithPts pts={st.points ?? 0} hideZero><SetExamples res={results[st.id]} manual={st.manual} slot={st.spec?.slots?.[0]} deck={deck} /></WithPts>
                   </div>
-                ));
+                  ))}
+                  </Fragment>
+                );
               })}
               {(S?.customSetRules ?? []).filter((r) => r.id.startsWith('row:') && r.points && (slotSize(r.slot) === 3 || slotSize(r.slot) === 4)).map((r) =>
-                B(`deck.setrow.${r.id}`, (
-                  <div key={r.id} className="space-y-2 pt-3">
-                    <Row name={r.name || 'Set'} upper />
-                    <WithPts pts={r.points} hideZero><SetExamples slot={r.slot} deck={deck} /></WithPts>
-                  </div>
-                ))
+                <Fragment key={r.id}>
+                  {B(`deck.setrow.${r.id}.t`, <div className="pt-3"><Row name={r.name || 'Set'} upper /></div>)}
+                  {B(`deck.setrow.${r.id}`, <WithPts pts={r.points} hideZero><SetExamples slot={r.slot} deck={deck} /></WithPts>)}
+                </Fragment>
               )}
             </>
           ) : (
@@ -670,13 +674,11 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
         {deck ? (
           hasStudies ? (
             handTypes.map((st) =>
-              B(`deck.hand.${st.id}`, (
-                <div key={st.id} className="space-y-2">
-                  <Row name={st.name || 'Hand'} />
-                  {st.description?.trim() && <p className="text-[11px] text-[#BCD6C6] leading-snug whitespace-pre-line">{st.description.trim()}</p>}
-                  <WithPts pts={st.points ?? 0} tight><HandExample res={results[st.id]} manual={st.manual} study={st} deck={deck} /></WithPts>
-                </div>
-              ))
+              <Fragment key={st.id}>
+                {B(`deck.hand.${st.id}.t`, <Row name={st.name || 'Hand'} />)}
+                {st.description?.trim() ? B(`deck.hand.${st.id}.d`, <p className="text-[11px] text-[#BCD6C6] leading-snug whitespace-pre-line">{st.description.trim()}</p>) : null}
+                {B(`deck.hand.${st.id}`, <WithPts pts={st.points ?? 0} tight><HandExample res={results[st.id]} manual={st.manual} study={st} deck={deck} /></WithPts>)}
+              </Fragment>
             )
           ) : hands.length ? (
             hands.map((r) => <Row key={r.id} name={r.name || 'Hand'} pts={r.points} />)
