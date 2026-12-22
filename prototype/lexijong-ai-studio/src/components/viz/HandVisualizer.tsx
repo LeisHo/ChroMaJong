@@ -209,7 +209,7 @@ const BAND_H = 190;
 function FloatPanel({ id, panels, onChange, hostRef, width, defX, defY, defRight, border, bodyMax, header, children }: {
   id: string;
   panels: VizState['panels'];
-  onChange: (id: string, p: { x?: number; y?: number; collapsed?: boolean }) => void;
+  onChange: (id: string, p: { x?: number; y?: number; w?: number; collapsed?: boolean }) => void;
   hostRef: { current: HTMLDivElement | null };
   width: number;
   defX?: number;
@@ -238,11 +238,14 @@ function FloatPanel({ id, panels, onChange, hostRef, width, defX, defY, defRight
     ro.observe(host);
     return () => ro.disconnect();
   }, [hostRef]);
-  const w = Math.min(width, Math.max(120, size.w - 2));
+  const [rsz, setRsz] = useState<{ x: number; w: number } | null>(null);
+  const rs = useRef<{ side: 'l' | 'r'; startX: number; x0: number; w0: number } | null>(null);
+  const rlast = useRef<{ x: number; w: number } | null>(null);
+  const w = Math.min(rsz?.w ?? p.w ?? width, Math.max(120, size.w - 2));
   const clampX = (x: number) => Math.min(Math.max(0, x), Math.max(0, size.w - w));
   const clampY = (y: number) => Math.min(Math.max(0, y), Math.max(0, size.h - BAND_H - 28));
   const base = { x: clampX(p.x ?? (defRight ? Math.max(8, size.w - width - 8) : defX ?? 8)), y: clampY(p.y ?? defY) };
-  const pos = drag ?? base;
+  const pos = rsz ? { x: rsz.x, y: base.y } : drag ?? base;
   const others = () => [...(hostRef.current?.querySelectorAll<HTMLElement>('[data-fpanel]') ?? [])].filter((o) => o.dataset.fpanel !== id);
   /** Pulls a dragged position onto the window edges and the edges of the other panels (even gap, sides or tops lined up). */
   const snap = (x: number, y: number) => {
@@ -262,6 +265,44 @@ function FloatPanel({ id, panels, onChange, hostRef, width, defX, defY, defRight
     const pick = (v: number, c: number[]) => c.reduce<number | null>((b, k) => (Math.abs(k - v) <= PANEL_SNAP && (b === null || Math.abs(k - v) < Math.abs(b - v)) ? k : b), null) ?? v;
     return { x: clampX(pick(x, xs)), y: clampY(pick(y, ys)) };
   };
+  /** Resizing by an edge: the width snaps to the width of a neighbouring panel (and its edges / the window edges). */
+  const resizeTo = (clientX: number) => {
+    const r0 = rs.current;
+    if (!r0) return;
+    const dx = clientX - r0.startX;
+    const MIN = 220;
+    const widths: number[] = [];
+    const lefts: number[] = [PANEL_GAP];
+    const rights: number[] = [size.w - PANEL_GAP];
+    for (const o of others()) { widths.push(o.offsetWidth); lefts.push(o.offsetLeft, o.offsetLeft + o.offsetWidth + PANEL_GAP); rights.push(o.offsetLeft + o.offsetWidth, o.offsetLeft - PANEL_GAP); }
+    const near = (v: number, c: number[]) => c.reduce<number | null>((b, k) => (Math.abs(k - v) <= PANEL_SNAP && (b === null || Math.abs(k - v) < Math.abs(b - v)) ? k : b), null);
+    let x = r0.x0;
+    let nw: number;
+    if (r0.side === 'r') {
+      nw = r0.w0 + dx;
+      const sn = near(nw, widths) ?? (() => { const e = near(x + nw, rights); return e === null ? null : e - x; })();
+      if (sn !== null) nw = sn;
+      nw = Math.min(Math.max(MIN, nw), Math.max(MIN, size.w - x));
+    } else {
+      const right = r0.x0 + r0.w0;
+      nw = r0.w0 - dx;
+      const sn = near(nw, widths) ?? (() => { const e = near(right - nw, lefts); return e === null ? null : right - e; })();
+      if (sn !== null) nw = sn;
+      nw = Math.min(Math.max(MIN, nw), right);
+      x = right - nw;
+    }
+    rlast.current = { x, w: nw };
+    setRsz(rlast.current);
+  };
+  const edge = (side: 'l' | 'r') => (
+    <div
+      className={`absolute top-0 bottom-0 w-2 cursor-ew-resize touch-none z-10 ${side === 'l' ? '-left-1' : '-right-1'}`}
+      title="Drag to change the width"
+      onPointerDown={(e) => { e.stopPropagation(); (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); rs.current = { side, startX: e.clientX, x0: base.x, w0: w }; }}
+      onPointerMove={(e) => resizeTo(e.clientX)}
+      onPointerUp={() => { if (rs.current && rlast.current) onChange(id, { x: rlast.current.x, w: rlast.current.w }); rs.current = null; rlast.current = null; setRsz(null); }}
+    />
+  );
   const toggle = () => {
     const el = elRef.current;
     if (el) {
@@ -297,6 +338,8 @@ function FloatPanel({ id, panels, onChange, hostRef, width, defX, defY, defRight
   }, [p.collapsed]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div ref={elRef} data-fpanel={id} className={`absolute z-20 rounded-xl bg-[#0C2A1D]/95 border ${border ?? 'border-white/20'} shadow-xl`} style={{ left: pos.x, top: pos.y, width: w }}>
+      {edge('l')}
+      {edge('r')}
       <div
         className="flex items-center gap-2 px-2 py-1 text-[11px] cursor-move select-none touch-none"
         onPointerDown={(e) => {
@@ -638,15 +681,6 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     };
   }, []);
 
-  const valueCounts = useMemo(() => {
-    const out = new Map<string, Map<string, number>>();
-    for (const p of axisOrder.slice(0, 3)) {
-      const m = new Map<string, number>();
-      for (const h of viz.hands) if (shown.visible.has(h.id)) m.set(dominantValue(h, p) || '—', (m.get(dominantValue(h, p) || '—') ?? 0) + 1);
-      out.set(p, m);
-    }
-    return out;
-  }, [viz.hands, shown, axisOrder]);
   const sceneModel = useMemo<SceneModel | null>(() => {
     if (!ready) return null;
     return {
@@ -719,7 +753,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     for (const l of links.list) if (l.style !== 'grey' && hands.has(l.handId)) out.add(l.typeId);
     return [...out];
   };
-  const setPanel = useCallback((id: string, p: { x?: number; y?: number; collapsed?: boolean }) => setViz((v) => ({ ...v, panels: { ...v.panels, [id]: { ...v.panels[id], ...p } } })), []);
+  const setPanel = useCallback((id: string, p: { x?: number; y?: number; w?: number; collapsed?: boolean }) => setViz((v) => ({ ...v, panels: { ...v.panels, [id]: { ...v.panels[id], ...p } } })), []);
   const toggleType = (id: string) => {
     const cur = viz.active;
     // Turning off a type the selected unit qualifies for deselects the unit.
@@ -803,7 +837,6 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
         <button type="button" onClick={() => sceneRef.current?.fit()} className="text-xs px-2 py-1 rounded-lg border border-white/15 hover:bg-white/10" title="Frame the whole grid">Fit view</button>
         <button type="button" onClick={() => setSeed((n) => n + 1)} className="text-xs px-2 py-1 rounded-lg border border-emerald-400/50 text-emerald-300 hover:bg-white/10" title="Re-pick which hands are shown (when the max units cap cuts some off) and re-sort the units inside each block">Randomize data set</button>
         {seed > 0 && <button type="button" onClick={() => setSeed(0)} className="text-xs px-2 py-1 rounded-lg border border-white/15 hover:bg-white/10" title="Back to the usual order">Usual order</button>}
-        <span className="ml-auto text-[11px] text-[#8DB8A2]">Hover a unit to see its hand · drag empty space to rotate · drag a block sideways to move it · right-drag to pan · scroll to zoom · saved to GitHub</span>
       </header>
       {/* Fixed top panel: import, limit and sorting stay in view while the hand list scrolls. */}
       <div className="flex flex-wrap items-start gap-x-5 gap-y-2 px-3 py-2 border-b border-white/10 bg-[#0C2A1D]/70">
@@ -821,7 +854,6 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
           <input type="checkbox" checked={viz.specials} onChange={(e) => patch({ specials: e.target.checked })} /> Specials
         </label>
         <span className="text-xs font-semibold text-[#F4B942] tabular-nums" title="Hands drawn as units (out of all imported/added hands)">Units shown: {shown.visible.size} of {viz.hands.length}</span>
-        <span className="text-[11px] text-[#BCD6C6] tabular-nums" title="Units shown, per value of each sort property">{axisOrder.slice(0, 3).map((p) => `${cap1(p)}: ${[...valueCounts.get(p) ?? []].map(([v, n]) => `${v} ${n}`).join(' · ')}`).join('   |   ')}</span>
         <label className="inline-flex items-center gap-1.5 text-xs" title="Minimum desired units for every type group (a color / shape / fill combination). It only picks hands for thin groups first and never hides units that could be shown; Max units per hand type still has priority.">
           Min units per type group
           <DRange min={0} max={30} step={1} value={viz.minCell} onCommit={(v) => patch({ minCell: v })} className="w-24" />
@@ -938,7 +970,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
           <div className="text-[10px] text-[#8DB8A2]">Group spacing = gap between the property blocks.</div>
               </div>
             </FloatPanel>
-            <FloatPanel id="sort" panels={viz.panels} onChange={setPanel} hostRef={hostRef} width={400} defX={350} defY={8} header={<span className="font-semibold text-xs flex-1">Sort by</span>}>
+            <FloatPanel id="sort" panels={viz.panels} onChange={setPanel} hostRef={hostRef} width={330} defX={350} defY={8} header={<span className="font-semibold text-xs flex-1">Sort by</span>}>
         <div className="flex flex-wrap items-center gap-1.5 text-xs pt-0.5">
           <span title="Drag to reorder: 1st = X (columns), 2nd = Y (rows), 3rd = Z (extrusion). Each hand sits in the cell of the values it mostly uses.">Sort by</span>
           {axisOrder.map((p, i) => (

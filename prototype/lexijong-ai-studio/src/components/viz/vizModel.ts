@@ -77,7 +77,7 @@ export interface VizState {
   minCell: number;
   /** Filters (highlight the matching units): points range, number-of-hand-types range (null = off) and hand contents. */
   /** Floating panels: where each was dragged to and whether it is collapsed. */
-  panels: Record<string, { x?: number; y?: number; collapsed?: boolean }>;
+  panels: Record<string, { x?: number; y?: number; w?: number; collapsed?: boolean }>;
   fPts: [number, number] | null;
   fTypes: [number, number] | null;
   fTriple: boolean;

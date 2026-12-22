@@ -1119,3 +1119,7 @@ pushed yet when written.
 - Files: src/components/viz/HandVisualizer.tsx, vizModel.ts, vizScene.ts
 
 2026-12-22 11:35 PM EST - Hand visualizer: Filters panel default spot moved to the right of Spacing and extrusion, below Sort by, with its list height fitted so it stays above the marker row at 1366x768 and larger (positions Leis already saved are untouched). File: src/components/viz/HandVisualizer.tsx
+
+2026-12-22 11:50 PM EST - Hand visualizer: floating panels can be resized by dragging their left or right edge (min 220 px). The width snaps to a neighbouring panel's width (and to neighbour/window edges), and is saved with the panel (panels.<id>.w). All panels now default to 330 px ("Sort by" was 400; its chips wrap). Files: src/components/viz/HandVisualizer.tsx, vizModel.ts
+
+2026-12-22 11:58 PM EST - Hand visualizer: removed the instruction text at the top right and the per-value unit count text (Color: red 266 ... through the fill values). All controls and the "Units shown: N of M" text are kept. File: src/components/viz/HandVisualizer.tsx
