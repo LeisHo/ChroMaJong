@@ -273,10 +273,18 @@ export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
         if (ok && hand.pureMin > 0 && pureNow + remaining < hand.pureMin) ok = false;
         if (ok && hand.specialTriplesMin > 0 && spTripNow + remaining < hand.specialTriplesMin) ok = false;
         if (ok && hand.distinctSets) for (let d = 0; d < depth; d++) if (chosen[order[d]].key === g.key) ok = false;
-        if (ok && hand.noRepeats) {
-          for (const t of g.tiles) if (used[t] > 1 && !(g.size === 2 && used[t] === 2)) ok = false;
-          if (ok && g.size !== 2) for (let d = 0; d < depth; d++) if (chosen[order[d]].size === 2 && g.tiles.includes(chosen[order[d]].tiles[0])) ok = false;
-          if (ok && g.size === 2) for (let d = 0; d < depth; d++) if (chosen[order[d]].tiles.includes(g.tiles[0])) ok = false;
+        if (ok && hand.noRepeats && !(specialsFree && isSpecialTriple(g))) {
+          // Every tile once (a pair counts its tile once); groups of special tiles are ignored when specials are Not Scored.
+          const seen = new Set<number>();
+          for (let d = 0; d < depth; d++) {
+            const c = chosen[order[d]];
+            if (specialsFree && isSpecialTriple(c)) continue;
+            for (const t of c.size === 2 ? c.tiles.slice(0, 1) : c.tiles) seen.add(t);
+          }
+          for (const t of g.size === 2 ? g.tiles.slice(0, 1) : g.tiles) {
+            if (seen.has(t)) ok = false;
+            seen.add(t);
+          }
         }
         let done = false;
         if (ok) {

@@ -819,6 +819,24 @@ export function customRuleBonuses(groups: TileTypeKey[][]): Array<{ label: strin
   return all.bonuses.filter((b) => !baseLabels.has(b.label + '|' + b.points));
 }
 
+/**
+ * Does a hand of identical pairs (seven pairs) earn this hand type? Only types whose rule is about the tiles' properties do: a value
+ * rule on color / shape / fill, or all curves / all straight lines. Types about the sets (triples, repeated sets, how sets match,
+ * every special ...) never pay just because the hand has no sets to fail them. Every pair is checked, and the type's specials setting
+ * is respected: none allowed = a special tile fails it, Not Scored = special pairs are skipped.
+ */
+function pairsHandEarns(hr: CustomHandRule, gts: GroupType[]): boolean {
+  const h = hr.hand;
+  if (!h || !hr.conId) return false;
+  const valueRule = PROPS.some((p) => (h.props[p] ?? 'any') !== 'any') || !!h.family;
+  const setRule = h.pureMin > 0 || h.specialTriplesMin > 0 || h.distinctSets || h.noRepeats || sharedNeed(h) > 0 || h.matchTypes || h.matchValues || (h.repeatSets ?? 0) > 1 || h.rainbow || h.allSpecials;
+  if (!valueRule || setRule || handRuleLevels(hr).sets !== undefined) return false; // a type that fixes how every set matches is about the sets
+  if (disallowsSpecials(hr.slots) && gts.some((g) => g.anySpecial)) return false;
+  const v = new Array<number>(TYPES.length).fill(0);
+  for (const g of gts) for (const t of g.tiles) v[t]++;
+  return handOk(v, gts, { numSets: hr.slots.length, uniform: false, slots: hr.slots, hand: { ...h, pairsCount: true } });
+}
+
 export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCustom = false): HandPoints {
   const kinds: MauveSetKind[] = [];
   const idxGroups: number[][] = [];
@@ -857,6 +875,11 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
   for (const hr of noCustom ? [] : ACTIVE_SCORING.customHandRules ?? []) {
     if (!hr.points || hr.slots.length === 0) continue;
     const gts = groups.map((g) => g.map((k) => TYPE_INDEX[k])).filter((ix) => ix.length > 0 && ix.every((i) => i !== undefined)).map((ix) => kindedGroup(ix));
+    // A hand of nothing but pairs (seven pairs) also earns the whole-hand types that only look at the tiles' properties.
+    if (gts.length >= 2 && gts.every((g) => g.size === 2 && g.tiles[0] === g.tiles[1]) && !hr.slots.every((sl) => slotSize(sl) === 2)) {
+      if (pairsHandEarns(hr, gts)) matchedHand.push(hr);
+      continue;
+    }
     const used = new Set<number>();
     // With "Quads count as Triples", a quad of identical tiles fills a 3-tile slot as the triple of that tile.
     const qt = true; // a quad is a better triple: it always fills a triple slot
@@ -1491,6 +1514,7 @@ function handOk(vIn: number[], groupsIn: GroupType[], spec: ConstructorSpec): bo
     // The two identical tiles of a pair are allowed; every other tile (and the pair's tile too) may appear only once in the hand.
     const seenT = new Set<number>();
     for (const g of groups) for (const t of g.size === 2 ? g.tiles.slice(0, 1) : g.tiles) {
+      if (h.specialsFree && isSpecialTriple(g)) break; // specials are ignored: a group of special tiles may repeat
       if (seenT.has(t)) return false;
       seenT.add(t);
     }
@@ -2284,6 +2308,7 @@ export function explainHandMismatch(specIn: ConstructorSpec, groupsIn: string[][
   if (h.noRepeats) {
     const seenT = new Set<number>();
     for (const g of wg) for (const t of g.size === 2 ? g.tiles.slice(0, 1) : g.tiles) {
+      if (h.specialsFree && isSpecialTriple(g)) break; // specials are ignored: a group of special tiles may repeat
       if (seenT.has(t)) return 'No tile may repeat (a pair is allowed, but its tile can not appear anywhere else).';
       seenT.add(t);
     }

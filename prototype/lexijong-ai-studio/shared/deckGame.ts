@@ -220,6 +220,20 @@ function deckEvaluateRaw(concealed: TileTypeKey[], opts: DeckWinOpts): DeckWin |
       }
     }
   }
+  // A hand type made only of pairs (e.g. seven pairs): nothing may be exposed, and every tile must pair up. The last
+  // tile may be drawn or claimed.
+  if (exposed.length === 0 && n % 2 === 0 && (S.customHandRules ?? []).some((h) => h.slots.length * 2 === n && h.slots.every((sl) => slotSize(sl) === 2))) {
+    const sorted = [...concealed].sort();
+    const twos: TileTypeKey[][] = [];
+    for (let i = 0; i < n; i += 2) twos.push([sorted[i], sorted[i + 1]]);
+    if (twos.every(([a, b]) => a === b)) {
+      const hp = scoreTileGroups(twos, def.allDiff);
+      const total = Math.max(0, hp.total + extraTotal);
+      if (hp.total > 0 && (!best || total > best.total)) {
+        best = { groups: twos, lines: [...(hp.setPoints ? [{ label: 'Sets', points: hp.setPoints }] : []), ...hp.bonuses, ...extras], total };
+      }
+    }
+  }
   if (!best) return null;
   const max = S.maxPoints ?? 0;
   if (max > 0 && best.total > max) {

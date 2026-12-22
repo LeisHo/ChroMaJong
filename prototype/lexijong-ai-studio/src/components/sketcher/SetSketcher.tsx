@@ -58,6 +58,7 @@ import { PlayGame, whyNotPlayable } from './PlayGame.tsx';
 import { AllSavesButtons } from './AllSavesButtons.tsx';
 import { clearExploreCache, exploreHand, isJackpotKeys } from './handExplorer.ts';
 import { CopyHandButton, CopyExampleButton } from './CopyHandButton.tsx';
+import { withOneTimeFixes } from './oneTimeFixes.ts';
 import { analyzeChange, migrateWorkspace, normalizeSpec, scoringWithProps } from './deckMigrate.ts';
 import {
   downloadJson,
@@ -537,7 +538,10 @@ function prepareWorkspace(raw: Workspace): Workspace & { config: DeckConfig; sco
 const seedingSpecialSets = (cs?: Array<{ name: string; kind?: string }>): boolean => typeof localStorage !== 'undefined' && !localStorage.getItem('chromajong.seeded.specialsets.v1') && !!cs?.some((c) => c.name === 'QUAD') && !cs.some((c) => c.name === 'SPECIAL TRIPLE');
 
 export function SetSketcher({ onBack }: { onBack: () => void }) {
-  const store0 = useMemo(() => loadVariantStore(defaultWorkspace), []);
+  const store0 = useMemo(() => {
+    const st = loadVariantStore(defaultWorkspace);
+    return { ...st, variants: withOneTimeFixes(st.variants) };
+  }, []);
   const [variants, setVariants] = useState<DeckVariant[]>(store0.variants);
   const [activeVariantId, setActiveVariantId] = useState(store0.activeId);
   const initial = useMemo(() => prepareWorkspace((store0.variants.find((v) => v.id === store0.activeId) ?? store0.variants[0]).workspace), [store0]);

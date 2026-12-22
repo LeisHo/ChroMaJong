@@ -1,0 +1,41 @@
+import type { DeckConfig } from '../../../shared/deckConfig.ts';
+
+/** The decks these one-time fixes apply to: the Cantonese deck and its study copy. */
+const FIX_DECKS = new Set(['deck_a0y4kyxufza', 'deck_j965e8ahq7d']);
+
+interface Row { kind?: string; name?: string; exposeOnTurn?: boolean; exposeSeeded?: boolean }
+interface Ctor { name?: string; id?: string; spec: { hand: { sameProp?: boolean; sharedProps?: number; matchTypes?: string } } }
+interface HasWorkspace { id: string; workspace: { rows?: Row[]; config?: DeckConfig; constructors?: Ctor[] } }
+
+/** The study deck's four "WS=P2" types need two shared properties (Leis: the number after P is how many). Only while they still hold the old "one in common" setting. */
+const WS_P2 = new Set(['WS=P2 / S', 'WS=P2 +* S', 'WS=P2 + P3 / S', 'WS=P2 + P3 +* S']);
+/** Leis: the pair-free SP0 type that allows no specials at all is named with "- S". Only while it still has the old name. */
+const renameNeed = (c: Ctor) => (c.name ?? '').trim() === 'SP0 *S';
+const wsNeed = (c: Ctor) => WS_P2.has((c.name ?? '').trim()) && c.spec.hand.sameProp === true && !c.spec.hand.sharedProps && !c.spec.hand.matchTypes;
+
+/**
+ * One-time changes written into a deck's own data (so they sync and a later choice is never overridden):
+ * - the Specials set row can be exposed on your own turn (marked on the row);
+ * - every special tile can form a Triple (marked on the special), like the Clovers;
+ * - (study deck only) the four WS=P2 hand types need 2 shared properties.
+ * A deck that needs neither is returned as it is.
+ */
+export function withOneTimeFixes<V extends HasWorkspace>(variants: V[]): V[] {
+  return variants.map((v) => {
+    if (!FIX_DECKS.has(v.id)) return v;
+    const ws = v.workspace;
+    const rowsNeed = ws.rows?.some((r) => r.kind === 'set' && r.name === 'Specials' && !r.exposeSeeded);
+    const specialsNeed = ws.config?.specials?.some((s) => !s.triple && !s.tripleSeeded);
+    const wsFix = v.id === 'deck_j965e8ahq7d' && ws.constructors?.some((c) => wsNeed(c) || renameNeed(c));
+    if (!rowsNeed && !specialsNeed && !wsFix) return v;
+    return {
+      ...v,
+      workspace: {
+        ...ws,
+        ...(rowsNeed ? { rows: ws.rows!.map((r) => (r.kind === 'set' && r.name === 'Specials' && !r.exposeSeeded ? { ...r, exposeOnTurn: true, exposeSeeded: true } : r)) } : {}),
+        ...(wsFix ? { constructors: ws.constructors!.map((c) => { if (renameNeed(c)) return { ...c, name: 'SP0 - S' }; if (!wsNeed(c)) return c; const { sameProp: _s, ...hand } = c.spec.hand; return { ...c, spec: { ...c.spec, hand: { ...hand, sharedProps: 2 } } }; }) } : {}),
+        ...(specialsNeed ? { config: { ...ws.config!, specials: ws.config!.specials.map((s) => (!s.triple && !s.tripleSeeded ? { ...s, triple: true, tripleSeeded: true } : s)) } } : {}),
+      },
+    };
+  });
+}

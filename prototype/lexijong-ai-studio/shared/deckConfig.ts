@@ -100,6 +100,8 @@ export interface SpecialDef {
   color: string;
   /** Can three identical copies form a Triple (like the Clover, Moon and Sun)? */
   triple: boolean;
+  /** One time (12-22): Triple was switched on for this special by the app, so a later choice is never overridden. */
+  tripleSeeded?: boolean;
   /** Fill of the symbol (a value of the Fill property). Set: the special also counts toward fill patterns. Blank: color only. */
   fill?: string;
   /** Scored for all fill types: in whole-hand fill conditions (all filled, all outlined, ...) this special fits whatever the fill is, unless specials are excluded or not counted. */

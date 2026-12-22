@@ -1,4 +1,5 @@
 import { DEFAULT_CONFIG } from '../shared/deckConfig.ts';
+import { withOneTimeFixes } from './components/sketcher/oneTimeFixes.ts';
 import { DEFAULT_DECK } from '../shared/mauveProbability.ts';
 import { normalizeScoring } from '../shared/deckScoring.ts';
 import type { DeckGameDef } from '../shared/deckGame.ts';
@@ -40,7 +41,7 @@ export function loadPlayableDecks(): DeckGameDef[] {
     const raw = localStorage.getItem(VARIANTS_KEY);
     if (!raw) return [];
     const st = JSON.parse(raw) as { variants?: Variant[] };
-    return (st.variants ?? []).map(deckFromVariant);
+    return withOneTimeFixes(st.variants ?? []).map(deckFromVariant);
   } catch {
     return [];
   }
@@ -71,11 +72,11 @@ export function resolveMainDeck(decks: DeckGameDef[], devVals: Record<string, st
   }
   const remote = getRemoteMainDeck();
   const wanted = typeof id === 'string' && id ? remote : null;
-  if (wanted && wanted.id === id) return deckFromVariant(wanted);
+  if (wanted && wanted.id === id) return deckFromVariant(withOneTimeFixes([wanted])[0]);
   // The default is found by its id (the deck was renamed Cantonese); the old name is only a last resort.
   const pair = decks.find((d) => d.id === DEFAULT_MAIN_DECK_ID) ?? decks.find((d) => d.name.trim().toLowerCase() === 'pair copy');
   if (pair && !(typeof id === 'string' && id)) return pair;
-  if (remote) return deckFromVariant(remote);
+  if (remote) return deckFromVariant(withOneTimeFixes([remote])[0]);
   return pair ?? null;
 }
 

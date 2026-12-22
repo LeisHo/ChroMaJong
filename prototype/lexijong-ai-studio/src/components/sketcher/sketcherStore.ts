@@ -26,6 +26,8 @@ export interface StudyRow {
   /** Set rows of 4+: draw a tile after exposing it / may expose it on your own turn (unchecked by default). */
   drawExtra?: boolean;
   exposeOnTurn?: boolean;
+  /** One time (12-22): "can be exposed on turn" was switched on for this Specials row; set so a later choice is never overridden. */
+  exposeSeeded?: boolean;
   /** Switched off: not part of the deck's rules (no points, claims or win checks); odds can still be calculated. */
   off?: boolean;
   /** Public description (text for players, for building displays later) and the user's own private description of what this set / hand should be. */
