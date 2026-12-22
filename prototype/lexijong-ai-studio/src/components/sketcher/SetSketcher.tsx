@@ -44,6 +44,7 @@ import type { SlotRule } from '../../../shared/mauveProbability.ts';
 import type { ClaimRule, CustomSetRule, CustomHandRule } from '../../../shared/deckScoring.ts';
 import { SketchTile as MauveTileView } from './SketchTile.tsx';
 import { ConstructorPanel } from './ConstructorPanel.tsx';
+import { GameRulesNotes } from './GameRulesText.tsx';
 import { AddTilesPanel } from './AddTilesPanel.tsx';
 import { TileLookPanel } from './TileLookPanel.tsx';
 import { RulesPanel } from './RulesPanel.tsx';
@@ -1326,7 +1327,8 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
         )}
       </header>
 
-      <main data-sketcher-main className="max-w-[1400px] mx-auto px-4 pt-4 space-y-6">
+      <div className="flex items-start">
+      <main data-sketcher-main className="max-w-[1400px] mx-auto px-4 pt-4 space-y-6 min-w-0 flex-1">
         {/* Sets / Hands mode */}
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-xs text-[#8DB8A2]">Studying</span>
@@ -2030,6 +2032,8 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
         <RulesPanel scoring={scoring} config={config} collapsed={collapsedF4} onToggleCollapsed={() => setCollapsedF4((c) => !c)} onScoring={setScoring} onConfig={(c) => applyConfigHere(c)} />
         <RankHands deck={deck} scoring={scoring} config={config} allDiff={allDiff} dealSize={dealSize} studies={constructors} collapsed={collapsedRank} onToggleCollapsed={() => setCollapsedRank((c) => !c)} />
       </main>
+      <GameRulesNotes />
+      </div>
 
       {pendingChange && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true">
