@@ -100,6 +100,9 @@ const byWorkSize = (list: ConstructorStudy[], deck: DeckSpec): string[] =>
 // ---------------------------------------------------------------------------
 
 /** The odds to use for a result: sampled when the exact count hit its limit and enough deals qualified. */
+/** Time budget of Generate examples (ms): its progress bar follows it. */
+const GEN_MS = 2500;
+
 const bestP = (r?: { p: number; truncated?: boolean; sampled?: { p: number; hits: number } }): number | undefined => (r ? (r.truncated && r.sampled && r.sampled.hits >= 20 ? r.sampled.p : r.p) : undefined);
 
 /** Point breakdown of one example: set points plus each bonus line. */
@@ -465,6 +468,14 @@ function StudyCard({
   /** Examples made by Generate examples (no odds), per calculation input. */
   const [genEx, setGenEx] = useState<string[][][]>([]);
   const [genState, setGenState] = useState<{ busy: boolean; msg?: string }>({ busy: false });
+  /** Generate examples progress (0..1): the builder works for a fixed time budget, so the bar follows the clock. */
+  const [genProgress, setGenProgress] = useState(0);
+  useEffect(() => {
+    if (!genState.busy) { setGenProgress(0); return; }
+    const t0 = Date.now();
+    const id = setInterval(() => setGenProgress(Math.min(0.97, (Date.now() - t0) / GEN_MS)), 100);
+    return () => clearInterval(id);
+  }, [genState.busy]);
   // Old examples carried over to a changed deck (each with candidate tiles): the first candidate the real scorer pays under this type is used.
   const [carryTick, setCarryTick] = useState(0);
   const carriedEx = useMemo(() => {
@@ -533,6 +544,8 @@ function StudyCard({
       if (typeof e.data.progress === 'number') setRun((r) => ({ ...r, progress: e.data.progress, phase: e.data.phase }));
       if (e.data.result) {
         let result = e.data.result;
+        // Recalculating only counts: no new examples are looked for here (Generate examples does that). The earlier ones stay.
+        if (!prevResult) result = { ...result, examples: [] };
         if (prevResult) {
           // Earlier examples that still fit stay, new ones are added after them, and earlier ones that no longer fit fill what is left (up to MAX_EXAMPLES).
           const sig = (ex: string[][]) => ex.map((g) => [...g].sort().join('.')).sort().join('|');
@@ -544,7 +557,6 @@ function StudyCard({
             merged.push(x);
           };
           prevEx.filter((x) => exampleFits(x, deck, study, allDiff)).forEach(add);
-          ((result.examples ?? []) as string[][][]).forEach(add);
           prevEx.forEach(add);
           result = { ...result, examples: merged };
         }
@@ -563,7 +575,7 @@ function StudyCard({
     };
     const balance = { ...exampleTally };
     if (prevResult) tallyExamples(balance, prevEx as never);
-    w.postMessage({ jobId, spec, deck, allDiff, dealSize, balance, studyId: study.id, config, scoring, maxExamples: force ? MAX_EXAMPLES : undefined });
+    w.postMessage({ jobId, spec, deck, allDiff, dealSize, balance, studyId: study.id, config, scoring, maxExamples: 1 });
   };
 
   /** Generate examples: build hands from the rules (fast, no odds). They join the type's examples (up to MAX_EXAMPLES) and survive reloads and sync. */
@@ -1399,6 +1411,7 @@ function StudyCard({
         <div className={`space-y-3 ${open ? '' : 'lg:col-span-2'}`}>
           {!open ? (
             <div className="rounded-xl bg-[#0A2418] border border-white/10 p-3 space-y-2">
+              {genState.busy && <div className="text-xs text-[#BCD6C6]">Generating examples… {Math.round(genProgress * 100)}%</div>}
               {run.status === 'running' && <div className="text-xs text-[#BCD6C6]">{run.phase === 'sampling' ? 'Estimating odds from random deals' : 'Counting'}… {Math.round(run.progress * 100)}%</div>}
               {cRes && cRes.diverseExample ? (
                 <>
@@ -1525,6 +1538,14 @@ function StudyCard({
                       {openManual === i && <ExampleBreakdown groups={ex} allDiff={allDiff} ctx={{ typeName: study.name, typeId: study.id, spec, dealSize }} />}
                     </div>
                   ))}
+                </div>
+              </div>
+            )}
+            {genState.busy && (
+              <div className="space-y-1">
+                <div className="text-xs text-[#BCD6C6]">Generating examples… {Math.round(genProgress * 100)}%</div>
+                <div className="h-1.5 rounded bg-white/10 overflow-hidden">
+                  <div className="h-full bg-[#3E9B6E]" style={{ width: `${Math.round(genProgress * 100)}%` }} />
                 </div>
               </div>
             )}
@@ -1797,9 +1818,6 @@ export function ConstructorPanel({
   /** Types with no saved result for their current rules, deck and points. */
   const uncalculated = shown.filter((x) => !getCachedResult(calcKey(x.spec, deck, allDiff, dealSize, config, scoring)));
   const recalcName = shown.find((x) => x.id === recalcCurrent)?.name ?? '';
-  // Auto points: the rarest checked hand type gets `autoMax` points, the most likely one 1, the rest follow the log of their odds (whole numbers).
-  const [autoMax, setAutoMax] = useState(50);
-  const [autoPending, setAutoPending] = useState(false);
   const [, bumpResults] = useState(0);
   useEffect(() => {
     const f = () => bumpResults((n) => n + 1);
@@ -1816,31 +1834,6 @@ export function ConstructorPanel({
       ps.forEach((r, i) => rangeValues.set(r.id, hi === lo ? 1 : (Ls[i] - lo) / (hi - lo)));
     }
   }
-  const autoIncluded = shown.filter((x) => x.autoPoints !== false);
-  const autoUncalc = autoIncluded.filter((x) => !getCachedResult(calcKey(x.spec, deck, allDiff, dealSize, config, scoring)));
-  const applyAutoPoints = () => {
-    const pOf = (s: ConstructorStudy) => bestP(getCachedResult(calcKey(s.spec, deck, allDiff, dealSize, config, scoring))?.result) ?? 0;
-    const rated = autoIncluded.map((s) => ({ id: s.id, p: pOf(s) })).filter((r) => r.p > 0);
-    if (rated.length === 0) return;
-    const L = (p: number) => Math.log(1 / p);
-    const lo = Math.min(...rated.map((r) => L(r.p))); // most likely
-    const hi = Math.max(...rated.map((r) => L(r.p))); // least likely
-    const pts = new Map(rated.map((r) => [r.id, hi === lo ? 1 : Math.max(1, Math.round(1 + ((autoMax - 1) * (L(r.p) - lo)) / (hi - lo)))]));
-    onChange(studies.map((s) => (pts.has(s.id) ? { ...s, points: pts.get(s.id) } : s)));
-  };
-  const runAutoPoints = () => {
-    if (autoUncalc.length > 0) {
-      resetExampleBalance();
-      setAutoPending(true);
-      setRecalc({ ids: byWorkSize(autoUncalc, deck), i: 0 });
-    } else applyAutoPoints();
-  };
-  useEffect(() => {
-    if (!autoPending || recalc) return;
-    const t = setTimeout(() => { setAutoPending(false); applyAutoPoints(); }, 400);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoPending, recalc]);
   /** Most likely first, from the calculated (saved) results; types not calculated yet go last. Click again to flip. */
   const sortByProbability = () => {
     const pOf = (s: ConstructorStudy): number | null =>
@@ -1929,25 +1922,6 @@ export function ConstructorPanel({
           >
             Recalculate uncalculated{uncalculated.length > 0 ? ` (${uncalculated.length})` : ''}
           </button>
-        )}
-        {mode === 'hands' && (
-          <span className="inline-flex items-center gap-2 px-2 py-1 rounded-lg border border-white/15 text-xs">
-            <button
-              type="button"
-              disabled={autoIncluded.length === 0 || autoPending}
-              onClick={runAutoPoints}
-              title="Give every checked hand type whole-number points from its probability: the most likely gets 1, the least likely gets the value on the slider, the rest in between (log scale). Calculates types with no result first."
-              className="px-2 py-0.5 rounded bg-[#C48A3F] text-[#1C1C1C] font-bold disabled:opacity-40"
-            >
-              {autoPending ? 'Calculating…' : 'Auto points'}
-            </button>
-            <label className="inline-flex items-center gap-1.5 text-[#D0E4D8]" title="Points of the least likely checked hand type">
-              rarest =
-              <input type="range" min={2} max={200} step={1} value={autoMax} onChange={(e) => setAutoMax(Number(e.target.value))} />
-              <input type="number" min={2} value={autoMax} onChange={(e) => setAutoMax(Math.max(2, Math.round(Number(e.target.value)) || 2))} className="w-14 bg-[#12392A] border border-white/15 rounded px-1 py-0.5 font-mono" />
-              pts
-            </label>
-          </span>
         )}
         <button type="button" onClick={() => setCollapseSignal((c) => ({ n: c.n + 1, open: false }))} className="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/10">
           Collapse all
