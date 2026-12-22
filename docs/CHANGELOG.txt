@@ -1141,3 +1141,12 @@ pushed yet when written.
 - Report panels and text boxes resize from both side edges and all corners; the far edge never moves. Shapes also from the middle of each side.
 - Wires: left and right nubs carry hands and sets into report panels; top and bottom nubs are visual links (dashed). The two never connect. Old wires that carried nothing became links with their look kept.
 - Files: src/components/DevPageButtons.tsx, public/devpanel/dev-panel.js, src/components/pad/ (Sketchpad.tsx, PadTiles.tsx, padModel.ts, new padSnap.ts)
+
+2026-12-22 12:00 AM EST - Sketchpad: Tile display panel, row outputs, Outliers, Scoring side panel (thread "Build the Sketchpad brainstorming page")
+- Tile display panel: shows every hand and set wired into it as tiles, with name and points; same sorting as Score. All tiles share one size, the largest at which the widest hand fits in one line; in a narrow panel they wrap.
+- Every row of Similarities, Highest shared type and Score has its own output nub on the right. It gives the hands or sets of that row to any other report panel. The wire belongs to what the row stands for: it follows the row, turns faint when the row is gone and works again when it is back. A panel can't be wired into itself, also not through others.
+- Report panels take hands and sets on the left nub only; wires that ended on the right one moved to the left.
+- Outliers: hands or sets that share nothing with the others, in red at the bottom of Similarities and Highest shared type, with their own output.
+- Scoring button on the right: a panel with every hand type and set type of the deck in use, points (highest first) and one example, which can be dragged onto the pad. Width and open or closed stay in the browser (sketchpad.scoring).
+- Messages show over the pad instead of moving it.
+- Files: src/components/pad/ (Sketchpad.tsx, PadTiles.tsx, PadLeft.tsx, padModel.ts, padDeck.ts, new padFlow.ts, new PadScoring.tsx)

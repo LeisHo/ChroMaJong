@@ -1,10 +1,11 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { TILE_META } from '../../../shared/deckConfig.ts';
 import { SketchTile } from '../sketcher/SketchTile.tsx';
-import { bestShared, handInfo, pointsOf, setInfo, similarities, type PadDeck, type Shared, type SetInfo } from './padDeck.ts';
+import { bestShared, handInfo, outliers, pointsOf, setInfo, similarities, type PadDeck, type Shared, type SetInfo } from './padDeck.ts';
 import { autoName, nameOf } from './padModel.ts';
 import type { CalcItem, TilesItem } from './padModel.ts';
+import { itemKey, outlierKey, rowKey } from './padFlow.ts';
 
 /** Tiles only, set by set. A tile this deck does not have shows as an empty red tile (its key is in the tooltip). */
 export function Tiles({ groups, left, wrap = false }: { groups: string[][]; left?: string[]; wrap?: boolean }) {
@@ -101,40 +102,96 @@ export function NameField({ it, auto = 'Name', onName }: { it: { id: string; nam
   );
 }
 
-type CalcProps = { it: CalcItem; inputs: TilesItem[]; d: PadDeck | null; onCalc: (id: string, p: Partial<CalcItem>) => void };
+/** Where the outputs of a panel's rows are: row key -> height of its nub below the top of the panel. */
+export type RowSpots = Map<string, number>;
+type CalcProps = { it: CalcItem; inputs: TilesItem[]; d: PadDeck | null; onCalc: (id: string, p: Partial<CalcItem>) => void; onRows: (id: string, part: string, r: RowSpots | null) => void };
 
-/** The points of every hand and set wired to the panel, one per line, with its name. */
-function Score({ it, inputs, d, onCalc }: CalcProps & { d: PadDeck }) {
+/** The output of one row, on the panel's right edge. Its row has to be `relative` and as wide as the panel's inside. */
+const RowNub = ({ id, row }: { id: string; row: string }) => (
+  <div data-nub={id} data-side="r" data-row={row} title="Output of this row: drag to a panel. Shift adds a wire, Ctrl disconnects" className="absolute z-10 grid place-items-center" style={{ right: -18, top: 0, width: 18, height: 18, cursor: 'crosshair' }}>
+    <span className="block h-2 w-2 rounded-full border-[1.5px] border-[#1C1C1C] bg-[#F5F0E1]" />
+  </div>
+);
+/** Reports where the row outputs inside `ref` are after every change, so that the wires can start there. */
+function useRowSpots(id: string, part: string, onRows: CalcProps['onRows']) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current, box = el?.closest<HTMLElement>('[data-pad-id]');
+    if (!el || !box || !box.offsetWidth) return;
+    const b = box.getBoundingClientRect(), k = box.offsetWidth / b.width;
+    onRows(id, part, new Map([...el.querySelectorAll<HTMLElement>('[data-row]')].map((n) => { const r = n.getBoundingClientRect(); return [n.dataset.row!, (r.top + r.height / 2 - b.top) * k]; })));
+  });
+  useLayoutEffect(() => () => onRows(id, part, null), [id, part, onRows]);
+  return ref;
+}
+const SortBy = ({ it, onCalc }: Pick<CalcProps, 'it' | 'onCalc'>) => (
+  <select data-pad-btn aria-label="Sort" value={it.sort ?? ''} onChange={(e) => { onCalc(it.id, { sort: (e.target.value || undefined) as CalcItem['sort'] }); e.target.blur(); }} className="rounded border border-white/20 bg-[#12392A] px-1 py-0.5 text-[11px]">
+    <option value="">Order connected</option>
+    <option value="up">Points, low to high</option>
+    <option value="down">Points, high to low</option>
+  </select>
+);
+/** With their points, in the order chosen for the panel. */
+function sorted(d: PadDeck, it: CalcItem, inputs: TilesItem[]) {
   const rows = inputs.map((i) => ({ i, p: pointsOf(d, i.kind, i.groups, it) }));
   if (it.sort) rows.sort((a, b) => (it.sort === 'up' ? a.p - b.p : b.p - a.p));
+  return rows;
+}
+
+/** How wide a hand or set is with its tiles at normal size, all in one line (the sizes used by Tiles). */
+const lineWidth = (i: TilesItem) => [...i.groups, ...(i.left?.length ? [i.left] : [])].reduce((w, g) => w + g.length * 26 + 4 + 4, -4);
+/** Every hand and set wired to the panel, as tiles. All tiles have one size, the largest at which the widest hand fits in one line; below 60% the lines wrap instead. */
+function Show({ it, inputs, d, onCalc }: CalcProps & { d: PadDeck }) {
+  const rows = sorted(d, it, inputs);
+  const inner = (it.w ?? SHOW_W) - 18;
+  const size = Math.min(1.5, Math.max(0.6, inner / (Math.max(1, ...inputs.map(lineWidth)) + 8)));
+  return (
+    <div className="space-y-1.5">
+      <SortBy it={it} onCalc={onCalc} />
+      {rows.length === 0 && <div className="text-[11px] text-[#98a49d]">Wire hands, sets, or a row of another panel here</div>}
+      <div data-show className="flex flex-wrap gap-x-3 gap-y-1.5">
+        {rows.map(({ i, p }) => (
+          <div key={i.id} data-show-id={i.id} className="max-w-full">
+            <div className="flex gap-2 text-[11px] leading-tight"><span className="min-w-0 break-words">{nameOf(i)}</span><span className="shrink-0 text-[#8DB8A2] tabular-nums">{p} pts</span></div>
+            <div style={{ zoom: size }}><Tiles groups={i.groups} left={i.left} wrap /></div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+/** Width of a new tile display panel: about one hand at normal size. */
+export const SHOW_W = 460;
+
+/** The points of every hand and set wired to the panel, one per line, with its name. */
+function Score({ it, inputs, d, onCalc, onRows }: CalcProps & { d: PadDeck }) {
+  const rows = sorted(d, it, inputs);
+  const ref = useRowSpots(it.id, 'score', onRows);
   return (
     <>
       <div data-pad-btn className="grid gap-0.5 border-b border-white/15 pb-1 text-[11px]">
         {([['selfDraw', 'Self-drawn'], ['concealed', 'Fully concealed'], ['locked', 'Locked']] as const).map(([k, label]) => (
           <label key={k} className="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={!!it[k]} onChange={(e) => onCalc(it.id, { [k]: e.target.checked })} />{label}</label>
         ))}
-        <select aria-label="Sort" value={it.sort ?? ''} onChange={(e) => { onCalc(it.id, { sort: (e.target.value || undefined) as CalcItem['sort'] }); e.target.blur(); }} className="rounded border border-white/20 bg-[#12392A] px-1 py-0.5">
-          <option value="">Order connected</option>
-          <option value="up">Points, low to high</option>
-          <option value="down">Points, high to low</option>
-        </select>
+        <SortBy it={it} onCalc={onCalc} />
       </div>
-      <div data-score className="pt-1 text-[13px] space-y-0.5">
+      <div ref={ref} data-score className="pt-1 text-[13px] space-y-0.5">
         {rows.length === 0 && <span className="text-[11px] text-[#98a49d]">Wire hands or sets here</span>}
-        {rows.map(({ i, p }) => <div key={i.id} className="flex gap-3"><span className="flex-1 min-w-0 break-words">{nameOf(i)}</span><span className="tabular-nums">{p}</span></div>)}
+        {rows.map(({ i, p }) => <div key={i.id} className="relative flex gap-3"><RowNub id={it.id} row={itemKey(i.id)} /><span className="flex-1 min-w-0 break-words">{nameOf(i)}</span><span className="tabular-nums">{p}</span></div>)}
       </div>
     </>
   );
 }
 
 /** One line that opens to show which hands (or sets) it is about. A nameless one is shown with its tiles, so it can be told apart. */
-function Entry({ e, list, open, onToggle }: { e: Shared; list: TilesItem[]; open: boolean; onToggle: () => void }) {
+function Entry({ id, row, e, list, open, onToggle, red }: { red?: boolean; id: string; row: string; e: Shared; list: TilesItem[]; open: boolean; onToggle: () => void }) {
   return (
-    <div data-entry>
+    <div data-entry className={`relative ${red ? 'text-[#FF6B6B]' : ''}`}>
+      <RowNub id={id} row={row} />
       <button type="button" data-pad-btn aria-expanded={open} onClick={onToggle} className="flex w-full items-start gap-1 rounded text-left hover:bg-white/10">
         <ChevronDown className={`mt-0.5 h-3 w-3 shrink-0 transition-transform ${open ? '' : '-rotate-90'}`} />
         <span className="flex-1 min-w-0 break-words">{e.text}</span>
-        <span className="shrink-0 tabular-nums text-[#8DB8A2]">{e.points !== undefined && <span className="text-[#F4B942]">{e.points} pts · </span>}{e.who.length} of {list.length}</span>
+        <span className={`shrink-0 tabular-nums ${red ? '' : 'text-[#8DB8A2]'}`}>{e.points !== undefined && <span className="text-[#F4B942]">{e.points} pts · </span>}{e.who.length} of {list.length}</span>
       </button>
       {open && <div className="space-y-1 py-0.5 pl-4 text-[11px]">{e.who.map((i) => <div key={i}>{nameOf(list[i])}{!list[i].name && <Tiles groups={list[i].groups} left={list[i].left} wrap />}</div>)}</div>}
     </div>
@@ -142,42 +199,43 @@ function Entry({ e, list, open, onToggle }: { e: Shared; list: TilesItem[]; open
 }
 
 /** Similarities or highest shared type, for one kind (hands or sets). */
-function Shares({ op, kind, list, d, titled }: { op: 'compare' | 'best'; kind: 'hand' | 'set'; list: TilesItem[]; d: PadDeck; titled: boolean }) {
+function Shares({ id, op, kind, list, d, titled, onRows }: { id: string; onRows: CalcProps['onRows']; op: 'compare' | 'best'; kind: 'hand' | 'set'; list: TilesItem[]; d: PadDeck; titled: boolean }) {
   const [open, setOpen] = useState<string[]>([]);
+  const ref = useRowSpots(id, kind, onRows);
   const best = useMemo(() => (op === 'best' && list.length > 1 ? bestShared(d, list) : null), [op, list, d]);
   const rows = useMemo(() => best?.rows ?? (list.length > 1 ? similarities(d, list) : []), [best, list, d]);
-  const names = (w: number[]) => w.map((i) => nameOf(list[i])).join(', ');
+  const alone = list.length > 1 ? best?.alone ?? outliers(rows, list.length) : [];
+  const flip = (k: string) => setOpen((o) => (o.includes(k) ? o.filter((x) => x !== k) : [...o, k]));
   const total = list.length === 2 ? `Both ${kind}s` : `All ${list.length} ${kind}s`;
   return (
-    <div data-shares={kind} className="space-y-0.5 text-[12px]">
+    <div ref={ref} data-shares={kind} className="space-y-0.5 text-[12px]">
       {titled && <Head>{kind === 'hand' ? 'Hands' : 'Sets'}</Head>}
       {list.length < 2 ? <div className="text-[11px] text-[#98a49d]">Wire one more {kind} to compare it</div> : (
         <>
           {best && <div className={best.all ? 'text-emerald-300' : 'text-amber-300'}>{best.all ? `${total} qualify for ${best.all.text} (${best.all.points} pts)` : `No ${kind} type covers ${list.length === 2 ? 'both' : `all ${list.length}`} ${kind}s`}</div>}
-          {rows.map((e) => <Entry key={e.text} e={e} list={list} open={open.includes(e.text)} onToggle={() => setOpen((o) => (o.includes(e.text) ? o.filter((x) => x !== e.text) : [...o, e.text]))} />)}
-          {best && best.alone.length > 0 && <div className="text-amber-300">Shares no {kind} type with the others: {names(best.alone)}</div>}
-          {!best && !rows.length && <div>Nothing in common</div>}
+          {rows.map((e) => <Entry key={e.text} id={id} row={rowKey(kind, e.text)} e={e} list={list} open={open.includes(e.text)} onToggle={() => flip(e.text)} />)}
+          {alone.length > 0 && <div data-outliers title={`Shares ${best ? `no ${kind} type` : 'nothing'} with any other`} className="mt-1 border-t border-[#FF6B6B]/40 pt-1"><Entry red id={id} row={outlierKey(kind)} e={{ text: 'Outliers', who: alone }} list={list} open={open.includes('*outliers')} onToggle={() => flip('*outliers')} /></div>}
         </>
       )}
     </div>
   );
 }
 /** Hands are compared with hands and sets with sets; with both wired, each kind gets its own part. */
-function Compare({ it, inputs, d }: CalcProps & { d: PadDeck }) {
+function Compare({ it, inputs, d, onRows }: CalcProps & { d: PadDeck }) {
   const hands = useMemo(() => inputs.filter((i) => i.kind === 'hand'), [inputs]);
   const sets = useMemo(() => inputs.filter((i) => i.kind === 'set'), [inputs]);
   if (!inputs.length) return <span className="text-[11px] text-[#98a49d]">Wire two or more hands or sets here</span>;
   const op = it.op === 'best' ? 'best' : 'compare';
-  return <>{hands.length > 0 && <Shares op={op} kind="hand" list={hands} d={d} titled={sets.length > 0} />}{sets.length > 0 && <Shares op={op} kind="set" list={sets} d={d} titled={hands.length > 0} />}</>;
+  return <>{hands.length > 0 && <Shares id={it.id} onRows={onRows} op={op} kind="hand" list={hands} d={d} titled={sets.length > 0} />}{sets.length > 0 && <Shares id={it.id} onRows={onRows} op={op} kind="set" list={sets} d={d} titled={hands.length > 0} />}</>;
 }
 
 /** A panel that reports on the hands and sets wired to it. */
 export function CalcPanel(p: CalcProps & { naming: boolean; onName: (id: string, name: string | null) => void }) {
-  const title = p.it.op === 'score' ? 'Score' : p.it.op === 'best' ? 'Highest shared type' : 'Similarities';
+  const title = p.it.op === 'score' ? 'Score' : p.it.op === 'best' ? 'Highest shared type' : p.it.op === 'show' ? 'Tile display' : 'Similarities';
   return (
     <div style={{ width: p.it.w }} className={`${p.it.w ? '' : 'w-max max-w-80'} min-w-36 rounded-lg border border-[#F4B942]/60 bg-[#1C1C1C] text-[#F5F0E1] shadow-lg`}>
       <div data-pad-title title="Double-click to rename" className="relative border-b border-white/15 px-2 py-1 text-[11px] font-semibold text-[#F4B942] break-words">{p.it.name ?? title}{p.naming && <NameField it={p.it} auto={title} onName={p.onName} />}</div>
-      <div className="px-2 py-1">{!p.d ? <span className="text-[11px]">Waiting for the main deck…</span> : p.it.op === 'score' ? <Score {...p} d={p.d} /> : <Compare {...p} d={p.d} />}</div>
+      <div className="px-2 py-1">{!p.d ? <span className="text-[11px]">Waiting for the main deck…</span> : p.it.op === 'score' ? <Score {...p} d={p.d} /> : p.it.op === 'show' ? <Show {...p} d={p.d} /> : <Compare {...p} d={p.d} />}</div>
     </div>
   );
 }

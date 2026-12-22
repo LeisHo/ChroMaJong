@@ -36,10 +36,10 @@ export interface TilesItem extends Base {
 /** A panel that reports on what is wired to it. */
 export interface CalcItem extends Base {
   type: 'calc';
-  op: 'score' | 'compare' | 'best';
+  op: 'score' | 'compare' | 'best' | 'show';
   /** The user's own title, shown instead of the default one. */
   name?: string;
-  /** Scoring panel: order of the list (as wired when missing), and the winning extras to add to every hand. */
+  /** Score and tile display panels: order of the list (as wired when missing). Score only:  the winning extras to add to every hand. */
   sort?: 'up' | 'down';
   selfDraw?: boolean;
   concealed?: boolean;
@@ -84,6 +84,8 @@ export interface Group {
 }
 /** Left and right nubs carry hands and sets into a report panel; top and bottom nubs are visual links that no panel reads. */
 export type Side = 'l' | 'r' | 't' | 'b';
+/** Where a wire starts or ends. `row`: the output of one row of a report panel (always on its right edge). */
+export interface Nub { id: string; s: Side; row?: string }
 export const isData = (s: Side) => s === 'l' || s === 'r';
 export const OPPOSITE: Record<Side, Side> = { l: 'r', r: 'l', t: 'b', b: 't' };
 /** A wire between two nodes (a hand / set display, a report panel, a text box or a group). It stores ids, never positions, so it follows them. */
@@ -91,6 +93,8 @@ export interface Wire extends LineStyle {
   id: string;
   a: string;
   as: Side;
+  /** Set when it leaves from one row of a report panel: which row (see padFlow.ts). Such a wire always starts at that row. */
+  ar?: string;
   b: string;
   bs: Side;
 }
@@ -279,7 +283,8 @@ export function cloneDoc(d: Doc, dx: number, dy: number): Doc {
   return {
     items: d.items.map((i) => ({ ...i, id: m.get(i.id)!, parent: up(i.parent), x: r1(i.x + dx), y: r1(i.y + dy), ...(i.type === 'tiles' ? { no: undefined } : {}) }) as Item),
     groups: d.groups.map((g) => ({ ...g, id: m.get(g.id)!, parent: up(g.parent) })),
-    wires: d.wires.map((w) => ({ ...w, id: padUid('w'), a: m.get(w.a)!, b: m.get(w.b)! })),
+    // A row that stands for one hand or set follows its copy.
+    wires: d.wires.map((w) => ({ ...w, id: padUid('w'), a: m.get(w.a)!, b: m.get(w.b)!, ...(w.ar?.startsWith('item:') ? { ar: `item:${m.get(w.ar.slice(5)) ?? w.ar.slice(5)}` } : {}) })),
   };
 }
 
@@ -387,26 +392,48 @@ export function groupRects(doc: Tree, sizes: Sizes): Map<string, Rect> {
 // ---------------------------------------------------------------- wires
 /** Holds hands or sets, so it can feed a report panel. */
 const feeds = (doc: Tree, id: string) => { const it = doc.items.find((i) => i.id === id); return it ? it.type === 'tiles' : itemsIn(doc, id).some((k) => doc.items.some((i) => i.id === k && i.type === 'tiles')); };
-/** Can a data wire run between these two? One end has to be a report panel, the other something it can read. */
-export const carriesData = (doc: Tree, a: string, b: string): boolean => {
-  const calc = (id: string) => doc.items.some((i) => i.id === id && i.type === 'calc');
-  return (calc(a) && feeds(doc, b)) || (calc(b) && feeds(doc, a));
-};
-export const canJoin = (doc: Tree, a: { id: string; s: Side }, b: { id: string; s: Side }) => a.id !== b.id && isData(a.s) === isData(b.s) && (!isData(a.s) || carriesData(doc, a.id, b.id));
-/** The nubs a node has: a text box or a group without hands or sets has nothing to compute, so it only has the ones for visual links. */
-export const sidesOf = (doc: Tree, id: string): Side[] => (feeds(doc, id) || doc.items.some((i) => i.id === id && i.type === 'calc') ? ['l', 'r', 't', 'b'] : ['t', 'b']);
+const isCalc = (doc: Tree, id: string) => doc.items.some((i) => i.id === id && i.type === 'calc');
+/** Does what this panel gives out already reach the other one? Then wiring the other one into it would make it feed itself. */
+export function reaches(doc: Doc, from: string, to: string): boolean {
+  const seen = new Set<string>();
+  const todo = [from];
+  while (todo.length) {
+    const id = todo.pop()!;
+    if (id === to) return true;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    for (const w of doc.wires) if (w.a === id && w.ar !== undefined) todo.push(w.b);
+  }
+  return false;
+}
+/** Links join any two things. A data wire runs from hands, sets, a group holding some, or a row of a report panel into the left nub of a report panel. */
+export function canJoin(doc: Doc, a: Nub, b: Nub): boolean {
+  if (isData(a.s) !== isData(b.s)) return false;
+  if (!isData(a.s)) return a.id !== b.id;
+  const takes = (n: Nub) => n.row === undefined && n.s === 'l' && isCalc(doc, n.id);
+  const gives = (n: Nub) => n.row !== undefined || feeds(doc, n.id);
+  const [to, from] = takes(b) ? [b, a] : [a, b];
+  if (!takes(to) || !gives(from) || to.id === from.id) return false;
+  return from.row === undefined || !reaches(doc, to.id, from.id);
+}
+/** The nubs a node has, without those of single rows. A text box or a group without hands or sets has nothing to compute, so it only has the ones for visual links. */
+export const sidesOf = (doc: Tree, id: string): Side[] => (isCalc(doc, id) ? ['l', 't', 'b'] : feeds(doc, id) ? ['l', 'r', 't', 'b'] : ['t', 'b']);
 /** Wires from before there were two kinds: those that carry nothing become visual links on the facing top and bottom nubs, and keep their look. */
-export function sortWires(doc: Doc): Doc {
-  if (!doc.wires.some((w) => isData(w.as) && !carriesData(doc, w.a, w.b))) return doc;
+export function sortWires(doc0: Doc): Doc {
+  // Report panels used to take hands and sets on both sides; the right side is now for what their rows give out.
+  const left = (id: string, s: Side, row?: string): Side => (s === 'r' && row === undefined && isCalc(doc0, id) ? 'l' : s);
+  const doc: Doc = { ...doc0, wires: doc0.wires.map((w) => { const as = left(w.a, w.as, w.ar), bs = left(w.b, w.bs); return as === w.as && bs === w.bs ? w : { ...w, as, bs }; }) };
+  const carries = (w: Wire) => canJoin(doc, { id: w.a, s: w.as, row: w.ar }, { id: w.b, s: w.bs });
+  if (doc.wires.every((w) => !isData(w.as) || carries(w))) return doc;
   const gr = groupRects(doc, new Map());
   const y = (id: string) => doc.items.find((i) => i.id === id)?.y ?? gr.get(id)?.y ?? 0;
   const wires: Wire[] = [];
   for (const w of doc.wires) {
-    if (!isData(w.as) || carriesData(doc, w.a, w.b)) { wires.push(w); continue; }
+    if (!isData(w.as) || carries(w)) { wires.push(w); continue; }
     let as: Side = y(w.a) <= y(w.b) ? 'b' : 't';
     // A second wire between the same two takes the other nubs, so that both stay visible.
     if (wires.some((o) => !isData(o.as) && ((o.a === w.a && o.b === w.b && o.as === as) || (o.a === w.b && o.b === w.a && o.bs === as)))) as = OPPOSITE[as];
-    wires.push({ ...w, as, bs: OPPOSITE[as] });
+    wires.push({ ...w, as, bs: OPPOSITE[as], ar: undefined });
   }
   return { ...doc, wires };
 }
@@ -414,13 +441,15 @@ export function sortWires(doc: Doc): Doc {
  * Connects two nubs. Without `add` the new wire replaces every wire on both nubs; with it (Shift) the existing wires stay.
  * The same two nubs are never connected twice.
  */
-export function connect(doc: Doc, from: { id: string; s: Side }, to: { id: string; s: Side }, add: boolean, style: LineStyle): Doc {
+export function connect(doc: Doc, from: Nub, to: Nub, add: boolean, style: LineStyle): Doc {
   if (!canJoin(doc, from, to)) return doc;
-  const on = (w: Wire, n: { id: string; s: Side }) => (w.a === n.id && w.as === n.s) || (w.b === n.id && w.bs === n.s);
-  const wires = doc.wires.filter((w) => (add ? !(on(w, from) && on(w, to)) : !on(w, from) && !on(w, to)));
-  return { ...doc, wires: [...wires, { id: padUid('w'), a: from.id, as: from.s, b: to.id, bs: to.s, ...style }] };
+  const wires = doc.wires.filter((w) => (add ? !(onNub(w, from) && onNub(w, to)) : !onNub(w, from) && !onNub(w, to)));
+  const [a, b] = to.row !== undefined ? [to, from] : [from, to]; // a wire of a row starts there
+  return { ...doc, wires: [...wires, { id: padUid('w'), a: a.id, as: a.s, ...(a.row !== undefined ? { ar: a.row } : {}), b: b.id, bs: b.s, ...style }] };
 }
-export const wiresAt = (doc: Doc, id: string, s?: Side): Wire[] => doc.wires.filter((w) => (w.a === id && (!s || w.as === s)) || (w.b === id && (!s || w.bs === s)));
+const onNub = (w: Wire, n: Nub) => (w.a === n.id && w.as === n.s && w.ar === n.row) || (w.b === n.id && w.bs === n.s && n.row === undefined);
+export const wiresOn = (doc: Doc, n: Nub): Wire[] => doc.wires.filter((w) => onNub(w, n));
+export const wiresAt = (doc: Doc, id: string): Wire[] => doc.wires.filter((w) => w.a === id || w.b === id);
 
 /** Fewer points for a freehand stroke, without visibly changing it (Ramer-Douglas-Peucker). */
 export function simplify(p: number[], tol: number): number[] {
@@ -463,19 +492,4 @@ export function wirePath(a: { x: number; y: number; s: Side }, b: { x: number; y
     return `${r1(p.x + (p.s === 'r' ? k : p.s === 'l' ? -k : 0))},${r1(p.y + (p.s === 'b' ? k : p.s === 't' ? -k : 0))}`;
   };
   return `M${r1(a.x)},${r1(a.y)}C${out(a)} ${out(b)} ${r1(b.x)},${r1(b.y)}`;
-}
-
-/** The hands and sets wired to a node, in the order they were connected; a wired group brings every hand and set in it. */
-export function inputsOf(doc: Doc, id: string): TilesItem[] {
-  const by = new Map(doc.items.map((i) => [i.id, i]));
-  const out = new Map<string, TilesItem>();
-  for (const w of wiresAt(doc, id)) {
-    if (!isData(w.as)) continue; // a visual link
-    const other = w.a === id ? w.b : w.a;
-    for (const k of by.has(other) ? [other] : itemsIn(doc, other)) {
-      const it = by.get(k);
-      if (it?.type === 'tiles') out.set(k, it);
-    }
-  }
-  return [...out.values()];
 }

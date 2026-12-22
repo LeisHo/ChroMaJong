@@ -52,7 +52,7 @@ function List({ list, kind, onGrab, onDelete, empty }: { list: Stock[]; kind: Ki
 }
 
 const memo = new WeakMap<PadDeck, Map<string, Stock[]>>();
-function cached(d: PadDeck, key: string, make: () => Stock[]): Stock[] {
+export function cached(d: PadDeck, key: string, make: () => Stock[]): Stock[] {
   let m = memo.get(d);
   if (!m) memo.set(d, (m = new Map()));
   let v = m.get(key);

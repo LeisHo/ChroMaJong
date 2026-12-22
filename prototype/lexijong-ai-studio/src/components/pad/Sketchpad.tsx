@@ -1,20 +1,21 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { parseHandsText } from '../sketcher/handShare.ts';
 import { copyText } from '../sketcher/CopyHandButton.tsx';
+import { PadScoring } from './PadScoring.tsx';
 import { PadLeft, type Kind, type NewStock } from './PadLeft.tsx';
-import { CalcPanel, NameField, Tiles, TilesPanel } from './PadTiles.tsx';
+import { CalcPanel, NameField, SHOW_W, Tiles, type RowSpots, TilesPanel } from './PadTiles.tsx';
 import { usePadDeck, type PadDeck } from './padDeck.ts';
+import { flowOf } from './padFlow.ts';
 import {
-  autoName, boundsOf, buildClip, canJoin, chainOf, cloneDoc, connect, dashOf, groupRects, groupSelection, inputsOf, inside, isData, isShape, itemsIn, LINK_STYLE, loadPad, nameOf, nameRoom, normalize, numberItems, OPPOSITE, PAD_KEY, PAD_VIEW_KEY, padUid, parseClip, pathOf,
-  r1, removeFromGroup, rename, savePad, sidesOf, simplify, touches, ungroup, ungroupTargets, union, unitOf, unitsOf, wirePath, wiresAt, WIRE_STYLE,
-  type CalcItem, type Dash, type Doc, type Item, type LineStyle, type PadStyle, type Rect, type ShapeItem, type Side, type Sizes, type Stock, type TextItem, type TilesItem, type Wire,
+  autoName, boundsOf, buildClip, canJoin, chainOf, cloneDoc, connect, dashOf, groupRects, groupSelection, inside, isData, isShape, itemsIn, LINK_STYLE, loadPad, nameOf, nameRoom, normalize, numberItems, OPPOSITE, PAD_KEY, PAD_VIEW_KEY, padUid, parseClip, pathOf,
+  r1, reaches, removeFromGroup, rename, savePad, sidesOf, simplify, touches, ungroup, ungroupTargets, union, unitOf, unitsOf, wirePath, wiresAt, wiresOn, WIRE_STYLE,
+  type CalcItem, type Dash, type Doc, type Item, type LineStyle, type Nub, type PadStyle, type Rect, type ShapeItem, type Side, type Sizes, type Stock, type TextItem, type TilesItem, type Wire,
 } from './padModel.ts';
 import { snap, snapTargets, type Block, type Guide, type Part } from './padSnap.ts';
 
-type Tool = 'select' | 'text' | 'draw' | 'arrow' | 'rect' | 'ellipse' | 'poly' | 'score' | 'compare' | 'best';
+type Tool = 'select' | 'text' | 'draw' | 'arrow' | 'rect' | 'ellipse' | 'poly' | 'score' | 'compare' | 'best' | 'show';
 type P = { x: number; y: number };
 type View = { x: number; y: number; z: number };
-type Nub = { id: string; s: Side };
 const TOOLS: Array<[Tool, string, string, string]> = [
   ['select', 'Select', 'v', 'Click to select, drag to move. Drag a box left to right to select what is fully inside, right to left to select everything it touches'],
   ['text', 'Text', 't', 'Click the pad to place a text box'],
@@ -25,6 +26,7 @@ const TOOLS: Array<[Tool, string, string, string]> = [
   ['poly', 'Polygon', 'g', 'Click each corner; click the first corner, double-click or press Enter to close it'],
   ['score', 'Score panel', 's', 'Click the pad to place a panel that lists the points of the hands and sets wired to it'],
   ['compare', 'Similarities panel', 'c', 'Click the pad to place a panel that lists what the hands or sets wired to it have in common'],
+  ['show', 'Tile display', 'l', 'Click the pad to place a panel that shows the hands and sets wired to it as tiles. A row of another panel can be wired into it too'],
   ['best', 'Shared type panel', 'b', 'Click the pad to place a panel that shows the highest hand type (or set type) the wired ones share'],
 ];
 const SWATCHES = ['#F5F0E1', '#F4B942', '#C82828', '#E07B39', '#4CAF6E', '#3B82F6', '#A06CD5', '#1C1C1C'];
@@ -109,9 +111,9 @@ function TextBox({ it, editing, onText, onDone }: { it: TextItem; editing: boole
   return <div style={{ ...css, cursor: 'move' }}>{it.text}</div>;
 }
 
-type ViewProps = { it: Item; d: PadDeck | null; editing: boolean; live: boolean; inputs: TilesItem[] | null; measure: ResizeObserver | null; onToggle: (id: string) => void; onText: (id: string, t: string) => void; onName: (id: string, n: string | null) => void; onCalc: (id: string, p: Partial<CalcItem>) => void; onDone: () => void };
+type ViewProps = { it: Item; d: PadDeck | null; editing: boolean; live: boolean; inputs: TilesItem[] | null; measure: ResizeObserver | null; onToggle: (id: string) => void; onText: (id: string, t: string) => void; onName: (id: string, n: string | null) => void; onCalc: (id: string, p: Partial<CalcItem>) => void; onRows: (id: string, part: string, r: RowSpots | null) => void; onDone: () => void };
 /** One item. Memoized: moving, selecting or drawing something else never re-renders it. */
-const ItemView = memo(function ItemView({ it, d, editing, live, inputs, measure, onToggle, onText, onName, onCalc, onDone }: ViewProps) {
+const ItemView = memo(function ItemView({ it, d, editing, live, inputs, measure, onToggle, onText, onName, onCalc, onRows, onDone }: ViewProps) {
   const ref = useRef<HTMLDivElement>(null);
   const shape = isShape(it);
   useLayoutEffect(() => {
@@ -122,7 +124,7 @@ const ItemView = memo(function ItemView({ it, d, editing, live, inputs, measure,
   }, [shape, measure]);
   return (
     <div ref={ref} data-pad-id={it.id} style={{ position: 'absolute', left: it.x, top: it.y, pointerEvents: shape || !live ? 'none' : 'auto', cursor: 'move' }}>
-      {isShape(it) ? <Shape it={it} live={live} /> : it.type === 'text' ? <TextBox it={it} editing={editing} onText={onText} onDone={onDone} /> : it.type === 'calc' ? <CalcPanel it={it} inputs={inputs ?? []} d={d} onCalc={onCalc} naming={editing} onName={onName} /> : <TilesPanel it={it} d={d} naming={editing} onToggle={onToggle} onName={onName} />}
+      {isShape(it) ? <Shape it={it} live={live} /> : it.type === 'text' ? <TextBox it={it} editing={editing} onText={onText} onDone={onDone} /> : it.type === 'calc' ? <CalcPanel it={it} inputs={inputs ?? []} d={d} onCalc={onCalc} onRows={onRows} naming={editing} onName={onName} /> : <TilesPanel it={it} d={d} naming={editing} onToggle={onToggle} onName={onName} />}
       {(it.type === 'calc' || it.type === 'text') && (['w', 'e'] as const).map((s) => <div key={s} data-edge={s} style={{ position: 'absolute', top: 0, bottom: 0, [s === 'w' ? 'left' : 'right']: 'calc(-6px / var(--pad-z))', width: 'calc(10px / var(--pad-z))', cursor: 'ew-resize' }} />)}
     </div>
   );
@@ -131,6 +133,7 @@ const ItemView = memo(function ItemView({ it, d, editing, live, inputs, measure,
 type Menu = { x: number; y: number; at: P } & ({ on: 'items'; id: string; gid?: string } | { on: 'pad' } | { on: 'wire'; id: string });
 type Pull = { from: Nub; cut: boolean; to: P; over: Nub | null };
 
+const NO_ROOM = 'Not saved: this browser has no room left. Delete something and try again.';
 export function Sketchpad() {
   const d = usePadDeck();
   const init = useRef(loadPad());
@@ -151,6 +154,11 @@ export function Sketchpad() {
   const [pull, setPull] = useState<Pull | null>(null);
   const [carry, setCarry] = useState<{ s: NewStock; x: number; y: number } | null>(null);
   const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (!notice || notice === NO_ROOM) return;
+    const t = setTimeout(() => setNotice(''), 8000);
+    return () => clearTimeout(t);
+  }, [notice]);
   /** The hand or set on the pad whose tiles are open in the builder on the left. */
   const [edit, setEdit] = useState<TilesItem | null>(null);
   const first = useRef(readView());
@@ -215,7 +223,7 @@ export function Sketchpad() {
     dirty.current = false;
     const n = now.current;
     const ok = savePad({ version: 1, count: count.current, ...n.doc, ...n.stock, style: n.style });
-    setNotice(ok ? '' : 'Not saved: this browser has no room left. Delete something and try again.');
+    setNotice((n) => (!ok ? NO_ROOM : n === NO_ROOM ? '' : n));
   }, []);
   useEffect(() => {
     if (saved.current.doc === doc && saved.current.stock === stock && saved.current.style === style) return;
@@ -343,6 +351,19 @@ export function Sketchpad() {
   const groupBlock = (c: Doc, id: string, r: Rect): Block => ({ ...r, top: nameRoom(c.groups.find((g) => g.id === id)?.name, r.w) });
   const nodesOf = (c: Doc): Array<{ id: string; r: Block; it?: Item }> => [...c.items.filter((i) => !isShape(i)).map((it) => ({ id: it.id, r: itemBlock(it), it })), ...[...groupRects(c, sizes.current)].map(([id, r]) => ({ id, r: groupBlock(c, id, r) }))];
   const nubAt = (r: Block, s: Side): P => (isData(s) ? { x: s === 'l' ? r.x : r.x + r.w, y: r.y + r.h / 2 } : { x: r.x + r.w / 2, y: s === 't' ? r.y - (r.top ?? 0) : r.y + r.h });
+  /** Where each row output is, reported by the panels: panel -> part of it -> row -> height below its top. */
+  const rowSpots = useRef(new Map<string, Map<string, RowSpots>>());
+  const onRows = useCallback((id: string, part: string, r: RowSpots | null) => {
+    const m = rowSpots.current.get(id) ?? new Map<string, RowSpots>();
+    const old = m.get(part);
+    if (old === (r ?? undefined) || (old && r && old.size === r.size && [...r].every(([k, y]) => Math.abs((old.get(k) ?? -99) - y) < 0.5))) return;
+    if (r) m.set(part, r); else m.delete(part);
+    rowSpots.current.set(id, m);
+    bump((n) => n + 1);
+  }, []);
+  /** Null when the panel has no such row now. */
+  const rowY = (id: string, row: string): number | null => { for (const m of rowSpots.current.get(id)?.values() ?? []) { const y = m.get(row); if (y !== undefined) return y; } return null; };
+  const spotAt = (r: Block, n: Nub): P => (n.row === undefined ? nubAt(r, n.s) : { x: r.x + r.w, y: r.y + (rowY(n.id, n.row) ?? r.h - 6) });
   /** Where a pulled wire would land: a nub near the pointer, else the panel, text box or (smallest) group under it. */
   const dropNub = (p: P, from: Nub): Nub | null => {
     const c = now.current.doc;
@@ -351,8 +372,14 @@ export function Sketchpad() {
     const all = nodesOf(c).filter((n) => sidesOf(c, n.id).some((s) => canJoin(c, from, { id: n.id, s })));
     const nodes = [...all.filter((n) => n.it).reverse(), ...all.filter((n) => !n.it).sort((a, b) => a.r.w * a.r.h - b.r.w * b.r.h)];
     for (const n of nodes) for (const s of sidesOf(c, n.id)) { if (!canJoin(c, from, { id: n.id, s })) continue; const q = nubAt(n.r, s); if (Math.hypot(q.x - p.x, q.y - p.y) <= near) return { id: n.id, s }; }
+    for (const [id, parts] of rowSpots.current) {
+      const r = c.items.some((i) => i.id === id) ? boundsOf(c.items.find((i) => i.id === id)!, sizes.current) : null;
+      if (r) for (const m of parts.values()) for (const [row, y] of m) { const n: Nub = { id, s: 'r', row }; if (Math.hypot(r.x + r.w - p.x, r.y + y - p.y) <= near && canJoin(c, from, n)) return n; }
+    }
     const hit = nodes.find((n) => p.x >= n.r.x && p.x <= n.r.x + n.r.w && p.y >= n.r.y && p.y <= n.r.y + n.r.h);
-    return hit ? { id: hit.id, s: OPPOSITE[from.s] } : null;
+    if (!hit) return null;
+    const sides = sidesOf(c, hit.id).filter((s) => canJoin(c, from, { id: hit.id, s }));
+    return { id: hit.id, s: sides.includes(OPPOSITE[from.s]) ? OPPOSITE[from.s] : sides[0] };
   };
 
   // ---- mouse ----
@@ -474,17 +501,24 @@ export function Sketchpad() {
       if (!e || !moved(e)) return;
       const c = now.current.doc;
       if (cut) {
-        const gone = wiresAt(c, from.id, from.s);
+        const gone = wiresOn(c, from);
         if (gone.length) commit({ ...c, wires: c.wires.filter((w) => !gone.includes(w)) });
         return;
       }
       const to = dropNub(world(e), from);
       if (to) commit(connect(c, from, to, e.shiftKey, isData(from.s) ? WIRE_STYLE : LINK_STYLE));
-      else if (isData(from.s) && (e.target as Element | null)?.closest?.('[data-pad-id], [data-nub]')) setNotice('Left and right nubs only carry hands and sets into a panel. For any other link, use the top or bottom nubs.');
+      else if (isData(from.s)) {
+        const el = (e.target as Element | null)?.closest?.<HTMLElement>('[data-nub], [data-pad-id]');
+        const id = el?.dataset.nub ?? el?.dataset.padId;
+        if (!id || (id === from.id && from.row === undefined)) return;
+        const [src, dst] = from.row !== undefined ? [from.id, id] : [id, from.id];
+        const panels = [src, dst].every((k) => c.items.some((i) => i.id === k && i.type === 'calc'));
+        setNotice(panels && reaches(c, dst, src) ? 'Not connected: that panel would end up feeding itself.' : panels ? 'From one panel to another, drag from the nub of a single row.' : 'Left and right nubs only carry hands and sets into a panel. For any other link, use the top or bottom nubs.');
+      }
     });
   };
 
-  const startCreate = (e0: React.PointerEvent, t: Exclude<Tool, 'select' | 'text' | 'poly' | 'score' | 'compare' | 'best'>) => {
+  const startCreate = (e0: React.PointerEvent, t: Exclude<Tool, 'select' | 'text' | 'poly' | 'score' | 'compare' | 'best' | 'show'>) => {
     const p0 = world(e0);
     const o = { x: r1(p0.x), y: r1(p0.y) };
     const id = padUid();
@@ -568,7 +602,7 @@ export function Sketchpad() {
       setToolState('select');
       return;
     }
-    if (tool === 'score' || tool === 'compare' || tool === 'best') { add({ id: padUid(), type: 'calc', op: tool, x: r1(p.x), y: r1(p.y) }); setToolState('select'); return; }
+    if (tool === 'score' || tool === 'compare' || tool === 'best' || tool === 'show') { add({ id: padUid(), type: 'calc', op: tool, x: r1(p.x), y: r1(p.y), ...(tool === 'show' ? { w: SHOW_W } : {}) }); setToolState('select'); return; }
     if (tool === 'poly') {
       const pts = now.current.poly?.pts ?? [];
       const near = (i: number, px: number) => Math.hypot(p.x - pts[i], p.y - pts[i + 1]) * now.current.view.z < px;
@@ -581,7 +615,7 @@ export function Sketchpad() {
     }
     if (tool !== 'select') return startCreate(e, tool);
     const nub = t.closest<HTMLElement>('[data-nub]');
-    if (nub) return startWire(e, { id: nub.dataset.nub!, s: nub.dataset.side as Side });
+    if (nub) return startWire(e, { id: nub.dataset.nub!, s: nub.dataset.side as Side, ...(nub.dataset.row !== undefined ? { row: nub.dataset.row } : {}) });
     const handle = t.closest<HTMLElement>('[data-h]')?.dataset.h;
     if (handle) return startHandle(e, handle, c.items.find((i) => now.current.sel.has(i.id))?.id ?? '');
     const edge = t.closest<HTMLElement>('[data-edge]')?.dataset.edge;
@@ -756,7 +790,7 @@ export function Sketchpad() {
   const chosen = doc.items.filter((i) => sel.has(i.id));
   const shape = chosen.find(isShape);
   const txt = chosen.find((i): i is TextItem => i.type === 'text');
-  const lineOff = chosen.length ? !shape : tool === 'text' || tool === 'score' || tool === 'compare' || tool === 'best';
+  const lineOff = chosen.length ? !shape : tool === 'text' || tool === 'score' || tool === 'compare' || tool === 'best' || tool === 'show';
   const textOff = chosen.length ? !txt : tool !== 'text' && tool !== 'select';
   const line: LineStyle = shape ?? style;
   const fillOf = shape ? ('fill' in shape ? shape.fill ?? null : null) : style.fill;
@@ -780,13 +814,13 @@ export function Sketchpad() {
   }
   const nodes = nodesOf(doc);
   const rectOf = new Map(nodes.map((n) => [n.id, n.r]));
-  const cutting = pull?.cut ? new Set(wiresAt(doc, pull.from.id, pull.from.s).map((w) => w.id)) : null;
-  const wireD = (w: Wire) => { const a = rectOf.get(w.a), b = rectOf.get(w.b); return a && b ? wirePath({ ...nubAt(a, w.as), s: w.as }, { ...nubAt(b, w.bs), s: w.bs }) : ''; };
-  const calcs = useMemo(() => new Map(doc.items.filter((i) => i.type === 'calc').map((i) => [i.id, inputsOf(doc, i.id)])), [doc]);
+  const cutting = pull?.cut ? new Set(wiresOn(doc, pull.from).map((w) => w.id)) : null;
+  const wireD = (w: Wire) => { const a = rectOf.get(w.a), b = rectOf.get(w.b); return a && b ? wirePath({ ...spotAt(a, { id: w.a, s: w.as, row: w.ar }), s: w.as }, { ...nubAt(b, w.bs), s: w.bs }) : ''; };
+  const calcs = useMemo(() => flowOf(doc, d), [doc, d]);
   const live = tool === 'select';
   const crossing = box && box.b.x < box.a.x;
   const pullFrom = pull && rectOf.get(pull.from.id);
-  const pullTo = pull && (pull.over && rectOf.get(pull.over.id) ? { ...nubAt(rectOf.get(pull.over.id)!, pull.over.s), s: pull.over.s } : { ...pull.to, s: OPPOSITE[pull.from.s] });
+  const pullTo = pull && (pull.over && rectOf.get(pull.over.id) ? { ...spotAt(rectOf.get(pull.over.id)!, pull.over), s: pull.over.s } : { ...pull.to, s: OPPOSITE[pull.from.s] });
 
   const menuBody = () => {
     if (!menu) return null;
@@ -847,7 +881,6 @@ export function Sketchpad() {
           <button type="button" className={btn} onClick={fit} title="Show everything on the pad">Fit view</button>
           <button type="button" className={btn} title="Back to 100%" onClick={() => { const r = host.current!.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1 / z); }}>{Math.round(z * 100)}%</button>
         </div>
-        {notice && <span role="status" className="text-xs text-amber-300">{notice}</span>}
         <span className="ml-auto text-[11px] text-[#8DB8A2]">Scroll to zoom · right-drag to pan · right-click for options</span>
       </header>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-1 px-3 py-1.5 border-b border-white/10 bg-[#0C2A1D]/70 text-xs">
@@ -867,7 +900,7 @@ export function Sketchpad() {
           <button type="button" disabled={textOff} aria-label="Italic" aria-pressed={text.italic} onClick={() => restyle({ italic: !text.italic })} className={`w-6 h-6 rounded border italic ${text.italic ? 'border-[#F4B942] text-[#F4B942]' : 'border-white/15'}`}>I</button>
         </div>
       </div>
-      <div className="flex-1 min-h-0 flex">
+      <div className="relative flex-1 min-h-0 flex">
         <PadLeft d={d} hands={stock.hands} sets={stock.sets} width={stock.leftW} onWidth={(leftW) => setStock((s) => ({ ...s, leftW }))} openIds={openIds} toggle={(id) => setOpenIds((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]))} onGrab={onGrab} edit={edit}
           onEdited={(id, s) => { const c = now.current.doc; commit({ ...c, items: c.items.map((i) => (i.id === id && i.type === 'tiles' ? { ...i, name: s.name, groups: s.groups, left: s.left } : i)) }); }}
           onAdd={(kind, l) => { setStock((s) => (kind === 'hand' ? { ...s, hands: [...s.hands, ...l] } : { ...s, sets: [...s.sets, ...l] })); setOpenIds((o) => [...new Set([...o, kind === 'hand' ? 'hands' : 'sets', kind === 'hand' ? 'h:mine' : 's:mine'])]); }}
@@ -875,6 +908,7 @@ export function Sketchpad() {
         <div
           ref={host}
           data-pad
+          data-pull={!pull || pull.cut ? undefined : isData(pull.from.s) && pull.from.row === undefined && pull.from.s === 'l' && doc.items.some((i) => i.id === pull.from.id && i.type === 'calc') ? 'rows' : 'other'}
           className="relative flex-1 min-w-0 overflow-clip select-none touch-none"
           style={{ background: '#0d241b', backgroundImage: 'radial-gradient(rgba(255,255,255,0.13) 1px, transparent 1.2px)', backgroundSize: `${24 * z * (z < 0.4 ? 4 : 1)}px ${24 * z * (z < 0.4 ? 4 : 1)}px`, backgroundPosition: `${view.x}px ${view.y}px`, cursor: tool === 'select' ? 'default' : tool === 'text' ? 'text' : 'crosshair' }}
           onPointerDown={onDown}
@@ -884,6 +918,7 @@ export function Sketchpad() {
           onContextMenu={(e) => { if (!(e.target as Element).closest('[data-pad-editing]')) e.preventDefault(); }}
         >
           <div style={{ position: 'absolute', left: 0, top: 0, width: 0, height: 0, transformOrigin: '0 0', transform: `translate(${view.x}px, ${view.y}px) scale(${z})`, ['--pad-z' as string]: z }}>
+            <style>{'[data-pull=other] [data-row] { opacity: .2 } [data-pull=rows] [data-row] > span { background: #F4B942; width: 12px; height: 12px }'}</style>
             {/* group outlines, behind everything; only the line itself can be grabbed */}
             <svg width={1} height={1} style={{ position: 'absolute', overflow: 'visible', pointerEvents: 'none' }}>
               {[...gRects].map(([id, r]) => {
@@ -900,21 +935,24 @@ export function Sketchpad() {
                 </div>
               );
             })}
-            {doc.items.map((it) => <ItemView key={it.id} it={it} d={d} editing={editing === it.id} live={live} inputs={calcs.get(it.id) ?? null} measure={measure} onToggle={onToggle} onText={onText} onName={onName} onCalc={onCalc} onDone={onDone} />)}
+            {doc.items.map((it) => <ItemView key={it.id} it={it} d={d} editing={editing === it.id} live={live} inputs={calcs.get(it.id) ?? null} measure={measure} onToggle={onToggle} onText={onText} onName={onName} onCalc={onCalc} onRows={onRows} onDone={onDone} />)}
             {ghost && <div style={{ position: 'absolute', left: ghost.x, top: ghost.y, pointerEvents: 'none' }}>{isShape(ghost) && <Shape it={ghost} live={false} />}</div>}
             <svg width={1} height={1} style={{ position: 'absolute', overflow: 'visible', pointerEvents: 'none' }}>
               {doc.wires.map((w) => {
                 const p = wireD(w);
                 const cut = cutting?.has(w.id);
+                // Its row is gone for now: the wire stays, faint, and works again when the row is back.
+                const idle = w.ar !== undefined && rowY(w.a, w.ar) === null;
                 return (
-                  <g key={w.id} data-wire={w.id}>
+                  <g key={w.id} data-wire={w.id} data-idle={idle || undefined}>
+                    {idle && <title>Nothing in this row right now</title>}
                     {wireSel === w.id && <path d={p} fill="none" stroke="#fff" strokeOpacity={0.35} strokeWidth={w.width + 6 / z} />}
-                    <path d={p} fill="none" stroke={cut ? '#ff5252' : w.color} strokeWidth={w.width} opacity={cut ? 1 : w.opacity} strokeDasharray={cut ? '6 5' : dashOf(w.dash, w.width)} strokeLinecap={w.dash === 'dashed' ? 'butt' : 'round'} />
+                    <path d={p} fill="none" stroke={cut ? '#ff5252' : w.color} strokeWidth={w.width} opacity={cut ? 1 : idle ? 0.25 : w.opacity} strokeDasharray={cut ? '6 5' : idle ? '2 6' : dashOf(w.dash, w.width)} strokeLinecap={w.dash === 'dashed' ? 'butt' : 'round'} />
                     <path d={p} fill="none" stroke="transparent" strokeWidth={Math.max(w.width + 4, 12 / z)} style={{ pointerEvents: live ? 'stroke' : 'none', cursor: 'pointer' }} />
                   </g>
                 );
               })}
-              {pull && pullFrom && pullTo && <path d={wirePath({ ...nubAt(pullFrom, pull.from.s), s: pull.from.s }, pullTo)} fill="none" stroke={pull.cut ? '#ff5252' : '#F4B942'} strokeWidth={2.5} strokeDasharray={pull.cut ? '6 5' : undefined} />}
+              {pull && pullFrom && pullTo && <path d={wirePath({ ...spotAt(pullFrom, pull.from), s: pull.from.s }, pullTo)} fill="none" stroke={pull.cut ? '#ff5252' : '#F4B942'} strokeWidth={2.5} strokeDasharray={pull.cut ? '6 5' : undefined} />}
               {poly && <><path d={pathOf('poly', [...poly.pts, poly.cur.x, poly.cur.y], false)} fill="none" stroke={style.color} strokeWidth={style.width} strokeDasharray={dashOf(style.dash, style.width)} opacity={style.opacity} /><circle cx={poly.pts[0]} cy={poly.pts[1]} r={6 / z} fill="#F5F0E1" stroke="#1C1C1C" strokeWidth={1.5 / z} /></>}
               {chosen.map((i) => { const r = boundsOf(i, sizes.current); const m = (isShape(i) ? 4 + i.width / 2 : 2); return <rect key={i.id} data-sel x={r.x - m} y={r.y - m} width={r.w + 2 * m} height={r.h + 2 * m} fill="none" stroke="#F4B942" strokeWidth={1.2 / z} />; })}
               {guides.map((g, i) => <line key={i} data-guide {...g} stroke="#FF6FB5" strokeOpacity={0.75} strokeWidth={1 / z} />)}
@@ -922,7 +960,7 @@ export function Sketchpad() {
             </svg>
             {nodes.flatMap((n) => sidesOf(doc, n.id).map((s) => {
               const p = nubAt(n.r, s);
-              const hot = (pull?.over?.id === n.id && pull.over.s === s) || (pull?.from.id === n.id && pull.from.s === s);
+              const hot = (pull?.over?.id === n.id && pull.over.s === s && pull.over.row === undefined) || (pull?.from.id === n.id && pull.from.s === s && pull.from.row === undefined);
               // The top and bottom ones sit mostly outside the box, so they don't get in the way of dragging a flat one.
               // While a wire is pulled, only the nubs it can go to light up.
               const fits = !!pull && !pull.cut && canJoin(doc, pull.from, { id: n.id, s });
@@ -938,6 +976,9 @@ export function Sketchpad() {
           </div>
           {menu && <MenuBox key={`${menu.x},${menu.y}`} x={menu.x} y={menu.y}>{menuBody()}</MenuBox>}
         </div>
+        {/* Over the pad, so that a message never moves it. */}
+        {notice && <span role="status" className="pointer-events-none absolute left-1/2 top-2 z-20 -translate-x-1/2 rounded-lg border border-amber-300/50 bg-[#12392A] px-3 py-1.5 text-xs text-amber-300 shadow-lg">{notice}</span>}
+        <PadScoring d={d} onGrab={onGrab} />
       </div>
       {carry && <div style={{ position: 'fixed', left: carry.x, top: carry.y, zIndex: 80, pointerEvents: 'none', opacity: 0.85 }} className="rounded-lg bg-[#0C2A1D] border border-[#F4B942] p-1"><Tiles groups={carry.s.groups} left={carry.s.left} /></div>}
     </div>

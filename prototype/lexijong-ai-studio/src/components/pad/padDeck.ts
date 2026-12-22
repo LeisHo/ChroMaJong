@@ -121,6 +121,17 @@ export function pointsOf(d: PadDeck, kind: 'hand' | 'set', groups: string[][], w
 }
 
 interface Fact { text: string; points?: number }
+/** Remembers the answer for a hand or set as long as its tiles and the deck stay the same, so that moving things on the pad works nothing out again. */
+function perDeck<T>(f: (d: PadDeck, kind: 'hand' | 'set', groups: string[][]) => T): (d: PadDeck, kind: 'hand' | 'set', groups: string[][]) => T {
+  const seen = new WeakMap<string[][], { d: PadDeck; kind: string; v: T }>();
+  return (d, kind, groups) => {
+    const hit = seen.get(groups);
+    if (hit && hit.d === d && hit.kind === kind) return hit.v;
+    const v = f(d, kind, groups);
+    seen.set(groups, { d, kind, v });
+    return v;
+  };
+}
 /** How many properties a set matches on. Identical tiles match on all of them; a group that is no set gives -1. */
 function matchLevel(d: PadDeck, g: string[]): number {
   if (g.every((k) => k === g[0])) return d.props.length;
@@ -139,7 +150,7 @@ function plainType(d: PadDeck, n: number): Study | undefined {
  * Every hand type a hand meets (also the ones a higher type outranks when scoring), or every set type a set meets. For sets "at least" counts:
  * a 2-match set is also a 1-match set, a Triple is both, and a Quad is also a Triple.
  */
-function typesOf(d: PadDeck, kind: 'hand' | 'set', groups: string[][]): Array<{ name: string; points: number }> {
+const typesOf = perDeck((d, kind, groups): Array<{ name: string; points: number }> => {
   if (kind === 'hand') { const h = handInfo(d, groups); return [...h.paid, ...h.also]; }
   const g = groups[0] ?? [];
   if (!known(g)) return [];
@@ -149,9 +160,9 @@ function typesOf(d: PadDeck, kind: 'hand' | 'set', groups: string[][]): Array<{ 
     out.push({ name: s?.name ?? (n >= d.props.length ? 'Triple' : `${n}-match set`), points: s?.points ?? 0 });
   }
   return out;
-}
+});
 /** Everything the similarities panel can say about one hand (or one set). Pairs do not count for the set lines, as in the rules. */
-function factsOf(d: PadDeck, kind: 'hand' | 'set', groups: string[][]): Fact[] {
+const factsOf = perDeck((d, kind, groups): Fact[] => {
   const out: Fact[] = [];
   const say = (text: string, points?: number) => { if (!out.some((f) => f.text === text)) out.push({ text, points }); };
   for (const t of typesOf(d, kind, groups)) say(t.name, t.points);
@@ -189,7 +200,7 @@ function factsOf(d: PadDeck, kind: 'hand' | 'set', groups: string[][]): Fact[] {
   if (sets.some((s) => s.same && s.g.length === 4)) say('Has a Quad');
   if (tiles.length) say(tiles.every((t) => t.special) ? 'Only special tiles' : tiles.some((t) => t.special) ? 'Has special tiles' : 'No special tiles');
   return out;
-}
+});
 type In = { kind: 'hand' | 'set'; groups: string[][] };
 export interface Shared { text: string; points?: number; /** Positions in the list of the hands or sets that have it. */ who: number[] }
 /** Everything two or more of them share: by points first, then what has no points of its own (most widely shared first). */
@@ -198,6 +209,8 @@ export function similarities(d: PadDeck, list: In[]): Shared[] {
   list.forEach((h, i) => factsOf(d, h.kind, h.groups).forEach((f) => { const e = m.get(f.text); if (e) e.who.push(i); else m.set(f.text, { ...f, who: [i] }); }));
   return [...m.values()].filter((e) => e.who.length > 1).sort((a, b) => (b.points ?? -1) - (a.points ?? -1) || b.who.length - a.who.length);
 }
+/** The ones that have nothing in common with any other, going by the rows of similarities(). */
+export const outliers = (rows: Shared[], n: number): number[] => { const some = new Set(rows.flatMap((r) => r.who)); return [...Array(n).keys()].filter((i) => !some.has(i)); };
 /**
  * The highest type they share. Each hand is listed once, under the highest type it shares with another connected hand.
  * `all` is the highest type every one of them meets, `alone` the ones that share no type with any other.
