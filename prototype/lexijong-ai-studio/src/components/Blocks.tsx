@@ -96,6 +96,7 @@ const useSelected = () =>
 
 const isDev = () => typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode');
 const isEditingNow = () => isDev() && getDevValues().chkUiPanelEdit === true;
+export const useBlockEditing = (): boolean => useEditing();
 function useEditing(): boolean {
   const dev = useDevValues();
   return isDev() && dev.chkUiPanelEdit === true;
@@ -134,6 +135,29 @@ function setSize(inst: string, patch: { c?: number; h?: number | null }) {
   else sizes[inst] = cur;
   setBlockLayout({ ...layout, sizes });
 }
+/** Sets the width (in columns) of several boxes at once, and optionally the order of some of them within a panel (they keep the places they hold). One undo step. */
+export function setBlockSizes(cols: Record<string, number>, order?: { panel: string; ids: string[] }) {
+  const { layout, all } = materialize();
+  const sizes = { ...layout.sizes };
+  for (const [inst, c] of Object.entries(cols)) {
+    const cur = { ...(sizes[inst] ?? {}) };
+    if (c >= COLS) delete cur.c;
+    else cur.c = c;
+    if (cur.c === undefined && cur.h === undefined) delete sizes[inst];
+    else sizes[inst] = cur;
+  }
+  let panels = all;
+  if (order) {
+    const list = [...(all[order.panel] ?? [])];
+    const spots = order.ids.map((x) => list.indexOf(x)).filter((i) => i >= 0).sort((a, b) => a - b);
+    const ids = order.ids.filter((x) => list.includes(x));
+    spots.forEach((at, i) => (list[at] = ids[i]));
+    panels = { ...all, [order.panel]: list };
+  }
+  setBlockLayout({ ...layout, panels, sizes });
+}
+/** The element a panel's boxes are drawn into (null until the panel is on the page). */
+export const blockHost = (panel: string): HTMLElement | null => hosts.get(panel) ?? null;
 export function deleteBlock(inst: string) {
   const { layout, all } = materialize();
   const panels: Record<string, string[]> = {};
@@ -251,13 +275,13 @@ export function BlockHost({ panel, className = '' }: { panel: string; className?
   );
 }
 
-function Wrap({ inst, order, children }: { inst: string; order: number; children: ReactNode }) {
+function Wrap({ inst, order, autoC, children }: { inst: string; order: number; autoC?: number; children: ReactNode }) {
   const editing = useEditing();
   const sel = useSelected() === inst;
   const layout = useBlockLayout();
   const ref = useRef<HTMLDivElement>(null);
   const size = layout?.sizes?.[inst];
-  const cols = size?.c ?? COLS;
+  const cols = size?.c ?? autoC ?? COLS;
   // Unsized boxes take the whole row; sized ones are a number of the row's 12 columns wide, so they always line up.
   const style: React.CSSProperties = { order, width: cols >= COLS ? '100%' : colWidth(cols), maxWidth: '100%', minWidth: 0, ...(size?.h ? { minHeight: size.h } : {}) };
   if (!editing) return <div ref={ref} data-block-id={inst} style={style}>{children}</div>;
@@ -324,7 +348,7 @@ function Wrap({ inst, order, children }: { inst: string; order: number; children
 }
 
 /** One movable object. `home` = the panel it starts in. `off` draws it inline (for places outside the startup panels). */
-export function Blk({ id, home, off, children }: { id: string; home: string; off?: boolean; children: ReactNode }) {
+export function Blk({ id, home, off, auto, children }: { id: string; home: string; off?: boolean; auto?: { group: string[]; c: number; shift?: number } | null; children: ReactNode }) {
   useSyncExternalStore(subscribe, getVersion, getVersion);
   const layout = useBlockLayout();
   if (!off) register(id, home);
@@ -347,7 +371,9 @@ export function Blk({ id, home, off, children }: { id: string; home: string; off
       if (inst === id) out.push(<div key={inst}>{children}</div>); // its panel is not on this page: draw in place
       continue;
     }
-    out.push(createPortal(<Wrap inst={inst} order={all[panel].indexOf(inst)}>{children}</Wrap>, target, inst));
+    // An automatic arrangement (width, and a small order shift) holds only while none of its group's boxes has a width of its own.
+    const auto_ = auto && !inst.includes('#') && auto.group.every((g) => layout?.sizes?.[g]?.c === undefined) ? auto : null;
+    out.push(createPortal(<Wrap inst={inst} order={all[panel].indexOf(inst) + (auto_?.shift ?? 0)} autoC={auto_?.c}>{children}</Wrap>, target, inst));
   }
   return <>{out}</>;
 }

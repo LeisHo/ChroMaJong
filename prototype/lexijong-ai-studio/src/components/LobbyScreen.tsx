@@ -25,7 +25,7 @@ import { GameRulesList } from './GameRulesList.tsx';
 import { DeckRulesList, HowToPlayModal } from './DeckRulesList.tsx';
 import { PanelGrid } from './PanelGrid.tsx';
 import { Blk, BlockHost } from './Blocks.tsx';
-import { FullDeckMatrix } from './TileDeck.tsx';
+import { FullDeckBlocks } from './TileDeck.tsx';
 import { TileView } from './TileView.tsx';
 
 export type GameEdition = 'mauve' | 'lexijong';
@@ -1779,7 +1779,7 @@ export function LobbyScreen({
             <div data-panel-id="fulldeck" className="lg:col-span-3 lg:col-start-10 lg:row-start-1 rounded-2xl bg-[#0C2A1D]/85 border border-white/10 p-5 sm:p-6">
               <BlockHost panel="fulldeck" />
               <Blk id="fulldeck.title" home="fulldeck"><h2 className="text-sm font-bold text-[#F5F0E1]">Full deck</h2></Blk>
-              <Blk id="fulldeck.matrix" home="fulldeck"><FullDeckMatrix deck={mainDeck} /></Blk>
+              <FullDeckBlocks deck={mainDeck} />
             </div>
           )}
 

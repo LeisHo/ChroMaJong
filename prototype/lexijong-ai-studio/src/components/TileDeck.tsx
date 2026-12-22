@@ -5,7 +5,8 @@ import type { DeckGameDef } from '../../shared/deckGame.ts';
 import { SketchTile } from './sketcher/SketchTile.tsx';
 import { dispName, evenRotate, swapColors } from './DeckRulesList.tsx';
 import { useTileLook } from './sketcher/tileLook.ts';
-import { Blk } from './Blocks.tsx';
+import { createPortal } from 'react-dom';
+import { Blk, blockHost, setBlockSizes, useBlockEditing } from './Blocks.tsx';
 import { COLOR_HEX } from '../../shared/deckConfig.ts';
 
 type StudyResults = Record<string, ConstructorResult | undefined>;
@@ -411,8 +412,10 @@ export function TileDeckSection({ deck, results, hand }: { deck: DeckGameDef | n
   );
 }
 
-/** Every distinct tile of the deck in a matrix (rows: color and fill, columns: shape and count), each with its copy count in the corner. */
-export function FullDeckMatrix({ deck }: { deck: DeckGameDef | null }) {
+/** Every distinct tile of the deck, in four boxes (Standard tiles title, the standard tiles, Special tiles title, the special tiles) of the Full deck panel.
+ *  Wide enough for all three color matrices side by side: they sit on top, full width, and the special tiles go underneath.
+ *  Otherwise the specials sit beside the standard tiles with a draggable line between them (boxes of 12 columns, Blocks.tsx). */
+export function FullDeckBlocks({ deck }: { deck: DeckGameDef | null }) {
   const data = useMemo(() => {
     if (!deck) return null;
     activateDeck(deck.cfg, deck.scoring);
@@ -434,23 +437,49 @@ export function FullDeckMatrix({ deck }: { deck: DeckGameDef | null }) {
     }
     return { rows: Array.from(rows.values()), mats: Array.from(mats.values()), specials, copies: deck.deck.copiesPerTile, spCopies: deck.deck.specialCopies };
   }, [deck]);
-  const boxRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLDivElement>(null);
   const spProbeRef = useRef<HTMLDivElement>(null);
-  const [wide, setWide] = useState(false);
-  const [spRow, setSpRow] = useState(true); // the special tiles fit in one row beside the standard tiles (else they wrap)
+  const [arr, setArr] = useState<{ wide: boolean; cSp: number }>({ wide: false, cSp: 4 });
+  const [line, setLine] = useState<{ x: number; top: number; h: number } | null>(null);
+  const editing = useBlockEditing();
+  const [host, setHost] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
+    setHost(blockHost('fulldeck'));
+  });
+  useLayoutEffect(() => {
+    if (!host) return;
     const measure = () => {
-      const b = boxRef.current, pr = probeRef.current, sp = spProbeRef.current;
-      if (b && pr) setWide(pr.offsetWidth <= b.clientWidth);
-      // Side by side the specials keep one row of all their tiles unless that would leave the standard tiles under half the panel.
-      if (b && sp) setSpRow(sp.offsetWidth + 16 <= b.clientWidth * 0.5);
+      const pr = probeRef.current, sp = spProbeRef.current;
+      const hw = host.clientWidth;
+      const g = parseFloat(getComputedStyle(host).columnGap) || 16;
+      if (pr && sp && hw > 0) {
+        const u = (hw + g) / 12;
+        const cSp = Math.max(3, Math.min(6, Math.ceil((sp.offsetWidth + g) / u)));
+        // The change to "wide" needs a little more room than staying wide does, so the arrangement does not flicker at the edge.
+        setArr((o) => {
+          const wide = o.wide ? pr.offsetWidth <= hw : pr.offsetWidth + 12 <= hw;
+          return o.wide === wide && o.cSp === cSp ? o : { wide, cSp };
+        });
+      }
+      // The line between the standard and the special tiles, wherever the two boxes sit side by side.
+      const std = host.querySelector<HTMLElement>('[data-block-id="fulldeck.std"]');
+      const spb = host.querySelector<HTMLElement>('[data-block-id="fulldeck.sp"]');
+      const hr = host.getBoundingClientRect();
+      if (std && spb) {
+        const a = std.getBoundingClientRect(), b = spb.getBoundingClientRect();
+        const top = Math.min(a.top, b.top, ...['fulldeck.stdh', 'fulldeck.spth'].map((id) => host.querySelector(`[data-block-id="${id}"]`)?.getBoundingClientRect().top ?? 1e9));
+        const bottom = Math.max(a.bottom, b.bottom);
+        const beside = b.left >= a.right - 1 && a.top < b.bottom && b.top < a.bottom;
+        const next = beside ? { x: Math.round((a.right + b.left) / 2 - hr.left), top: Math.round(top - hr.top), h: Math.round(bottom - top) } : null;
+        setLine((o) => (o === next || (o && next && o.x === next.x && o.top === next.top && o.h === next.h) ? o : next));
+      } else setLine((o) => (o ? null : o));
     };
     measure();
     const ro = new ResizeObserver(measure);
-    if (boxRef.current) ro.observe(boxRef.current);
+    ro.observe(host);
+    host.querySelectorAll('[data-block-id^="fulldeck."]').forEach((e) => ro.observe(e));
     return () => ro.disconnect();
-  }, [data]);
+  });
   if (!deck || !data) return null;
   // Side by side, each color's matrix reads shape by shape: one row per shape (in the order the shapes come in), one column per fill.
   // Stacked, the rows stay as they are (color and fill per row, shapes across).
@@ -464,23 +493,34 @@ export function FullDeckMatrix({ deck }: { deck: DeckGameDef | null }) {
       <span className="absolute top-0 right-0 translate-x-1/4 -translate-y-1/4 rounded-full bg-[#0C2A1D] text-white text-[9px] font-normal leading-none px-1 py-0.5">x{n}</span>
     </div>
   );
+  const { wide, cSp } = arr;
+  const cStd = 12 - cSp;
+  const group = ['fulldeck.stdh', 'fulldeck.std', 'fulldeck.spth', 'fulldeck.sp'];
+  const head = 'text-xs font-bold uppercase tracking-wide text-[#BCD6C6]';
+  const std = wide ? null : { group, c: cStd };
+  const spc = wide ? null : { group, c: cSp };
   return (
-    <div data-tileplace="fullDeck" ref={boxRef} className="pt-1 relative">
-      <div ref={probeRef} aria-hidden className="absolute left-0 top-0 invisible pointer-events-none flex flex-nowrap gap-3 w-max">
-        {data.mats.map((m, mi) => (
-          <div key={mi} className="space-y-1.5">
-            {m.map((row, i) => (
-              <div key={i} className="flex flex-nowrap gap-1.5">{row.map((t) => cell(t, data.copies))}</div>
-            ))}
-          </div>
-        ))}
+    <>
+      {/* Unseen copies of the displays, only to learn how wide they want to be. They sit in a zero-size clip so they never count as content of the panel. */}
+      <div aria-hidden className="absolute left-0 top-0 w-0 h-0 overflow-hidden invisible pointer-events-none">
+        <div ref={probeRef} className="flex flex-nowrap gap-3 w-max">
+          {data.mats.map((m, mi) => (
+            <div key={mi} className="space-y-1.5">
+              {m.map((row, i) => (
+                <div key={i} className="flex flex-nowrap gap-1.5">{row.map((t) => cell(t, data.copies))}</div>
+              ))}
+            </div>
+          ))}
+        </div>
+        <div ref={spProbeRef} className="flex flex-nowrap gap-1.5 w-max">
+          {data.specials.map((t) => cell(t, data.spCopies))}
+        </div>
       </div>
-      <div ref={spProbeRef} aria-hidden className="absolute left-0 top-0 invisible pointer-events-none flex flex-nowrap gap-1.5 w-max">
-        {data.specials.map((t) => cell(t, data.spCopies))}
-      </div>
-      <div className={wide ? 'space-y-3' : 'flex gap-4 items-start'}>
-        <div className={wide ? 'space-y-3' : 'min-w-0 flex-1 space-y-3'}>
-          <div className="text-xs font-bold uppercase tracking-wide text-[#BCD6C6]">Standard tiles</div>
+      <Blk id="fulldeck.stdh" home="fulldeck" auto={std}>
+        <div className={head}>Standard tiles</div>
+      </Blk>
+      <Blk id="fulldeck.std" home="fulldeck" auto={std ? { ...std, shift: 1 } : null}>
+        <div data-tileplace="fullDeck" className="pt-1">
           {wide ? (
             <div className="flex flex-nowrap gap-3">
               {data.mats.map((m0, mi) => (
@@ -499,13 +539,51 @@ export function FullDeckMatrix({ deck }: { deck: DeckGameDef | null }) {
             </div>
           )}
         </div>
-        {data.specials.length > 0 && (
-          <div className={wide ? 'space-y-3 pt-3 border-t border-white/10' : `shrink-0 ${spRow ? '' : 'max-w-[45%]'} space-y-3 pl-4 border-l border-white/10`}>
-            <div className="text-xs font-bold uppercase tracking-wide text-[#BCD6C6]">Special tiles</div>
-            <div className={`flex gap-1.5 ${wide || spRow ? 'flex-nowrap' : 'flex-wrap'}`}>{data.specials.map((t) => cell(t, data.spCopies))}</div>
-          </div>
-        )}
-      </div>
-    </div>
+      </Blk>
+      {data.specials.length > 0 && (
+        <>
+          <Blk id="fulldeck.spth" home="fulldeck" auto={spc ? { ...spc, shift: -1 } : null}>
+            <div className={head}>Special tiles</div>
+          </Blk>
+          <Blk id="fulldeck.sp" home="fulldeck" auto={spc}>
+            <div data-tileplace="fullDeck" className="pt-1">
+              <div className="flex flex-wrap gap-1.5">{data.specials.map((t) => cell(t, data.spCopies))}</div>
+            </div>
+          </Blk>
+        </>
+      )}
+      {host && line && createPortal(
+        <div
+          data-no-apptext
+          title={editing ? 'Drag to move the special tiles closer to or further from the standard tiles' : undefined}
+          onPointerDown={editing ? (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const t = e.currentTarget;
+            t.setPointerCapture(e.pointerId);
+            const move = (ev: PointerEvent) => {
+              const hr = host.getBoundingClientRect();
+              const g = parseFloat(getComputedStyle(host).columnGap) || 16;
+              const u = (hr.width + g) / 12;
+              const n = Math.max(2, Math.min(10, Math.round((ev.clientX - hr.left + g / 2) / u)));
+              setBlockSizes({ 'fulldeck.stdh': n, 'fulldeck.std': n, 'fulldeck.spth': 12 - n, 'fulldeck.sp': 12 - n }, { panel: 'fulldeck', ids: ['fulldeck.stdh', 'fulldeck.spth', 'fulldeck.std', 'fulldeck.sp'] });
+            };
+            const up = () => {
+              t.removeEventListener('pointermove', move);
+              t.removeEventListener('pointerup', up);
+              t.removeEventListener('pointercancel', up);
+            };
+            t.addEventListener('pointermove', move);
+            t.addEventListener('pointerup', up);
+            t.addEventListener('pointercancel', up);
+          } : undefined}
+          className={`absolute z-40 flex justify-center ${editing ? 'cursor-col-resize' : 'pointer-events-none'}`}
+          style={{ left: line.x - 6, top: line.top, width: 12, height: line.h }}
+        >
+          <div className="h-full w-px bg-white/40" />
+        </div>,
+        host
+      )}
+    </>
   );
 }
