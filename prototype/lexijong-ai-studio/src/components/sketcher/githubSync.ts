@@ -24,6 +24,8 @@ interface Meta {
   passcode?: string;
   /** Hash of every save as plain text, as it was when both sides last agreed: tells which side changed a save since. */
   base?: Record<string, string>;
+  /** For saves that are lists of items with an id (decks, studies): the same fingerprint per item. */
+  items?: Record<string, Record<string, string>>;
 }
 const readMeta = (): Meta => {
   try {
@@ -158,12 +160,74 @@ function fp(s: string): string {
   }
   return `${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}${s.length.toString(36)}`;
 }
-/** What both sides hold right now (a bundle that was just uploaded or downloaded), for telling later which side changed what. */
-const baseOf = (b: SavesBundle): Record<string, string> => {
-  const base: Record<string, string> = {};
-  for (const k of Object.keys(b.keys)) if (isSaveKey(k) && k !== TILE_LIB_KEY) base[k] = fp(bundlePlain(b, k) ?? '');
-  return base;
+type Item = { id: string; name?: string };
+/** Saves that are lists of items with an id, merged item by item (never as a whole), so a browser that is behind cannot roll back an item it did not change. */
+const LISTS: Record<string, { get: (v: any) => Item[] | null; set: (v: any, items: Item[]) => any }> = {
+  'mauvejaune.sketcher.variants.v1': { get: (v) => (Array.isArray(v?.variants) ? v.variants : null), set: (v, items) => ({ ...v, variants: items, activeId: items.some((i) => i.id === v.activeId) ? v.activeId : items[0]?.id }) },
+  'mauvejaune.sketcher.studies.v1': { get: (v) => (Array.isArray(v) ? v : null), set: (_v, items) => items },
 };
+const itemsOf = (k: string, text: string | null): Item[] | null => {
+  if (text === null) return null;
+  try {
+    const l = LISTS[k].get(JSON.parse(text));
+    return l && l.every((i) => i && typeof i.id === 'string') ? l : null;
+  } catch {
+    return null;
+  }
+};
+const itemHashes = (items: Item[]): Record<string, string> => Object.fromEntries(items.map((i) => [i.id, fp(JSON.stringify(i))]));
+/** What both sides hold right now (a bundle that was just uploaded or downloaded), for telling later which side changed what. */
+const baseOf = (b: SavesBundle): { base: Record<string, string>; items: Record<string, Record<string, string>> } => {
+  const base: Record<string, string> = {};
+  const items: Record<string, Record<string, string>> = {};
+  for (const k of Object.keys(b.keys)) {
+    if (!isSaveKey(k) || k === TILE_LIB_KEY) continue;
+    const plain = bundlePlain(b, k) ?? '';
+    base[k] = fp(plain);
+    const l = k in LISTS ? itemsOf(k, plain) : null;
+    if (l) items[k] = itemHashes(l);
+  }
+  return { base, items };
+};
+
+/**
+ * Merges a list save item by item against what both sides held at the last agreement. An item changed on one side only goes to the result
+ * from that side; an item changed on both sides keeps this browser's version and GitHub's version is added next to it as "(other copy)", so
+ * nothing is lost. Added items are kept, an item deleted on one side stays deleted unless the other side changed it. Returns null if not mergeable.
+ */
+function mergeList(k: string, localText: string | null, remoteText: string, baseItems: Record<string, string> | undefined): { text: string; both: number } | null {
+  const local = itemsOf(k, localText);
+  const remote = itemsOf(k, remoteText);
+  if (!local || !remote || !baseItems) return null;
+  const rMap = new Map(remote.map((i) => [i.id, i]));
+  const lMap = new Map(local.map((i) => [i.id, i]));
+  const out: Item[] = [];
+  let both = 0;
+  for (const l of local) {
+    const r = rMap.get(l.id);
+    const b = baseItems[l.id];
+    const lh = fp(JSON.stringify(l));
+    if (!r) {
+      if (b === undefined || lh !== b) out.push(l); // new here, or changed here while deleted there
+      continue; // deleted there, untouched here
+    }
+    const rh = fp(JSON.stringify(r));
+    if (rh === lh) out.push(l);
+    else if (lh === b) out.push(r); // only GitHub changed it
+    else if (rh === b) out.push(l); // only this browser changed it
+    else {
+      both++;
+      out.push(l, { ...r, id: `${r.id}_other_${rh.slice(0, 5)}`, name: `${r.name ?? 'Item'} (other copy)` });
+    }
+  }
+  for (const r of remote) {
+    if (lMap.has(r.id)) continue;
+    const b = baseItems[r.id];
+    if (b === undefined || fp(JSON.stringify(r)) !== b) out.push(r); // new on GitHub, or changed there while deleted here
+  }
+  const base = JSON.parse(localText!);
+  return { text: JSON.stringify(LISTS[k].set(base, out)), both };
+}
 
 /**
  * GitHub's copy changed since this browser last agreed with it (another device, or this one in another tab). A save changed only there is
@@ -171,7 +235,7 @@ const baseOf = (b: SavesBundle): Record<string, string> => {
  * branch history). Returns how many saves were taken over, or null when there is no record of the last agreement (then GitHub's copy wins as a
  * whole, with this browser's copy kept as the backup) .
  */
-function takeOverRemoteChanges(remote: SavesBundle, base: Record<string, string> | undefined): { taken: number; both: number } | null {
+function takeOverRemoteChanges(remote: SavesBundle, base: Record<string, string> | undefined, baseItems: Record<string, Record<string, string>> | undefined): { taken: number; both: number } | null {
   if (!base) return null;
   let taken = 0;
   let both = 0;
@@ -181,6 +245,17 @@ function takeOverRemoteChanges(remote: SavesBundle, base: Record<string, string>
     if (rp === undefined) continue;
     const lp = localStorage.getItem(k);
     if (lp === rp) continue;
+    if (k in LISTS) {
+      const m = mergeList(k, lp, rp, baseItems?.[k]);
+      if (m) {
+        if (m.text !== lp) {
+          localStorage.setItem(k, m.text);
+          taken++;
+        }
+        both += m.both;
+        continue;
+      }
+    }
     const remoteChanged = fp(rp) !== base[k];
     const localChanged = lp !== null && fp(lp) !== base[k];
     if (remoteChanged && !localChanged) {
@@ -220,7 +295,7 @@ async function pushOnce(): Promise<boolean> {
       }
       const meta = readMeta();
       if (remote.exportedAt !== meta.synced) {
-        const r = takeOverRemoteChanges(remote, meta.base);
+        const r = takeOverRemoteChanges(remote, meta.base, meta.items);
         if (!r) {
           pullRemote(remote); // no record of the last agreement: GitHub's copy wins, this browser's copy is kept as the backup (reloads)
           return true;
@@ -242,7 +317,7 @@ async function pushOnce(): Promise<boolean> {
       // Anything saved while this upload was running is still waiting: keep it marked, and upload again.
       const changedMeanwhile = changeSeq !== seq;
       delete b.baseSynced;
-      writeMeta({ ...readMeta(), synced: b.exportedAt, base: baseOf(b), dirty: changedMeanwhile });
+      writeMeta({ ...readMeta(), synced: b.exportedAt, ...baseOf(b), dirty: changedMeanwhile });
       set({ kind: 'ok', savedAt: b.exportedAt, ...(both ? { error: `${both} saves were changed here and elsewhere: kept this browser's version (the older one is in GitHub's history)` } : {}) });
       if (changedMeanwhile) again = true;
       // Saves taken over from GitHub were not on screen yet: reload so nothing shown (or saved next) is the old copy.
@@ -290,7 +365,7 @@ export function pullRemote(b: SavesBundle): void {
     /* no room for a backup: the pull goes on */
   }
   applySaves(b);
-  writeMeta({ ...readMeta(), synced: b.exportedAt, base: baseOf(b), dirty: false });
+  writeMeta({ ...readMeta(), synced: b.exportedAt, ...baseOf(b), dirty: false });
   window.location.reload();
 }
 
