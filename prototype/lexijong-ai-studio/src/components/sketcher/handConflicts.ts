@@ -1,4 +1,4 @@
-import { slotSize, type ConstructorSpec, type SlotRule } from '../../../shared/mauveProbability.ts';
+import { slotSize, sharedNeed, PROPS, type ConstructorSpec, type SlotRule } from '../../../shared/mauveProbability.ts';
 
 /**
  * Settings of a hand type that can never all be true together. Used two ways: the editor greys out an option that would create one of
@@ -38,6 +38,13 @@ export function handConflicts(spec: ConstructorSpec): HandConflict[] {
   if ((h.repeatSets ?? 0) > sets.length) add('repeatsets-sets', `Repeated sets: at least ${h.repeatSets}, but the hand has only ${sets.length} sets of 3 or more tiles.`);
   if (h.sameProp && h.matchTypes) add('sameprop-matchtypes', '"Same property in every set" together with "Same properties in every set".');
   if (h.rainbow && h.rainbow.min > only3.length) add('rainbow-sets', `Single-value sets: at least ${h.rainbow.min}, but the hand has only ${only3.length} sets of 3 tiles.`);
+  if (h.sharedProps && h.matchTypes) add('sharedprops-matchtypes', '"Same properties in every set" together with the saved "exactly the same properties" setting.');
+  if (sharedNeed(h) >= 2) {
+    // A set kind matches on a fixed number of properties: set_1same on one, set_2same on two, a triple on all.
+    const maxOf = (x: SlotRule) => Math.max(0, ...x.kinds.map((k) => (k === 'pure_triple' ? 99 : Number((/^set_(\d)same$/.exec(k) ?? [])[1] ?? 0))));
+    const weak = sets.find((x) => x.kinds.length > 0 && maxOf(x) < Math.min(sharedNeed(h), PROPS.length));
+    if (weak) add('sharedprops-kinds', `Same properties in every set: ${sharedNeed(h) >= PROPS.length ? 'all' : sharedNeed(h)} needed, but a set of ${slotSize(weak)} can only match on ${maxOf(weak)} (its set kinds).`);
+  }
   if (only3.some((x) => x.kinds.length === 0)) add('no-kind', 'A set of 3 has no set kind ticked, so nothing can match it.');
   return out;
 }

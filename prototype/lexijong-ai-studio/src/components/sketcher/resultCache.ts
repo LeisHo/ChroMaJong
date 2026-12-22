@@ -7,17 +7,52 @@ import type { DeckScoring } from '../../../shared/deckScoring.ts';
  * that shapes points. Names, point values typed on hand types / hand rows and the rules derived from them do not,
  * so renaming or editing one hand type leaves every other hand type's saved result alone.
  */
-/** The point values typed on rows / types. A result saved under a different value still has the right counts, odds and examples. */
+/**
+ * Everything that only moves the points table of a result (point amounts typed on set rows and the scoring numbers). A result saved
+ * under other values still has the right counts, odds and examples, only its points table is from earlier values.
+ * Format: the typed set-row points, then "#" and a short code of the scoring numbers. Results saved before the numbers were part of it
+ * carry only the first part and count as current as long as the typed set-row points still match.
+ */
+const TABLE_FIELDS = ['maxPoints', 'setBasePoints', 'specialTripleBaseExtra', 'allKind', 'allDiffOverrides', 'twoValues', 'singleValue', 'pureTripleTiers', 'specialTripleTiers', 'pureAndSpecialTiersStack'] as const;
 export function pointsSig(scoring: DeckScoring): string {
-  return JSON.stringify((scoring.customSetRules ?? []).map((r) => [r.slot, r.points]));
+  const typed = JSON.stringify((scoring.customSetRules ?? []).map((r) => [r.slot, r.points]));
+  return `${typed}#${hash(JSON.stringify(TABLE_FIELDS.map((f) => (scoring as unknown as Record<string, unknown>)[f] ?? null)))}`;
+}
+/** Is a result saved with `stored` still on the current point values? */
+export function sigSame(stored: string, now: string): boolean {
+  if (stored === now) return true;
+  return stored.endsWith(']') && !stored.includes('#') && stored === now.slice(0, now.lastIndexOf('#'));
 }
 
-export function calcKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean, dealSize: number, config: DeckConfig, scoring: DeckScoring): string {
-  // noSpecials only moves points, never counts or examples, so it stays out of the key.
+/** Editor-only spec fields (the engine reads only the derived `slots`). */
+function engineSpec(spec: ConstructorSpec): ConstructorSpec {
+  const { bySize: _b, sharedAll: _a, shared: _s, sizeExtras: _x, ...rest } = spec;
+  return rest as ConstructorSpec;
+}
+
+type KeyArgs = [ConstructorSpec, DeckSpec, boolean, number, DeckConfig, DeckScoring];
+/** The key used before the table-only scoring numbers and the editor-only spec fields were taken out. */
+function legacyCalcKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean, dealSize: number, config: DeckConfig, scoring: DeckScoring): string {
   const { customHandRules: _h, claimRules: _c, customSetRules, noSpecials: _n, ...rest } = scoring;
-  // Typed point values are not part of the key (they only move the points table, see pointsSig).
   const setRules = (customSetRules ?? []).filter((r) => r.makesSet).map((r) => ({ slot: r.slot, makesSet: true }));
   return JSON.stringify({ spec: quadsOn(spec), deck, allDiff, dealSize, config, scoring: { ...rest, customSetRules: setRules } });
+}
+const LEGACY_ARGS = new Map<string, KeyArgs>();
+
+export function calcKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean, dealSize: number, config: DeckConfig, scoring: DeckScoring): string {
+  // Left out: names, typed point values, and everything that can only change points or the game (win minimum, cap, concealed / self-draw /
+  // lock bonuses, the points-table numbers, see pointsSig) or only the editor. Counts, odds and examples depend on none of them.
+  const {
+    customHandRules: _h, claimRules: _c, customSetRules, noSpecials: _n,
+    baseWinPoints: _w, minWinPoints: _m, maxPoints: _x, concealed: _co, selfDraw: _sd, lockedWin: _l, earlyLock: _e, earlyLockDraws: _ed,
+    setBasePoints: _1, specialTripleBaseExtra: _2, allKind: _3, allDiffOverrides: _4, twoValues: _5, singleValue: _6, pureTripleTiers: _7, specialTripleTiers: _8, pureAndSpecialTiersStack: _9,
+    ...rest
+  } = scoring;
+  const setRules = (customSetRules ?? []).filter((r) => r.makesSet).map((r) => ({ slot: r.slot, makesSet: true }));
+  const key = JSON.stringify({ spec: engineSpec(quadsOn(spec)), deck, allDiff, dealSize, config, scoring: { ...rest, customSetRules: setRules } });
+  if (LEGACY_ARGS.size > 3000) LEGACY_ARGS.clear();
+  LEGACY_ARGS.set(key, [spec, deck, allDiff, dealSize, config, scoring]);
+  return key;
 }
 
 /**
@@ -35,6 +70,8 @@ interface Entry {
   t: number;
   sig?: string;
   r: string; // JSON of the result (bigint as {"$big":"..."})
+  /** An old-key result that was copied to the new key: the first thing to drop when space runs out (the copy holds the same result). */
+  dup?: 1;
 }
 
 const replacer = (_k: string, v: unknown) => (typeof v === 'bigint' ? { $big: v.toString() } : v);
@@ -64,11 +101,30 @@ function load(): Record<string, Entry> {
 
 const memory = new Map<string, { result: ConstructorResult; sig: string }>();
 
+/**
+ * A result saved under the key used before the table-only numbers left it counts as this key's result: copied over once, so it stays
+ * even when those numbers change later.
+ */
+function adoptLegacyKey(specJson: string, all: Record<string, Entry>): Entry | undefined {
+  const args = LEGACY_ARGS.get(specJson);
+  if (!args) return undefined;
+  const old = all[hash(legacyCalcKey(...args))];
+  if (!old || old.r === undefined) return undefined;
+  const k = hash(specJson);
+  all[hash(legacyCalcKey(...args))] = { ...old, dup: 1 };
+  // Saved under the old key, so the scoring numbers then were the current ones: say so in its points signature.
+  const now = pointsSig(args[5]);
+  all[k] = old.sig !== undefined && sigSame(old.sig, now) && !old.sig.includes('#') ? { ...old, sig: now } : old;
+  try { localStorage.setItem(KEY, JSON.stringify(trimEntries(all, k))); } catch { /* storage full: the copy still works this visit */ }
+  return old;
+}
+
 export function getCachedResult(specJson: string): { result: ConstructorResult; sig: string } | null {
   const k = hash(specJson);
   const m = memory.get(k);
   if (m) return m;
-  const e = load()[k];
+  const all = load();
+  const e = all[k] ?? adoptLegacyKey(specJson, all);
   if (!e) return null;
   try {
     const out = { result: JSON.parse(e.r, reviver) as ConstructorResult, sig: e.sig ?? '' };
@@ -107,7 +163,8 @@ function trimEntries(all: Record<string, Entry>, force?: string): Record<string,
     } else if (e && typeof e.r === 'string' && e.r.startsWith('{"examplesOnly":true')) must.add(key); // generated examples (small, one per type) are never trimmed
   }
   if (force) must.add(force);
-  const keys = Object.keys(all).filter((k) => typeof all[k]?.r === 'string').sort((a, b) => (all[b].t ?? 0) - (all[a].t ?? 0));
+  // Old copies of adopted results go last, so making room never costs a result that has no other copy.
+  const keys = Object.keys(all).filter((k) => typeof all[k]?.r === 'string').sort((a, b) => (all[a].dup ? 1 : 0) - (all[b].dup ? 1 : 0) || (all[b].t ?? 0) - (all[a].t ?? 0));
   const keep: Record<string, Entry> = {};
   let total = 0;
   let n = 0;
@@ -139,6 +196,7 @@ export function setLastResult(studyId: string, specJson: string): void {
     const all = load();
     const pk = hash(LAST_PREFIX + studyId);
     const target = hash(specJson);
+    if (!all[target]) adoptLegacyKey(specJson, all);
     if (!all[target]) return;
     if (pointerTarget(all[pk]) === target) return;
     all[pk] = { t: Date.now(), r: JSON.stringify({ ptr: target }) };
@@ -363,6 +421,7 @@ export function exportDeckEntries(types: Array<{ id: string; specJson: string }>
     if (k && all[k]) out[k] = all[k];
   };
   for (const t of types) {
+    if (!all[hash(t.specJson)]) adoptLegacyKey(t.specJson, all);
     take(hash(t.specJson));
     const pk = hash(LAST_PREFIX + t.id);
     take(pk);

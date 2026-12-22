@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { DraftText } from './DraftText.tsx';
 import { GameRulesList } from '../GameRulesList.tsx';
 import { ChevronDown, Plus, Trash2 } from 'lucide-react';
 import { PROP_NAME, TYPES, type DeckConfig } from '../../../shared/deckConfig.ts';
@@ -46,7 +47,7 @@ export function RulesPanel({
   config: DeckConfig;
   collapsed: boolean;
   onToggleCollapsed: () => void;
-  onScoring: (s: DeckScoring) => void;
+  onScoring: (s: DeckScoring | ((prev: DeckScoring) => DeckScoring)) => void;
   onConfig: (c: DeckConfig) => void;
 }) {
   const [openRule, setOpenRule] = useState<string | null>(null);
@@ -136,6 +137,7 @@ export function RulesPanel({
           </div>
 
 
+
           <div className="space-y-1.5">
             <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Special tiles</div>
             <div className="flex flex-wrap gap-2">
@@ -177,7 +179,7 @@ export function RulesPanel({
                   <button type="button" onClick={() => setOpenRule(openRule === r.id ? null : r.id)} className="p-1 rounded hover:bg-white/10" aria-label="Show or hide the rule" aria-expanded={openRule === r.id}>
                     <ChevronDown className={`w-4 h-4 transition-transform ${openRule === r.id ? '' : '-rotate-90'}`} />
                   </button>
-                  <input value={r.name} readOnly={Boolean(r.rowId)} onChange={(e) => updateRule(r.id, { name: e.target.value })} className="bg-[#12392A] border border-white/15 rounded-md px-2 py-1 text-xs w-48" aria-label="Rule name" />
+                  <DraftText value={r.name} readOnly={Boolean(r.rowId)} onCommit={(v) => onScoring((cur) => ({ ...cur, customSetRules: cur.customSetRules.map((x) => (x.id === r.id ? { ...x, name: v } : x)) }))} className="bg-[#12392A] border border-white/15 rounded-md px-2 py-1 text-xs w-48" aria-label="Rule name" />
                   {r.rowId && <span className="text-[10px] text-[#8DB8A2]">{r.rowId.startsWith('con:') ? 'from a set type' : 'from a set row'}{r.makesSet ? ' · also a new kind of set' : ''}</span>}
                   {!r.rowId && (
                     <label className="inline-flex items-center gap-1 text-[11px] text-[#BCD6C6]" title="Hands may use this pattern as a set">

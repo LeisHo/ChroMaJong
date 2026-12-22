@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { DraftText } from './DraftText.tsx';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 /** Leis's own written description of how the game should work. A normal chromajong.* key, so it is saved with the other saves (GitHub). */
@@ -153,10 +154,11 @@ function Body({ text, setText, saved, onClose }: { text: string; setText: (t: st
         </button>
       </div>
       <div className="text-[11px] text-[#E8B86A]">Notes only: this text does not change scoring or win checks yet. Describe how the game should work.</div>
-      <textarea
+      <DraftText
+        multiline
         data-no-apptext
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onCommit={(v) => setText(v)}
         placeholder="Type your notes..."
         className="flex-1 min-h-[120px] w-full resize-none overflow-y-auto rounded-lg bg-[#12392A] border border-white/15 px-2 py-1.5 text-xs text-[#F5F0E1] leading-relaxed"
       />

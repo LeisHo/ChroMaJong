@@ -32,6 +32,7 @@ import {
   handRuleReplaces,
   activeScoring,
   slotSize,
+  sharedNeed,
   specTileCount,
   explainImpossible,
   tallyExamples,
@@ -50,7 +51,7 @@ import { SketchTile as MauveTileView } from './SketchTile.tsx';
 
 type MauveSetKind = string;
 const pr = (rule: SlotRule, p: PropName): PropRule => rule.props[p] ?? defaultPropRule();
-import { adoptLegacyGen, calcKey, exampleSig, getArchive, getCachedResult, getCarried, getExampleState, getGenExamples, getLastResult, pointsSig, putArchive, putCachedResult, putExampleState, putGenExamples, seedArchiveFromResults, setLastResult } from './resultCache.ts';
+import { adoptLegacyGen, calcKey, exampleSig, getArchive, getCachedResult, getCarried, getExampleState, getGenExamples, getLastResult, pointsSig, sigSame, putArchive, putCachedResult, putExampleState, putGenExamples, seedArchiveFromResults, setLastResult } from './resultCache.ts';
 import { handFacts, textHash } from './exampleArchive.ts';
 import { handConflicts, newConflict } from './handConflicts.ts';
 import { carriedCandidates } from './carryExamples.ts';
@@ -429,6 +430,7 @@ function StudyCard({
   config,
   scoring,
   onChange,
+  onPatch,
   onDelete,
   onDuplicate,
   onApplyToAll,
@@ -456,6 +458,8 @@ function StudyCard({
   allDiff: boolean;
   dealSize: number;
   onChange: (s: ConstructorStudy) => void;
+  /** Changes only the given fields of this card's type in the current list (for text that is committed after a delay). */
+  onPatch: (patch: Partial<ConstructorStudy>) => void;
   onDelete: () => void;
   onDuplicate: () => void;
   /** Collapse all / expand all: every card follows the latest signal. */
@@ -467,6 +471,8 @@ function StudyCard({
   const { spec } = study;
   // Cards start collapsed; one the user has just added starts open.
   const [open, setOpen] = useState(justAdded.has(study.id));
+  // The "Any n of these" choice made while "Same properties in every set" is still off (it applies when that box is ticked).
+  const [wantN, setWantN] = useState<number | null>(null);
   useEffect(() => {
     if (collapseSignal.n > 0) setOpen(collapseSignal.open);
   }, [collapseSignal.n]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -983,7 +989,7 @@ function StudyCard({
         </button>
         <DraftText
           value={study.name}
-          onCommit={(v) => onChange({ ...study, name: v })}
+          onCommit={(v) => onPatch({ name: v })}
           // Hand types: the title is as wide as its text, so the description gets the rest of the row, or the next row when the title is long.
           styleFor={(d) => (kind === 'hand' ? { width: `${Math.max(14, d.length + 3)}ch`, maxWidth: '100%' } : undefined)}
           className={`bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-sm font-medium px-1 py-0.5 min-w-[160px] ${kind === 'hand' ? 'flex-none' : 'flex-1'}`}
@@ -991,7 +997,7 @@ function StudyCard({
         />
         <DraftText
           value={study.description ?? ''}
-          onCommit={(v) => onChange({ ...study, description: v || undefined })}
+          onCommit={(v) => onPatch({ description: v || undefined })}
           placeholder="Public description (optional)"
           title="Public description: the text players see with this type (startup page deck panel, How to play)"
           className="bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-[11px] text-[#D0E4D8] px-1 py-0.5 flex-[1_1_260px] min-w-[200px]"
@@ -1005,7 +1011,7 @@ function StudyCard({
               step="1"
               value={study.points === undefined ? '' : String(study.points)}
               placeholder={kind !== 'set' ? '0' : String(Math.max(0, ...(spec.slots[0]?.kinds ?? []).map((k) => (scoring.setBasePoints as Record<string, number>)[k] ?? 0)))}
-              onCommit={(v) => onChange({ ...study, points: v === '' ? undefined : Math.round(Number(v)) })}
+              onCommit={(v) => onPatch({ points: v === '' ? undefined : Math.round(Number(v)) })}
               className="w-16 bg-[#12392A] border border-white/15 rounded px-1.5 py-0.5 text-[11px] font-mono"
               aria-label={kind === 'set' ? 'Points for this set type' : 'Points for this hand type'}
             />
@@ -1098,7 +1104,7 @@ function StudyCard({
               <DraftText
                 multiline
                 value={study.userDescription ?? ''}
-                onCommit={(v) => onChange({ ...study, userDescription: v || undefined })}
+                onCommit={(v) => onPatch({ userDescription: v || undefined })}
                 rows={3}
                 placeholder="What should this type be? (private, longer notes)"
                 aria-label="User's description"
@@ -1271,17 +1277,36 @@ function StudyCard({
               <div className="rounded-lg bg-[#0C2A1D] border border-white/10 p-2.5 space-y-2">
                 <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-[#DCEBE2]">
                   Whole hand
-                  {PROPS.filter((p) => (spec.hand.props[p] ?? 'any') !== 'any').length > 1 && (() => {
+                  {(() => {
+                    // How many of these must hold. Applies to the color/shape/fill rows below (when two or more have a rule) and, with
+                    // "Same properties in every set" ticked, to how many properties every set must have in common.
+                    const P = PROPS.length;
                     const nSet = PROPS.filter((p) => (spec.hand.props[p] ?? 'any') !== 'any').length;
-                    const cur = spec.hand.propsMin ?? (spec.hand.propsOr ? 1 : nSet);
-                    const setMin = (n: number) => setSpec({ hand: { ...spec.hand, propsOr: n === 1, propsMin: n >= nSet ? undefined : n } });
+                    const rowsOn = nSet > 1;
+                    const sharedOn = Boolean(spec.hand.sameProp || spec.hand.sharedProps || spec.hand.matchTypes);
+                    const sharedN = spec.hand.matchTypes ? null : sharedNeed(spec.hand) || null;
+                    const rowsN = spec.hand.propsMin ?? (spec.hand.propsOr ? 1 : nSet);
+                    const pick = (n: number) => {
+                      const hand: HandRule = { ...spec.hand };
+                      if (rowsOn) { const r = Math.min(n, nSet); hand.propsOr = r === 1; hand.propsMin = r >= nSet ? undefined : r; }
+                      if (sharedOn) { hand.sharedProps = Math.min(n, P); delete hand.sameProp; delete hand.matchTypes; }
+                      setWantN(n);
+                      if (rowsOn || sharedOn) setSpec({ hand });
+                    };
+                    const rowsEq = rowsN >= nSet ? P : rowsN;
+                    const shownN = rowsOn && sharedOn ? (sharedN === rowsEq ? rowsEq : null) : sharedOn ? sharedN : rowsOn ? rowsEq : wantN;
+                    const opts = [1, ...Array.from({ length: Math.max(0, P - 2) }, (_x, i) => i + 2), P];
                     return (
                       <span className="inline-flex flex-wrap items-center gap-1 font-normal">
-                        <Chip on={cur >= nSet} onClick={() => setMin(nSet)}>All of these</Chip>
-                        <Chip on={cur === 1 && nSet > 1} onClick={() => setMin(1)}>Any one of these</Chip>
-                        {Array.from({ length: Math.max(0, nSet - 2) }, (_x, i) => i + 2).map((n) => (
-                          <Chip key={n} on={cur === n} onClick={() => setMin(n)}>Any {n} of these</Chip>
-                        ))}
+                        {opts.map((n) => {
+                          const why = sharedOn || !rowsOn ? hb({ sharedProps: n }) : null;
+                          const on = shownN === n || (n === P && shownN !== null && shownN >= P);
+                          return (
+                            <Chip key={n} on={on} disabled={!on && Boolean(why)} title={why ?? undefined} onClick={() => pick(n)}>
+                              {n >= P ? 'All of these' : `Any ${n} of these`}
+                            </Chip>
+                          );
+                        })}
                       </span>
                     );
                   })()}
@@ -1382,26 +1407,31 @@ function StudyCard({
                     </select>
                   </label>
                   )}
-                  <label className="inline-flex items-center gap-1 cursor-pointer" title="Every set matches on one property, and it is the same property in every set (e.g. all sets match on shape). The values may differ. Pairs are ignored.">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(spec.hand.sameProp)}
-                      disabled={!spec.hand.sameProp && !!hb({ sameProp: true })}
-                      title={!spec.hand.sameProp ? hb({ sameProp: true }) ?? undefined : undefined}
-                      onChange={(e) => setSpec({ hand: { ...spec.hand, sameProp: e.target.checked || undefined } })}
-                    />
-                    Same property in every set
-                  </label>
-                  <label className="inline-flex items-center gap-1 cursor-pointer" title="The sets must all match on exactly the same properties (e.g. every set matches on color and shape, and only those). Not combined with 'Same property in every set'.">
-                    <input
-                      type="checkbox"
-                      checked={spec.hand.matchTypes === 'same'}
-                      disabled={spec.hand.matchTypes !== 'same' && !!hb({ matchTypes: 'same' })}
-                      title={spec.hand.matchTypes !== 'same' ? hb({ matchTypes: 'same' }) ?? undefined : undefined}
-                      onChange={(e) => setSpec({ hand: { ...spec.hand, matchTypes: e.target.checked ? 'same' : undefined } })}
-                    />
-                    Same properties in every set
-                  </label>
+                  {(() => {
+                    const on = Boolean(spec.hand.sameProp || spec.hand.sharedProps || spec.hand.matchTypes);
+                    const nSet = PROPS.filter((p) => (spec.hand.props[p] ?? 'any') !== 'any').length;
+                    const rowsN = spec.hand.propsMin ?? (spec.hand.propsOr ? 1 : nSet);
+                    const n = nSet > 1 ? (rowsN >= nSet ? PROPS.length : rowsN) : wantN ?? 1;
+                    const why = !on ? hb({ sharedProps: n }) : null;
+                    return (
+                      <label className="inline-flex items-center gap-1 cursor-pointer" title="Every set matches on the properties picked with the buttons above (e.g. Any 2: every set matches on the same two properties, such as color and shape). The values may differ from set to set, and a set may match on more. Pairs are ignored.">
+                        <input
+                          type="checkbox"
+                          checked={on}
+                          disabled={!on && Boolean(why)}
+                          onChange={(e) => {
+                            const hand: HandRule = { ...spec.hand };
+                            delete hand.sameProp; delete hand.matchTypes; delete hand.sharedProps;
+                            if (e.target.checked) hand.sharedProps = n;
+                            setSpec({ hand });
+                          }}
+                        />
+                        Same properties in every set
+                        {spec.hand.matchTypes && <span className="text-[#E9C98F]">(saved as: exactly the same ones in every set)</span>}
+                        {on && !spec.hand.matchTypes && <span className="text-[#8DB8A2]">({sharedNeed(spec.hand) >= PROPS.length ? 'all' : `any ${sharedNeed(spec.hand)}`})</span>}
+                      </label>
+                    );
+                  })()}
                   <label className="inline-flex items-center gap-1" title="How many different values the matched properties take across the sets, whichever properties they are.">
                     Values of the matched properties
                     <select
@@ -1555,7 +1585,7 @@ function StudyCard({
                 {spec.hand.distinctSets && <div>No set repeated</div>}
                 {spec.hand.noRepeats && <div>No tile repeated (a pair is allowed)</div>}
                 {spec.hand.pairsCount !== undefined && <div>{spec.hand.pairsCount ? 'The pair must also meet these rules' : 'The pair is ignored by these rules'}</div>}
-                {spec.hand.sameProp && <div>Every set matches on the same property</div>}
+                {sharedNeed(spec.hand) > 0 && !spec.hand.matchTypes && <div>{sharedNeed(spec.hand) === 1 ? 'Every set matches on the same property' : sharedNeed(spec.hand) >= PROPS.length ? 'Every set matches on all properties' : `Every set matches on the same ${sharedNeed(spec.hand)} properties (or more)`}</div>}
                 {spec.hand.matchTypes && <div>The same properties match in every set</div>}
                 {spec.hand.matchValues && <div>Values of the matched properties: {({ one: '1 value', two: '2 values', max_two: '1 or 2 values', diff: 'different (3)' } as const)[spec.hand.matchValues]}</div>}
                 {spec.hand.repeatSets && <div>At least {spec.hand.repeatSets} identical sets</div>}
@@ -1671,7 +1701,7 @@ function StudyCard({
                 )}
                 {kind === 'hand' && res.points && (
                   <div className="rounded-lg bg-[#0C2A1D] border border-white/10 p-2 space-y-1">
-                    {run.resultSig !== undefined && run.resultSig !== sigNow && (
+                    {run.resultSig !== undefined && !sigSame(run.resultSig, sigNow) && (
                       <div className="text-[10px] text-amber-300 flex flex-wrap items-center gap-2">
                         points table uses earlier point values
                         <button type="button" onClick={() => start(true)} className="underline hover:text-white">update points</button>
@@ -1855,7 +1885,7 @@ export function ConstructorPanel({
   dealSize: number;
   mode: 'sets' | 'hands';
   studies: ConstructorStudy[];
-  onChange: (s: ConstructorStudy[]) => void;
+  onChange: (s: ConstructorStudy[] | ((prev: ConstructorStudy[]) => ConstructorStudy[])) => void;
 }) {
   const kind: StudyKind = mode === 'sets' ? 'set' : 'hand';
   const shown = studies.filter((s) => (s.kind ?? kindOfSpec(s.spec)) === kind);
@@ -2025,6 +2055,7 @@ export function ConstructorPanel({
           config={config}
           scoring={scoring}
           onChange={(next) => onChange(studies.map((x) => (x.id === s.id ? next : x)))}
+          onPatch={(patch) => onChange((prev) => prev.map((x) => (x.id === s.id ? { ...x, ...patch } : x)))}
           onDelete={() => onChange(studies.filter((x) => x.id !== s.id))}
           onApplyToAll={(patch) =>
             onChange(studies.map((x) => ((x.kind ?? 'hand') === 'set' && slotSize(x.spec.slots[0]) >= 3 ? { ...x, claim: patch.claim, ...(slotSize(x.spec.slots[0]) >= 4 ? { drawExtra: patch.drawExtra ?? false, exposeOnTurn: patch.exposeOnTurn ?? false } : {}) } : x)))

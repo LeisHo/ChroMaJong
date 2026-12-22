@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DraftText } from './DraftText.tsx';
 import { applySaves, parseBundle } from './savesBundle.ts';
 import { markSamePropSeeded, markSpecialSetsSeeded, seedSamePropStudies, seedSpecialSets, switchOnPlusSpecials, bumpSpecialsTooPoints, zeroSpecialQuad, seedCloverQuad, markCloverQuadSeeded, countQuadsInHandTypes } from './seedStudies.ts';
 import {
@@ -1254,7 +1255,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
               </option>
             ))}
           </select>
-          <input value={activeVariant?.name ?? ''} onChange={(e) => renameVariant(e.target.value)} aria-label="Deck name" className="bg-[#12392A] border border-white/15 rounded-lg px-2 py-1.5 w-44" />
+          <DraftText value={activeVariant?.name ?? ''} onCommit={(v) => renameVariant(v)} aria-label="Deck name" className="bg-[#12392A] border border-white/15 rounded-lg px-2 py-1.5 w-44" />
           <button type="button" onClick={() => addVariant({ ...defaultWorkspace(), rows: [{ id: makeUid('row'), name: 'Hand 1', kind: 'hand', tiles: [] }] }, uniqueName('Deck'))} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/15 hover:border-white/30">
             <Plus className="w-3.5 h-3.5" /> New deck
           </button>
@@ -1655,17 +1656,17 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                     >
                       <GripVertical className="w-4 h-4" />
                     </span>
-                    <input
+                    <DraftText
                       value={row.name}
-                      onChange={(e) => renameRow(row.id, e.target.value)}
+                      onCommit={(v) => renameRow(row.id, v)}
                       onClick={(e) => e.stopPropagation()}
                       onFocus={() => setActiveRowId(row.id)}
                       className="bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-sm font-medium px-1 py-0.5 w-44"
                       aria-label="Row name"
                     />
-                    <input
+                    <DraftText
                       value={row.description ?? ''}
-                      onChange={(e) => { const v = e.target.value; setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, description: v || undefined } : r))); }}
+                      onCommit={(v) => { setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, description: v || undefined } : r))); }}
                       onClick={(e) => e.stopPropagation()}
                       onFocus={() => setActiveRowId(row.id)}
                       placeholder="Public description (optional)"
@@ -1766,9 +1767,10 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                   <div className="grid gap-2 text-[11px] text-[#8DB8A2]" onClick={(e) => e.stopPropagation()}>
                     <label className="block" title="Private: only in the sketcher, never shown to players or saved with the main deck. Describe what you want this to be.">
                       User's description
-                      <textarea
+                      <DraftText
+                        multiline
                         value={row.userDescription ?? ''}
-                        onChange={(e) => { const v = e.target.value; setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, userDescription: v || undefined } : r))); }}
+                        onCommit={(v) => { setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, userDescription: v || undefined } : r))); }}
                         rows={2}
                         placeholder="What should this be? (private, longer notes)"
                         aria-label="User's description"

@@ -337,6 +337,8 @@ export interface HandRule {
   repeatSets?: number;
   /** Every set (group of 3 or more) matches on one property, and it is the same property in every set (the values may differ). Pairs are ignored. */
   sameProp?: boolean;
+  /** Every set (3+ tiles) matches on at least this many properties that all sets share (1-3; values may differ between sets). 1 = the same as `sameProp`. */
+  sharedProps?: number;
   /** 'same': the properties each set matches on are the same properties in every set (e.g. every set matches on color and shape). */
   matchTypes?: 'same';
   /** Values of the matched properties across the sets: 'one' = one value, 'two' = exactly two, 'max_two' = one or two, 'diff' = three or more. */
@@ -897,7 +899,7 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
     //    states how each set matches (all 1-match sets, all pure triples...): the whole-hand one is the more specific claim.
     // 3) An all-curves hand replaces a type with a whole-hand condition on shape (it already fixes the shape).
     const wholeProp = (r: CustomHandRule) => !!r.hand && PROPS.some((p) => (r.hand!.props[p] ?? 'any') !== 'any');
-    const setLevelOnly = (r: CustomHandRule) => !wholeProp(r) && !r.hand?.family && !r.hand?.sameProp && !r.hand?.matchTypes && !r.hand?.matchValues && !specialsContent(r) && handRuleLevels(r).sets !== undefined;
+    const setLevelOnly = (r: CustomHandRule) => !wholeProp(r) && !r.hand?.family && !sharedNeed(r.hand) && !r.hand?.matchTypes && !r.hand?.matchValues && !specialsContent(r) && handRuleLevels(r).sets !== undefined;
     const wholePropMatched = matchedHand.some(wholeProp);
     const curvesMatched = matchedHand.some((r) => r.hand?.family === 'curved');
     const shapeCond = (r: CustomHandRule) => (r.hand?.props.shape ?? 'any') !== 'any' && !r.hand?.family;
@@ -1062,7 +1064,7 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolea
   const a = hi.hand, b = lo.hand;
   if (hi.slots.length !== lo.slots.length) return false;
   // "Same property in every set" overlaps the whole-hand value-count types (one value / two values of some properties): when both match, the value-count type pays alone.
-  if (b.sameProp && !a.sameProp && Object.values(a.props).some((m) => m === 'single' || m === 'two' || m === 'max_two')) return true;
+  if (sharedNeed(b) > 0 && sharedNeed(a) === 0 && Object.values(a.props).some((m) => m === 'single' || m === 'two' || m === 'max_two')) return true;
   let slotsEq = true;
   for (let i = 0; i < hi.slots.length; i++) {
     let c = slotCompare(hi.slots[i], lo.slots[i]);
@@ -1091,7 +1093,7 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolea
   if ((a.family ?? '') !== (b.family ?? '')) return false;
   if (JSON.stringify(a.rainbow ?? null) !== JSON.stringify(b.rainbow ?? null)) return false;
   if ((a.repeatSets ?? 0) !== (b.repeatSets ?? 0)) return false;
-  if (b.sameProp && !a.sameProp) return false;
+  if (sharedNeed(b) > sharedNeed(a)) return false;
   if ((b.matchTypes && !a.matchTypes) || (b.matchValues && a.matchValues !== b.matchValues)) return false;
   // Holding every special (never as the pair) is stricter than holding every special, which is stricter than no condition.
   const spRank = (x: HandRule) => (x.allSpecials === 'notPair' ? 2 : x.allSpecials ? 1 : 0);
@@ -1105,7 +1107,7 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolea
     return cx.need - (cx.props.length - cy.props.length) >= cy.need;
   };
   if (!implies(a, b)) return false;
-  const extrasEqual = a.pureMin === b.pureMin && a.pureMax === b.pureMax && a.specialTriplesMin === b.specialTriplesMin && !!a.distinctSets === !!b.distinctSets && !!a.noRepeats === !!b.noRepeats && spRank(a) === spRank(b) && !!a.quadsAsTriples === !!b.quadsAsTriples && spMode(hi) === spMode(lo) && !!a.sameProp === !!b.sameProp && a.matchTypes === b.matchTypes && a.matchValues === b.matchValues;
+  const extrasEqual = a.pureMin === b.pureMin && a.pureMax === b.pureMax && a.specialTriplesMin === b.specialTriplesMin && !!a.distinctSets === !!b.distinctSets && !!a.noRepeats === !!b.noRepeats && spRank(a) === spRank(b) && !!a.quadsAsTriples === !!b.quadsAsTriples && spMode(hi) === spMode(lo) && sharedNeed(a) === sharedNeed(b) && a.matchTypes === b.matchTypes && a.matchValues === b.matchValues;
   // Same hand type twice: no replacing.
   return !(slotsEq && implies(b, a) && extrasEqual);
 }
@@ -1292,6 +1294,13 @@ function slotLists(spec: ConstructorSpec, deck: DeckSpec): GroupType[][] {
 
 /** A special triple or identical special pair: with "specials don't count" it completes the hand without being part of the property matches. */
 /** All tiles of a group share one value of property p (a special tile has no shape, fill or number, so it only ever shares its color). */
+/** How many properties every set must have in common (0 = no such rule). */
+export function sharedNeed(h: HandRule | undefined): number {
+  return Math.max(h?.sharedProps ?? 0, h?.sameProp ? 1 : 0);
+}
+function sharedCount(sets: GroupType[]): number {
+  return PROPS.filter((p) => sets.every((g) => groupSameOn(g, p))).length;
+}
 function groupSameOn(g: GroupType, p: PropName): boolean {
   const first = TYPES[g.tiles[0]];
   if (!tileHas(first, p)) return false;
@@ -1481,9 +1490,9 @@ function handOk(vIn: number[], groupsIn: GroupType[], spec: ConstructorSpec): bo
     }
     if (best < h.repeatSets) return false;
   }
-  if (h.sameProp) {
+  if (sharedNeed(h) > 0) {
     const sets = groups.filter((g) => g.size >= 3 && !(h.specialsFree && isSpecialTriple(g)));
-    if (sets.length > 0 && !PROPS.some((p) => sets.every((g) => groupSameOn(g, p)))) return false;
+    if (sets.length > 0 && sharedCount(sets) < sharedNeed(h)) return false;
   }
   if (matchLevelProblem(h, groups)) return false;
   if (h.rainbow && h.rainbow.min > 0) {
@@ -1541,7 +1550,7 @@ export function runConstructor(
     !spec.hand.distinctSets &&
     !spec.hand.noRepeats &&
     !spec.hand.rainbow &&
-    !spec.hand.sameProp &&
+    !sharedNeed(spec.hand) &&
     !spec.hand.matchTypes &&
     !spec.hand.matchValues &&
     !(spec.hand.repeatSets && spec.hand.repeatSets > 1) &&
@@ -2263,9 +2272,10 @@ export function explainHandMismatch(specIn: ConstructorSpec, groupsIn: string[][
       seenT.add(t);
     }
   }
-  if (h.sameProp) {
+  if (sharedNeed(h) > 0) {
     const sets = wg.filter((g) => g.size >= 3 && !(h.specialsFree && isSpecialTriple(g)));
-    if (sets.length > 0 && !PROPS.some((p) => sets.every((g) => groupSameOn(g, p)))) return 'The sets do not all match on the same property.';
+    const need = sharedNeed(h);
+    if (sets.length > 0 && sharedCount(sets) < need) return need === 1 ? 'The sets do not all match on the same property.' : `The sets share ${sharedCount(sets)} matching ${sharedCount(sets) === 1 ? 'property' : 'properties'}; ${need} needed.`;
   }
   {
     const why = matchLevelProblem(h, wg);

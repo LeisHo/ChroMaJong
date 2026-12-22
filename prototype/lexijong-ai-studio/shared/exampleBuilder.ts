@@ -15,6 +15,7 @@ import {
   generateGroups,
   makeGroup,
   quadsOn,
+  sharedNeed,
   scoreTileGroups,
   slotSize,
   specialsSetGroups,
@@ -149,7 +150,7 @@ export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
   /** One random plan: which tiles may be used at all, and the pinned groups. */
   interface Plan {
     allowed: boolean[];
-    sameProp?: string;
+    sameProp?: string[];
     /** Slot index -> the single value (of a property) every tile of that group must have. */
     single: Map<number, { p: string; v: string }>;
     /** Slot index that must hold every special. */
@@ -176,7 +177,7 @@ export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
     }
     if (hand.family) for (let i = 0; i < NT; i++) if (!TYPES[i].special && !tileInFamily(i, hand.family)) allowed[i] = false;
     const plan: Plan = { allowed, single: new Map(), repeatN: hand.repeatSets && hand.repeatSets > 1 ? hand.repeatSets : 0 };
-    if (hand.sameProp) plan.sameProp = shuffle([...PROPS])[0];
+    if (sharedNeed(hand) > 0) plan.sameProp = shuffle([...PROPS]).slice(0, sharedNeed(hand));
     if (hand.rainbow && hand.rainbow.min > 0) {
       const p = hand.rainbow.prop === 'any' ? shuffle([...PROPS])[0] : hand.rainbow.prop;
       const vals = shuffle(valuesOf(p)).slice(0, hand.rainbow.min);
@@ -206,7 +207,7 @@ export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
         if (specialsFree && isSpecialTriple(g) && !pin && !sp) return true;
         if (hand.specialsSet && g.size >= 4 && g.tiles.every((t) => TYPES[t].special) && new Set(g.tiles).size === g.tiles.length && !pin && !sp) return true;
         if (!g.tiles.every((t) => plan.allowed[t])) return false;
-        if (plan.sameProp && g.size >= 3 && !groupSame(g, plan.sameProp)) return false;
+        if (plan.sameProp && g.size >= 3 && !plan.sameProp.every((q) => groupSame(g, q))) return false;
         if (pin && !g.tiles.every((t) => tileVal(t, pin.p) === pin.v)) return false;
         if (sp && !sp.every((s) => g.tiles.includes(s))) return false;
         return true;
