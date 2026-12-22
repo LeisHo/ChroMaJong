@@ -96,7 +96,7 @@ function useEditing(): boolean {
 function materialize(): { layout: BlockLayout; all: Record<string, string[]> } {
   const cur = getBlockLayout();
   const all = effectiveAll(cur);
-  return { layout: { panels: all, hidden: [...(cur?.hidden ?? [])], clones: { ...(cur?.clones ?? {}) } }, all };
+  return { layout: { panels: all, hidden: [...(cur?.hidden ?? [])], clones: { ...(cur?.clones ?? {}) }, sizes: { ...(cur?.sizes ?? {}) } }, all };
 }
 function moveTo(inst: string, panel: string, index: number) {
   const { layout, all } = materialize();
@@ -106,6 +106,26 @@ function moveTo(inst: string, panel: string, index: number) {
   target.splice(Math.max(0, Math.min(index, target.length)), 0, inst);
   setBlockLayout({ ...layout, panels });
 }
+const COLS = 12;
+const GAPX = 'calc(var(--spacing) * 4)';
+/** Width of n columns of a 12-column row: n columns plus the gaps between them, so any split of 12 fills the row exactly. */
+const colWidth = (n: number) => `calc((100% - 11 * ${GAPX}) * ${n} / ${COLS} + ${n - 1} * ${GAPX})`;
+function setSize(inst: string, patch: { c?: number; h?: number | null }) {
+  const { layout } = materialize();
+  const cur = { ...(layout.sizes?.[inst] ?? {}) };
+  if (patch.c !== undefined) {
+    if (patch.c >= COLS) delete cur.c;
+    else cur.c = patch.c;
+  }
+  if (patch.h !== undefined) {
+    if (patch.h === null) delete cur.h;
+    else cur.h = patch.h;
+  }
+  const sizes = { ...layout.sizes };
+  if (cur.c === undefined && cur.h === undefined) delete sizes[inst];
+  else sizes[inst] = cur;
+  setBlockLayout({ ...layout, sizes });
+}
 export function deleteBlock(inst: string) {
   const { layout, all } = materialize();
   const panels: Record<string, string[]> = {};
@@ -114,7 +134,9 @@ export function deleteBlock(inst: string) {
   const hidden = [...layout.hidden];
   if (inst.includes('#')) delete clones[inst];
   else if (!hidden.includes(inst)) hidden.push(inst);
-  setBlockLayout({ panels, hidden, clones });
+  const sizes = { ...layout.sizes };
+  delete sizes[inst];
+  setBlockLayout({ panels, hidden, clones, sizes });
   if (selected === inst) setSelected(null);
 }
 export function copyBlock(inst: string | null) {
@@ -129,7 +151,7 @@ export function pasteBlock() {
   const list = [...(all[panel] ?? [])];
   const pos = selected && at ? list.indexOf(selected) + 1 : list.length;
   list.splice(pos, 0, id);
-  setBlockLayout({ ...layout, panels: { ...all, [panel]: list }, clones: { ...layout.clones, [id]: clip } });
+  setBlockLayout({ ...layout, panels: { ...all, [panel]: list }, clones: { ...layout.clones, [id]: clip }, sizes: { ...layout.sizes, ...(layout.sizes?.[clip] ? { [id]: layout.sizes[clip] } : {}) } });
   setSelected(id);
 }
 
@@ -156,7 +178,7 @@ if (typeof window !== 'undefined') {
 export function BlockHost({ panel, className = '' }: { panel: string; className?: string }) {
   const editing = useEditing();
   const ref = useRef<HTMLDivElement>(null);
-  const [mark, setMark] = useState<number | null>(null);
+  const [mark, setMark] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -167,31 +189,38 @@ export function BlockHost({ panel, className = '' }: { panel: string; className?
       bump();
     };
   }, [panel]);
-  const indexAt = (y: number): number => {
-    const els = Array.from(ref.current?.querySelectorAll<HTMLElement>(':scope > [data-block-id]') ?? []).sort((a, b) => Number(a.style.order) - Number(b.style.order));
+  const sortedEls = () => Array.from(ref.current?.querySelectorAll<HTMLElement>(':scope > [data-block-id]') ?? []).sort((a, b) => Number(a.style.order) - Number(b.style.order));
+  // Where a drop lands in the flow: after every box that is above the pointer, or on the pointer's row and to its left.
+  const indexAt = (x: number, y: number): number => {
     let i = 0;
-    for (const el of els) {
+    for (const el of sortedEls()) {
       const r = el.getBoundingClientRect();
-      if (y > r.top + r.height / 2) i++;
+      if (y > r.bottom || (y >= r.top && x > r.left + r.width / 2)) i++;
     }
     return i;
   };
-  const markTop = (i: number): number => {
-    const els = Array.from(ref.current?.querySelectorAll<HTMLElement>(':scope > [data-block-id]') ?? []).sort((a, b) => Number(a.style.order) - Number(b.style.order));
+  // The drop marker: a bar at the edge the box would land against (a vertical bar beside boxes that share a row).
+  const markBox = (i: number): { left: number; top: number; width: number; height: number } => {
+    const els = sortedEls();
     const host = ref.current!.getBoundingClientRect();
-    if (!els.length) return 0;
-    if (i >= els.length) return els[els.length - 1].getBoundingClientRect().bottom - host.top + 2;
-    return els[i].getBoundingClientRect().top - host.top - 2;
+    if (!els.length) return { left: 0, top: 0, width: host.width, height: 4 };
+    if (i >= els.length) {
+      const r = els[els.length - 1].getBoundingClientRect();
+      return r.width < host.width * 0.9 && host.right - r.right > 40 ? { left: r.right - host.left + 2, top: r.top - host.top, width: 4, height: r.height } : { left: 0, top: r.bottom - host.top + 2, width: host.width, height: 4 };
+    }
+    const r = els[i].getBoundingClientRect();
+    return r.width < host.width * 0.9 ? { left: r.left - host.left - 4, top: r.top - host.top, width: 4, height: r.height } : { left: 0, top: r.top - host.top - 4, width: host.width, height: 4 };
   };
   return (
     <div
       ref={ref}
       data-block-host={panel}
-      className={`relative flex flex-col gap-4 ${editing ? 'min-h-[2.5rem] outline outline-1 outline-dashed outline-[#C48A3F]/60 rounded-md' : ''} ${className}`}
+      style={{ gap: GAPX }}
+      className={`relative flex flex-row flex-wrap items-start content-start ${editing ? 'min-h-[2.5rem] outline outline-1 outline-dashed outline-[#C48A3F]/60 rounded-md' : ''} ${className}`}
       onDragOver={(e) => {
         if (!editing) return;
         e.preventDefault();
-        setMark(indexAt(e.clientY));
+        setMark(markBox(indexAt(e.clientX, e.clientY)));
       }}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMark(null);
@@ -201,7 +230,7 @@ export function BlockHost({ panel, className = '' }: { panel: string; className?
         e.preventDefault();
         e.stopPropagation();
         const inst = e.dataTransfer.getData('text/plain');
-        const idx = indexAt(e.clientY);
+        const idx = indexAt(e.clientX, e.clientY);
         setMark(null);
         if (inst && inst.length < 200) moveTo(inst, panel, idx);
       }}
@@ -209,18 +238,92 @@ export function BlockHost({ panel, className = '' }: { panel: string; className?
         if (editing && e.target === e.currentTarget) setSelected(null);
       }}
     >
-      {editing && mark !== null && ref.current && <div className="absolute left-0 right-0 h-1 rounded bg-[#C82828] pointer-events-none z-30" style={{ top: markTop(mark) }} />}
+      {editing && mark !== null && ref.current && <div className="absolute rounded bg-[#C82828] pointer-events-none z-30" style={mark} />}
     </div>
   );
+}
+
+const FIT_MIN_BLK = 0.3;
+/** A box narrower than its tile displays scales them down (--pg-fit, read by their zoom) until its content fits. */
+function useBoxFit(ref: React.RefObject<HTMLDivElement | null>, active: boolean) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (!active) {
+      el.style.removeProperty('--pg-fit');
+      return;
+    }
+    const over = () => el.scrollWidth > el.clientWidth + 4;
+    const solve = () => {
+      el.style.setProperty('--pg-fit', '1');
+      if (!over()) return;
+      el.style.setProperty('--pg-fit', String(FIT_MIN_BLK));
+      if (over()) return;
+      let lo = FIT_MIN_BLK;
+      let hi = 1;
+      let best = lo;
+      for (let i = 0; i < 7; i++) {
+        const mid = (lo + hi) / 2;
+        el.style.setProperty('--pg-fit', String(mid));
+        if (!over()) {
+          best = mid;
+          lo = mid;
+        } else hi = mid;
+      }
+      el.style.setProperty('--pg-fit', String(best));
+    };
+    solve();
+    let w = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (Math.abs(el.clientWidth - w) < 1) return;
+      w = el.clientWidth;
+      solve();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
 }
 
 function Wrap({ inst, order, children }: { inst: string; order: number; children: ReactNode }) {
   const editing = useEditing();
   const sel = useSelected() === inst;
+  const layout = useBlockLayout();
   const ref = useRef<HTMLDivElement>(null);
-  if (!editing) return <div data-block-id={inst} style={{ order }}>{children}</div>;
+  const size = layout?.sizes?.[inst];
+  const cols = size?.c ?? COLS;
+  useBoxFit(ref, cols < COLS);
+  // Unsized boxes take the whole row; sized ones are a number of the row's 12 columns wide, so they always line up.
+  const style: React.CSSProperties = { order, width: cols >= COLS ? '100%' : colWidth(cols), maxWidth: '100%', minWidth: 0, ...(size?.h ? { minHeight: size.h } : {}) };
+  if (!editing) return <div ref={ref} data-block-id={inst} style={style}>{children}</div>;
+  const drag = (kind: 'w' | 'h') => (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const el = ref.current;
+    const host = el?.parentElement;
+    if (!el || !host) return;
+    const target = e.currentTarget;
+    target.setPointerCapture(e.pointerId);
+    setSelected(inst);
+    const move = (ev: PointerEvent) => {
+      const r = el.getBoundingClientRect();
+      if (kind === 'w') {
+        const hr = host.getBoundingClientRect();
+        const g = parseFloat(getComputedStyle(host).columnGap) || 0;
+        const u = (hr.width + g) / COLS;
+        setSize(inst, { c: Math.max(1, Math.min(COLS, Math.round((ev.clientX - r.left + g) / u))) });
+      } else setSize(inst, { h: Math.max(24, Math.round((ev.clientY - r.top) / 8) * 8) });
+    };
+    const up = () => {
+      target.removeEventListener('pointermove', move);
+      target.removeEventListener('pointerup', up);
+      target.removeEventListener('pointercancel', up);
+    };
+    target.addEventListener('pointermove', move);
+    target.addEventListener('pointerup', up);
+    target.addEventListener('pointercancel', up);
+  };
   return (
-    <div ref={ref} data-block-id={inst} style={{ order }} className={`relative rounded-md ${sel ? 'outline outline-2 outline-[#C82828]' : 'outline outline-1 outline-dashed outline-[#F5F0E1]/30 hover:outline-[#C48A3F]'}`}>
+    <div ref={ref} data-block-id={inst} style={style} className={`relative rounded-md ${sel ? 'outline outline-2 outline-[#C82828]' : 'outline outline-1 outline-dashed outline-[#F5F0E1]/30 hover:outline-[#C48A3F]'}`}>
       {children}
       <div
         data-no-apptext
@@ -235,9 +338,11 @@ function Wrap({ inst, order, children }: { inst: string; order: number; children
           e.stopPropagation();
           setSelected(inst);
         }}
-        title="Drag to move or reorder. Click to select: Ctrl+C / Ctrl+V copies, Delete removes."
+        title="Drag to move or reorder (boxes line up in rows of 12 columns). Click to select: Ctrl+C / Ctrl+V copies, Delete removes. Drag the right edge for width, the bottom edge for height."
         className="absolute inset-0 z-20 cursor-grab bg-transparent"
       />
+      <div data-no-apptext onPointerDown={drag('w')} onDoubleClick={() => setSize(inst, { c: COLS })} title={`Width: ${cols} of ${COLS} columns (double-click: full row)`} className="absolute top-0 -right-1 bottom-0 w-2 z-30 cursor-ew-resize bg-[#C48A3F]/50 hover:bg-[#C82828]" style={{ touchAction: 'none' }} />
+      <div data-no-apptext onPointerDown={drag('h')} onDoubleClick={() => setSize(inst, { h: null })} title="Height (double-click: automatic)" className="absolute left-0 right-0 -bottom-1 h-2 z-30 cursor-ns-resize bg-[#C48A3F]/50 hover:bg-[#C82828]" style={{ touchAction: 'none' }} />
       {sel && (
         <div className="absolute -top-3 right-1 z-30 flex gap-1" data-no-apptext>
           <button type="button" className="px-1.5 py-0.5 rounded bg-[#F5F0E1] text-[#1C1C1C] text-[10px] font-bold" onClick={() => { copyBlock(inst); pasteBlock(); }} title="Duplicate">

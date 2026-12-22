@@ -1147,7 +1147,7 @@ export function LobbyScreen({
           {/* Left: Domain Showcase & Tile Mechanics */}
           {isMauve ? (
             <div data-panel-id="deck" className="lg:col-span-4 flex flex-col rounded-2xl bg-[#0C2A1D]/85 border border-white/10 p-6 sm:p-7">
-              <BlockHost panel="deck" className="gap-5" />
+              <BlockHost panel="deck" className="" />
               <Blk id="deck.title" home="deck">
                 <h1 data-tx="game-title" className="text-3xl sm:text-4xl font-bold text-[#F5F0E1] leading-[1.12] text-balance">
                   Draw, discard, build sets.
