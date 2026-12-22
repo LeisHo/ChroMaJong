@@ -521,7 +521,8 @@ export function FullDeckBlocks({ deck }: { deck: DeckGameDef | null }) {
     <>
       {/* Unseen copies of the displays, only to learn how wide they want to be. They sit in a zero-size clip so they never count as content of the panel. */}
       <div aria-hidden className="absolute left-0 top-0 w-0 h-0 overflow-hidden invisible pointer-events-none">
-        <div ref={probeRef} className="flex flex-nowrap gap-3 w-max">
+       <div data-tileplace="fullDeck">
+        <div ref={probeRef} data-fdprobe="std" className="flex flex-nowrap gap-3 w-max">
           {data.mats.map((m, mi) => (
             <div key={mi} className="space-y-1.5">
               {m.map((row, i) => (
@@ -530,9 +531,10 @@ export function FullDeckBlocks({ deck }: { deck: DeckGameDef | null }) {
             </div>
           ))}
         </div>
-        <div ref={spProbeRef} className="flex flex-nowrap gap-1.5 w-max">
+        <div ref={spProbeRef} data-fdprobe="sp" className="flex flex-nowrap gap-1.5 w-max">
           {data.specials.map((t) => cell(t, data.spCopies))}
         </div>
+       </div>
       </div>
       <Blk id="fulldeck.stdh" home="fulldeck" auto={auto('fulldeck.stdh')}>
         <div className={head}>Standard tiles</div>
