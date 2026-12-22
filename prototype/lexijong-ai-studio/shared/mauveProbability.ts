@@ -543,6 +543,7 @@ export function makeGroup(tiles: number[], kind?: MauveSetKind): GroupType {
     key: sorted.join('.'),
   };
   for (const r of ACTIVE_SCORING.customSetRules) if (r.points && slotSize(r.slot) === g.size && groupMatchesSlot(g, r.slot)) g.cust += r.points;
+  for (const r of tripleRowsOfQuad(g)) g.cust += r.points;
   return g;
 }
 
@@ -572,6 +573,16 @@ export function tileInFamily(ti: number, family: 'straight' | 'curved' | undefin
   if (!family) return true;
   const curved = CURVED_SHAPES.includes(TYPES[ti].shape);
   return family === 'curved' ? curved : !curved;
+}
+
+/**
+ * Four identical tiles also pay the set rows of 3 tiles that their first three tiles match (a quad of Clovers pays the Clovers row as well as
+ * the 4-tile row), each once: the points are what the same three tiles would pay as a Triple.
+ */
+function tripleRowsOfQuad(g: GroupType): CustomSetRule[] {
+  if (g.size !== 4 || g.uniq.length !== 1) return [];
+  const t3 = makeGroup([g.tiles[0], g.tiles[0], g.tiles[0]]);
+  return ACTIVE_SCORING.customSetRules.filter((r) => r.points && slotSize(r.slot) === 3 && groupMatchesSlot(t3, r.slot));
 }
 
 export function groupMatchesSlot(g: GroupType, slot: SlotRule): boolean {
@@ -827,6 +838,11 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
       if (hits.some((o) => o !== r && setRuleReplaces(o, r))) continue;
       customLabels.push({ label: r.name || 'Custom rule', points: r.points });
       if (gt.size >= 4) quadLabels.push(customLabels[customLabels.length - 1]);
+    }
+    // Four identical tiles also pay the matching rows of 3 tiles (Clovers on top of Q).
+    if (!noCustom) for (const r of tripleRowsOfQuad(gt).filter((x, _i, all) => !all.some((o) => o !== x && setRuleReplaces(o, x)))) {
+      customLabels.push({ label: r.name || 'Custom rule', points: r.points });
+      quadLabels.push(customLabels[customLabels.length - 1]);
     }
     if (g.length !== 3) continue;
     const kind = setKindOf(gt);
