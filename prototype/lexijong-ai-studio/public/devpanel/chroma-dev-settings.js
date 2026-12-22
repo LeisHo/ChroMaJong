@@ -52,7 +52,6 @@
         Table: [
             { key: 'PlayerCount', label: 'Table size:', type: 'slider', value: 4, min: 2, max: 6, step: 1 },
             { key: 'BotFill', label: 'Bots at start (solo):', type: 'slider', value: 0, min: 0, max: 5, step: 1 },
-            { key: 'Preset', label: 'Hand size:', type: 'select', value: 'standard_12', options: [{ value: 'standard_12', text: 'Standard (12 tiles)' }, { value: 'quick_9', text: 'Quick (9 tiles)' }] },
         ],
         Rules: [
             { key: 'MinWinPoints', label: 'Minimum points to win:', type: 'slider', value: 4, min: 0, max: 36, step: 1 },

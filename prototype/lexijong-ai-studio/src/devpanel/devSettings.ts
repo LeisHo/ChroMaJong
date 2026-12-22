@@ -235,7 +235,7 @@ export interface DevGame {
 const GAME_KEYS: Array<[keyof DevGame['def'], 'sliderGs' | 'selectGs' | 'chkGs']> = [
   ['PlayerCount', 'sliderGs'],
   ['BotFill', 'sliderGs'],
-  ['Preset', 'selectGs'],
+  // Hand size is not a setting: it comes from the deck in use (a saved old 'Preset' value is ignored).
   ['MinWinPoints', 'sliderGs'],
   ['SpecialCopies', 'sliderGs'],
   ['AllDifferentNextOnly', 'chkGs'],
