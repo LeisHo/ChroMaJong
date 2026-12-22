@@ -1132,3 +1132,12 @@ pushed yet when written.
 - Report panels: Score (self-drawn, fully concealed and locked use the deck's own values and count for hands only; sorting), Similarities (hands or sets, by points), Highest shared type (each hand once, under its best shared type). They only read the scoring functions.
 - Saved in chromajong.sketchpad.v1 (synced to GitHub); zoom and position stay in the browser (sketchpad.view).
 - Files: src/components/pad/ (Sketchpad.tsx, PadLeft.tsx, PadTiles.tsx, padDeck.ts, padModel.ts), src/App.tsx, src/components/DevPageButtons.tsx, src/components/DevAnnotations.tsx
+
+2026-12-21 11:54 PM EST - SAVE button next to DEV; Sketchpad: names, snapping, edge resizing, two kinds of wires (thread "Build the Sketchpad brainstorming page")
+- SAVE button directly left of DEV on every page (dev mode). It calls the dev panel's own Save with the panel closed. Shows SAVING..., then SAVED only after GitHub confirmed, or NOT SAVED with the reason. Off until the saved settings have loaded, so it can't write defaults over them. dev-panel.js only reports its load and save state (chroma-settings-status event); what it saves is unchanged.
+- Right-click menu: name field for hands, sets, report panels (replaces the title) and groups (title above the outline). Also by double-click. Empty brings the default back.
+- Every hand and set shows a name: the given one, or Hand 1, Set 2... Numbers stay with their item and are never used again.
+- Snapping while moving, resizing and drawing boxes, circles and arrow ends: edges, centers, 20 px gap, equal gaps, with guide lines. Same feel at every zoom. Alt switches it off.
+- Report panels and text boxes resize from both side edges and all corners; the far edge never moves. Shapes also from the middle of each side.
+- Wires: left and right nubs carry hands and sets into report panels; top and bottom nubs are visual links (dashed). The two never connect. Old wires that carried nothing became links with their look kept.
+- Files: src/components/DevPageButtons.tsx, public/devpanel/dev-panel.js, src/components/pad/ (Sketchpad.tsx, PadTiles.tsx, padModel.ts, new padSnap.ts)

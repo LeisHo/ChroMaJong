@@ -3,6 +3,7 @@ import { ChevronDown } from 'lucide-react';
 import { TILE_META } from '../../../shared/deckConfig.ts';
 import { SketchTile } from '../sketcher/SketchTile.tsx';
 import { bestShared, handInfo, pointsOf, setInfo, similarities, type PadDeck, type Shared, type SetInfo } from './padDeck.ts';
+import { autoName, nameOf } from './padModel.ts';
 import type { CalcItem, TilesItem } from './padModel.ts';
 
 /** Tiles only, set by set. A tile this deck does not have shows as an empty red tile (its key is in the tooltip). */
@@ -68,7 +69,7 @@ export const TilesPanel = memo(function TilesPanel({ it, d, naming, onToggle, on
   return (
     <div className="w-max relative">
       {/* The name sits above the panel, outside its box, so naming never moves the tiles. */}
-      {naming ? <NameField it={it} onName={onName} /> : it.name && <div className="absolute bottom-full left-0 w-full pb-0.5 text-[13px] leading-tight font-semibold text-[#F5F0E1] break-words">{it.name}</div>}
+      {naming ? <NameField it={it} auto={autoName(it)} onName={onName} /> : <div data-pad-name className="absolute bottom-full left-0 w-full pb-0.5 text-[13px] leading-tight font-semibold text-[#F5F0E1] break-words">{nameOf(it)}</div>}
     <div className="w-max rounded-lg bg-[#0C2A1D] border border-white/20 shadow-lg text-[#DCEBE2]">
       <div className="flex items-center gap-1 p-1">
         <button type="button" data-pad-btn aria-expanded={!!it.open} aria-label={it.open ? 'Collapse details' : 'Expand details'} title={it.open ? 'Collapse' : 'Show details'} onClick={() => onToggle(it.id)} className="p-0.5 rounded hover:bg-white/15">
@@ -83,7 +84,7 @@ export const TilesPanel = memo(function TilesPanel({ it, d, naming, onToggle, on
   );
 });
 
-function NameField({ it, onName }: { it: TilesItem; onName: (id: string, name: string | null) => void }) {
+export function NameField({ it, auto = 'Name', onName }: { it: { id: string; name?: string }; auto?: string; onName: (id: string, name: string | null) => void }) {
   const [v, setV] = useState(it.name ?? '');
   return (
     <input
@@ -91,7 +92,7 @@ function NameField({ it, onName }: { it: TilesItem; onName: (id: string, name: s
       autoFocus
       value={v}
       aria-label="Name"
-      placeholder="Name"
+      placeholder={auto}
       onChange={(e) => setV(e.target.value)}
       onBlur={() => onName(it.id, v)}
       onKeyDown={(e) => { if (e.key === 'Enter') onName(it.id, v); else if (e.key === 'Escape') onName(it.id, null); e.stopPropagation(); }}
@@ -101,9 +102,8 @@ function NameField({ it, onName }: { it: TilesItem; onName: (id: string, name: s
 }
 
 type CalcProps = { it: CalcItem; inputs: TilesItem[]; d: PadDeck | null; onCalc: (id: string, p: Partial<CalcItem>) => void };
-const nameOr = (i: TilesItem, k: number) => i.name ?? `${i.kind === 'set' ? 'Set' : 'Hand'} ${k + 1}`;
 
-/** The points of every hand and set wired to the panel, one per line, with its name when it has one. */
+/** The points of every hand and set wired to the panel, one per line, with its name. */
 function Score({ it, inputs, d, onCalc }: CalcProps & { d: PadDeck }) {
   const rows = inputs.map((i) => ({ i, p: pointsOf(d, i.kind, i.groups, it) }));
   if (it.sort) rows.sort((a, b) => (it.sort === 'up' ? a.p - b.p : b.p - a.p));
@@ -121,7 +121,7 @@ function Score({ it, inputs, d, onCalc }: CalcProps & { d: PadDeck }) {
       </div>
       <div data-score className="pt-1 text-[13px] space-y-0.5">
         {rows.length === 0 && <span className="text-[11px] text-[#98a49d]">Wire hands or sets here</span>}
-        {rows.map(({ i, p }) => <div key={i.id} className="flex gap-3">{i.name && <span className="flex-1 min-w-0 break-words">{i.name}</span>}<span className="tabular-nums">{p}</span></div>)}
+        {rows.map(({ i, p }) => <div key={i.id} className="flex gap-3"><span className="flex-1 min-w-0 break-words">{nameOf(i)}</span><span className="tabular-nums">{p}</span></div>)}
       </div>
     </>
   );
@@ -136,7 +136,7 @@ function Entry({ e, list, open, onToggle }: { e: Shared; list: TilesItem[]; open
         <span className="flex-1 min-w-0 break-words">{e.text}</span>
         <span className="shrink-0 tabular-nums text-[#8DB8A2]">{e.points !== undefined && <span className="text-[#F4B942]">{e.points} pts · </span>}{e.who.length} of {list.length}</span>
       </button>
-      {open && <div className="space-y-1 py-0.5 pl-4 text-[11px]">{e.who.map((i) => <div key={i}>{nameOr(list[i], i)}{!list[i].name && <Tiles groups={list[i].groups} left={list[i].left} wrap />}</div>)}</div>}
+      {open && <div className="space-y-1 py-0.5 pl-4 text-[11px]">{e.who.map((i) => <div key={i}>{nameOf(list[i])}{!list[i].name && <Tiles groups={list[i].groups} left={list[i].left} wrap />}</div>)}</div>}
     </div>
   );
 }
@@ -146,7 +146,7 @@ function Shares({ op, kind, list, d, titled }: { op: 'compare' | 'best'; kind: '
   const [open, setOpen] = useState<string[]>([]);
   const best = useMemo(() => (op === 'best' && list.length > 1 ? bestShared(d, list) : null), [op, list, d]);
   const rows = useMemo(() => best?.rows ?? (list.length > 1 ? similarities(d, list) : []), [best, list, d]);
-  const names = (w: number[]) => w.map((i) => nameOr(list[i], i)).join(', ');
+  const names = (w: number[]) => w.map((i) => nameOf(list[i])).join(', ');
   const total = list.length === 2 ? `Both ${kind}s` : `All ${list.length} ${kind}s`;
   return (
     <div data-shares={kind} className="space-y-0.5 text-[12px]">
@@ -172,10 +172,11 @@ function Compare({ it, inputs, d }: CalcProps & { d: PadDeck }) {
 }
 
 /** A panel that reports on the hands and sets wired to it. */
-export function CalcPanel(p: CalcProps) {
+export function CalcPanel(p: CalcProps & { naming: boolean; onName: (id: string, name: string | null) => void }) {
+  const title = p.it.op === 'score' ? 'Score' : p.it.op === 'best' ? 'Highest shared type' : 'Similarities';
   return (
     <div style={{ width: p.it.w }} className={`${p.it.w ? '' : 'w-max max-w-80'} min-w-36 rounded-lg border border-[#F4B942]/60 bg-[#1C1C1C] text-[#F5F0E1] shadow-lg`}>
-      <div className="border-b border-white/15 px-2 py-1 text-[11px] font-semibold text-[#F4B942]">{p.it.op === 'score' ? 'Score' : p.it.op === 'best' ? 'Highest shared type' : 'Similarities'}</div>
+      <div data-pad-title title="Double-click to rename" className="relative border-b border-white/15 px-2 py-1 text-[11px] font-semibold text-[#F4B942] break-words">{p.it.name ?? title}{p.naming && <NameField it={p.it} auto={title} onName={p.onName} />}</div>
       <div className="px-2 py-1">{!p.d ? <span className="text-[11px]">Waiting for the main deck…</span> : p.it.op === 'score' ? <Score {...p} d={p.d} /> : <Compare {...p} d={p.d} />}</div>
     </div>
   );

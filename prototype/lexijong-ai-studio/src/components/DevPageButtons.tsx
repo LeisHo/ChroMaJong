@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 /**
- * Dev mode only: "Set sketcher", "Hand visualizer" and "Sketchpad" buttons on every page, left of the DEV button (same look and size).
+ * Dev mode only: "Set sketcher", "Hand visualizer", "Sketchpad" and "Save" buttons on every page, left of the DEV button (same look and size).
  * The button of the page being shown becomes "Main page", so a page never offers a button to itself.
  * Pages are the hash of the address (#sketcher, #visualizer, #sketchpad); the game state lives in App, so switching pages loses nothing.
  */
@@ -13,6 +13,42 @@ export const goPage = (p: Page) => {
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   } else window.location.hash = p === 'sketcher' ? 'sketcher' : p === 'pad' ? 'sketchpad' : 'visualizer';
 };
+
+/** What public/devpanel/dev-panel.js reports about loading and saving its settings. */
+interface SettingsStatus { load: 'loading' | 'ok' | 'failed'; save?: 'saving' | 'saved' | 'failed'; reason?: string }
+type DevWindow = Window & { chromaSettingsStatus?: SettingsStatus; saveDevPanelSettings?: () => void };
+const LOCAL_SETTINGS = 'chromajong.devpanel.v1';
+
+/** The dev panel's own Save, without opening the panel. It says "saved" only once GitHub has confirmed it. */
+function SaveButton({ style }: { style: React.CSSProperties }) {
+  const [st, setSt] = useState<SettingsStatus>(() => (window as DevWindow).chromaSettingsStatus ?? { load: 'loading' });
+  useEffect(() => {
+    let back: number | undefined;
+    const on = (e: Event) => {
+      const s = (window as DevWindow).chromaSettingsStatus;
+      if (!s) return;
+      setSt({ ...s });
+      if ((e as CustomEvent<{ what: string }>).detail.what !== 'save') return;
+      window.clearTimeout(back);
+      if (s.save === 'saved') back = window.setTimeout(() => setSt((x) => ({ ...x, save: undefined })), 2500);
+      else if (s.save === 'saving') back = window.setTimeout(() => setSt((x) => ({ ...x, save: 'failed', reason: 'no answer from GitHub yet' })), 45000);
+    };
+    window.addEventListener('chroma-settings-status', on);
+    return () => { window.removeEventListener('chroma-settings-status', on); window.clearTimeout(back); };
+  }, []);
+  // Until the saved settings are in, the panel holds its defaults: saving then would overwrite the real ones.
+  const unread = st.load === 'failed' && !localStorage.getItem(LOCAL_SETTINGS);
+  const wait = st.load === 'loading' || st.save === 'saving';
+  const off = wait || unread;
+  const failed = st.save === 'failed';
+  const title = st.load === 'loading' ? 'Loading the saved settings first' : unread ? 'The saved settings could not be loaded from GitHub, so saving could overwrite them. Reload the page.' : failed ? 'Not saved to GitHub. Click to try again.' : 'Save the dev panel settings to GitHub';
+  return (
+    <button type="button" data-no-apptext disabled={off} title={title} aria-live="polite" onClick={() => (window as DevWindow).saveDevPanelSettings?.()}
+      style={{ ...style, ...(failed ? { background: '#d63b3b', color: '#fff' } : st.save === 'saved' ? { background: '#3fbf6b', color: '#000' } : {}), ...(off ? { opacity: 0.5, cursor: 'default' } : {}) }}>
+      {st.save === 'saving' ? 'SAVING...' : st.save === 'saved' ? 'SAVED' : failed ? `NOT SAVED: ${st.reason || 'unknown error'}` : unread ? 'SAVE (SETTINGS NOT LOADED)' : 'SAVE'}
+    </button>
+  );
+}
 
 export function DevPageButtons() {
   const isDev = typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode');
@@ -60,6 +96,7 @@ export function DevPageButtons() {
       {cur === 'sketcher' ? b('MAIN PAGE', 'main', 'Back to the main page') : b('SET SKETCHER', 'sketcher', 'Open the set sketcher')}
       {cur === 'viz' ? b('MAIN PAGE', 'main', 'Back to the main page') : b('HAND VISUALIZER', 'viz', 'Open the 3D hand visualizer')}
       {cur === 'pad' ? b('MAIN PAGE', 'main', 'Back to the main page') : b('SKETCHPAD', 'pad', 'Open the sketchpad')}
+      <SaveButton style={style} />
     </div>
   );
 }

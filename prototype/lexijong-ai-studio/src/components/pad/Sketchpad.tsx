@@ -2,13 +2,14 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { parseHandsText } from '../sketcher/handShare.ts';
 import { copyText } from '../sketcher/CopyHandButton.tsx';
 import { PadLeft, type Kind, type NewStock } from './PadLeft.tsx';
-import { CalcPanel, Tiles, TilesPanel } from './PadTiles.tsx';
+import { CalcPanel, NameField, Tiles, TilesPanel } from './PadTiles.tsx';
 import { usePadDeck, type PadDeck } from './padDeck.ts';
 import {
-  boundsOf, buildClip, chainOf, cloneDoc, connect, dashOf, groupRects, groupSelection, inputsOf, inside, isShape, itemsIn, loadPad, normalize, PAD_KEY, PAD_VIEW_KEY, padUid, parseClip, pathOf,
-  r1, removeFromGroup, savePad, simplify, touches, ungroup, ungroupTargets, union, unitOf, unitsOf, wirePath, wiresAt, WIRE_STYLE,
+  autoName, boundsOf, buildClip, canJoin, chainOf, cloneDoc, connect, dashOf, groupRects, groupSelection, inputsOf, inside, isData, isShape, itemsIn, LINK_STYLE, loadPad, nameOf, nameRoom, normalize, numberItems, OPPOSITE, PAD_KEY, PAD_VIEW_KEY, padUid, parseClip, pathOf,
+  r1, removeFromGroup, rename, savePad, sidesOf, simplify, touches, ungroup, ungroupTargets, union, unitOf, unitsOf, wirePath, wiresAt, WIRE_STYLE,
   type CalcItem, type Dash, type Doc, type Item, type LineStyle, type PadStyle, type Rect, type ShapeItem, type Side, type Sizes, type Stock, type TextItem, type TilesItem, type Wire,
 } from './padModel.ts';
+import { snap, snapTargets, type Block, type Guide, type Part } from './padSnap.ts';
 
 type Tool = 'select' | 'text' | 'draw' | 'arrow' | 'rect' | 'ellipse' | 'poly' | 'score' | 'compare' | 'best';
 type P = { x: number; y: number };
@@ -121,12 +122,13 @@ const ItemView = memo(function ItemView({ it, d, editing, live, inputs, measure,
   }, [shape, measure]);
   return (
     <div ref={ref} data-pad-id={it.id} style={{ position: 'absolute', left: it.x, top: it.y, pointerEvents: shape || !live ? 'none' : 'auto', cursor: 'move' }}>
-      {isShape(it) ? <Shape it={it} live={live} /> : it.type === 'text' ? <TextBox it={it} editing={editing} onText={onText} onDone={onDone} /> : it.type === 'calc' ? <CalcPanel it={it} inputs={inputs ?? []} d={d} onCalc={onCalc} /> : <TilesPanel it={it} d={d} naming={editing} onToggle={onToggle} onName={onName} />}
+      {isShape(it) ? <Shape it={it} live={live} /> : it.type === 'text' ? <TextBox it={it} editing={editing} onText={onText} onDone={onDone} /> : it.type === 'calc' ? <CalcPanel it={it} inputs={inputs ?? []} d={d} onCalc={onCalc} naming={editing} onName={onName} /> : <TilesPanel it={it} d={d} naming={editing} onToggle={onToggle} onName={onName} />}
+      {(it.type === 'calc' || it.type === 'text') && (['w', 'e'] as const).map((s) => <div key={s} data-edge={s} style={{ position: 'absolute', top: 0, bottom: 0, [s === 'w' ? 'left' : 'right']: 'calc(-6px / var(--pad-z))', width: 'calc(10px / var(--pad-z))', cursor: 'ew-resize' }} />)}
     </div>
   );
 }, (a, b) => a.it === b.it && a.d === b.d && a.editing === b.editing && a.live === b.live && a.measure === b.measure && (a.inputs === b.inputs || (!!a.inputs && !!b.inputs && a.inputs.length === b.inputs.length && a.inputs.every((x, i) => x === b.inputs![i]))));
 
-type Menu = { x: number; y: number; at: P } & ({ on: 'items'; id: string } | { on: 'pad' } | { on: 'wire'; id: string });
+type Menu = { x: number; y: number; at: P } & ({ on: 'items'; id: string; gid?: string } | { on: 'pad' } | { on: 'wire'; id: string });
 type Pull = { from: Nub; cut: boolean; to: P; over: Nub | null };
 
 export function Sketchpad() {
@@ -141,6 +143,9 @@ export function Sketchpad() {
   const [editing, setEditing] = useState<string | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [box, setBox] = useState<{ a: P; b: P } | null>(null);
+  /** Lines that show what the thing being dragged is lined up with. */
+  const [guides, setGuidesState] = useState<Guide[]>([]);
+  const setGuides = (g: Guide[]) => setGuidesState((o) => (g.length || o.length ? g : o));
   const [ghost, setGhost] = useState<Item | null>(null);
   const [poly, setPoly] = useState<{ pts: number[]; cur: P } | null>(null);
   const [pull, setPull] = useState<Pull | null>(null);
@@ -173,11 +178,13 @@ export function Sketchpad() {
   const past = useRef<Doc[]>([]);
   const future = useRef<Doc[]>([]);
   const lastTag = useRef<{ tag: string; t: number } | null>(null);
+  const count = useRef({ ...init.current.count });
   const put = useCallback((next: Doc) => { now.current.doc = next; setDoc(next); }, []);
   const record = useCallback((before: Doc) => { past.current = [...past.current.slice(-199), before]; future.current = []; lastTag.current = null; }, []);
   /** One undo step. Changes with the same tag right after each other (a slider being dragged, typing) are one step together. */
-  const commit = useCallback((next: Doc, tag?: string) => {
+  const commit = useCallback((to: Doc, tag?: string) => {
     const before = now.current.doc;
+    const next = numberItems(to, count.current); // new hands and sets get their number here
     if (next === before) return;
     const t = Date.now();
     const same = !!tag && lastTag.current?.tag === tag && t - lastTag.current.t < 1500;
@@ -207,7 +214,7 @@ export function Sketchpad() {
     if (!dirty.current) return;
     dirty.current = false;
     const n = now.current;
-    const ok = savePad({ version: 1, ...n.doc, ...n.stock, style: n.style });
+    const ok = savePad({ version: 1, count: count.current, ...n.doc, ...n.stock, style: n.style });
     setNotice(ok ? '' : 'Not saved: this browser has no room left. Delete something and try again.');
   }, []);
   useEffect(() => {
@@ -227,6 +234,7 @@ export function Sketchpad() {
       saved.current = { doc: nd, stock: ns, style: p.style };
       past.current = [];
       future.current = [];
+      count.current = { hand: Math.max(count.current.hand, p.count.hand), set: Math.max(count.current.set, p.count.set) };
       put(nd);
       setStock(ns);
       setStyle(p.style);
@@ -330,22 +338,21 @@ export function Sketchpad() {
 
   // ---- nodes (what wires connect to) ----
   const gRects = groupRects(doc, sizes.current);
-  const nodeRect = (id: string): Rect | null => {
-    const it = now.current.doc.items.find((i) => i.id === id);
-    return it ? (isShape(it) ? null : boundsOf(it, sizes.current)) : groupRects(now.current.doc, sizes.current).get(id) ?? null;
-  };
-  const nubAt = (r: Rect, s: Side): P => ({ x: s === 'l' ? r.x : r.x + r.w, y: r.y + r.h / 2 });
+  /** With the room of the name above it: the top nub sits above the name. */
+  const itemBlock = (it: Item): Block => { const r = boundsOf(it, sizes.current); return { ...r, top: it.type === 'tiles' ? nameRoom(nameOf(it), r.w) : 0 }; };
+  const groupBlock = (c: Doc, id: string, r: Rect): Block => ({ ...r, top: nameRoom(c.groups.find((g) => g.id === id)?.name, r.w) });
+  const nodesOf = (c: Doc): Array<{ id: string; r: Block; it?: Item }> => [...c.items.filter((i) => !isShape(i)).map((it) => ({ id: it.id, r: itemBlock(it), it })), ...[...groupRects(c, sizes.current)].map(([id, r]) => ({ id, r: groupBlock(c, id, r) }))];
+  const nubAt = (r: Block, s: Side): P => (isData(s) ? { x: s === 'l' ? r.x : r.x + r.w, y: r.y + r.h / 2 } : { x: r.x + r.w / 2, y: s === 't' ? r.y - (r.top ?? 0) : r.y + r.h });
   /** Where a pulled wire would land: a nub near the pointer, else the panel, text box or (smallest) group under it. */
   const dropNub = (p: P, from: Nub): Nub | null => {
     const c = now.current.doc;
     const near = 14 / now.current.view.z;
-    const nodes: Array<{ id: string; r: Rect }> = [
-      ...c.items.filter((i) => !isShape(i)).map((i) => ({ id: i.id, r: boundsOf(i, sizes.current) })).reverse(),
-      ...[...groupRects(c, sizes.current)].map(([id, r]) => ({ id, r })).sort((a, b) => a.r.w * a.r.h - b.r.w * b.r.h),
-    ].filter((n) => n.id !== from.id);
-    for (const n of nodes) for (const s of ['l', 'r'] as Side[]) { const q = nubAt(n.r, s); if (Math.hypot(q.x - p.x, q.y - p.y) <= near) return { id: n.id, s }; }
+    // Items first, the topmost before the ones under it, then groups from small to large; only what this nub can connect to.
+    const all = nodesOf(c).filter((n) => sidesOf(c, n.id).some((s) => canJoin(c, from, { id: n.id, s })));
+    const nodes = [...all.filter((n) => n.it).reverse(), ...all.filter((n) => !n.it).sort((a, b) => a.r.w * a.r.h - b.r.w * b.r.h)];
+    for (const n of nodes) for (const s of sidesOf(c, n.id)) { if (!canJoin(c, from, { id: n.id, s })) continue; const q = nubAt(n.r, s); if (Math.hypot(q.x - p.x, q.y - p.y) <= near) return { id: n.id, s }; }
     const hit = nodes.find((n) => p.x >= n.r.x && p.x <= n.r.x + n.r.w && p.y >= n.r.y && p.y <= n.r.y + n.r.h);
-    return hit ? { id: hit.id, s: from.s === 'r' ? 'l' : 'r' } : null;
+    return hit ? { id: hit.id, s: OPPOSITE[from.s] } : null;
   };
 
   // ---- mouse ----
@@ -364,46 +371,98 @@ export function Sketchpad() {
   };
   const space = useRef(false);
 
+  // ---- snapping: to what was in view when the drag began; Alt switches it off while held ----
+  const snapper = (moving: Set<string>) => {
+    const r = host.current!.getBoundingClientRect();
+    const a = world({ clientX: r.left, clientY: r.top }), b = world({ clientX: r.right, clientY: r.bottom });
+    const targets = snapTargets(now.current.doc, moving, sizes.current, { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y });
+    return (m: Block, parts: { x: Part[]; y: Part[] }, off: boolean) => {
+      const s = off ? { dx: 0, dy: 0, guides: [] } : snap(m, parts, targets, 6 / now.current.view.z);
+      setGuides(s.guides);
+      return s;
+    };
+  };
+  const at = (p: P): Rect => ({ x: p.x, y: p.y, w: 0, h: 0 });
+  const POINT: { x: Part[]; y: Part[] } = { x: ['pt'], y: ['pt'] };
+
   const startMove = (e0: React.PointerEvent, ids: Set<string>, onClick?: () => void) => {
     const before = now.current.doc;
     const p0 = world(e0);
+    // The selection snaps as one block: whole groups by their outline, single items by their own edges. Pen strokes alone don't snap.
+    const gr = groupRects(before, sizes.current);
+    const parts = unitsOf(before, ids).units.map((u): Block => {
+      const g = before.groups.find((x) => x.id === u), it = before.items.find((x) => x.id === u);
+      const r = gr.get(u) ?? boundsOf(it!, sizes.current);
+      return g ? groupBlock(before, g.id, r) : itemBlock(it!);
+    });
+    const free = before.items.every((i) => !ids.has(i.id) || i.type === 'draw');
+    const all = union(parts)!;
+    const block: Block = { ...all, top: Math.max(0, ...parts.map((r) => (r.top ?? 0) - (r.y - all.y))) };
+    let line: ReturnType<typeof snapper> | null = null;
     let moved = false;
     follow((e) => {
       const p = world(e);
-      const dx = p.x - p0.x, dy = p.y - p0.y;
+      let dx = p.x - p0.x, dy = p.y - p0.y;
       if (!moved && Math.hypot(dx, dy) * now.current.view.z < 3) return;
       moved = true;
+      line ??= snapper(ids);
+      const s = line({ ...block, x: block.x + dx, y: block.y + dy }, { x: ['lo', 'mid', 'hi'], y: ['lo', 'mid', 'hi'] }, free || e.altKey);
+      dx += s.dx;
+      dy += s.dy;
       put({ ...before, items: before.items.map((i) => (ids.has(i.id) ? { ...i, x: r1(i.x + dx), y: r1(i.y + dy) } : i)) });
-    }, () => { if (moved) record(before); else onClick?.(); });
+    }, () => { setGuides([]); if (moved) record(before); else onClick?.(); });
   };
 
-  const startHandle = (key: string) => {
+  /** Resizes one item by an edge or corner (n, s, e, w or two of them), or moves an arrow end or polygon corner. The opposite side always stays where it was. */
+  const startHandle = (e0: React.PointerEvent, key: string, id: string, onClick?: () => void) => {
     const before = now.current.doc;
-    const it = before.items.find((i) => now.current.sel.has(i.id));
+    const it = before.items.find((i) => i.id === id);
     if (!it) return;
     const b = boundsOf(it, sizes.current);
+    if (it.type === 'calc' || it.type === 'text') {
+      // Its exact width, not the rounded one: otherwise the far edge would shift a little at the first move.
+      const el = host.current!.querySelector(`[data-pad-id="${it.id}"]`);
+      if (el) b.w = el.getBoundingClientRect().width / now.current.view.z;
+    }
+    const p0 = world(e0);
+    const line = snapper(new Set([it.id]));
+    const west = key.includes('w'), east = key.includes('e'), north = key.includes('n'), south = key.includes('s');
+    let moved = false;
     follow((e) => {
       const p = world(e);
+      if (!moved && Math.hypot(p.x - p0.x, p.y - p0.y) * now.current.view.z < 3) return;
+      moved = true;
+      const point = (q: P, off = false): P => { const s = line(at(q), POINT, off || e.altKey); return { x: q.x + s.dx, y: q.y + s.dy }; };
       let n: Item = it;
       if (it.type === 'arrow') {
         const tip = { x: it.x + it.dx, y: it.y + it.dy };
-        const q = snap45(key === 'tail' ? tip : it, p, e.shiftKey);
+        const q = snap45(key === 'tail' ? tip : it, point(p, e.shiftKey), e.shiftKey);
         n = key === 'tail' ? { ...it, x: r1(q.x), y: r1(q.y), dx: r1(tip.x - q.x), dy: r1(tip.y - q.y) } : { ...it, dx: r1(q.x - it.x), dy: r1(q.y - it.y) };
-      } else if (it.type === 'calc') n = { ...it, w: Math.max(144, Math.round(p.x - it.x)) };
-      else if (it.type === 'text') n = { ...it, w: Math.max(40, Math.round(p.x - it.x)) };
-      else if (it.type === 'poly') {
+      } else if (it.type === 'poly') {
         const k = Number(key);
-        n = { ...it, pts: it.pts.map((v, i) => (i === 2 * k ? r1(p.x - it.x) : i === 2 * k + 1 ? r1(p.y - it.y) : v)) };
-      } else if (it.type === 'rect' || it.type === 'ellipse' || it.type === 'draw') {
-        const ax = key.includes('w') ? b.x + b.w : b.x, ay = key.includes('n') ? b.y + b.h : b.y;
-        let w = Math.max(4, key.includes('w') ? ax - p.x : p.x - ax), h = Math.max(4, key.includes('n') ? ay - p.y : p.y - ay);
-        if (e.shiftKey && b.w > 0 && b.h > 0) { const k = Math.max(w / b.w, h / b.h); w = b.w * k; h = b.h * k; }
-        const x = r1(key.includes('w') ? ax - w : ax), y = r1(key.includes('n') ? ay - h : ay);
+        const q = point(p);
+        n = { ...it, pts: it.pts.map((v, i) => (i === 2 * k ? r1(q.x - it.x) : i === 2 * k + 1 ? r1(q.y - it.y) : v)) };
+      } else if (it.type !== 'tiles') {
+        // Panels and text boxes only have a width of their own: their height follows what is in them.
+        const wide = it.type === 'calc' || it.type === 'text';
+        const min = it.type === 'calc' ? 144 : it.type === 'text' ? 40 : 4;
+        const ax = west ? b.x + b.w : b.x, ay = north ? b.y + b.h : b.y;
+        const dx = p.x - p0.x, dy = p.y - p0.y;
+        let w = Math.max(min, b.w + (west ? -dx : east ? dx : 0)), h = wide ? b.h : Math.max(min, b.h + (north ? -dy : south ? dy : 0));
+        const ratio = e.shiftKey && !wide && b.w > 0 && b.h > 0;
+        const s = line({ x: west ? ax - w : ax, y: north ? ay - h : ay, w, h }, { x: west ? ['lo'] : east ? ['hi'] : [], y: wide ? [] : north ? ['lo'] : south ? ['hi'] : [] }, ratio || e.altKey);
+        // The size changes, never the far side; a snap that would go under the smallest size is not taken.
+        const sw = w + (west ? -s.dx : s.dx), sh = h + (north ? -s.dy : s.dy);
+        if (sw >= min && sh >= min) { w = sw; h = sh; } else setGuides([]);
+        if (ratio) { const kx = west || east ? w / b.w : 0, ky = north || south ? h / b.h : 0, k = Math.max(kx, ky); w = b.w * k; h = b.h * k; }
+        w = r1(w);
+        h = r1(h);
+        const x = r1(west ? ax - w : ax), y = r1(north ? ay - h : ay);
         if (it.type === 'draw') { const ox = b.x - it.x, oy = b.y - it.y, kx = b.w ? w / b.w : 1, ky = b.h ? h / b.h : 1; n = { ...it, x, y, pts: it.pts.map((v, i) => r1(i % 2 ? (v - oy) * ky : (v - ox) * kx)) }; }
-        else n = { ...it, x, y, w: r1(w), h: r1(h) } as Item;
+        else n = (wide ? { ...it, x, w } : { ...it, x, y, w, h }) as Item;
       }
       put({ ...before, items: before.items.map((i) => (i === it ? n : i)) });
-    }, () => { if (now.current.doc !== before) record(before); });
+    }, () => { setGuides([]); if (now.current.doc !== before) record(before); else if (!moved) onClick?.(); });
   };
 
   const startWire = (e0: React.PointerEvent, from: Nub) => {
@@ -420,7 +479,8 @@ export function Sketchpad() {
         return;
       }
       const to = dropNub(world(e), from);
-      if (to) commit(connect(c, from, to, e.shiftKey, WIRE_STYLE));
+      if (to) commit(connect(c, from, to, e.shiftKey, isData(from.s) ? WIRE_STYLE : LINK_STYLE));
+      else if (isData(from.s) && (e.target as Element | null)?.closest?.('[data-pad-id], [data-nub]')) setNotice('Left and right nubs only carry hands and sets into a panel. For any other link, use the top or bottom nubs.');
     });
   };
 
@@ -429,9 +489,11 @@ export function Sketchpad() {
     const o = { x: r1(p0.x), y: r1(p0.y) };
     const id = padUid();
     let cur: Item | null = null;
+    const line = t === 'draw' ? null : snapper(new Set());
     const raw = [0, 0];
     follow((e) => {
       const p = world(e);
+      if (line) { const s = line(at(p), POINT, e.shiftKey || e.altKey); p.x += s.dx; p.y += s.dy; }
       if (t === 'draw') {
         // Every position the mouse reported since the last frame, so quick strokes stay round.
         for (const c of e.getCoalescedEvents?.() ?? [e]) { const q = world(c.clientX || c.clientY ? c : e); raw.push(q.x - o.x, q.y - o.y); }
@@ -445,6 +507,7 @@ export function Sketchpad() {
       setGhost(cur);
     }, (e) => {
       setGhost(null);
+      setGuides([]);
       if (!e) return;
       const z = now.current.view.z;
       if (t === 'draw') {
@@ -488,11 +551,11 @@ export function Sketchpad() {
     e.preventDefault();
     const id = t.closest<HTMLElement>('[data-pad-id]')?.dataset.padId;
     const wire = t.closest<SVGElement>('[data-wire]')?.dataset.wire;
-    const gid = t.closest<SVGElement>('[data-group]')?.dataset.group;
+    const gid = t.closest<HTMLElement | SVGElement>('[data-group]')?.dataset.group;
     if (e.button === 1 || e.button === 2 || space.current) {
-      const v = now.current.view, x0 = e.clientX, y0 = e.clientY, right = e.button === 2;
+      const c0 = now.current.doc, v = now.current.view, x0 = e.clientX, y0 = e.clientY, right = e.button === 2;
       let moved = false;
-      follow((m) => { if (!moved && Math.hypot(m.clientX - x0, m.clientY - y0) < 4) return; moved = true; setView({ ...v, x: v.x + m.clientX - x0, y: v.y + m.clientY - y0 }); }, (u) => { if (u && right && !moved) openMenu(u, id, wire, gid); });
+      follow((m) => { if (!moved && Math.hypot(m.clientX - x0, m.clientY - y0) < 4) return; moved = true; setView({ ...v, x: v.x + m.clientX - x0, y: v.y + m.clientY - y0 }); }, (u) => { if (!u || !right || moved) return; const on = t.closest<HTMLElement>('[data-nub]')?.dataset.nub; const own = on && c0.items.some((i) => i.id === on); openMenu(u, own ? on : id, wire, own ? undefined : on ?? gid); });
       return;
     }
     if (e.button !== 0) return;
@@ -520,7 +583,12 @@ export function Sketchpad() {
     const nub = t.closest<HTMLElement>('[data-nub]');
     if (nub) return startWire(e, { id: nub.dataset.nub!, s: nub.dataset.side as Side });
     const handle = t.closest<HTMLElement>('[data-h]')?.dataset.h;
-    if (handle) return startHandle(handle);
+    if (handle) return startHandle(e, handle, c.items.find((i) => now.current.sel.has(i.id))?.id ?? '');
+    const edge = t.closest<HTMLElement>('[data-edge]')?.dataset.edge;
+    if (edge && id && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+      setWireSel(null);
+      return startHandle(e, edge, id, () => setSel(new Set(unitOf(c, id))));
+    }
     if (wire) { setWireSel(wire); setSel(new Set()); return; }
     const unit = id ? unitOf(c, id) : gid ? itemsIn(c, gid) : null;
     if (!unit) return startBox(e);
@@ -543,10 +611,12 @@ export function Sketchpad() {
     const t = e.target as Element;
     if (tool !== 'select' || t.closest('[data-pad-btn], [data-pad-editing], [data-nub], [data-pad-menu]')) return;
     const id = t.closest<HTMLElement>('[data-pad-id]')?.dataset.padId;
+    const gid = t.closest<HTMLElement>('[data-group-name]')?.dataset.group;
+    if (gid) return setEditing(gid);
     const it = now.current.doc.items.find((i) => i.id === id);
     if (!it) return;
     setSel(new Set([it.id])); // inside a group: picks only this one
-    if (it.type === 'text' || it.type === 'tiles') setEditing(it.id);
+    if (it.type === 'text' || it.type === 'tiles' || (it.type === 'calc' && t.closest('[data-pad-title]'))) setEditing(it.id);
   };
 
   const openMenu = (e: PointerEvent, id?: string, wire?: string, gid?: string) => {
@@ -559,7 +629,7 @@ export function Sketchpad() {
     if (!target) return setMenu({ ...base, on: 'pad' });
     setWireSel(null);
     if (!now.current.sel.has(target)) setSel(new Set(id ? unitOf(c, id) : itemsIn(c, gid!)));
-    setMenu({ ...base, on: 'items', id: target });
+    setMenu({ ...base, on: 'items', id: target, ...(id ? {} : { gid }) });
   };
 
   const zoomAt = useCallback((cx: number, cy: number, k: number) => setView((v) => { const z = Math.min(6, Math.max(0.08, v.z * k)); return { z, x: cx - ((cx - v.x) * z) / v.z, y: cy - ((cy - v.y) * z) / v.z }; }), []);
@@ -600,6 +670,7 @@ export function Sketchpad() {
         else if (k === 'a') act(() => { setWireSel(null); setSel(new Set(now.current.doc.items.map((i) => i.id))); });
         return;
       }
+      if (e.key === 'Alt' && endGesture.current) e.preventDefault(); // Alt switches snapping off here; it should not open the browser's menu
       if (e.altKey) return;
       if (k === 'escape') { if (menu) setMenu(null); else if (poly) setPoly(null); else { setTool('select'); setSel(new Set()); setWireSel(null); } }
       else if (k === 'enter' && poly) act(() => closePoly(poly.pts));
@@ -663,9 +734,7 @@ export function Sketchpad() {
     now.current.editing = null;
     setEditing(null);
     if (name === null) return;
-    const v = name.trim() || undefined;
-    const c = now.current.doc;
-    if (c.items.some((i) => i.id === id && i.type === 'tiles' && i.name !== v)) commit({ ...c, items: c.items.map((i) => (i.id === id ? { ...i, name: v } as Item : i)) });
+    commit(rename(now.current.doc, id, name));
   }, [commit]);
 
   // ---- dragging a hand or set in from the left ----
@@ -702,19 +771,22 @@ export function Sketchpad() {
     const b = boundsOf(only, sizes.current);
     if (only.type === 'arrow') handles.push({ k: 'tail', x: only.x, y: only.y, c: 'crosshair' }, { k: 'head', x: only.x + only.dx, y: only.y + only.dy, c: 'crosshair' });
     else if (only.type === 'poly') for (let i = 0; i < only.pts.length; i += 2) handles.push({ k: String(i / 2), x: only.x + only.pts[i], y: only.y + only.pts[i + 1], c: 'crosshair' });
-    // Below the corner rather than on the edge, where the nub is.
-    else if (only.type === 'text' || only.type === 'calc') handles.push({ k: 'e', x: b.x + b.w, y: b.y + b.h, c: 'ew-resize' });
-    else if (isShape(only)) handles.push({ k: 'nw', x: b.x, y: b.y, c: 'nwse-resize' }, { k: 'ne', x: b.x + b.w, y: b.y, c: 'nesw-resize' }, { k: 'sw', x: b.x, y: b.y + b.h, c: 'nesw-resize' }, { k: 'se', x: b.x + b.w, y: b.y + b.h, c: 'nwse-resize' });
+    else if (only.type !== 'tiles') {
+      // Panels and text boxes change width only; their plain edges can be dragged too (the nub in the middle of an edge pulls a wire).
+      const wide = !isShape(only);
+      handles.push({ k: 'nw', x: b.x, y: b.y, c: wide ? 'ew-resize' : 'nwse-resize' }, { k: 'ne', x: b.x + b.w, y: b.y, c: wide ? 'ew-resize' : 'nesw-resize' }, { k: 'sw', x: b.x, y: b.y + b.h, c: wide ? 'ew-resize' : 'nesw-resize' }, { k: 'se', x: b.x + b.w, y: b.y + b.h, c: wide ? 'ew-resize' : 'nwse-resize' });
+      if (!wide) handles.push({ k: 'n', x: b.x + b.w / 2, y: b.y, c: 'ns-resize' }, { k: 's', x: b.x + b.w / 2, y: b.y + b.h, c: 'ns-resize' }, { k: 'w', x: b.x, y: b.y + b.h / 2, c: 'ew-resize' }, { k: 'e', x: b.x + b.w, y: b.y + b.h / 2, c: 'ew-resize' });
+    }
   }
-  const nodes: Array<{ id: string; r: Rect }> = [...doc.items.filter((i) => !isShape(i)).map((i) => ({ id: i.id, r: boundsOf(i, sizes.current) })), ...[...gRects].map(([id, r]) => ({ id, r }))];
+  const nodes = nodesOf(doc);
   const rectOf = new Map(nodes.map((n) => [n.id, n.r]));
   const cutting = pull?.cut ? new Set(wiresAt(doc, pull.from.id, pull.from.s).map((w) => w.id)) : null;
   const wireD = (w: Wire) => { const a = rectOf.get(w.a), b = rectOf.get(w.b); return a && b ? wirePath({ ...nubAt(a, w.as), s: w.as }, { ...nubAt(b, w.bs), s: w.bs }) : ''; };
   const calcs = useMemo(() => new Map(doc.items.filter((i) => i.type === 'calc').map((i) => [i.id, inputsOf(doc, i.id)])), [doc]);
   const live = tool === 'select';
   const crossing = box && box.b.x < box.a.x;
-  const pullFrom = pull && nodeRect(pull.from.id);
-  const pullTo = pull && (pull.over && nodeRect(pull.over.id) ? { ...nubAt(nodeRect(pull.over.id)!, pull.over.s), s: pull.over.s } : { ...pull.to, s: (pull.from.s === 'r' ? 'l' : 'r') as Side });
+  const pullFrom = pull && rectOf.get(pull.from.id);
+  const pullTo = pull && (pull.over && rectOf.get(pull.over.id) ? { ...nubAt(rectOf.get(pull.over.id)!, pull.over.s), s: pull.over.s } : { ...pull.to, s: OPPOSITE[pull.from.s] });
 
   const menuBody = () => {
     if (!menu) return null;
@@ -735,18 +807,25 @@ export function Sketchpad() {
     const owners = [it.id, ...chain.filter((g) => itemsIn(doc, g).every((x) => sel.has(x)))];
     const ws = [...new Set([...owners, ...sel].flatMap((id) => wiresAt(doc, id)))];
     const { units } = unitsOf(doc, sel);
+    // Right-clicking an outline or its title is about that group; right-clicking something in a group is about it and the whole group selected with it.
+    const one = !menu.gid;
+    const group = doc.groups.find((g) => g.id === (menu.gid ?? owners[1]));
+    const nameable = one && (it.type === 'tiles' || it.type === 'calc') ? it : null;
+    const nameRow = (label: string, x: { id: string; name?: string }, auto = 'Type a name') => <MenuName key={x.id} label={label} auto={auto} name={x.name} onName={(v) => commit(rename(now.current.doc, x.id, v))} onClose={() => setMenu(null)} />;
     return (
       <>
-        {it.type === 'tiles' && item(it.name ? 'Rename' : 'Name it', () => startName(it.id), 'Double-click')}
-        {it.type === 'tiles' && item('Edit tiles', () => setEdit({ ...it }))}
-        {it.type === 'text' && item('Edit text', () => startName(it.id), 'Double-click')}
+        {nameable && nameRow(it.type === 'calc' ? 'Title' : 'Name', nameable, it.type === 'tiles' ? autoName(it) : undefined)}
+        {group && nameRow('Group title', group)}
+        {(nameable || group) && <hr className="my-1 border-white/15" />}
+        {one && it.type === 'tiles' && item('Edit tiles', () => setEdit({ ...it }))}
+        {one && it.type === 'text' && item('Edit text', () => startName(it.id), 'Double-click')}
         {item('Copy', () => void copyText(copy()), 'Ctrl+C')}
         {item('Duplicate', duplicate, 'Ctrl+D')}
         {item('Delete', remove, 'Del')}
         <hr className="my-1 border-white/15" />
         {item('Group', doGroup, 'Ctrl+G', units.length < 2)}
         {item('Ungroup', doUngroup, 'Ctrl+Shift+G', !ungroupTargets(doc, sel).length)}
-        {it.parent && item('Remove this one from group', () => { commit(removeFromGroup(now.current.doc, it.id)); setSel(new Set([it.id])); })}
+        {one && it.parent && item('Remove this one from group', () => { commit(removeFromGroup(now.current.doc, it.id)); setSel(new Set([it.id])); })}
         <hr className="my-1 border-white/15" />
         {item('Bring to front', () => order(true))}
         {item('Send to back', () => order(false))}
@@ -804,7 +883,7 @@ export function Sketchpad() {
           onDoubleClick={onDouble}
           onContextMenu={(e) => { if (!(e.target as Element).closest('[data-pad-editing]')) e.preventDefault(); }}
         >
-          <div style={{ position: 'absolute', left: 0, top: 0, width: 0, height: 0, transformOrigin: '0 0', transform: `translate(${view.x}px, ${view.y}px) scale(${z})` }}>
+          <div style={{ position: 'absolute', left: 0, top: 0, width: 0, height: 0, transformOrigin: '0 0', transform: `translate(${view.x}px, ${view.y}px) scale(${z})`, ['--pad-z' as string]: z }}>
             {/* group outlines, behind everything; only the line itself can be grabbed */}
             <svg width={1} height={1} style={{ position: 'absolute', overflow: 'visible', pointerEvents: 'none' }}>
               {[...gRects].map(([id, r]) => {
@@ -812,6 +891,15 @@ export function Sketchpad() {
                 return <g key={id} data-group={id}><rect x={r.x} y={r.y} width={r.w} height={r.h} rx={8} fill={on ? 'rgba(244,185,66,0.05)' : 'none'} stroke={on ? '#F4B942' : '#8DB8A2'} strokeOpacity={on ? 1 : 0.55} strokeWidth={1.5 / z} strokeDasharray={`${7 / z} ${5 / z}`} /><rect x={r.x} y={r.y} width={r.w} height={r.h} fill="none" stroke="transparent" strokeWidth={10 / z} style={{ pointerEvents: live ? 'stroke' : 'none', cursor: 'move' }} /></g>;
               })}
             </svg>
+            {doc.groups.map((g) => {
+              const r = gRects.get(g.id);
+              if (!r || (!g.name && editing !== g.id)) return null;
+              return (
+                <div key={g.id} data-group={g.id} data-group-name title="Double-click to rename" style={{ position: 'absolute', left: r.x, top: r.y, width: r.w, height: 0, cursor: 'move', pointerEvents: live ? 'auto' : 'none' }}>
+                  {editing === g.id ? <NameField it={g} onName={onName} /> : <div className="absolute bottom-full left-0 max-w-full pb-0.5 text-[13px] leading-tight font-semibold text-[#F4B942] break-words">{g.name}</div>}
+                </div>
+              );
+            })}
             {doc.items.map((it) => <ItemView key={it.id} it={it} d={d} editing={editing === it.id} live={live} inputs={calcs.get(it.id) ?? null} measure={measure} onToggle={onToggle} onText={onText} onName={onName} onCalc={onCalc} onDone={onDone} />)}
             {ghost && <div style={{ position: 'absolute', left: ghost.x, top: ghost.y, pointerEvents: 'none' }}>{isShape(ghost) && <Shape it={ghost} live={false} />}</div>}
             <svg width={1} height={1} style={{ position: 'absolute', overflow: 'visible', pointerEvents: 'none' }}>
@@ -829,14 +917,20 @@ export function Sketchpad() {
               {pull && pullFrom && pullTo && <path d={wirePath({ ...nubAt(pullFrom, pull.from.s), s: pull.from.s }, pullTo)} fill="none" stroke={pull.cut ? '#ff5252' : '#F4B942'} strokeWidth={2.5} strokeDasharray={pull.cut ? '6 5' : undefined} />}
               {poly && <><path d={pathOf('poly', [...poly.pts, poly.cur.x, poly.cur.y], false)} fill="none" stroke={style.color} strokeWidth={style.width} strokeDasharray={dashOf(style.dash, style.width)} opacity={style.opacity} /><circle cx={poly.pts[0]} cy={poly.pts[1]} r={6 / z} fill="#F5F0E1" stroke="#1C1C1C" strokeWidth={1.5 / z} /></>}
               {chosen.map((i) => { const r = boundsOf(i, sizes.current); const m = (isShape(i) ? 4 + i.width / 2 : 2); return <rect key={i.id} data-sel x={r.x - m} y={r.y - m} width={r.w + 2 * m} height={r.h + 2 * m} fill="none" stroke="#F4B942" strokeWidth={1.2 / z} />; })}
+              {guides.map((g, i) => <line key={i} data-guide {...g} stroke="#FF6FB5" strokeOpacity={0.75} strokeWidth={1 / z} />)}
               {box && <rect data-box={crossing ? 'touch' : 'inside'} x={Math.min(box.a.x, box.b.x)} y={Math.min(box.a.y, box.b.y)} width={Math.abs(box.b.x - box.a.x)} height={Math.abs(box.b.y - box.a.y)} fill={crossing ? 'rgba(76,175,110,0.15)' : 'rgba(59,130,246,0.15)'} stroke={crossing ? '#4CAF6E' : '#3B82F6'} strokeWidth={1.2 / z} strokeDasharray={crossing ? `${6 / z} ${4 / z}` : undefined} />}
             </svg>
-            {nodes.flatMap((n) => (['l', 'r'] as Side[]).map((s) => {
+            {nodes.flatMap((n) => sidesOf(doc, n.id).map((s) => {
               const p = nubAt(n.r, s);
               const hot = (pull?.over?.id === n.id && pull.over.s === s) || (pull?.from.id === n.id && pull.from.s === s);
+              // The top and bottom ones sit mostly outside the box, so they don't get in the way of dragging a flat one.
+              // While a wire is pulled, only the nubs it can go to light up.
+              const fits = !!pull && !pull.cut && canJoin(doc, pull.from, { id: n.id, s });
+              const dim = !!pull && !hot && !fits;
+              const big = hot || fits;
               return (
-                <div key={n.id + s} data-nub={n.id} data-side={s} title="Drag to connect. Shift adds a wire, Ctrl disconnects" style={{ position: 'absolute', left: p.x - 9, top: p.y - 9, width: 18, height: 18, display: 'grid', placeItems: 'center', cursor: 'crosshair', pointerEvents: live ? 'auto' : 'none' }}>
-                  <span style={{ width: hot ? 13 : 9, height: hot ? 13 : 9, borderRadius: '50%', background: hot ? '#F4B942' : '#F5F0E1', border: '1.5px solid #1C1C1C' }} />
+                <div key={n.id + s} data-nub={n.id} data-side={s} title={isData(s) ? 'Data: drag into or out of a panel. Shift adds a wire, Ctrl disconnects' : 'Visual link: drag to anything. Shift adds a link, Ctrl disconnects'} style={{ position: 'absolute', left: p.x - 9, top: s === 't' ? p.y - 12 : s === 'b' ? p.y - 3 : p.y - 9, width: 18, height: isData(s) ? 18 : 15, display: 'grid', placeItems: 'center', cursor: 'crosshair', pointerEvents: live ? 'auto' : 'none' }}>
+                  <span style={{ width: big ? 13 : isData(s) ? 9 : 8, height: big ? 13 : isData(s) ? 9 : 8, borderRadius: isData(s) ? '50%' : 1, rotate: isData(s) ? undefined : '45deg', background: hot || fits ? '#F4B942' : isData(s) ? '#F5F0E1' : '#C9B8E8', border: '1.5px solid #1C1C1C', opacity: dim ? 0.2 : 1 }} />
                 </div>
               );
             }))}
@@ -856,6 +950,20 @@ function snap45(from: P, p: P, on: boolean): P {
   const a = Math.round(Math.atan2(p.y - from.y, p.x - from.x) / (Math.PI / 4)) * (Math.PI / 4);
   const l = Math.hypot(p.x - from.x, p.y - from.y);
   return { x: from.x + Math.cos(a) * l, y: from.y + Math.sin(a) * l };
+}
+
+/** Name field of the right-click menu. Enter or leaving the field keeps the name (one undo step), Escape drops it. */
+function MenuName({ label, auto, name, onName, onClose }: { label: string; auto: string; name?: string; onName: (v: string) => void; onClose: () => void }) {
+  const [v, setV] = useState(name ?? '');
+  const drop = useRef(false);
+  return (
+    <label className="flex items-center gap-2 px-2 py-1">
+      <span className="shrink-0">{label}</span>
+      <input value={v} placeholder={auto} onChange={(e) => setV(e.target.value)} onBlur={() => { if (!drop.current) onName(v); }}
+        onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') { onName(v); onClose(); } else if (e.key === 'Escape') { drop.current = true; onClose(); } }}
+        className="flex-1 min-w-0 w-36 rounded border border-white/20 bg-black/25 px-1.5 py-0.5 text-[#F5F0E1] outline-none focus:border-[#F4B942]" />
+    </label>
+  );
 }
 
 /** Right-click menu, kept inside the pad. */

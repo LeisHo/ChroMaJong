@@ -25,8 +25,10 @@ export interface TilesItem extends Base {
   kind: 'hand' | 'set';
   /** Where it came from (shown in the details only). */
   title: string;
-  /** The name the user gave it: shown above the display, collapsed or not. Never filled in automatically. */
+  /** The name the user gave it: shown above the display, collapsed or not, instead of its automatic one. */
   name?: string;
+  /** Its number for the automatic name ("Hand 3"). Given once by numberItems and never used again for another one. */
+  no?: number;
   groups: string[][];
   left?: string[];
   open?: boolean;
@@ -35,6 +37,8 @@ export interface TilesItem extends Base {
 export interface CalcItem extends Base {
   type: 'calc';
   op: 'score' | 'compare' | 'best';
+  /** The user's own title, shown instead of the default one. */
+  name?: string;
   /** Scoring panel: order of the list (as wired when missing), and the winning extras to add to every hand. */
   sort?: 'up' | 'down';
   selfDraw?: boolean;
@@ -74,10 +78,15 @@ export type Item = TilesItem | CalcItem | TextItem | BoxItem | ArrowItem | PathI
 export type ShapeItem = BoxItem | ArrowItem | PathItem;
 export interface Group {
   id: string;
+  /** Shown above the outline when the user gave one. */
+  name?: string;
   parent?: string;
 }
-export type Side = 'l' | 'r';
-/** A visual link between two nodes (a hand / set display, a text box or a group). It stores ids, never positions, so it follows them. */
+/** Left and right nubs carry hands and sets into a report panel; top and bottom nubs are visual links that no panel reads. */
+export type Side = 'l' | 'r' | 't' | 'b';
+export const isData = (s: Side) => s === 'l' || s === 'r';
+export const OPPOSITE: Record<Side, Side> = { l: 'r', r: 'l', t: 'b', b: 't' };
+/** A wire between two nodes (a hand / set display, a report panel, a text box or a group). It stores ids, never positions, so it follows them. */
 export interface Wire extends LineStyle {
   id: string;
   a: string;
@@ -85,6 +94,8 @@ export interface Wire extends LineStyle {
   b: string;
   bs: Side;
 }
+/** How many hands and sets were ever numbered. Kept outside undo, so that a number is never given twice. */
+export interface Count { hand: number; set: number }
 /** What undo and redo cover. Array order of `items` is the stacking order. */
 export interface Doc {
   items: Item[];
@@ -111,6 +122,7 @@ export interface PadSave extends Doc {
   version: 1;
   hands: Stock[];
   sets: Stock[];
+  count: Count;
   /** Width of the left panel. */
   leftW: number;
   style: PadStyle;
@@ -119,14 +131,17 @@ export const LEFT_W = 300;
 
 export const DEFAULT_STYLE: PadStyle = { color: '#F4B942', width: 3, dash: 'solid', opacity: 1, fill: null, textColor: '#F5F0E1', size: 16, bold: false, italic: false };
 export const WIRE_STYLE: LineStyle = { color: '#8DB8A2', width: 2.5, dash: 'solid', opacity: 0.9 };
-export const emptyPad = (): PadSave => ({ version: 1, items: [], groups: [], wires: [], hands: [], sets: [], leftW: LEFT_W, style: DEFAULT_STYLE });
+/** Visual links look different from data wires from the start. */
+export const LINK_STYLE: LineStyle = { color: '#C9B8E8', width: 2, dash: 'dashed', opacity: 0.9 };
+export const emptyPad = (): PadSave => ({ version: 1, count: { hand: 0, set: 0 }, items: [], groups: [], wires: [], hands: [], sets: [], leftW: LEFT_W, style: DEFAULT_STYLE });
 
 const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 export function loadPad(): PadSave {
   try {
     const v = JSON.parse(localStorage.getItem(PAD_KEY) ?? 'null') as Partial<PadSave> | null;
     if (!v || v.version !== 1) return emptyPad();
-    return { version: 1, ...normalize({ items: arr(v.items), groups: arr(v.groups), wires: arr(v.wires) }), hands: arr(v.hands), sets: arr(v.sets), leftW: Number(v.leftW) || LEFT_W, style: { ...DEFAULT_STYLE, ...v.style } };
+    const count: Count = { hand: Number(v.count?.hand) || 0, set: Number(v.count?.set) || 0 };
+    return { version: 1, ...numberItems(sortWires(normalize({ items: arr(v.items), groups: arr(v.groups), wires: arr(v.wires) })), count), count, hands: arr(v.hands), sets: arr(v.sets), leftW: Number(v.leftW) || LEFT_W, style: { ...DEFAULT_STYLE, ...v.style } };
   } catch {
     return emptyPad();
   }
@@ -144,6 +159,15 @@ export function savePad(p: PadSave): boolean {
 let uidN = 0;
 export const padUid = (p = 'p') => `${p}${Date.now().toString(36)}${(uidN++).toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
 export const r1 = (n: number) => Math.round(n * 10) / 10;
+/** What a hand or set on the pad is called: the user's name for it, else its automatic one. */
+export const autoName = (i: TilesItem) => `${i.kind === 'set' ? 'Set' : 'Hand'} ${i.no ?? '?'}`;
+export const nameOf = (i: TilesItem) => i.name ?? autoName(i);
+/** Gives every hand and set without a number the next free one, and counts it in `count`. The same document when all have one. */
+export function numberItems(doc: Doc, count: Count): Doc {
+  for (const i of doc.items) if (i.type === 'tiles' && i.no) count[i.kind] = Math.max(count[i.kind], i.no);
+  if (!doc.items.some((i) => i.type === 'tiles' && !i.no)) return doc;
+  return { ...doc, items: doc.items.map((i) => (i.type === 'tiles' && !i.no ? { ...i, no: ++count[i.kind] } : i)) };
+}
 export const isShape = (it: Item): it is ShapeItem => it.type !== 'tiles' && it.type !== 'calc' && it.type !== 'text';
 
 // ---------------------------------------------------------------- groups
@@ -219,6 +243,15 @@ export function removeFromGroup(doc: Doc, id: string): Doc {
   return normalize({ ...doc, items: doc.items.map((i) => (i.id === id && i.parent ? { ...i, parent: up.get(i.parent) } : i)) });
 }
 
+/** Names a hand, set, report panel or group; an empty name takes it off again. The same document when nothing changes. */
+export function rename(doc: Doc, id: string, name: string): Doc {
+  const v = name.trim() || undefined;
+  const put = <T extends { id: string }>(x: T): T => (x.id === id ? { ...x, name: v } : x);
+  if (doc.groups.some((g) => g.id === id && g.name !== v)) return { ...doc, groups: doc.groups.map(put) };
+  if (doc.items.some((i) => i.id === id && (i.type === 'tiles' || i.type === 'calc') && i.name !== v)) return { ...doc, items: doc.items.map(put) };
+  return doc;
+}
+
 // ---------------------------------------------------------------- copy and paste
 export const PAD_CLIP = 'chromajong-sketchpad';
 export function buildClip(doc: Doc, sel: Set<string>): string {
@@ -232,20 +265,20 @@ export function parseClip(text: string): Doc | null {
   try {
     const o = JSON.parse(text) as Partial<Doc> & { app?: string };
     if (o.app !== PAD_CLIP || !arr(o.items).length) return null;
-    return normalize({ items: arr(o.items), groups: arr(o.groups), wires: arr(o.wires) });
+    return sortWires(normalize({ items: arr(o.items), groups: arr(o.groups), wires: arr(o.wires) }));
   } catch {
     return null;
   }
 }
-/** The same content with new ids, moved by (dx, dy). */
+/** The same content with new ids, moved by (dx, dy). Hands and sets get a number of their own when they are added. */
 export function cloneDoc(d: Doc, dx: number, dy: number): Doc {
   const m = new Map<string, string>();
   for (const i of d.items) m.set(i.id, padUid());
   for (const g of d.groups) m.set(g.id, padUid('g'));
   const up = (p?: string) => (p ? m.get(p) : undefined);
   return {
-    items: d.items.map((i) => ({ ...i, id: m.get(i.id)!, parent: up(i.parent), x: r1(i.x + dx), y: r1(i.y + dy) })),
-    groups: d.groups.map((g) => ({ id: m.get(g.id)!, parent: up(g.parent) })),
+    items: d.items.map((i) => ({ ...i, id: m.get(i.id)!, parent: up(i.parent), x: r1(i.x + dx), y: r1(i.y + dy), ...(i.type === 'tiles' ? { no: undefined } : {}) }) as Item),
+    groups: d.groups.map((g) => ({ ...g, id: m.get(g.id)!, parent: up(g.parent) })),
     wires: d.wires.map((w) => ({ ...w, id: padUid('w'), a: m.get(w.a)!, b: m.get(w.b)! })),
   };
 }
@@ -311,7 +344,9 @@ export function touches(it: Item, sizes: Sizes, b: Rect): boolean {
   return ins;
 }
 
-/** Outline boxes of every group. An outer group is drawn a little wider than the ones inside it. */
+/** Room a name takes above a display or group outline (a long one wraps to the width below it). */
+export const nameRoom = (name: string | undefined, w: number) => (name ? 4 + 17 * Math.ceil((name.length * 7.5) / Math.max(60, w)) : 0);
+/** Outline boxes of every group. An outer group is drawn a little wider than the ones inside it, and clear of the names in it. */
 export function groupRects(doc: Tree, sizes: Sizes): Map<string, Rect> {
   const out = new Map<string, Rect>();
   if (!doc.groups.length) return out;
@@ -323,6 +358,7 @@ export function groupRects(doc: Tree, sizes: Sizes): Map<string, Rect> {
   for (const it of doc.items) {
     if (!it.parent) continue;
     const r = boundsOf(it, sizes);
+    if (it.type === 'tiles') { const n = nameRoom(nameOf(it), r.w); r.y -= n; r.h += n; }
     for (let p: string | undefined = it.parent, n = 0; p && n < 50; p = up.get(p), n++) {
       const b = box.get(p);
       if (!b) box.set(p, [r.x, r.y, r.x + r.w, r.y + r.h]);
@@ -333,16 +369,53 @@ export function groupRects(doc: Tree, sizes: Sizes): Map<string, Rect> {
     const pad = 9 + 9 * (deep.get(id) ?? 0);
     out.set(id, { x: b[0] - pad, y: b[1] - pad, w: b[2] - b[0] + 2 * pad, h: b[3] - b[1] + 2 * pad });
   }
+  // Inner groups first, so that a name in a deep group pushes every outline around it up.
+  for (const g of [...doc.groups].sort((a, b) => (deep.get(a.id) ?? 0) - (deep.get(b.id) ?? 0))) {
+    const r = out.get(g.id);
+    if (!r || !g.name) continue;
+    let top = r.y - nameRoom(g.name, r.w);
+    for (let p = g.parent, n = 0; p && n < 50; p = up.get(p), n++) {
+      const o = out.get(p);
+      if (!o) continue;
+      top -= 5;
+      if (o.y > top) { o.h += o.y - top; o.y = top; }
+    }
+  }
   return out;
 }
 
 // ---------------------------------------------------------------- wires
+/** Holds hands or sets, so it can feed a report panel. */
+const feeds = (doc: Tree, id: string) => { const it = doc.items.find((i) => i.id === id); return it ? it.type === 'tiles' : itemsIn(doc, id).some((k) => doc.items.some((i) => i.id === k && i.type === 'tiles')); };
+/** Can a data wire run between these two? One end has to be a report panel, the other something it can read. */
+export const carriesData = (doc: Tree, a: string, b: string): boolean => {
+  const calc = (id: string) => doc.items.some((i) => i.id === id && i.type === 'calc');
+  return (calc(a) && feeds(doc, b)) || (calc(b) && feeds(doc, a));
+};
+export const canJoin = (doc: Tree, a: { id: string; s: Side }, b: { id: string; s: Side }) => a.id !== b.id && isData(a.s) === isData(b.s) && (!isData(a.s) || carriesData(doc, a.id, b.id));
+/** The nubs a node has: a text box or a group without hands or sets has nothing to compute, so it only has the ones for visual links. */
+export const sidesOf = (doc: Tree, id: string): Side[] => (feeds(doc, id) || doc.items.some((i) => i.id === id && i.type === 'calc') ? ['l', 'r', 't', 'b'] : ['t', 'b']);
+/** Wires from before there were two kinds: those that carry nothing become visual links on the facing top and bottom nubs, and keep their look. */
+export function sortWires(doc: Doc): Doc {
+  if (!doc.wires.some((w) => isData(w.as) && !carriesData(doc, w.a, w.b))) return doc;
+  const gr = groupRects(doc, new Map());
+  const y = (id: string) => doc.items.find((i) => i.id === id)?.y ?? gr.get(id)?.y ?? 0;
+  const wires: Wire[] = [];
+  for (const w of doc.wires) {
+    if (!isData(w.as) || carriesData(doc, w.a, w.b)) { wires.push(w); continue; }
+    let as: Side = y(w.a) <= y(w.b) ? 'b' : 't';
+    // A second wire between the same two takes the other nubs, so that both stay visible.
+    if (wires.some((o) => !isData(o.as) && ((o.a === w.a && o.b === w.b && o.as === as) || (o.a === w.b && o.b === w.a && o.bs === as)))) as = OPPOSITE[as];
+    wires.push({ ...w, as, bs: OPPOSITE[as] });
+  }
+  return { ...doc, wires };
+}
 /**
  * Connects two nubs. Without `add` the new wire replaces every wire on both nubs; with it (Shift) the existing wires stay.
  * The same two nubs are never connected twice.
  */
 export function connect(doc: Doc, from: { id: string; s: Side }, to: { id: string; s: Side }, add: boolean, style: LineStyle): Doc {
-  if (from.id === to.id) return doc;
+  if (!canJoin(doc, from, to)) return doc;
   const on = (w: Wire, n: { id: string; s: Side }) => (w.a === n.id && w.as === n.s) || (w.b === n.id && w.bs === n.s);
   const wires = doc.wires.filter((w) => (add ? !(on(w, from) && on(w, to)) : !on(w, from) && !on(w, to)));
   return { ...doc, wires: [...wires, { id: padUid('w'), a: from.id, as: from.s, b: to.id, bs: to.s, ...style }] };
@@ -382,10 +455,14 @@ export function pathOf(type: 'draw' | 'poly', p: number[], closed = true): strin
   return d + `L${p[2 * n - 2]},${p[2 * n - 1]}`;
 }
 export const dashOf = (dash: Dash, w: number): string | undefined => (dash === 'dashed' ? `${w * 3.5} ${w * 3}` : dash === 'dotted' ? `0.01 ${w * 2.4}` : undefined);
-/** Wire from one nub to another: leaves and arrives sideways, like in Grasshopper. */
+/** Wire from one nub to another: leaves and arrives straight out of the side the nub is on, like in Grasshopper. */
 export function wirePath(a: { x: number; y: number; s: Side }, b: { x: number; y: number; s: Side }): string {
-  const k = Math.max(30, Math.min(220, Math.abs(b.x - a.x) * 0.5 + Math.abs(b.y - a.y) * 0.15));
-  return `M${r1(a.x)},${r1(a.y)}C${r1(a.x + (a.s === 'r' ? k : -k))},${r1(a.y)} ${r1(b.x + (b.s === 'r' ? k : -k))},${r1(b.y)} ${r1(b.x)},${r1(b.y)}`;
+  const out = (p: { x: number; y: number; s: Side }): string => {
+    const [near, far] = isData(p.s) ? [Math.abs(b.x - a.x), Math.abs(b.y - a.y)] : [Math.abs(b.y - a.y), Math.abs(b.x - a.x)];
+    const k = Math.max(30, Math.min(220, near * 0.5 + far * 0.15));
+    return `${r1(p.x + (p.s === 'r' ? k : p.s === 'l' ? -k : 0))},${r1(p.y + (p.s === 'b' ? k : p.s === 't' ? -k : 0))}`;
+  };
+  return `M${r1(a.x)},${r1(a.y)}C${out(a)} ${out(b)} ${r1(b.x)},${r1(b.y)}`;
 }
 
 /** The hands and sets wired to a node, in the order they were connected; a wired group brings every hand and set in it. */
@@ -393,6 +470,7 @@ export function inputsOf(doc: Doc, id: string): TilesItem[] {
   const by = new Map(doc.items.map((i) => [i.id, i]));
   const out = new Map<string, TilesItem>();
   for (const w of wiresAt(doc, id)) {
+    if (!isData(w.as)) continue; // a visual link
     const other = w.a === id ? w.b : w.a;
     for (const k of by.has(other) ? [other] : itemsIn(doc, other)) {
       const it = by.get(k);

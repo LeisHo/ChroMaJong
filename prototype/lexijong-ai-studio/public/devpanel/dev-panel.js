@@ -8122,25 +8122,44 @@
         if (!r.ok || ct.indexOf('json') < 0) throw new Error('remote ' + r.status);
         return r.json();
     }
+    // For the SAVE button next to DEV (src/components/DevPageButtons.tsx): how the settings load and the last Save went.
+    // load: 'loading' | 'ok' | 'failed'; save: 'saving' | 'saved' | 'failed' ('saved' only after GitHub confirmed it).
+    function chromaTell(what, state, reason) {
+        const s = window.chromaSettingsStatus = Object.assign({ load: 'loading' }, window.chromaSettingsStatus);
+        s[what] = state;
+        if (what === 'save') s.reason = reason || '';
+        window.dispatchEvent(new CustomEvent('chroma-settings-status', { detail: { what: what, state: state } }));
+    }
     async function chromaRemoteLoad() {
+        chromaTell('load', 'loading');
+        let reached = false;
+        try { reached = await chromaRemoteLoadNow(); } finally { chromaTell('load', reached ? 'ok' : 'failed'); }
+    }
+    // True when GitHub answered (with or without saved settings).
+    async function chromaRemoteLoadNow() {
+        let reached = false;
         for (const ep of CHROMA_REMOTE_ENDPOINTS) {
             try {
                 const remote = await chromaFetchJson(ep);
+                reached = true;
                 if (!remote || !remote.controls) continue;
                 const local = loadDevPanelSettings();
                 const unsaved = local && local.savedAt && remote.savedAt && local.savedAt > remote.savedAt;
-                if (unsaved) return; // this browser's own save is newer
+                if (unsaved) return true; // this browser's own save is newer
                 localStorage.setItem(DEV_PANEL_LOCALSTORAGE_KEY, JSON.stringify(remote));
                 applyDevPanelStateWithExtra(remote);
                 if (window.chromaDevReload) window.chromaDevReload();
-                return;
+                return true;
             } catch (e) { /* try the next endpoint, else stay on localStorage */ }
         }
+        return reached;
     }
     async function chromaRemoteSave(payload) {
         payload.savedAt = new Date().toISOString();
         localStorage.setItem(DEV_PANEL_LOCALSTORAGE_KEY, JSON.stringify(payload));
         const secret = CHROMA_DEFAULT_SECRET;
+        let why = 'no connection';
+        chromaTell('save', 'saving');
         for (const ep of CHROMA_REMOTE_ENDPOINTS) {
             try {
                 const probe = await fetch(ep, { method: 'OPTIONS' }).catch(() => null);
@@ -8151,13 +8170,19 @@
                 if (current.controls && payload.controls) merged.controls = Object.assign({}, current.controls, payload.controls);
                 if (current.extra && payload.extra) merged.extra = Object.assign({}, current.extra, payload.extra); // a Save never drops other saved extras (deck, layout, text edits)
                 const r = await fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dev-Panel-Secret': secret }, body: JSON.stringify(merged) });
-                if (r.status === 401) { flashDevHeaderSyncStatus(false, 'Save secret rejected by the server - saved locally only'); return; }
-                if (!r.ok || (r.headers.get('content-type') || '').indexOf('json') < 0) continue;
+                if (r.status === 401) { flashDevHeaderSyncStatus(false, 'Save secret rejected by the server - saved locally only'); chromaTell('save', 'failed', 'the save secret was rejected'); return; }
+                if (!r.ok || (r.headers.get('content-type') || '').indexOf('json') < 0) {
+                    const err = await r.json().catch(() => null);
+                    why = (err && typeof err.error === 'string' && err.error) || 'the server answered ' + r.status;
+                    continue;
+                }
+                chromaTell('save', 'saved');
                 flashDevHeaderSyncStatus(true, 'Saved to GitHub');
                 return;
             } catch (e) { /* next endpoint */ }
         }
         flashDevHeaderSyncStatus(false, 'NOT saved to GitHub (only kept in this browser) - try Save again');
+        chromaTell('save', 'failed', why);
     }
 
     function saveDevPanelSettings() {
@@ -8187,6 +8212,7 @@
         } catch (e) {
             if (status) status.textContent = 'save failed';
             flashDevHeaderSyncStatus(false, 'Save failed');
+            chromaTell('save', 'failed', (e && e.message) || 'the settings could not be read');
         }
     }
     function loadDevPanelSettings() {
