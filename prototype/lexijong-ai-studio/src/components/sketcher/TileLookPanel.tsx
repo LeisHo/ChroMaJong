@@ -28,6 +28,9 @@ import {
   setEdgeColor,
   setEdgeDepth,
   setEdgeAngle,
+  setEdgeGrad,
+  defaultEdgeGrad,
+  darkenHex,
   replaceTileLook,
   savedLookOf,
 } from './tileLook.ts';
@@ -45,6 +48,89 @@ const eyeDropper = (): EyeDropperCtor | undefined => (typeof window === 'undefin
 
 /** A color picker with the browser's eye dropper (where it exists): pick any color on the screen. */
 const SavedCtx = createContext(false);
+
+type GradStop = { pos: number; color: string };
+/** Gradient bar: right-click adds a stop, drag moves it, double-click changes its color, right-click on a stop removes it (two always stay). */
+function GradientBar({ stops, onChange }: { stops: GradStop[]; onChange: (s: GradStop[]) => void }) {
+  const barRef = useRef<HTMLDivElement>(null);
+  const pickRef = useRef<HTMLInputElement>(null);
+  const [sel, setSel] = useState(0);
+  const sorted = stops.map((st, i) => ({ ...st, i })).sort((a, b) => a.pos - b.pos);
+  const css = `linear-gradient(to right, ${sorted.map((st) => `${st.color} ${(st.pos * 100).toFixed(1)}%`).join(', ')})`;
+  const posAt = (clientX: number) => {
+    const r = barRef.current!.getBoundingClientRect();
+    return Math.min(1, Math.max(0, (clientX - r.left) / r.width));
+  };
+  const colorAt = (pos: number): string => {
+    const a = [...sorted].reverse().find((st) => st.pos <= pos) ?? sorted[0];
+    const b = sorted.find((st) => st.pos >= pos) ?? sorted[sorted.length - 1];
+    if (a === b || b.pos === a.pos) return a.color;
+    const t = (pos - a.pos) / (b.pos - a.pos);
+    const pa = parseInt(a.color.slice(1), 16);
+    const pb = parseInt(b.color.slice(1), 16);
+    const ch = (sh: number) => Math.round(((pa >> sh) & 255) * (1 - t) + ((pb >> sh) & 255) * t).toString(16).padStart(2, '0');
+    return `#${ch(16)}${ch(8)}${ch(0)}`;
+  };
+  const drag = (i: number, e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    setSel(i);
+    const move = (ev: PointerEvent) => onChange(stops.map((st, k) => (k === i ? { ...st, pos: Math.round(posAt(ev.clientX) * 1000) / 1000 } : st)));
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  return (
+    <div className="relative pt-1 pb-5">
+      <div
+        ref={barRef}
+        className="relative h-5 w-72 max-w-full rounded-md border border-white/20"
+        style={{ background: css }}
+        title="Right-click the bar to add a color stop"
+        aria-label="Gradient color stops"
+        onContextMenu={(e) => {
+          e.preventDefault();
+          const pos = Math.round(posAt(e.clientX) * 1000) / 1000;
+          onChange([...stops, { pos, color: colorAt(pos) }]);
+          setSel(stops.length);
+        }}
+      >
+        {stops.map((st, i) => (
+          <button
+            key={i}
+            type="button"
+            aria-label={`Color stop ${i + 1}`}
+            title="Drag to move. Double-click to change its color. Right-click to remove."
+            onPointerDown={(e) => drag(i, e)}
+            onDoubleClick={() => {
+              setSel(i);
+              requestAnimationFrame(() => pickRef.current?.click());
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (stops.length > 2) onChange(stops.filter((_x, k) => k !== i));
+            }}
+            className={`absolute top-full mt-0.5 w-3.5 h-3.5 -ml-[7px] rounded-sm border-2 ${sel === i ? 'border-white' : 'border-white/50'} cursor-grab`}
+            style={{ left: `${st.pos * 100}%`, background: st.color }}
+          />
+        ))}
+      </div>
+      <input
+        ref={pickRef}
+        type="color"
+        tabIndex={-1}
+        aria-label="Color of the selected stop"
+        value={stops[Math.min(sel, stops.length - 1)]?.color.length === 7 ? stops[Math.min(sel, stops.length - 1)].color : '#000000'}
+        onChange={(e) => onChange(stops.map((st, k) => (k === sel ? { ...st, color: e.target.value } : st)))}
+        className="absolute opacity-0 w-0 h-0 pointer-events-none"
+      />
+    </div>
+  );
+}
 
 function ColorField({ label, value, onChange, onReset, isSet, onPickTile, selfColor }: { label: string; value: string; onChange: (hex: string) => void; onReset: () => void; isSet: boolean; onPickTile?: () => void; selfColor?: { on: boolean; set: (on: boolean) => void } }) {
   const hasSaved = useContext(SavedCtx);
@@ -270,6 +356,19 @@ export function TileLookPanel() {
         <div className="mt-3 grid gap-4 lg:grid-cols-[minmax(0,320px)_1fr]">
           <div className="space-y-2.5">
             <ColorField label="3D edge color, all tiles" value={look.edgeColor ?? '#cfc1a8'} onChange={(hex) => setEdgeColor(hex)} onReset={rs(() => setEdgeColor(undefined))} isSet={look.edgeColor !== undefined} />
+            <div className="space-y-1">
+              <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title="Fill the 3D edge of ordinary tiles with a linear gradient that spans the whole tile and scales with it">
+                <input type="checkbox" checked={look.edgeGrad?.on === true} onChange={(e) => setEdgeGrad(e.target.checked ? { ...(look.edgeGrad ?? defaultEdgeGrad(look.edgeColor)), on: true } : look.edgeGrad ? { ...look.edgeGrad, on: false } : undefined)} />
+                Gradient
+              </label>
+              {look.edgeGrad?.on && (
+                <>
+                  <Slider label="Gradient angle" scope="0 = up, 90 = right, 180 = down" value={look.edgeGrad.angle} def={90} min={0} max={360} step={1} digits={0} onChange={(v) => setEdgeGrad({ ...look.edgeGrad!, angle: Math.min(360, Math.max(0, v)) })} onReset={rs(() => setEdgeGrad({ ...look.edgeGrad!, angle: 90 }))} />
+                  <GradientBar stops={look.edgeGrad.stops} onChange={(stops) => setEdgeGrad({ ...look.edgeGrad!, stops })} />
+                  <button type="button" onClick={rs(() => setEdgeGrad(undefined))} className="text-[11px] underline text-[#8DB8A2] hover:text-white">Gradient back to saved</button>
+                </>
+              )}
+            </div>
             <Slider label="3D edge depth, all tiles" scope="every tile (px)" value={look.edgeDepth ?? 3} def={3} min={0} max={10} step={0.5} digits={1} onChange={(v) => setEdgeDepth(v)} onReset={rs(() => setEdgeDepth(undefined))} />
             <Slider label="3D edge angle, all tiles" scope="90 = down, 45 = down and right, 0 = right, 180 = left, 270 = up" value={look.edgeAngle ?? 45} def={45} min={0} max={360} step={1} digits={0} onChange={(v) => setEdgeAngle(Math.min(360, Math.max(0, v)))} onReset={rs(() => setEdgeAngle(undefined))} />
             <div className="flex flex-wrap items-center gap-3">

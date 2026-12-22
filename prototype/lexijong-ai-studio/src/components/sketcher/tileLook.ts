@@ -58,6 +58,11 @@ export interface BorderLook {
   /** Scale of the hatch pattern's shape (1 = the symbol's size). */
   hatchS?: number;
 }
+export interface EdgeGradient {
+  on: boolean;
+  angle: number;
+  stops: Array<{ pos: number; color: string }>;
+}
 export interface TileLook {
   /** Color of the 3D edge (the thickness shown at the bottom and right of every tile). One setting for all tiles. Blank = the usual tan. */
   edgeColor?: string;
@@ -65,6 +70,8 @@ export interface TileLook {
   edgeDepth?: number;
   /** Direction of the 3D edge in degrees: 90 = straight down, 45 = down and right (default), 0 = right, 180 = left, 270 = up. Full circle, 0 to 360. */
   edgeAngle?: number;
+  /** Gradient fill for the 3D edge of ordinary tiles. `angle` is CSS style (0 = up, 90 = right, 180 = down); stops run 0 to 1 and the gradient spans the whole tile. */
+  edgeGrad?: EdgeGradient;
   /** Base colors by color value. A key starting with "sp:" is for special tiles of that color only. */
   colors: Record<string, string>;
   /** Border by fill ("filled", "outlined", "hatched"; special tiles: "sp:" + fill, or "sp:none" without a fill). */
@@ -117,7 +124,7 @@ function read(): TileLook {
     const raw = localStorage.getItem(KEY);
     if (!raw) return EMPTY;
     const p = JSON.parse(raw) as Partial<TileLook>;
-    return { edgeColor: p.edgeColor, edgeDepth: p.edgeDepth, edgeAngle: p.edgeAngle, colors: p.colors ?? {}, shade3d: p.shade3d, rot3d: p.rot3d, borders: p.borders, borderMul: p.borderMul, borderColor: p.borderColor, shapes: p.shapes ?? {}, fills: p.fills ?? {} };
+    return { edgeColor: p.edgeColor, edgeDepth: p.edgeDepth, edgeAngle: p.edgeAngle, edgeGrad: p.edgeGrad, colors: p.colors ?? {}, shade3d: p.shade3d, rot3d: p.rot3d, borders: p.borders, borderMul: p.borderMul, borderColor: p.borderColor, shapes: p.shapes ?? {}, fills: p.fills ?? {} };
   } catch {
     return EMPTY;
   }
@@ -128,7 +135,9 @@ let current: TileLook = EMPTY;
 function applyEdgeColor(look: TileLook): void {
   if (typeof document === 'undefined') return;
   const st = document.documentElement.style;
-  if (look.edgeColor === undefined && look.edgeDepth === undefined && look.edgeAngle === undefined) {
+  if (look.edgeColor === undefined && look.edgeDepth === undefined && look.edgeAngle === undefined && !look.edgeGrad?.on) {
+    document.documentElement.classList.remove('edge-gradient');
+    document.getElementById('tile-edge-defs')?.remove();
     ['--tile-sh-face', '--tile-sh-selected', '--tile-sh-locked', '--tile-mr', '--tile-ml', '--tile-mt', '--tile-mb'].forEach((k) => st.removeProperty(k));
     return;
   }
@@ -157,6 +166,74 @@ function applyEdgeColor(look: TileLook): void {
   st.setProperty('--tile-ml', dx < 0 ? `${-dx + 1}px` : '0px');
   st.setProperty('--tile-mt', dy < 0 ? `${-dy + 1}px` : '0px');
   st.setProperty('--tile-mb', `${Math.max(0, dy - 4)}px`);
+  applyEdgeGradient(look.edgeGrad, dx, dy);
+}
+
+/** Darker version of a #rrggbb color (default second stop of the gradient). */
+export function darkenHex(hex: string, k = 0.35): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  const c = (v: number) => Math.round(v * (1 - k)).toString(16).padStart(2, '0');
+  return `#${c((n >> 16) & 255)}${c((n >> 8) & 255)}${c(n & 255)}`;
+}
+export const defaultEdgeGrad = (edgeColor?: string): EdgeGradient => ({
+  on: true,
+  angle: 90,
+  stops: [{ pos: 0, color: edgeColor ?? '#cfc1a8' }, { pos: 1, color: darkenHex(edgeColor ?? '#cfc1a8') }],
+});
+
+/**
+ * Gradient edge. A box-shadow cannot hold a gradient, so ordinary tiles get an SVG filter instead: the tile's own shape is copied along the edge direction,
+ * the copies are filled with a linear gradient picture and drawn behind the tile. Everything is in fractions of the tile (primitiveUnits objectBoundingBox),
+ * so the gradient and the edge depth scale with the tile and every tile looks the same at any size. (A reference tile of 50 x 64 px gives the px depth.)
+ */
+function applyEdgeGradient(g: EdgeGradient | undefined, dx: number, dy: number): void {
+  const root = document.documentElement;
+  let host = document.getElementById('tile-edge-defs');
+  if (!g?.on || g.stops.length < 2) {
+    root.classList.remove('edge-gradient');
+    host?.remove();
+    return;
+  }
+  if (!host) {
+    host = document.createElement('div');
+    host.id = 'tile-edge-defs';
+    host.setAttribute('aria-hidden', 'true');
+    host.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none';
+    document.body.appendChild(host);
+  }
+  const R = 0.4; // filter region margin around the tile, in tile fractions
+  const SPAN = 1 + 2 * R;
+  const fx = dx / 50;
+  const fy = dy / 64;
+  const reach = Math.max(Math.abs(dx), Math.abs(dy));
+  const n = Math.min(14, Math.max(1, Math.ceil(reach)));
+  const k = reach > 0 ? (reach + 1) / reach : 1;
+  const offs = (m: number, pre: string) =>
+    Array.from({ length: n }, (_x, i) => `<feOffset in="SourceAlpha" dx="${((fx * (i + 1) * m) / n).toFixed(4)}" dy="${((fy * (i + 1) * m) / n).toFixed(4)}" result="${pre}${i}"/>`).join('');
+  const nodes = (pre: string) => Array.from({ length: n }, (_x, i) => `<feMergeNode in="${pre}${i}"/>`).join('');
+  // gradient line through the tile centre, CSS angle convention (0 = to the top, 90 = to the right)
+  const a = (g.angle * Math.PI) / 180;
+  const ux = Math.sin(a);
+  const uy = -Math.cos(a);
+  const half = (Math.abs(ux) + Math.abs(uy)) / 2;
+  const c = R + 0.5;
+  const stops = [...g.stops].sort((p, q) => p.pos - q.pos).map((st) => `<stop offset="${st.pos}" stop-color="${st.color}"/>`).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SPAN} ${SPAN}" preserveAspectRatio="none"><defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="${(c - ux * half).toFixed(4)}" y1="${(c - uy * half).toFixed(4)}" x2="${(c + ux * half).toFixed(4)}" y2="${(c + uy * half).toFixed(4)}">${stops}</linearGradient></defs><rect width="${SPAN}" height="${SPAN}" fill="url(#g)"/></svg>`;
+  const href = `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+  const glowDy = (Math.max(0, dy) + 3) / 64;
+  host.innerHTML = `<svg width="0" height="0"><defs><filter id="tile-edge-grad" x="${-R}" y="${-R}" width="${SPAN}" height="${SPAN}" primitiveUnits="objectBoundingBox" color-interpolation-filters="sRGB">
+${offs(1, 'e')}<feMerge result="ext">${nodes('e')}</feMerge>
+${offs(k, 'l')}<feMerge result="lext">${nodes('l')}</feMerge>
+<feOffset in="SourceAlpha" dx="0" dy="${glowDy.toFixed(4)}" result="gs"/><feGaussianBlur in="gs" stdDeviation="0.09" result="gb"/>
+<feFlood flood-color="#000" flood-opacity="0.35" result="gf"/><feComposite in="gf" in2="gb" operator="in" result="glow"/>
+<feFlood flood-color="#1f5f4b" result="lf"/><feComposite in="lf" in2="lext" operator="in" result="line"/>
+<feImage href="${href}" x="${-R}" y="${-R}" width="${SPAN}" height="${SPAN}" preserveAspectRatio="none" result="img"/>
+<feComposite in="img" in2="ext" operator="in" result="edge"/>
+<feMerge><feMergeNode in="glow"/><feMergeNode in="line"/><feMergeNode in="edge"/><feMergeNode in="SourceGraphic"/></feMerge>
+</filter></defs></svg>`;
+  root.classList.add('edge-gradient');
 }
 
 /** Called with every edit, so the active tile style can keep its look. */
@@ -296,6 +373,9 @@ export function setFillLook(key: string, patch: FillLook): void {
 export function setEdgeColor(hex: string | undefined): void {
   commit({ ...current, edgeColor: hex });
 }
+export function setEdgeGrad(g: EdgeGradient | undefined): void {
+  commit({ ...current, edgeGrad: g });
+}
 export function setEdgeAngle(deg: number | undefined): void {
   commit({ ...current, edgeAngle: deg });
 }
@@ -320,6 +400,7 @@ export const isDefaultLook = (l: TileLook): boolean =>
   l.edgeColor === undefined &&
   l.edgeDepth === undefined &&
   l.edgeAngle === undefined &&
+  l.edgeGrad === undefined &&
   l.borderColor === undefined &&
   Object.keys(l.shapes).length === 0 &&
   Object.keys(l.fills).length === 0;
