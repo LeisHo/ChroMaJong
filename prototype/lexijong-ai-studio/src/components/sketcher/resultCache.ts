@@ -230,6 +230,8 @@ export function putCachedResult(specJson: string, result: ConstructorResult, sig
   } catch {
     // storage full or unavailable: the in-memory copy still lasts for this visit
   }
+  // Lets open lists (Point Range Value) refresh when any odds change.
+  try { window.dispatchEvent(new Event('mauvejaune-results-changed')); } catch { /* no window */ }
 }
 
 /**

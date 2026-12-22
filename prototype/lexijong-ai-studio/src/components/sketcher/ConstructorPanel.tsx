@@ -427,7 +427,9 @@ function StudyCard({
   recalcCurrent,
   onRecalcDone,
   onStartExample,
+  rangeValue,
 }: {
+  rangeValue?: number | null;
   onStartExample?: (label: string, kind: StudyKind, size: number) => void;
   onApplyToAll?: (patch: Partial<ConstructorStudy>) => void;
   study: ConstructorStudy;
@@ -883,11 +885,11 @@ function StudyCard({
             />
           </label>
         )}
-        {kind === 'hand' && open && (
-          <label className="inline-flex items-center gap-1 text-[11px] text-[#D0E4D8]" title="Count this type when points are generated from probabilities (Auto points)">
-            <input type="checkbox" checked={study.autoPoints !== false} onChange={(e) => onChange({ ...study, autoPoints: e.target.checked ? undefined : false })} />
-            Auto points
-          </label>
+        {kind === 'hand' && (
+          <span className="inline-flex items-center gap-1 text-[11px] text-[#D0E4D8]" title="Where this hand type's odds sit among this deck's hand types: 1.00 = the least probable, 0.00 = the most probable (log scale of the odds). Blank until its odds are calculated.">
+            Point Range Value
+            <span className="font-mono text-[#F3EAC2] min-w-[2.2rem]">{rangeValue == null ? '' : rangeValue.toFixed(2)}</span>
+          </span>
         )}
         {kind === 'set' && slotSize(spec.slots[0]) >= 3 && (
           <label className="inline-flex items-center gap-1 text-[11px] text-[#D0E4D8]" title="Who may claim a discard to complete this set. A winning tile can always be claimed.">
@@ -1798,6 +1800,22 @@ export function ConstructorPanel({
   // Auto points: the rarest checked hand type gets `autoMax` points, the most likely one 1, the rest follow the log of their odds (whole numbers).
   const [autoMax, setAutoMax] = useState(50);
   const [autoPending, setAutoPending] = useState(false);
+  const [, bumpResults] = useState(0);
+  useEffect(() => {
+    const f = () => bumpResults((n) => n + 1);
+    window.addEventListener('mauvejaune-results-changed', f);
+    return () => window.removeEventListener('mauvejaune-results-changed', f);
+  }, []);
+  // Point Range Value: 0..1 position of each calculated hand type on the log of its odds (1 = least probable).
+  const rangeValues = new Map<string, number>();
+  if (kind === 'hand') {
+    const ps = shown.map((x) => ({ id: x.id, p: bestP(getCachedResult(calcKey(x.spec, deck, allDiff, dealSize, config, scoring))?.result) ?? 0 })).filter((r) => r.p > 0);
+    if (ps.length > 0) {
+      const Ls = ps.map((r) => Math.log(1 / r.p));
+      const lo = Math.min(...Ls), hi = Math.max(...Ls);
+      ps.forEach((r, i) => rangeValues.set(r.id, hi === lo ? 1 : (Ls[i] - lo) / (hi - lo)));
+    }
+  }
   const autoIncluded = shown.filter((x) => x.autoPoints !== false);
   const autoUncalc = autoIncluded.filter((x) => !getCachedResult(calcKey(x.spec, deck, allDiff, dealSize, config, scoring)));
   const applyAutoPoints = () => {
@@ -1951,6 +1969,7 @@ export function ConstructorPanel({
           recalcCurrent={recalcCurrent}
           onRecalcDone={() => setRecalc((r) => (r && r.ids[r.i] === s.id ? (r.i + 1 >= r.ids.length ? null : { ...r, i: r.i + 1 }) : r))}
           study={s}
+          rangeValue={rangeValues.get(s.id) ?? null}
           onStartExample={onStartExample}
           deck={deck}
           allDiff={allDiff}
