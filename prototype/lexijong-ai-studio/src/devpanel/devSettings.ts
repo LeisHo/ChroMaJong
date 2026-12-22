@@ -474,7 +474,8 @@ export function applyUiOverrides(): void {
     const z = place === 'deckPanel' ? r / 200 : r / 100;
     // Objects of the startup panels are drawn through a portal into the panel's host, outside the data-tileplace element.
     const host = place === 'deckPanel' ? `,[data-block-host="deck"] [data-${attr}]` : '';
-    if (z !== 1) css.push(`[data-tileplace="${place}"] [data-${attr}]${host}{zoom:${z.toFixed(4)}}`);
+    // --pg-fit (set by PanelGrid on a panel narrower than its tile displays) scales them down further, to 1 when there is room.
+    css.push(`[data-tileplace="${place}"] [data-${attr}]${host}{zoom:calc(${z.toFixed(4)} * var(--pg-fit, 1))}`);
   }
   const sk = Number(vals.sliderUiSketchWidth);
   if (Number.isFinite(sk) && sk > 0 && sk !== 1400) css.push(`[data-sketcher-main]{max-width:${sk}px}`);

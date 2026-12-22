@@ -195,3 +195,6 @@ body.tile-picking { cursor: crosshair; }
 /* Tiles never shrink with a panel's squeezed spacing (their size comes from the spacing unit). */
 [data-pgfixed] [data-tsize], [data-pgfixed] [data-tileplace] { --spacing: 0.25rem; }
 /* Tile displays (full deck, deck panel, how to play) keep their gaps and size when the panel is resized; only the panel's other spacing squeezes. */
+
+/* The UI never scrolls sideways: it is as wide as the browser at most. */
+html, body { max-width: 100%; overflow-x: clip; }

@@ -40,6 +40,8 @@ function effH(r: { id: string; h: number; fixedH?: boolean }, heights: Record<st
 type Mins = Record<string, { h: number; w: number }>;
 /** The most the spacing inside a panel is squeezed when a panel is dragged shorter than its content. */
 const SQ_MIN = 0.35;
+/** The least the tile displays are scaled down to when a panel is narrower than they are. */
+const FIT_MIN = 0.3;
 
 type PxRect = { id: string; l: number; r: number; t: number; b: number };
 
@@ -56,6 +58,24 @@ function resolvePx(rects: PanelRect[], heights: Record<string, number>, boxW: nu
     const t = gsn(r.y, g);
     return { id: r.id, l, r: rr, t, b: t + effH(r, heights, g, mins) };
   });
+  // No panel ever sticks out past the sides of the browser: a panel too far right moves left, one wider than the browser is cut to it.
+  const clampSides = () => {
+    if (!(boxW > 0)) return;
+    for (const p of P) {
+      const w = p.r - p.l;
+      if (w >= boxW) {
+        p.l = 0;
+        p.r = boxW;
+      } else if (p.r > boxW) {
+        p.l = Math.max(0, boxW - w);
+        p.r = p.l + w;
+      } else if (p.l < 0) {
+        p.l = 0;
+        p.r = w;
+      }
+    }
+  };
+  clampSides();
   for (let pass = 0; pass < 4; pass++) {
     for (const p of P) {
       for (const q of P) {
@@ -66,6 +86,7 @@ function resolvePx(rects: PanelRect[], heights: Record<string, number>, boxW: nu
         }
       }
     }
+    clampSides();
     const order = [...P].sort((a, b) => a.t - b.t || a.l - b.l);
     for (let i = 0; i < order.length; i++) {
       const p = order[i];
@@ -286,8 +307,31 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
       const id = wrap.dataset.panelId as string;
       const panel = wrap.querySelector<HTMLElement>(':scope > div > [data-panel-id]');
       if (!panel) return;
-      // Content wider than the panel: the panel can not be narrower than this.
-      if (panel.scrollWidth > panel.clientWidth + 8) need[id] = { h: 0, w: Math.min(Math.ceil(boxRef.current ? boxRef.current.clientWidth : 4000), Math.ceil(wrap.getBoundingClientRect().width + (panel.scrollWidth - panel.clientWidth))) };
+      // Content wider than the panel: the tile displays scale down (--pg-fit, used by their zoom) until it fits; only if they cannot
+      // shrink enough does the panel get a minimum width.
+      const over = () => panel.scrollWidth > panel.clientWidth + 4;
+      const curFit = parseFloat(wrap.style.getPropertyValue('--pg-fit')) || 1;
+      let fit = 1;
+      wrap.style.setProperty('--pg-fit', '1');
+      if (over()) {
+        wrap.style.setProperty('--pg-fit', String(FIT_MIN));
+        if (over()) fit = FIT_MIN;
+        else {
+          let lo = FIT_MIN;
+          let hi = 1;
+          fit = lo;
+          for (let i = 0; i < 7; i++) {
+            const mid = (lo + hi) / 2;
+            wrap.style.setProperty('--pg-fit', String(mid));
+            if (!over()) {
+              fit = mid;
+              lo = mid;
+            } else hi = mid;
+          }
+        }
+      }
+      wrap.style.setProperty('--pg-fit', String(Math.abs(fit - curFit) < 0.01 ? curFit : fit));
+      if (over()) need[id] = { h: 0, w: Math.min(Math.ceil(boxRef.current ? boxRef.current.clientWidth : 4000), Math.ceil(wrap.getBoundingClientRect().width + (panel.scrollWidth - panel.clientWidth))) };
       // Only a panel whose height was dragged squeezes; a panel that just sits on the grid follows its content at full spacing.
       if (wrap.dataset.pgfixed !== 'h') {
         if (wrap.style.getPropertyValue('--pg-sq') !== '1') wrap.style.setProperty('--pg-sq', '1');
