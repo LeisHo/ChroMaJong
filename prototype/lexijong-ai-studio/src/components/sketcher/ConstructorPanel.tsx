@@ -1238,84 +1238,6 @@ function StudyCard({
                 })}
               </div>
             )}
-            {kind === 'hand' && m > 1 && (() => {
-              const triples = spec.slots.slice(0, spec.uniform ? 1 : m).filter((x) => slotSize(x) === 3);
-              const levels: Array<{ kind: MauveSetKind; label: string }> = [
-                { kind: 'set_1same' as MauveSetKind, label: '1 property' },
-                { kind: 'set_2same' as MauveSetKind, label: '2 properties' },
-                { kind: 'pure_triple' as MauveSetKind, label: '3 (identical)' },
-              ];
-              const has = (k: MauveSetKind) => triples.length > 0 && triples.every((x) => x.kinds.includes(k));
-              const toggle = (k: MauveSetKind) => {
-                const next = !has(k);
-                setSpec({
-                  slots: spec.slots.map((x) => {
-                    if (slotSize(x) !== 3) return x;
-                    const kinds = next ? [...new Set([...x.kinds, k])] : x.kinds.filter((y) => y !== k);
-                    return kinds.length ? { ...x, kinds } : x;
-                  }),
-                });
-              };
-              type Preset = { label: string; kind: MauveSetKind; same: boolean; values?: HandRule['matchValues'] };
-              const presets: Preset[] = [
-                { label: '1 property per set', kind: 'set_1same', same: false },
-                { label: '2 properties per set', kind: 'set_2same', same: false },
-                { label: 'Same 1 property in all sets', kind: 'set_1same', same: true },
-                { label: 'Same 2 properties in all sets', kind: 'set_2same', same: true },
-                { label: 'Same 1 property, 2 values', kind: 'set_1same', same: true, values: 'two' },
-                { label: 'Same 2 properties, 2 values', kind: 'set_2same', same: true, values: 'two' },
-              ];
-              const isPreset = (pr: Preset) =>
-                triples.length > 0 &&
-                triples.every((x) => x.kinds.length === 1 && x.kinds[0] === pr.kind) &&
-                (spec.hand.matchTypes === 'same') === pr.same &&
-                !spec.hand.sameProp &&
-                spec.hand.matchValues === pr.values;
-              const applyPreset = (pr: Preset) =>
-                setSpec({
-                  slots: spec.slots.map((x) => (slotSize(x) === 3 ? { ...x, kinds: [pr.kind] } : x)),
-                  hand: { ...spec.hand, sameProp: undefined, matchTypes: pr.same ? 'same' : undefined, matchValues: pr.values },
-                });
-              const across = spec.hand.matchTypes === 'same' ? 'same' : spec.hand.sameProp ? 'one' : 'any';
-              const setAcross = (v: 'any' | 'one' | 'same') => setSpec({ hand: { ...spec.hand, sameProp: v === 'one' || undefined, matchTypes: v === 'same' ? 'same' : undefined } });
-              const vals: Array<{ v: HandRule['matchValues'] | undefined; label: string }> = [
-                { v: undefined, label: 'Any' },
-                { v: 'one', label: '1 value' },
-                { v: 'two', label: '2 values' },
-                { v: 'max_two', label: '1 or 2 values' },
-                { v: 'diff', label: 'Different (3)' },
-              ];
-              return (
-                <div className="rounded-lg bg-[#0C2A1D] border border-white/10 p-2.5 space-y-2" title="How the sets of this hand match: inside each set, across the sets, and in the values">
-                  <div className="text-[11px] font-semibold text-[#DCEBE2]">How the sets match</div>
-                  <div className="flex flex-wrap items-center gap-1">
-                    <span className="text-[11px] text-[#8DB8A2] w-40">Quick pick</span>
-                    {presets.map((pr) => (
-                      <Chip key={pr.label} on={isPreset(pr)} onClick={() => applyPreset(pr)}>{pr.label}</Chip>
-                    ))}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1">
-                    <span className="text-[11px] text-[#8DB8A2] w-40">1 · Each set matches in</span>
-                    {levels.map((l) => (
-                      <Chip key={l.kind} on={has(l.kind)} onClick={() => toggle(l.kind)}>{l.label}</Chip>
-                    ))}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1">
-                    <span className="text-[11px] text-[#8DB8A2] w-40">2 · Across the hand</span>
-                    <Chip on={across === 'any'} onClick={() => setAcross('any')}>Any properties</Chip>
-                    <Chip on={across === 'one'} onClick={() => setAcross('one')}>One property in common</Chip>
-                    <Chip on={across === 'same'} onClick={() => setAcross('same')}>Same properties in every set</Chip>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1">
-                    <span className="text-[11px] text-[#8DB8A2] w-40">3 · Values of those properties</span>
-                    {vals.map((x) => (
-                      <Chip key={x.label} on={spec.hand.matchValues === x.v} onClick={() => setSpec({ hand: { ...spec.hand, matchValues: x.v } })}>{x.label}</Chip>
-                    ))}
-                  </div>
-                  <div className="text-[10px] text-[#5F8F77]">Levels build on each other: how many properties each set matches, then whether the same properties match in every set, then how many different values those properties take across the hand.</div>
-                </div>
-              );
-            })()}
             {kind === 'hand' && m > 1 && (
               <div className="rounded-lg bg-[#0C2A1D] border border-white/10 p-2.5 space-y-2">
                 <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-[#DCEBE2]">
@@ -1420,9 +1342,31 @@ function StudyCard({
                     <input
                       type="checkbox"
                       checked={Boolean(spec.hand.sameProp)}
-                      onChange={(e) => setSpec({ hand: { ...spec.hand, sameProp: e.target.checked || undefined } })}
+                      onChange={(e) => setSpec({ hand: { ...spec.hand, sameProp: e.target.checked || undefined, ...(e.target.checked ? { matchTypes: undefined } : {}) } })}
                     />
                     Same property in every set
+                  </label>
+                  <label className="inline-flex items-center gap-1 cursor-pointer" title="The sets must all match on exactly the same properties (e.g. every set matches on color and shape, and only those). Not combined with 'Same property in every set'.">
+                    <input
+                      type="checkbox"
+                      checked={spec.hand.matchTypes === 'same'}
+                      onChange={(e) => setSpec({ hand: { ...spec.hand, matchTypes: e.target.checked ? 'same' : undefined, ...(e.target.checked ? { sameProp: undefined } : {}) } })}
+                    />
+                    Same properties in every set
+                  </label>
+                  <label className="inline-flex items-center gap-1" title="How many different values the matched properties take across the sets, whichever properties they are.">
+                    Values of the matched properties
+                    <select
+                      value={spec.hand.matchValues ?? ''}
+                      onChange={(e) => setSpec({ hand: { ...spec.hand, matchValues: (e.target.value || undefined) as HandRule['matchValues'] } })}
+                      className="bg-[#12392A] border border-white/15 rounded px-1"
+                    >
+                      <option value="">Any</option>
+                      <option value="one">1 value</option>
+                      <option value="two">2 values</option>
+                      <option value="max_two">1 or 2 values</option>
+                      <option value="diff">Different (3)</option>
+                    </select>
                   </label>
                   <label className="inline-flex items-center gap-1 cursor-pointer">
                     <input
