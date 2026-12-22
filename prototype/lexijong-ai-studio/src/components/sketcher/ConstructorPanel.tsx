@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { DraftText } from './DraftText.tsx';
 import { TileGroupBuilder } from './TileGroupBuilder.tsx';
 import { CopyHandButton, CopyExampleButton, CopyAllExamplesButton, type buildHandReport } from './CopyHandButton.tsx';
 import { ArrowUpDown, ChevronDown, Copy, Minus, Play, Plus } from 'lucide-react';
@@ -974,22 +975,23 @@ function StudyCard({
   };
 
   return (
-    <div className="rounded-xl bg-[#0C2A1D] border border-white/10">
+    // content-visibility: cards scrolled out of view are not laid out or painted, so typing in one card does not make the browser redo the others.
+    <div className="rounded-xl bg-[#0C2A1D] border border-white/10" style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 900px' }}>
       <div className="flex flex-wrap items-center gap-2 p-2.5 border-b border-white/10">
         <button type="button" onClick={() => setOpen((o) => !o)} className="p-1 rounded hover:bg-white/10" aria-label="Toggle editor">
           <ChevronDown className={`w-4 h-4 transition-transform ${open ? '' : '-rotate-90'}`} />
         </button>
-        <input
+        <DraftText
           value={study.name}
-          onChange={(e) => onChange({ ...study, name: e.target.value })}
+          onCommit={(v) => onChange({ ...study, name: v })}
           // Hand types: the title is as wide as its text, so the description gets the rest of the row, or the next row when the title is long.
-          style={kind === 'hand' ? { width: `${Math.max(14, study.name.length + 3)}ch`, maxWidth: '100%' } : undefined}
+          styleFor={(d) => (kind === 'hand' ? { width: `${Math.max(14, d.length + 3)}ch`, maxWidth: '100%' } : undefined)}
           className={`bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-sm font-medium px-1 py-0.5 min-w-[160px] ${kind === 'hand' ? 'flex-none' : 'flex-1'}`}
           aria-label="Study name"
         />
-        <input
+        <DraftText
           value={study.description ?? ''}
-          onChange={(e) => onChange({ ...study, description: e.target.value || undefined })}
+          onCommit={(v) => onChange({ ...study, description: v || undefined })}
           placeholder="Public description (optional)"
           title="Public description: the text players see with this type (startup page deck panel, How to play)"
           className="bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-[11px] text-[#D0E4D8] px-1 py-0.5 flex-[1_1_260px] min-w-[200px]"
@@ -998,12 +1000,12 @@ function StudyCard({
         {(
           <label className="inline-flex items-center gap-1 text-[11px] text-[#D0E4D8]" title={kind === 'set' ? 'Points (blank = game value)' : 'Points for a hand of this type (added to its score)'}>
             Points
-            <input
+            <DraftText
               type="number"
               step="1"
-              value={study.points ?? ''}
+              value={study.points === undefined ? '' : String(study.points)}
               placeholder={kind !== 'set' ? '0' : String(Math.max(0, ...(spec.slots[0]?.kinds ?? []).map((k) => (scoring.setBasePoints as Record<string, number>)[k] ?? 0)))}
-              onChange={(e) => onChange({ ...study, points: e.target.value === '' ? undefined : Math.round(Number(e.target.value)) })}
+              onCommit={(v) => onChange({ ...study, points: v === '' ? undefined : Math.round(Number(v)) })}
               className="w-16 bg-[#12392A] border border-white/15 rounded px-1.5 py-0.5 text-[11px] font-mono"
               aria-label={kind === 'set' ? 'Points for this set type' : 'Points for this hand type'}
             />
@@ -1093,9 +1095,10 @@ function StudyCard({
           <div className="space-y-3">
             <label className="block text-[11px] text-[#8DB8A2]" title="Private: only in the sketcher, never shown to players or saved with the main deck. Describe what you want this type to be, to compare with its rules later.">
               User's description
-              <textarea
+              <DraftText
+                multiline
                 value={study.userDescription ?? ''}
-                onChange={(e) => onChange({ ...study, userDescription: e.target.value || undefined })}
+                onCommit={(v) => onChange({ ...study, userDescription: v || undefined })}
                 rows={3}
                 placeholder="What should this type be? (private, longer notes)"
                 aria-label="User's description"
