@@ -8,6 +8,17 @@ import { AnnotationButton } from './DevAnnotations.tsx';
  */
 const POS_KEY = 'chromajong.devtoolbar'; // synced to GitHub with the other chromajong.* saves
 type Pos = { x: number; y: number };
+const UI_KEY = 'chromajong.devtoolbar.ui'; // width and collapsed state, kept like the position
+type Ui = { w: number | null; c: boolean };
+const readUi = (): Ui => {
+  try {
+    const p = JSON.parse(localStorage.getItem(UI_KEY) ?? 'null');
+    return { w: p && Number.isFinite(p.w) ? p.w : null, c: !!(p && p.c) };
+  } catch {
+    return { w: null, c: false };
+  }
+};
+const MIN_W = 150;
 const readPos = (): Pos | null => {
   try {
     const p = JSON.parse(localStorage.getItem(POS_KEY) ?? 'null');
@@ -26,6 +37,15 @@ export function DevQuickButtons() {
   const isDev = typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode');
   // The buttons live in one panel that can be dragged anywhere (grab its title bar); where it sits is remembered and saved with the other saves.
   const [pos, setPos] = useState<Pos | null>(readPos);
+  const [ui, setUi] = useState<Ui>(readUi);
+  const saveUi = (u: Ui) => {
+    setUi(u);
+    try {
+      localStorage.setItem(UI_KEY, JSON.stringify(u));
+    } catch {
+      /* ignore */
+    }
+  };
   const boxRef = useRef<HTMLDivElement>(null);
   const clampPos = (q: Pos): Pos => {
     const el = boxRef.current;
@@ -35,8 +55,14 @@ export function DevQuickButtons() {
   };
   useEffect(() => {
     // A position saved in another browser shows up here when the saves are loaded.
-    const onStore = () => setPos(readPos());
-    const onResize = () => setPos((q) => (q ? clampPos(q) : q));
+    const onStore = () => {
+      setPos(readPos());
+      setUi(readUi());
+    };
+    const onResize = () => {
+      setPos((q) => (q ? clampPos(q) : q));
+      setUi((u) => (u.w && u.w > window.innerWidth - 8 ? { ...u, w: Math.max(MIN_W, window.innerWidth - 8) } : u));
+    };
     window.addEventListener('storage', onStore);
     window.addEventListener('resize', onResize);
     return () => {
@@ -65,6 +91,27 @@ export function DevQuickButtons() {
       } catch {
         /* ignore */
       }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+
+  // Drag the right edge for the width; buttons wrap to fit. It never goes past the window edges.
+  const startResize = (e: React.PointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const el = boxRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    let w = r.width;
+    const move = (ev: PointerEvent) => {
+      w = Math.round(Math.max(MIN_W, Math.min(window.innerWidth - r.left - 4, ev.clientX - r.left)));
+      setUi((u) => ({ ...u, w }));
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      saveUi({ w, c: readUi().c });
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -113,13 +160,16 @@ export function DevQuickButtons() {
     <div
       ref={boxRef}
       data-no-apptext
-      className="fixed z-[70] rounded-2xl bg-[#1C1C1C]/90 border border-[#F5F0E1]/40 shadow-2xl backdrop-blur-sm max-w-[min(30rem,calc(100vw-1rem))]"
-      style={pos ? { left: pos.x, top: pos.y } : { bottom: '1rem', left: '1rem' }}
+      className="fixed z-[70] rounded-2xl bg-[#1C1C1C]/90 border border-[#F5F0E1]/40 shadow-2xl backdrop-blur-sm max-w-[calc(100vw-1rem)]"
+      style={{ ...(pos ? { left: pos.x, top: pos.y } : { bottom: '1rem', left: '1rem' }), width: ui.w ?? undefined, ...(ui.w ? {} : { maxWidth: 'min(30rem, calc(100vw - 1rem))' }) }}
     >
-      <div onPointerDown={startMove} className="cursor-move select-none touch-none px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#F5F0E1]/80 border-b border-[#F5F0E1]/20" title="Drag to move this panel">
-        ⠿ Dev tools
+      <div onPointerDown={startMove} className="cursor-move select-none touch-none overflow-hidden px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#F5F0E1]/80 border-b border-[#F5F0E1]/20" title="Drag to move this panel">
+        <span>⠿ Dev tools</span>
+        <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={() => saveUi({ ...ui, c: !ui.c })} className="float-right -mt-0.5 px-1.5 rounded bg-[#F5F0E1]/20 hover:bg-[#F5F0E1]/40 text-[#F5F0E1] text-xs leading-4" title={ui.c ? 'Show the dev tools' : 'Collapse the dev tools'}>
+          {ui.c ? '▢' : '▁'}
+        </button>
       </div>
-      <div className="flex flex-wrap items-center gap-2 p-2">
+      {!ui.c && <div className="flex flex-wrap items-center gap-2 p-2">
       <button type="button" className={btn(panelOn)} onClick={() => click('chkUiPanelEdit')} title="Panel sizing mode: drag, resize, add and delete panels on the startup page">
         Panel sizing: {panelOn ? 'ON' : 'OFF'}
       </button>
@@ -173,7 +223,8 @@ export function DevQuickButtons() {
       >
         {msg || 'Copy game state'}
       </button>
-      </div>
+      </div>}
+      <div onPointerDown={startResize} className="absolute top-0 -right-1 bottom-0 w-2 cursor-ew-resize hover:bg-[#F5F0E1]/40 rounded touch-none" title="Drag to change the width" />
     </div>
   );
 }
