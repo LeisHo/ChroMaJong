@@ -6,6 +6,8 @@
  *  --pg-fit   other displays that cannot wrap ([data-fitbox], any other tile group) scale as a whole.
  * Set displays and hand displays can differ in size, but within a kind they never differ.
  */
+import { getDevValues } from './devSettings.ts';
+
 export const FIT_MIN = 0.3;
 /** Hand displays may grow past their slider size up to this, to fill the room of the tightest one. */
 export const HAND_MAX = 3;
@@ -65,8 +67,19 @@ function measureFit(scope: HTMLElement): Record<string, number> {
  * With room again the tiles come back to full size first, then the spacing.
  */
 const lastAt = new WeakMap<HTMLElement, number>();
+const lastSig = new WeakMap<HTMLElement, string>();
+/** What the result depends on: the scope's width, how many displays it holds, and the tile / panel settings. Same signature = same result, so nothing is measured. */
+function signature(scope: HTMLElement): string {
+  const v = getDevValues();
+  let sl = '';
+  for (const k in v) if (k.startsWith('sliderUiTile') || k.startsWith('sliderUiPanel')) sl += k + v[k] + ',';
+  return `${scope.clientWidth}|${scope.querySelectorAll('[data-tfit], [data-tfit-row], [data-fitbox]').length}|${sl}`;
+}
 export function solveFit(scope: HTMLElement): void {
   lastAt.set(scope, performance.now());
+  // The solver takes many layout passes of a big panel: it only runs when something it depends on changed.
+  const sig0 = signature(scope);
+  if (lastSig.get(scope) === sig0) return;
   const all = ['--fit-set', '--fit-hand', '--pg-fit'];
   const prev: Record<string, string> = {};
   for (const v of [...all, '--pd-sp']) prev[v] = scope.style.getPropertyValue(v);
@@ -108,6 +121,7 @@ export function solveFit(scope: HTMLElement): void {
     if (val !== old) changed = true;
     scope.style.setProperty(v, String(val));
   }
+  lastSig.set(scope, sig0);
   if (changed) window.dispatchEvent(new Event('tilefit'));
 }
 
