@@ -1,3 +1,4 @@
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ChevronRight } from 'lucide-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { parseHandsText } from '../sketcher/handShare.ts';
 import { copyText } from '../sketcher/CopyHandButton.tsx';
@@ -8,27 +9,28 @@ import { CalcPanel, NameField, SHOW_W, Tiles, type RowSpots, TilesPanel } from '
 import { usePadDeck, type PadDeck } from './padDeck.ts';
 import { flowOf } from './padFlow.ts';
 import {
-  autoName, boundsOf, buildClip, canJoin, chainOf, cloneDoc, connect, groupRects, groupSelection, inside, isData, isShape, itemsIn, LINK_STYLE, loadPad, nameOf, nameRoom, normalize, numberItems, numberStock, OPPOSITE, PAD_KEY, PAD_VIEW_KEY, padUid, parseClip, pathOf,
-  r1, reaches, removeFromGroup, rename, savePad, sidesOf, simplify, touches, ungroup, ungroupTargets, union, unitOf, unitsOf, wirePath, wiresAt, wiresOn, WIRE_STYLE,
-  type CalcItem, type Doc, type Item, type LineStyle, type Nub, type PadStyle, type Rect, type ShapeItem, type Side, type Sizes, type Stock, type TextItem, type TilesItem, type Wire,
+  align, autoName, boundsOf, buildClip, canJoin, chainOf, cloneDoc, connect, groupRects, groupSelection, inside, isData, isIn, isShape, itemsIn, LINK_STYLE, loadPad, matchStyle, nameOf, nameRoom, normalize, numberItems, numberStock, OPPOSITE, PAD_KEY, PAD_VIEW_KEY, padUid, parseClip, pathOf,
+  r1, reaches, removeFromGroup, rename, savePad, sidesOf, simplify, styleTwins, touches, ungroup, ungroupTargets, union, unitOf, unitsOf, wirePath, wiresAt, wiresOn, WIRE_STYLE,
+  type Align, type CalcItem, type Doc, type Item, type LineStyle, type Nub, type PadStyle, type Rect, type ShapeItem, type Side, type Sizes, type Stock, type TextItem, type TilesItem, type Wire,
 } from './padModel.ts';
 import { snap, snapTargets, type Block, type Guide, type Part } from './padSnap.ts';
 
 type Tool = 'select' | 'text' | 'draw' | 'arrow' | 'rect' | 'ellipse' | 'poly' | 'score' | 'compare' | 'best' | 'show';
 type P = { x: number; y: number };
 type View = { x: number; y: number; z: number };
+/** Name, shortcut and tip of every tool. Annotation tools use their first letter; panels S and then a letter, or Shift with that letter. */
 const TOOLS: Array<[Tool, string, string, string]> = [
   ['select', 'Select', 'v', 'Click to select, drag to move. Drag a box left to right to select what is fully inside, right to left to select everything it touches'],
   ['text', 'Text', 't', 'Click the pad to place a text box'],
-  ['draw', 'Pen', 'p', 'Draw freehand'],
+  ['draw', 'Scribble', 's', 'Draw freehand'],
   ['arrow', 'Arrow', 'a', 'Drag from tail to head (Shift: 45° steps)'],
-  ['rect', 'Box', 'r', 'Drag a box (Shift: square)'],
-  ['ellipse', 'Circle', 'o', 'Drag an ellipse (Shift: circle)'],
-  ['poly', 'Polygon', 'g', 'Click each corner; click the first corner, double-click or press Enter to close it'],
-  ['score', 'Score panel', 's', 'Click the pad to place a panel that lists the points of the hands and sets wired to it'],
-  ['compare', 'Similarities panel', 'c', 'Click the pad to place a panel that lists what the hands or sets wired to it have in common'],
-  ['show', 'Tile display', 'l', 'Click the pad to place a panel that shows the hands and sets wired to it as tiles. A row of another panel can be wired into it too'],
-  ['best', 'Shared type panel', 'b', 'Click the pad to place a panel that shows the highest hand type (or set type) the wired ones share'],
+  ['rect', 'Box', 'b', 'Drag a box (Shift: square)'],
+  ['ellipse', 'Circle', 'c', 'Drag an ellipse (Shift: circle)'],
+  ['poly', 'Polygon', 'p', 'Click each corner; click the first corner, double-click or press Enter to close it'],
+  ['score', 'Score panel', 'sa', 'Click the pad to place a panel that lists the points of the hands and sets wired to it'],
+  ['compare', 'Similarities panel', 'sb', 'Click the pad to place a panel that lists what the hands or sets wired to it have in common'],
+  ['show', 'Tile display', 'sd', 'Click the pad to place a panel that shows the hands and sets wired to it as tiles. A row of another panel can be wired into it too'],
+  ['best', 'Shared type panel', 'sc', 'Click the pad to place a panel that shows the highest hand type (or set type) the wired ones share'],
 ];
 /** How the toolbar is divided. */
 const TOOL_GROUPS: Array<[string, Tool[]]> = [
@@ -113,9 +115,12 @@ function TextBox({ it, editing, onText, onDone }: { it: TextItem; editing: boole
   return <div style={{ ...css, cursor: 'move' }}>{it.text}</div>;
 }
 
-type ViewProps = { it: Item; d: PadDeck | null; editing: boolean; live: boolean; inputs: TilesItem[] | null; measure: ResizeObserver | null; onToggle: (id: string) => void; onText: (id: string, t: string) => void; onName: (id: string, n: string | null) => void; onCalc: (id: string, p: Partial<CalcItem>) => void; onRows: (id: string, part: string, r: RowSpots | null) => void; onDone: () => void };
+/** How far everything outside the open group fades. */
+const FADED = 0.3;
+const isAnnotation = (it: Item) => it.type !== 'tiles' && it.type !== 'calc';
+type ViewProps = { faded: boolean; /** Not inside a closed group, so it can be resized by its edges. */ free: boolean; it: Item; d: PadDeck | null; editing: boolean; live: boolean; inputs: TilesItem[] | null; measure: ResizeObserver | null; onToggle: (id: string) => void; onText: (id: string, t: string) => void; onName: (id: string, n: string | null) => void; onCalc: (id: string, p: Partial<CalcItem>) => void; onRows: (id: string, part: string, r: RowSpots | null) => void; onDone: () => void };
 /** One item. Memoized: moving, selecting or drawing something else never re-renders it. */
-const ItemView = memo(function ItemView({ it, d, editing, live, inputs, measure, onToggle, onText, onName, onCalc, onRows, onDone }: ViewProps) {
+const ItemView = memo(function ItemView({ faded, free, it, d, editing, live, inputs, measure, onToggle, onText, onName, onCalc, onRows, onDone }: ViewProps) {
   const ref = useRef<HTMLDivElement>(null);
   const shape = isShape(it);
   useLayoutEffect(() => {
@@ -125,12 +130,12 @@ const ItemView = memo(function ItemView({ it, d, editing, live, inputs, measure,
     return () => measure.unobserve(el);
   }, [shape, measure]);
   return (
-    <div ref={ref} data-pad-id={it.id} style={{ position: 'absolute', left: it.x, top: it.y, pointerEvents: shape || !live ? 'none' : 'auto', cursor: 'move' }}>
+    <div ref={ref} data-pad-id={it.id} style={{ position: 'absolute', left: it.x, top: it.y, opacity: faded ? FADED : undefined, pointerEvents: shape || !live ? 'none' : 'auto', cursor: 'move' }}>
       {isShape(it) ? <Shape it={it} live={live} /> : it.type === 'text' ? <TextBox it={it} editing={editing} onText={onText} onDone={onDone} /> : it.type === 'calc' ? <CalcPanel it={it} inputs={inputs ?? []} d={d} onCalc={onCalc} onRows={onRows} naming={editing} onName={onName} /> : <TilesPanel it={it} d={d} naming={editing} onToggle={onToggle} onName={onName} />}
-      {(it.type === 'calc' || it.type === 'text') && (['w', 'e'] as const).map((s) => <div key={s} data-edge={s} style={{ position: 'absolute', top: 0, bottom: 0, [s === 'w' ? 'left' : 'right']: 'calc(-6px / var(--pad-z))', width: 'calc(10px / var(--pad-z))', cursor: 'ew-resize' }} />)}
+      {free && (it.type === 'calc' || it.type === 'text') && (['w', 'e'] as const).map((s) => <div key={s} data-edge={s} style={{ position: 'absolute', top: 0, bottom: 0, [s === 'w' ? 'left' : 'right']: 'calc(-6px / var(--pad-z))', width: 'calc(10px / var(--pad-z))', cursor: 'ew-resize' }} />)}
     </div>
   );
-}, (a, b) => a.it === b.it && a.d === b.d && a.editing === b.editing && a.live === b.live && a.measure === b.measure && (a.inputs === b.inputs || (!!a.inputs && !!b.inputs && a.inputs.length === b.inputs.length && a.inputs.every((x, i) => x === b.inputs![i]))));
+}, (a, b) => a.it === b.it && a.faded === b.faded && a.free === b.free && a.d === b.d && a.editing === b.editing && a.live === b.live && a.measure === b.measure && (a.inputs === b.inputs || (!!a.inputs && !!b.inputs && a.inputs.length === b.inputs.length && a.inputs.every((x, i) => x === b.inputs![i]))));
 
 type Menu = { x: number; y: number; at: P } & ({ on: 'items'; id: string; gid?: string } | { on: 'pad' } | { on: 'wire'; id: string });
 type Pull = { from: Nub; cut: boolean; to: P; over: Nub | null };
@@ -146,6 +151,9 @@ export function Sketchpad() {
   const [wireSel, setWireSel] = useState<string | null>(null);
   const [tool, setToolState] = useState<Tool>('select');
   const [editing, setEditing] = useState<string | null>(null);
+  /** The group open for editing: its items can be picked one by one. */
+  const [opened, setOpened] = useState<string | null>(null);
+  const open = opened && doc.groups.some((g) => g.id === opened) ? opened : null;
   const [menu, setMenu] = useState<Menu | null>(null);
   const [box, setBox] = useState<{ a: P; b: P } | null>(null);
   /** Lines that show what the thing being dragged is lined up with. */
@@ -170,8 +178,8 @@ export function Sketchpad() {
   const host = useRef<HTMLDivElement>(null);
 
   // Handlers read the latest values from here, so they never work on an old copy.
-  const now = useRef({ doc, sel, view, tool, style, poly, editing, wireSel, stock });
-  now.current = { doc: now.current.doc, sel, view, tool, style, poly, editing, wireSel, stock };
+  const now = useRef({ open, doc, sel, view, tool, style, poly, editing, wireSel, stock });
+  now.current = { open, doc: now.current.doc, sel, view, tool, style, poly, editing, wireSel, stock };
 
   // ---- sizes of the panels and text boxes, for selection boxes, group outlines and wires ----
   const sizes = useRef<Sizes>(new Map());
@@ -275,7 +283,7 @@ export function Sketchpad() {
     return world({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
   };
   const setTool = (t: Tool) => { setToolState(t); setPoly(null); if (t !== 'select') { setSel(new Set()); setWireSel(null); } };
-  const add = (it: Item) => { commit({ ...now.current.doc, items: [...now.current.doc.items, it] }); setSel(new Set([it.id])); setWireSel(null); };
+  const add = (it: Item) => { setOpened(null); commit({ ...now.current.doc, items: [...now.current.doc.items, it] }); setSel(new Set([it.id])); setWireSel(null); };
   const addTiles = (kind: Kind, s: NewStock, p: P) => add({ id: padUid(), type: 'tiles', kind, title: s.title, ...(s.name ? { name: s.name } : {}), ...(s.no ? { no: s.no } : {}), groups: s.groups, ...(s.left?.length ? { left: s.left } : {}), x: r1(p.x), y: r1(p.y) });
   const lineStyle = (): LineStyle => { const s = now.current.style; return { color: s.color, width: s.width, dash: s.dash, opacity: s.opacity }; };
   const withFill = () => (now.current.style.fill ? { fill: now.current.style.fill } : {});
@@ -288,6 +296,7 @@ export function Sketchpad() {
     setWireSel(null);
   };
   const insert = (clip: Doc, at: P | null) => {
+    setOpened(null);
     const b = union(clip.items.map((i) => boundsOf(i, sizes.current)));
     const n = cloneDoc(clip, at && b ? at.x - b.x - b.w / 2 : 20, at && b ? at.y - b.y - b.h / 2 : 20);
     const c = now.current.doc;
@@ -415,10 +424,11 @@ export function Sketchpad() {
   const at = (p: P): Rect => ({ x: p.x, y: p.y, w: 0, h: 0 });
   const POINT: { x: Part[]; y: Part[] } = { x: ['pt'], y: ['pt'] };
 
-  const startMove = (e0: React.PointerEvent, ids: Set<string>, onClick?: () => void) => {
+  /** Moves these items, or with `copy` leaves them and moves copies of them. */
+  const startMove = (e0: React.PointerEvent, ids: Set<string>, onClick?: () => void, copy = false) => {
     const before = now.current.doc;
     const p0 = world(e0);
-    // The selection snaps as one block: whole groups by their outline, single items by their own edges. Pen strokes alone don't snap.
+    // The selection snaps as one block: whole groups by their outline, single items by their own edges. Scribbles alone don't snap.
     const gr = groupRects(before, sizes.current);
     const parts = unitsOf(before, ids).units.map((u): Block => {
       const g = before.groups.find((x) => x.id === u), it = before.items.find((x) => x.id === u);
@@ -430,16 +440,29 @@ export function Sketchpad() {
     const block: Block = { ...all, top: Math.max(0, ...parts.map((r) => (r.top ?? 0) - (r.y - all.y))) };
     let line: ReturnType<typeof snapper> | null = null;
     let moved = false;
+    let base = before, moving = ids;
     follow((e) => {
       const p = world(e);
       let dx = p.x - p0.x, dy = p.y - p0.y;
       if (!moved && Math.hypot(dx, dy) * now.current.view.z < 3) return;
+      if (!moved && copy) {
+        const clip = parseClip(buildClip(before, ids));
+        if (clip) {
+          // In a group open for editing the copies stay in that group.
+          const n = cloneDoc(clip, 0, 0), home = now.current.open ?? undefined;
+          const into = <T extends { parent?: string }>(x: T): T => (x.parent || !home ? x : { ...x, parent: home });
+          base = numberItems({ items: [...before.items, ...n.items.map(into)], groups: [...before.groups, ...n.groups.map(into)], wires: [...before.wires, ...n.wires] }, count.current);
+          moving = new Set(n.items.map((i) => i.id));
+          put(base);
+          setSel(moving);
+        }
+      }
       moved = true;
-      line ??= snapper(ids);
+      line ??= snapper(moving);
       const s = line({ ...block, x: block.x + dx, y: block.y + dy }, { x: ['lo', 'mid', 'hi'], y: ['lo', 'mid', 'hi'] }, free || e.altKey);
       dx += s.dx;
       dy += s.dy;
-      put({ ...before, items: before.items.map((i) => (ids.has(i.id) ? { ...i, x: r1(i.x + dx), y: r1(i.y + dy) } : i)) });
+      put({ ...base, items: base.items.map((i) => (moving.has(i.id) ? { ...i, x: r1(i.x + dx), y: r1(i.y + dy) } : i)) });
     }, () => { setGuides([]); if (moved) record(before); else onClick?.(); });
   };
 
@@ -572,10 +595,11 @@ export function Sketchpad() {
       const r = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
       const c = now.current.doc;
       const crossing = b.x < a.x;
-      const hit = new Set(c.items.filter((i) => (crossing ? touches(i, sizes.current, r) : inside(boundsOf(i, sizes.current), r))).map((i) => i.id));
+      const og = now.current.open;
+      const hit = new Set(c.items.filter((i) => (!og || isIn(c, i.id, og)) && (crossing ? touches(i, sizes.current, r) : inside(boundsOf(i, sizes.current), r))).map((i) => i.id));
       const out = new Set(keep);
       // A group is picked as a whole: touched by any of its items, or enclosed when all of them are.
-      for (const id of hit) { const u = unitOf(c, id); if (crossing || u.every((x) => hit.has(x))) u.forEach((x) => out.add(x)); }
+      for (const id of hit) { const u = unitOf(c, id, og).ids; if (crossing || u.every((x) => hit.has(x))) u.forEach((x) => out.add(x)); }
       setSel(out);
     });
   };
@@ -624,18 +648,21 @@ export function Sketchpad() {
     const edge = t.closest<HTMLElement>('[data-edge]')?.dataset.edge;
     if (edge && id && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
       setWireSel(null);
-      return startHandle(e, edge, id, () => setSel(new Set(unitOf(c, id))));
+      return startHandle(e, edge, id, () => setSel(new Set([id])));
     }
     if (wire) { setWireSel(wire); setSel(new Set()); return; }
-    const unit = id ? unitOf(c, id) : gid ? itemsIn(c, gid) : null;
+    const hit = id ?? gid;
+    const og = leaveUnless(hit, p);
+    const unit = hit ? unitOf(c, hit, og).ids : null;
     if (!unit) return startBox(e);
     setWireSel(null);
     const cur = now.current.sel;
     const has = unit.every((x) => cur.has(x)) || (!!id && cur.has(id));
     if (e.shiftKey || e.ctrlKey || e.metaKey) {
-      const n = new Set(cur);
-      unit.forEach((x) => (has ? n.delete(x) : n.add(x)));
-      setSel(n);
+      const toggle = () => { const n = new Set(cur); unit.forEach((x) => (has ? n.delete(x) : n.add(x))); setSel(n); };
+      // Ctrl+drag takes a copy along; Ctrl+click adds to the selection or takes out of it.
+      if (e.shiftKey) toggle();
+      else startMove(e, has ? cur : new Set(unit), toggle, true);
       return;
     }
     // Pressing on something already selected moves the whole selection; a plain click then narrows it to what was clicked.
@@ -644,28 +671,53 @@ export function Sketchpad() {
     startMove(e, ids, has && cur.size > unit.length ? () => setSel(new Set(unit)) : undefined);
   };
 
+  /** Closes the open group when the pointer is on something outside it (or on the empty pad around it). Gives the group that is open after that. */
+  const leaveUnless = (hit: string | undefined, p: P): string | null => {
+    const { open: g, doc: c } = now.current;
+    if (!g) return null;
+    const r = groupRects(c, sizes.current).get(g);
+    if (hit ? isIn(c, hit, g) : r && p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) return g;
+    now.current.open = null;
+    setOpened(null);
+    return null;
+  };
+
   const onDouble = (e: React.MouseEvent) => {
     const t = e.target as Element;
     if (tool !== 'select' || t.closest('[data-pad-btn], [data-pad-editing], [data-nub], [data-pad-menu]')) return;
     const id = t.closest<HTMLElement>('[data-pad-id]')?.dataset.padId;
     const gid = t.closest<HTMLElement>('[data-group-name]')?.dataset.group;
     if (gid) return setEditing(gid);
-    const it = now.current.doc.items.find((i) => i.id === id);
+    const c = now.current.doc;
+    const hit = id ?? t.closest<HTMLElement | SVGElement>('[data-group]')?.dataset.group;
+    if (!hit) return;
+    // In a closed group: opens it, one level at a time.
+    const { group } = unitOf(c, hit, now.current.open);
+    if (group && group !== now.current.open) {
+      setOpened(group);
+      setSel(new Set(hit === group ? [] : unitOf(c, hit, group).ids));
+      return;
+    }
+    const it = c.items.find((i) => i.id === id);
     if (!it) return;
-    setSel(new Set([it.id])); // inside a group: picks only this one
+    setSel(new Set([it.id]));
     if (it.type === 'text' || it.type === 'tiles' || (it.type === 'calc' && t.closest('[data-pad-title]'))) setEditing(it.id);
   };
 
   const openMenu = (e: PointerEvent, id?: string, wire?: string, gid?: string) => {
-    if (now.current.tool === 'poly' && now.current.poly) return closePoly(now.current.poly.pts);
+    // With a tool on, a right-click only goes back to Select. A polygon being drawn is closed (dropped when it has fewer than three corners).
+    if (now.current.tool !== 'select') { if (now.current.poly) closePoly(now.current.poly.pts); return setTool('select'); }
     const c = now.current.doc;
     const r = host.current!.getBoundingClientRect();
     const base = { x: e.clientX - r.left, y: e.clientY - r.top, at: world(e) };
     if (wire && !id) { setWireSel(wire); setSel(new Set()); return setMenu({ ...base, on: 'wire', id: wire }); }
-    const target = id ?? (gid ? itemsIn(c, gid)[0] : undefined);
+    const og = leaveUnless(id ?? gid, base.at);
+    const u = id ?? gid ? unitOf(c, (id ?? gid)!, og) : null;
+    if (gid && !id) gid = u!.group; // an outline inside a closed group stands for the whole group
+    const target = id ?? u?.ids[0];
     if (!target) return setMenu({ ...base, on: 'pad' });
     setWireSel(null);
-    if (!now.current.sel.has(target)) setSel(new Set(id ? unitOf(c, id) : itemsIn(c, gid!)));
+    if (!now.current.sel.has(target)) setSel(new Set(u!.ids));
     setMenu({ ...base, on: 'items', id: target, ...(id ? {} : { gid }) });
   };
 
@@ -692,6 +744,7 @@ export function Sketchpad() {
   };
 
   // ---- keyboard and clipboard: one set of listeners that always calls the latest handlers ----
+  const lastS = useRef(-1e9);
   const keys = useRef({ down: (_e: KeyboardEvent) => {}, copy: (_e: ClipboardEvent, _cut: boolean) => {}, paste: (_e: ClipboardEvent) => {} });
   keys.current = {
     down: (e) => {
@@ -704,12 +757,12 @@ export function Sketchpad() {
         else if (k === 'y') act(redo);
         else if (k === 'g') act(e.shiftKey ? doUngroup : doGroup);
         else if (k === 'd') act(duplicate);
-        else if (k === 'a') act(() => { setWireSel(null); setSel(new Set(now.current.doc.items.map((i) => i.id))); });
+        else if (k === 'a') act(() => { setWireSel(null); const { doc: c, open: g } = now.current; setSel(new Set(g ? itemsIn(c, g) : c.items.map((i) => i.id))); });
         return;
       }
       if (e.key === 'Alt' && endGesture.current) e.preventDefault(); // Alt switches snapping off here; it should not open the browser's menu
       if (e.altKey) return;
-      if (k === 'escape') { if (menu) setMenu(null); else if (poly) setPoly(null); else { setTool('select'); setSel(new Set()); setWireSel(null); } }
+      if (k === 'escape') { if (menu) setMenu(null); else if (poly) setPoly(null); else if (now.current.open) { const c = now.current.doc, g = now.current.open; setOpened(c.groups.find((x) => x.id === g)?.parent ?? null); setSel(new Set(itemsIn(c, g))); } else { setTool('select'); setSel(new Set()); setWireSel(null); } }
       else if (k === 'enter' && poly) act(() => closePoly(poly.pts));
       else if (k === 'delete' || k === 'backspace') act(remove);
       else if (k === ' ' && !document.activeElement?.matches('button:focus-visible, input:focus-visible')) act(() => { space.current = true; });
@@ -718,7 +771,13 @@ export function Sketchpad() {
         const dx = k === 'arrowleft' ? -n : k === 'arrowright' ? n : 0, dy = k === 'arrowup' ? -n : k === 'arrowdown' ? n : 0;
         commit({ ...now.current.doc, items: now.current.doc.items.map((i) => (sel.has(i.id) ? { ...i, x: r1(i.x + dx), y: r1(i.y + dy) } : i)) }, 'nudge');
       });
-      else { const t = TOOLS.find((x) => x[2] === k); if (t && !e.shiftKey) act(() => setTool(t[0])); }
+      else {
+        // S picks Scribble at once; a letter right after it (or Shift with that letter) picks a panel instead.
+        const second = e.shiftKey || performance.now() - lastS.current < 700;
+        const t = (second && TOOLS.find((x) => x[2] === `s${k}`)) || (!e.shiftKey && TOOLS.find((x) => x[2] === k));
+        lastS.current = k === 's' && !e.shiftKey ? performance.now() : -1e9;
+        if (t) act(() => setTool(t[0]));
+      }
     },
     copy: (e, cut) => {
       if (typing() || !now.current.sel.size || !e.clipboardData) return;
@@ -860,6 +919,8 @@ export function Sketchpad() {
         {item('Duplicate', duplicate, 'Ctrl+D')}
         {item('Delete', remove, 'Del')}
         <hr className="my-1 border-white/15" />
+        {one && isAnnotation(it) && item('Match style', () => commit(matchStyle(now.current.doc, now.current.sel, it.id)), '', !styleTwins(doc, sel, it.id).length)}
+        {unitsOf(doc, sel, open).units.length > 1 && <AlignMenu onPick={(to) => { setMenu(null); commit(align(now.current.doc, now.current.sel, now.current.open, to, sizes.current)); }} />}
         {item('Group', doGroup, 'Ctrl+G', units.length < 2)}
         {item('Ungroup', doUngroup, 'Ctrl+Shift+G', !ungroupTargets(doc, sel).length)}
         {one && it.parent && item('Remove this one from group', () => { commit(removeFromGroup(now.current.doc, it.id)); setSel(new Set([it.id])); })}
@@ -878,7 +939,7 @@ export function Sketchpad() {
         <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Tools">
           {TOOL_GROUPS.map(([name, ids]) => (
             <div key={name} role="group" aria-label={name} title={name} className={btnGroup}>
-              {ids.map((id) => TOOLS.find((x) => x[0] === id)!).map(([t, label, k, tip]) => <button key={t} type="button" aria-pressed={tool === t} title={`${tip} (${k.toUpperCase()})`} onClick={() => setTool(t)} className={tool === t ? btnOn : btn}>{label}</button>)}
+              {ids.map((id) => TOOLS.find((x) => x[0] === id)!).map(([t, label, k, tip]) => <button key={t} type="button" aria-pressed={tool === t} title={`${tip} (${k.toUpperCase()}${k.length > 1 ? ` or Shift+${k[1].toUpperCase()}` : ''})`} onClick={() => setTool(t)} className={tool === t ? btnOn : btn}>{label}</button>)}
             </div>
           ))}
         </div>
@@ -931,8 +992,9 @@ export function Sketchpad() {
             {/* group outlines, behind everything; only the line itself can be grabbed */}
             <svg width={1} height={1} style={{ position: 'absolute', overflow: 'visible', pointerEvents: 'none' }}>
               {[...gRects].map(([id, r]) => {
-                const on = itemsIn(doc, id).every((x) => sel.has(x));
-                return <g key={id} data-group={id}><rect x={r.x} y={r.y} width={r.w} height={r.h} rx={8} fill={on ? 'rgba(244,185,66,0.05)' : 'none'} stroke={on ? '#F4B942' : '#8DB8A2'} strokeOpacity={on ? 1 : 0.55} strokeWidth={1.5 / z} strokeDasharray={`${7 / z} ${5 / z}`} /><rect x={r.x} y={r.y} width={r.w} height={r.h} fill="none" stroke="transparent" strokeWidth={10 / z} style={{ pointerEvents: live ? 'stroke' : 'none', cursor: 'move' }} /></g>;
+                const on = id !== open && itemsIn(doc, id).every((x) => sel.has(x));
+                if (id === open) return <g key={id} data-group={id} data-open><rect x={r.x} y={r.y} width={r.w} height={r.h} rx={8} fill="rgba(244,185,66,0.07)" stroke="#F4B942" strokeWidth={2.5 / z} /><rect x={r.x} y={r.y} width={r.w} height={r.h} fill="none" stroke="transparent" strokeWidth={10 / z} style={{ pointerEvents: live ? 'stroke' : 'none', cursor: 'move' }} /></g>;
+                return <g key={id} data-group={id} opacity={open && !isIn(doc, id, open) ? FADED : undefined}><rect x={r.x} y={r.y} width={r.w} height={r.h} rx={8} fill={on ? 'rgba(244,185,66,0.05)' : 'none'} stroke={on ? '#F4B942' : '#8DB8A2'} strokeOpacity={on ? 1 : 0.55} strokeWidth={1.5 / z} strokeDasharray={`${7 / z} ${5 / z}`} /><rect x={r.x} y={r.y} width={r.w} height={r.h} fill="none" stroke="transparent" strokeWidth={10 / z} style={{ pointerEvents: live ? 'stroke' : 'none', cursor: 'move' }} /></g>;
               })}
             </svg>
             {doc.groups.map((g) => {
@@ -944,7 +1006,7 @@ export function Sketchpad() {
                 </div>
               );
             })}
-            {doc.items.map((it) => <ItemView key={it.id} it={it} d={d} editing={editing === it.id} live={live} inputs={calcs.get(it.id) ?? null} measure={measure} onToggle={onToggle} onText={onText} onName={onName} onCalc={onCalc} onRows={onRows} onDone={onDone} />)}
+            {doc.items.map((it) => <ItemView key={it.id} it={it} d={d} faded={!!open && !isIn(doc, it.id, open)} free={!it.parent || !unitOf(doc, it.id, open).group} editing={editing === it.id} live={live} inputs={calcs.get(it.id) ?? null} measure={measure} onToggle={onToggle} onText={onText} onName={onName} onCalc={onCalc} onRows={onRows} onDone={onDone} />)}
             {ghost && <div style={{ position: 'absolute', left: ghost.x, top: ghost.y, pointerEvents: 'none' }}>{isShape(ghost) && <Shape it={ghost} live={false} />}</div>}
             <svg width={1} height={1} style={{ position: 'absolute', overflow: 'visible', pointerEvents: 'none' }}>
               {doc.wires.map((w) => {
@@ -953,7 +1015,7 @@ export function Sketchpad() {
                 // Its row is gone for now: the wire stays, faint, and works again when the row is back.
                 const idle = w.ar !== undefined && rowY(w.a, w.ar) === null;
                 return (
-                  <g key={w.id} data-wire={w.id} data-idle={idle || undefined}>
+                  <g key={w.id} data-wire={w.id} data-idle={idle || undefined} opacity={open && !isIn(doc, w.a, open) && !isIn(doc, w.b, open) ? FADED : undefined}>
                     {idle && <title>Nothing in this row right now</title>}
                     {wireSel === w.id && <path d={p} fill="none" stroke="#fff" strokeOpacity={0.35} strokeWidth={w.width + 6 / z} />}
                     {cut || idle ? <path d={p} fill="none" stroke={cut ? '#ff5252' : w.color} strokeWidth={w.width} opacity={cut ? 1 : 0.25} strokeDasharray={cut ? '6 5' : '2 6'} /> : <g opacity={w.opacity}><Line d={p} color={w.color} width={w.width} dash={w.dash} /></g>}
@@ -1000,6 +1062,33 @@ function snap45(from: P, p: P, on: boolean): P {
   const a = Math.round(Math.atan2(p.y - from.y, p.x - from.x) / (Math.PI / 4)) * (Math.PI / 4);
   const l = Math.hypot(p.x - from.x, p.y - from.y);
   return { x: from.x + Math.cos(a) * l, y: from.y + Math.sin(a) * l };
+}
+
+const ALIGNS: Array<[Align, string, typeof AlignStartVertical]> = [['left', 'Left', AlignStartVertical], ['right', 'Right', AlignEndVertical], ['top', 'Top', AlignStartHorizontal], ['bottom', 'Bottom', AlignEndHorizontal], ['centerX', 'Center horizontally', AlignCenterVertical], ['centerY', 'Center vertically', AlignCenterHorizontal]];
+/** "Align" with its list beside it. The list stays a moment after the mouse leaves, so that cutting the corner on the way to it does not close it. */
+function AlignMenu({ onPick }: { onPick: (to: Align) => void }) {
+  const [open, setOpen] = useState(false);
+  const wait = useRef<number | undefined>(undefined);
+  const list = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState({ left: false, up: 0 });
+  useEffect(() => () => window.clearTimeout(wait.current), []);
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!open || !el) return;
+    const own = el.parentElement!.getBoundingClientRect(), h = el.offsetHeight;
+    setAt({ left: own.right + el.offsetWidth > window.innerWidth - 4, up: Math.max(0, own.top + h - (window.innerHeight - 50)) });
+  }, [open]);
+  const show = (v: boolean) => { window.clearTimeout(wait.current); if (v) setOpen(true); else wait.current = window.setTimeout(() => setOpen(false), 350); };
+  return (
+    <div className="relative" onPointerEnter={() => show(true)} onPointerLeave={() => show(false)}>
+      <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => show(true)} className={`flex w-full items-center gap-4 rounded px-2 py-1 text-left hover:bg-white/10 ${open ? 'bg-white/10' : ''}`}><span className="flex-1">Align</span><ChevronRight className="h-3 w-3 text-[#8DB8A2]" /></button>
+      {open && (
+        <div ref={list} role="menu" aria-label="Align" className={`absolute z-10 w-max rounded-lg border border-white/20 bg-[#12392A] p-1 shadow-2xl ${at.left ? 'right-full' : 'left-full'}`} style={{ top: -at.up }}>
+          {ALIGNS.map(([to, label, Icon]) => <button key={to} type="button" role="menuitem" onClick={() => onPick(to)} className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-white/10"><Icon className="h-3.5 w-3.5 text-[#8DB8A2]" />{label}</button>)}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** Name field of the right-click menu. Enter or leaving the field keeps the name (one undo step), Escape drops it. */

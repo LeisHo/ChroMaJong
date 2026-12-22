@@ -1157,3 +1157,12 @@ pushed yet when written.
 - Line type is a dropdown with previews, for drawings and wires: solid, dashed, long dash, dotted, dash dot, double, wavy, zigzag. Double, wavy and zigzag are worked out from the path itself (PadLine.tsx).
 - The right-click menu stays above the page buttons.
 - Files: src/components/pad/ (Sketchpad.tsx, PadLeft.tsx, padModel.ts, new PadLine.tsx)
+
+2026-12-22 12:38 AM EST - Sketchpad: Match style, Align, editing inside groups, shortcuts, Ctrl+drag copies (thread "Build the Sketchpad brainstorming page")
+- Right-click a drawing or text in a selection > Match style: the selected ones of the same type take its whole look (text: color, size, bold, italic; others: color, thickness, line type, opacity, fill). Words, place and size stay.
+- Right-click > Align (two or more selected): left, right, top, bottom, center horizontally or vertically, to the edges or center of the whole selection. A group moves as one block.
+- A group is always picked and moved as a whole. Double-click opens it for editing (outlined, the rest faded), one level per double-click; then its items can be picked, moved, resized, named and aligned. Escape goes one level out, a click outside closes it.
+- Pen is now Scribble. Shortcuts: V Select, T Text, S Scribble, A Arrow, B Box, C Circle, P Polygon. Panels: S then A, B, C or D within 0.7 s, or Shift with that letter (Score, Similarities, Shared type, Tile display).
+- Right-click with a tool on goes back to Select without a menu; a polygon being drawn is closed, or dropped with fewer than three corners.
+- Ctrl+drag leaves the original and drags a copy (whole selection or group, with the wires inside it). Ctrl+click still adds or takes out.
+- Files: src/components/pad/ (Sketchpad.tsx, padModel.ts)

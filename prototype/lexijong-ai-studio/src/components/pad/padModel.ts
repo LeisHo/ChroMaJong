@@ -196,12 +196,19 @@ export function chainOf(doc: Tree, parent: string | undefined): string[] {
 export function itemsIn(doc: Tree, gid: string): string[] {
   return doc.items.filter((i) => i.parent && chainOf(doc, i.parent).includes(gid)).map((i) => i.id);
 }
-/** The items that go with this one when it is clicked: its whole outermost group. */
-export function unitOf(doc: Tree, id: string): string[] {
-  const it = doc.items.find((i) => i.id === id);
-  const top = it && chainOf(doc, it.parent)[0];
-  return top ? itemsIn(doc, top) : [id];
+/**
+ * What a click on an item or a group outline picks: the outermost group around it, as a whole. While a group is open for editing (`open`), it is the group one
+ * level inside that one, or the item itself. `group` is the picked group, undefined for a single item.
+ */
+export function unitOf(doc: Tree, id: string, open?: string | null): { ids: string[]; group?: string } {
+  const g = doc.groups.find((x) => x.id === id);
+  const chain = g ? [...chainOf(doc, g.parent), g.id] : chainOf(doc, doc.items.find((i) => i.id === id)?.parent);
+  const at = open ? chain.indexOf(open) + 1 : 0;
+  const group = chain[at] ?? (g ? g.id : undefined);
+  return group ? { ids: itemsIn(doc, group), group } : { ids: [id] };
 }
+/** Is the item or group inside this group, or the group itself? */
+export const isIn = (doc: Tree, id: string, gid: string): boolean => id === gid || chainOf(doc, (doc.items.find((i) => i.id === id) ?? doc.groups.find((g) => g.id === id))?.parent).includes(gid);
 /** Groups left with fewer than two members dissolve, dangling parents are dropped, and wires whose end is gone are removed. */
 export function normalize(doc: Doc): Doc {
   let { items, groups } = doc;
@@ -219,15 +226,15 @@ export function normalize(doc: Doc): Doc {
   const nodes = new Set([...items.filter((i) => !isShape(i)).map((i) => i.id), ...groups.map((g) => g.id)]);
   return { items, groups, wires: doc.wires.filter((w) => w.a !== w.b && nodes.has(w.a) && nodes.has(w.b)) };
 }
-/** What the selection is made of: whole groups and single items, plus the group they all sit in (if they share one). */
-export function unitsOf(doc: Tree, sel: Set<string>): { units: string[]; parent: string | undefined } {
+/** What the selection is made of: whole groups and single items, plus the group they all sit in (if they share one). A group open for editing never counts as a whole. */
+export function unitsOf(doc: Tree, sel: Set<string>, open?: string | null): { units: string[]; parent: string | undefined } {
   const chosen = doc.items.filter((i) => sel.has(i.id));
   if (!chosen.length) return { units: [], parent: undefined };
   const chains = chosen.map((i) => chainOf(doc, i.parent));
   let n = 0;
   while (chains.every((c) => c.length > n && c[n] === chains[0][n])) n++;
   // A shared group that is selected as a whole is itself the unit.
-  while (n > 0 && itemsIn(doc, chains[0][n - 1]).every((id) => sel.has(id))) n--;
+  while (n > 0 && chains[0][n - 1] !== open && itemsIn(doc, chains[0][n - 1]).every((id) => sel.has(id))) n--;
   return { units: [...new Set(chosen.map((i, k) => chains[k][n] ?? i.id))], parent: n > 0 ? chains[0][n - 1] : undefined };
 }
 export function groupSelection(doc: Doc, sel: Set<string>): Doc {
@@ -396,6 +403,33 @@ export function groupRects(doc: Tree, sizes: Sizes): Map<string, Rect> {
     }
   }
   return out;
+}
+
+export type Align = 'left' | 'right' | 'top' | 'bottom' | 'centerX' | 'centerY';
+/** Lines the selected items up with the edge or center of the whole selection. A group moves as one block; nothing moves inside it. */
+export function align(doc: Doc, sel: Set<string>, open: string | null, to: Align, sizes: Sizes): Doc {
+  const gr = groupRects(doc, sizes);
+  const units = unitsOf(doc, sel, open).units.map((u) => { const it = doc.items.find((i) => i.id === u); return it ? { ids: [u], r: boundsOf(it, sizes) } : { ids: itemsIn(doc, u), r: gr.get(u)! }; });
+  const all = union(units.map((u) => u.r));
+  if (!all || units.length < 2) return doc;
+  const by = new Map<string, [number, number]>();
+  for (const { ids, r } of units) {
+    const dx = to === 'left' ? all.x - r.x : to === 'right' ? all.x + all.w - r.x - r.w : to === 'centerX' ? all.x + all.w / 2 - r.x - r.w / 2 : 0;
+    const dy = to === 'top' ? all.y - r.y : to === 'bottom' ? all.y + all.h - r.y - r.h : to === 'centerY' ? all.y + all.h / 2 - r.y - r.h / 2 : 0;
+    if (Math.abs(dx) > 0.05 || Math.abs(dy) > 0.05) for (const id of ids) by.set(id, [dx, dy]);
+  }
+  return by.size ? { ...doc, items: doc.items.map((i) => { const d = by.get(i.id); return d ? { ...i, x: r1(i.x + d[0]), y: r1(i.y + d[1]) } : i; }) } : doc;
+}
+/** The selected drawings or texts that can take over the look of this one: those of the same type. */
+export const styleTwins = (doc: Tree, sel: Set<string>, id: string): string[] => { const it = doc.items.find((i) => i.id === id); return !it || it.type === 'tiles' || it.type === 'calc' ? [] : doc.items.filter((i) => i.id !== id && i.type === it.type && sel.has(i.id)).map((i) => i.id); };
+/** Gives them its whole look. What they say, where they are and how big they are stays. */
+export function matchStyle(doc: Doc, sel: Set<string>, id: string): Doc {
+  const from = doc.items.find((i) => i.id === id);
+  const to = new Set(styleTwins(doc, sel, id));
+  if (!from || !to.size || from.type === 'tiles' || from.type === 'calc') return doc;
+  const look = from.type === 'text' ? { color: from.color, size: from.size, bold: from.bold, italic: from.italic }
+    : { color: from.color, width: from.width, dash: from.dash, opacity: from.opacity, ...('fill' in from || from.type === 'rect' || from.type === 'ellipse' || from.type === 'poly' ? { fill: 'fill' in from ? from.fill : undefined } : {}) };
+  return { ...doc, items: doc.items.map((i) => (to.has(i.id) ? { ...i, ...look } as Item : i)) };
 }
 
 // ---------------------------------------------------------------- wires
