@@ -63,7 +63,7 @@ export interface TileLook {
   edgeColor?: string;
   /** Thickness of the 3D edge in px (bottom and right together). Blank = 3. */
   edgeDepth?: number;
-  /** Direction of the 3D edge in degrees: 90 = straight down, 45 = down and right (default), 0 = right, 135 = down and left. */
+  /** Direction of the 3D edge in degrees: 90 = straight down, 45 = down and right (default), 0 = right, 180 = left, 270 = up. Full circle, 0 to 360. */
   edgeAngle?: number;
   /** Base colors by color value. A key starting with "sp:" is for special tiles of that color only. */
   colors: Record<string, string>;
@@ -129,7 +129,7 @@ function applyEdgeColor(look: TileLook): void {
   if (typeof document === 'undefined') return;
   const st = document.documentElement.style;
   if (look.edgeColor === undefined && look.edgeDepth === undefined && look.edgeAngle === undefined) {
-    ['--tile-sh-face', '--tile-sh-selected', '--tile-sh-locked', '--tile-mr', '--tile-ml'].forEach((k) => st.removeProperty(k));
+    ['--tile-sh-face', '--tile-sh-selected', '--tile-sh-locked', '--tile-mr', '--tile-ml', '--tile-mt', '--tile-mb'].forEach((k) => st.removeProperty(k));
     return;
   }
   const depth = Math.max(0, look.edgeDepth ?? 3);
@@ -152,8 +152,11 @@ function applyEdgeColor(look: TileLook): void {
   st.setProperty('--tile-sh-face', `${stack(edge, '#1f5f4b', 1)}, 0 ${Math.max(0, dy) + 3}px 10px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.9)`);
   st.setProperty('--tile-sh-selected', `${stack('#d9a74a', '#9d6b16', 2)}, 0 10px 18px rgba(230,167,53,.32), inset 0 1px 0 rgba(255,255,255,.95)`);
   st.setProperty('--tile-sh-locked', `${stack('#b8dac8', '#1a5c45', 1)}, 0 3px 6px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.9)`);
-  st.setProperty('--tile-mr', `${Math.max(0, dx) + 1}px`);
-  st.setProperty('--tile-ml', `${Math.max(0, -dx) + 1}px`);
+  // Room for the edge on whichever sides it reaches (the default, 3 px down and right, needs only the right margin, as before).
+  st.setProperty('--tile-mr', dx > 0 ? `${dx + 1}px` : '0px');
+  st.setProperty('--tile-ml', dx < 0 ? `${-dx + 1}px` : '0px');
+  st.setProperty('--tile-mt', dy < 0 ? `${-dy + 1}px` : '0px');
+  st.setProperty('--tile-mb', `${Math.max(0, dy - 4)}px`);
 }
 
 /** Called with every edit, so the active tile style can keep its look. */

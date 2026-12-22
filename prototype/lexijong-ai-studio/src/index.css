@@ -30,6 +30,13 @@
 .mahjong-tile-face, .mahjong-tile-face-selected, .mahjong-tile-face-locked {
   margin-right: var(--tile-mr, 4px);
   margin-left: var(--tile-ml, 0px);
+  margin-top: var(--tile-mt, 0px);
+  margin-bottom: var(--tile-mb, 0px);
+}
+/* In the hand rack the 8 px gap between tiles already leaves room for the edge: only what goes beyond the gap is added, so a full hand keeps fitting. */
+.mm-rack .mahjong-tile-face, .mm-rack .mahjong-tile-face-selected, .mm-rack .mahjong-tile-face-locked {
+  margin-right: max(0px, calc(var(--tile-mr, 0px) - 6px));
+  margin-left: max(0px, calc(var(--tile-ml, 0px) - 6px));
 }
 .mahjong-tile-face {
   background: linear-gradient(180deg, #fffdf8 0%, #f5efe2 100%);
@@ -190,7 +197,7 @@ body.tile-picking { cursor: crosshair; }
 
 
 /* Tile Deck (How to play): a shape shown as a white outline on a transparent tile. */
-.tile-shapeonly .mahjong-tile-face { margin-right: 0 !important; margin-left: 0 !important; background: transparent !important; background-image: none !important; box-shadow: none !important; border-color: #fff !important; }
+.tile-shapeonly .mahjong-tile-face { margin-right: 0 !important; margin-left: 0 !important; margin-top: 0 !important; margin-bottom: 0 !important; background: transparent !important; background-image: none !important; box-shadow: none !important; border-color: #fff !important; }
 
 /* Startup panels whose height was dragged by hand (PanelGrid): fill the dragged height; the inner spacing scales with --pg-sq. */
 [data-pgfixed] > div > [data-panel-id] { height: 100%; box-sizing: border-box; }

@@ -271,7 +271,7 @@ export function TileLookPanel() {
           <div className="space-y-2.5">
             <ColorField label="3D edge color, all tiles" value={look.edgeColor ?? '#cfc1a8'} onChange={(hex) => setEdgeColor(hex)} onReset={rs(() => setEdgeColor(undefined))} isSet={look.edgeColor !== undefined} />
             <Slider label="3D edge depth, all tiles" scope="every tile (px)" value={look.edgeDepth ?? 3} def={3} min={0} max={10} step={0.5} digits={1} onChange={(v) => setEdgeDepth(v)} onReset={rs(() => setEdgeDepth(undefined))} />
-            <Slider label="3D edge angle, all tiles" scope="90 = straight down, 45 = down and right, 0 = right, 135 = down and left" value={look.edgeAngle ?? 45} def={45} min={0} max={180} step={1} digits={0} onChange={(v) => setEdgeAngle(Math.min(180, Math.max(0, v)))} onReset={rs(() => setEdgeAngle(undefined))} />
+            <Slider label="3D edge angle, all tiles" scope="90 = down, 45 = down and right, 0 = right, 180 = left, 270 = up" value={look.edgeAngle ?? 45} def={45} min={0} max={360} step={1} digits={0} onChange={(v) => setEdgeAngle(Math.min(360, Math.max(0, v)))} onReset={rs(() => setEdgeAngle(undefined))} />
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-[11px] text-[#8DB8A2]">Pick a tile to edit</span>
               <label className="flex items-center gap-1.5 text-xs" title="Settings made for a special tile are never used by regular tiles. A special tile uses the regular settings where it has none of its own.">
