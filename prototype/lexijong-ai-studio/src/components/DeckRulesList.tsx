@@ -572,12 +572,12 @@ export function ExampleHand({ deck, results, breakdown = true, plainLabels = fal
   const total = cap > 0 ? Math.min(hp.total, cap) : hp.total;
   return (
     <div className={blk ? 'contents' : 'space-y-2'}>
-      <Blk id="deck.hand-text" home="deck" off={!blk}>
+      <Blk id="deck.hand-text" home="deck" before="deck.handtypes-h" off={!blk}>
       <p className="text-sm text-[#DCEBE2]">
         Build a hand of {deck.dealSize} tiles: {parts.join(' and ')}.
       </p>
       </Blk>
-      <Blk id="deck.hand" home="deck" off={!blk}>
+      <Blk id="deck.hand" home="deck" before="deck.handtypes-h" off={!blk}>
       <div className={`flex flex-wrap justify-center items-start gap-x-2 gap-y-2 ${hands.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={hands.length > 1 ? 'Click for another example hand' : undefined}>
         {groups.map((g, gi) => (
           <div key={gi} className="flex flex-col items-center">
@@ -593,7 +593,7 @@ export function ExampleHand({ deck, results, breakdown = true, plainLabels = fal
       </div>
       </Blk>
       {breakdown && (
-      <Blk id="deck.hand-points" home="deck" off={!blk}>
+      <Blk id="deck.hand-points" home="deck" before="deck.handtypes-h" off={!blk}>
       <div className="rounded-lg bg-[#0C2A1D] border border-white/10 px-2.5 py-1.5 text-[11px] text-[#BCD6C6] space-y-0.5">
         <div className="text-xs text-[#F5F0E1]">
           This hand is worth <strong className="text-emerald-300 tabular-nums">{total}</strong> <strong>{plural(total, 'point', 'points')}</strong>
@@ -636,7 +636,6 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
   const B = (id: string, node: React.ReactNode): React.ReactNode => (panelMode ? <Blk key={id} id={id} home="deck">{node}</Blk> : node);
   return (
     <div data-tileplace={place} className={panelMode ? 'contents' : 'mt-6 pt-5 border-t border-white/10 space-y-5'}>
-      {place === 'deckPanel' && <ExampleHand deck={deck} results={results} breakdown={false} plainLabels blk />}
       {place === 'deckPanel' && <TileTypesBlock deck={deck} blocks />}
       <div className={panelMode ? 'contents' : 'space-y-2'}>
         {B('deck.settypes-h', <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Set types</div>)}
@@ -681,6 +680,8 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
         )}
       </div>
       <div className={panelMode ? 'contents' : 'space-y-2'}>
+        {place === 'deckPanel' && B('deck.handex-h', <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Combine sets to build a hand</div>)}
+        {place === 'deckPanel' && <ExampleHand deck={deck} results={results} breakdown={false} plainLabels blk />}
         {B('deck.handtypes-h', <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Hand types</div>)}
         {deck ? (
           hasStudies ? (

@@ -30,8 +30,22 @@ export function setBlockLayout(l: BlockLayout | null): void {
   emit();
   storeChanged();
 }
+/** 2026-12-22: "Combine sets to build a hand" (header, text, example display) sits right above Hand types. Layouts saved before that have it at the end of the panel:
+ *  they are moved once (the header's presence in the saved list marks a layout that has been dealt with). */
+function migrateHandExample(l: BlockLayout): void {
+  const list = l.panels.deck;
+  const HEX = 'deck.handex-h';
+  if (!Array.isArray(list) || list.includes(HEX) || (Array.isArray(l.hidden) && l.hidden.includes(HEX))) return;
+  const at = list.indexOf('deck.handtypes-h');
+  if (at < 0) return;
+  const mine = ['deck.hand-text', 'deck.hand', 'deck.hand-points'];
+  const rest = list.filter((x) => !mine.includes(x));
+  const spot = rest.indexOf('deck.handtypes-h');
+  l.panels = { ...l.panels, deck: [...rest.slice(0, spot), HEX, ...mine.filter((x) => list.includes(x) || x !== 'deck.hand-points'), ...rest.slice(spot)] };
+}
 export function setRemoteBlockLayout(l: unknown): void {
   if (valid(l)) {
+    migrateHandExample(l);
     remote = { panels: l.panels, hidden: Array.isArray(l.hidden) ? l.hidden : [], clones: l.clones && typeof l.clones === 'object' ? l.clones : {}, sizes: (l as BlockLayout).sizes && typeof (l as BlockLayout).sizes === 'object' ? (l as BlockLayout).sizes : {} };
     emit();
   }

@@ -6,7 +6,8 @@ import { SketchTile } from './sketcher/SketchTile.tsx';
 import { dispName, evenRotate, swapColors } from './DeckRulesList.tsx';
 import { useTileLook } from './sketcher/tileLook.ts';
 import { createPortal } from 'react-dom';
-import { Blk, blockHost, setBlockSizes, useBlockEditing } from './Blocks.tsx';
+import { Blk, blockHost, setBlockSizes, useBlockEditing, useBlockList } from './Blocks.tsx';
+import { useBlockLayout } from '../devpanel/blockLayout.ts';
 import { COLOR_HEX } from '../../shared/deckConfig.ts';
 
 type StudyResults = Record<string, ConstructorResult | undefined>;
@@ -442,6 +443,8 @@ export function FullDeckBlocks({ deck }: { deck: DeckGameDef | null }) {
   const [arr, setArr] = useState<{ wide: boolean; cSp: number }>({ wide: false, cSp: 4 });
   const [line, setLine] = useState<{ x: number; top: number; h: number } | null>(null);
   const editing = useBlockEditing();
+  const list = useBlockList('fulldeck');
+  const layout = useBlockLayout();
   const [host, setHost] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
     setHost(blockHost('fulldeck'));
@@ -494,11 +497,26 @@ export function FullDeckBlocks({ deck }: { deck: DeckGameDef | null }) {
     </div>
   );
   const { wide, cSp } = arr;
-  const cStd = 12 - cSp;
-  const group = ['fulldeck.stdh', 'fulldeck.std', 'fulldeck.spth', 'fulldeck.sp'];
+  const hasSp = data.specials.length > 0;
+  const group = hasSp ? ['fulldeck.stdh', 'fulldeck.std', 'fulldeck.spth', 'fulldeck.sp'] : ['fulldeck.stdh', 'fulldeck.std'];
+  // The arrangement is automatic until the boxes are moved or sized by hand: the split from the divider (std n columns, specials 12-n) only
+  // applies side by side; a panel wide enough for all three color matrices still puts them on top with the specials underneath.
+  const inList = list.filter((x) => group.includes(x));
+  const order = inList.join(',');
+  const ordOk = order === group.join(',') || (hasSp && order === ['fulldeck.stdh', 'fulldeck.spth', 'fulldeck.std', 'fulldeck.sp'].join(','));
+  const cs = group.map((g) => layout?.sizes?.[g]?.c);
+  const none = cs.every((c) => c === undefined);
+  const n = cs[0];
+  const split = !none && hasSp && n !== undefined && cs[1] === n && cs[2] === 12 - n && cs[3] === 12 - n ? n : null;
+  const hand = !ordOk || (!none && split === null);
+  const cStd = split ?? 12 - cSp;
+  const auto = (id: string): { group: string[]; c: number; rank: number } | null => {
+    if (hand) return null;
+    if (wide || !hasSp) return { group, c: 12, rank: group.indexOf(id) };
+    const side = ['fulldeck.stdh', 'fulldeck.spth', 'fulldeck.std', 'fulldeck.sp'];
+    return { group: side, c: id === 'fulldeck.stdh' || id === 'fulldeck.std' ? cStd : 12 - cStd, rank: side.indexOf(id) };
+  };
   const head = 'text-xs font-bold uppercase tracking-wide text-[#BCD6C6]';
-  const std = wide ? null : { group, c: cStd };
-  const spc = wide ? null : { group, c: cSp };
   return (
     <>
       {/* Unseen copies of the displays, only to learn how wide they want to be. They sit in a zero-size clip so they never count as content of the panel. */}
@@ -516,10 +534,10 @@ export function FullDeckBlocks({ deck }: { deck: DeckGameDef | null }) {
           {data.specials.map((t) => cell(t, data.spCopies))}
         </div>
       </div>
-      <Blk id="fulldeck.stdh" home="fulldeck" auto={std}>
+      <Blk id="fulldeck.stdh" home="fulldeck" auto={auto('fulldeck.stdh')}>
         <div className={head}>Standard tiles</div>
       </Blk>
-      <Blk id="fulldeck.std" home="fulldeck" auto={std ? { ...std, shift: 1 } : null}>
+      <Blk id="fulldeck.std" home="fulldeck" auto={auto('fulldeck.std')}>
         <div data-tileplace="fullDeck" className="pt-1">
           {wide ? (
             <div className="flex flex-nowrap gap-3">
@@ -542,10 +560,10 @@ export function FullDeckBlocks({ deck }: { deck: DeckGameDef | null }) {
       </Blk>
       {data.specials.length > 0 && (
         <>
-          <Blk id="fulldeck.spth" home="fulldeck" auto={spc ? { ...spc, shift: -1 } : null}>
+          <Blk id="fulldeck.spth" home="fulldeck" auto={auto('fulldeck.spth')}>
             <div className={head}>Special tiles</div>
           </Blk>
-          <Blk id="fulldeck.sp" home="fulldeck" auto={spc}>
+          <Blk id="fulldeck.sp" home="fulldeck" auto={auto('fulldeck.sp')}>
             <div data-tileplace="fullDeck" className="pt-1">
               <div className="flex flex-wrap gap-1.5">{data.specials.map((t) => cell(t, data.spCopies))}</div>
             </div>

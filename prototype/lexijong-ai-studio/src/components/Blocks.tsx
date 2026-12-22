@@ -12,7 +12,7 @@ import { getDevValues, useDevValues } from '../devpanel/devSettings.ts';
 
 // ---- registry of hosts (panel bodies) and blocks (in page order) ----
 const hosts = new Map<string, HTMLElement>();
-const blocks = new Map<string, { home: string; seq: number }>();
+const blocks = new Map<string, { home: string; seq: number; before?: string }>();
 let seqN = 0;
 let dirty = false;
 let version = 0;
@@ -27,13 +27,14 @@ const subscribe = (f: () => void) => {
 };
 const getVersion = () => version;
 
-function register(id: string, home: string) {
+function register(id: string, home: string, before?: string) {
   const b = blocks.get(id);
   if (!b) {
-    blocks.set(id, { home, seq: seqN++ });
+    blocks.set(id, { home, seq: seqN++, before });
     dirty = true;
-  } else if (b.home !== home) {
+  } else if (b.home !== home || b.before !== before) {
     b.home = home;
+    b.before = before;
     dirty = true;
   }
 }
@@ -62,8 +63,10 @@ function effectiveAll(layout: BlockLayout | null): Record<string, string[]> {
     if (!valid(id)) continue;
     if (!placed.has(id)) {
       const list = (out[b.home] ??= []);
+      const target = b.before ? list.indexOf(b.before) : -1;
       const at = before ? list.indexOf(before) : -1;
-      if (at >= 0) list.splice(at + 1, 0, id);
+      if (target >= 0) list.splice(target, 0, id);
+      else if (at >= 0) list.splice(at + 1, 0, id);
       else list.push(id);
     }
     before = id;
@@ -155,6 +158,12 @@ export function setBlockSizes(cols: Record<string, number>, order?: { panel: str
     panels = { ...all, [order.panel]: list };
   }
   setBlockLayout({ ...layout, panels, sizes });
+}
+/** A panel's boxes in their current order. */
+export function useBlockList(panel: string): string[] {
+  useSyncExternalStore(subscribe, getVersion, getVersion);
+  const layout = useBlockLayout();
+  return effectiveAll(layout)[panel] ?? [];
 }
 /** The element a panel's boxes are drawn into (null until the panel is on the page). */
 export const blockHost = (panel: string): HTMLElement | null => hosts.get(panel) ?? null;
@@ -281,7 +290,7 @@ function Wrap({ inst, order, autoC, children }: { inst: string; order: number; a
   const layout = useBlockLayout();
   const ref = useRef<HTMLDivElement>(null);
   const size = layout?.sizes?.[inst];
-  const cols = size?.c ?? autoC ?? COLS;
+  const cols = autoC ?? size?.c ?? COLS;
   // Unsized boxes take the whole row; sized ones are a number of the row's 12 columns wide, so they always line up.
   const style: React.CSSProperties = { order, width: cols >= COLS ? '100%' : colWidth(cols), maxWidth: '100%', minWidth: 0, ...(size?.h ? { minHeight: size.h } : {}) };
   if (!editing) return <div ref={ref} data-block-id={inst} style={style}>{children}</div>;
@@ -348,10 +357,10 @@ function Wrap({ inst, order, autoC, children }: { inst: string; order: number; a
 }
 
 /** One movable object. `home` = the panel it starts in. `off` draws it inline (for places outside the startup panels). */
-export function Blk({ id, home, off, auto, children }: { id: string; home: string; off?: boolean; auto?: { group: string[]; c: number; shift?: number } | null; children: ReactNode }) {
+export function Blk({ id, home, off, auto, before, children }: { id: string; home: string; off?: boolean; before?: string; auto?: { group: string[]; c: number; rank: number } | null; children: ReactNode }) {
   useSyncExternalStore(subscribe, getVersion, getVersion);
   const layout = useBlockLayout();
-  if (!off) register(id, home);
+  if (!off) register(id, home, before);
   useLayoutEffect(() => {
     if (dirty) {
       dirty = false;
@@ -371,9 +380,14 @@ export function Blk({ id, home, off, auto, children }: { id: string; home: strin
       if (inst === id) out.push(<div key={inst}>{children}</div>); // its panel is not on this page: draw in place
       continue;
     }
-    // An automatic arrangement (width, and a small order shift) holds only while none of its group's boxes has a width of its own.
-    const auto_ = auto && !inst.includes('#') && auto.group.every((g) => layout?.sizes?.[g]?.c === undefined) ? auto : null;
-    out.push(createPortal(<Wrap inst={inst} order={all[panel].indexOf(inst) + (auto_?.shift ?? 0)} autoC={auto_?.c}>{children}</Wrap>, target, inst));
+    // An automatic arrangement (width, and which of the group's places the box takes) set by the box's owner.
+    const auto_ = auto && !inst.includes('#') ? auto : null;
+    let ord = all[panel].indexOf(inst);
+    if (auto_) {
+      const slots = auto_.group.map((g) => all[panel].indexOf(g)).filter((i) => i >= 0).sort((x, y) => x - y);
+      ord = slots[auto_.rank] ?? ord;
+    }
+    out.push(createPortal(<Wrap inst={inst} order={ord} autoC={auto_?.c}>{children}</Wrap>, target, inst));
   }
   return <>{out}</>;
 }
