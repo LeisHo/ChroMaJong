@@ -27,8 +27,24 @@
 .mahjong-tile-face {
   background: linear-gradient(180deg, #fffdf8 0%, #f5efe2 100%);
   box-shadow:
-    0 3px 0 #cfc1a8,
+    0 3px 0 var(--tile-edge, #cfc1a8),
     0 4px 0 #1f5f4b,
+    0 6px 10px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+/* Tile displays (startup deck panel, How to play, Tile info): a full tile is seen slightly from the lower right, so it shows its right edge too,
+   the same extrusion as the bottom edge with a clean corner where they meet. Static CSS; the 4px margin keeps the edge clear of the next tile.
+   Shape-only tiles (the top row of Tile info) keep no edge (.tile-shapeonly below). The game table is not changed. */
+[data-tileplace] .mahjong-tile-face, [data-block-host="deck"] .mahjong-tile-face {
+  margin-right: 4px;
+  box-shadow:
+    0 3px 0 var(--tile-edge, #cfc1a8),
+    3px 0 0 var(--tile-edge, #cfc1a8),
+    3px 3px 0 var(--tile-edge, #cfc1a8),
+    0 4px 0 #1f5f4b,
+    4px 0 0 #1f5f4b,
+    4px 4px 0 #1f5f4b,
     0 6px 10px rgba(0, 0, 0, 0.35),
     inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
@@ -186,7 +202,7 @@ body.tile-picking { cursor: crosshair; }
 
 
 /* Tile Deck (How to play): a shape shown as a white outline on a transparent tile. */
-.tile-shapeonly .mahjong-tile-face { background: transparent !important; background-image: none !important; box-shadow: none !important; border-color: #fff !important; }
+.tile-shapeonly .mahjong-tile-face { margin-right: 0 !important; background: transparent !important; background-image: none !important; box-shadow: none !important; border-color: #fff !important; }
 
 /* Startup panels whose height was dragged by hand (PanelGrid): fill the dragged height; the inner spacing scales with --pg-sq. */
 [data-pgfixed] > div > [data-panel-id] { height: 100%; box-sizing: border-box; }

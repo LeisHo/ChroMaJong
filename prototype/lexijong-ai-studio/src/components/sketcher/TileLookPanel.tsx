@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { ChevronDown, Pipette, RotateCcw, Trash2 } from 'lucide-react';
 import { cleanPreviewHtml, saveShownPreviews, saveTilePreviews, uniquifyIds, useTilePreviews } from './tilePreviews.ts';
 import { ALL_COLORS, BASE_VALUES, COLOR_HEX, FILL_LABEL, MAX_NUMBER, SHAPE_NAME, SPECIAL_SYMBOLS, SYMBOL_LABEL, type ModelTile } from '../../../shared/deckConfig.ts';
@@ -13,7 +13,6 @@ import {
   colorKey,
   fillName,
   isDefaultLook,
-  resetTileLook,
   setBorderEntry,
   setShade3d,
   setSolid3d,
@@ -25,6 +24,10 @@ import {
   setShapeLook,
   shapeKey,
   useTileLook,
+  resetToSaved,
+  setEdgeColor,
+  replaceTileLook,
+  savedLookOf,
 } from './tileLook.ts';
 import { Solid3dView } from './Solid3dView.tsx';
 import { DEFAULT_ROT3, type Rot3 } from './solid3d.ts';
@@ -39,7 +42,10 @@ type EyeDropperCtor = new () => { open: () => Promise<{ sRGBHex: string }> };
 const eyeDropper = (): EyeDropperCtor | undefined => (typeof window === 'undefined' ? undefined : (window as unknown as { EyeDropper?: EyeDropperCtor }).EyeDropper);
 
 /** A color picker with the browser's eye dropper (where it exists): pick any color on the screen. */
+const SavedCtx = createContext(false);
+
 function ColorField({ label, value, onChange, onReset, isSet, onPickTile, selfColor }: { label: string; value: string; onChange: (hex: string) => void; onReset: () => void; isSet: boolean; onPickTile?: () => void; selfColor?: { on: boolean; set: (on: boolean) => void } }) {
+  const hasSaved = useContext(SavedCtx);
   const ED = eyeDropper();
   const pick = async () => {
     try {
@@ -66,9 +72,9 @@ function ColorField({ label, value, onChange, onReset, isSet, onPickTile, selfCo
         <span className="text-[10px] text-white/40" title="This browser has no eye dropper (Chrome and Edge do)">no eye dropper here</span>
       )}
       {onPickTile && <TilePickButton label={label} onClick={onPickTile} />}
-      {isSet && !selfColor?.on && (
-        <button type="button" onClick={onReset} className="underline text-[#8DB8A2] hover:text-white">
-          default
+      {(isSet || hasSaved) && !selfColor?.on && (
+        <button type="button" onClick={onReset} title="Back to the value you last saved (the default if nothing was saved)" className="underline text-[#8DB8A2] hover:text-white">
+          saved
         </button>
       )}
     </div>
@@ -85,6 +91,7 @@ function TilePickButton({ label, onClick }: { label: string; onClick: () => void
 }
 
 function Slider({ label, scope, value, def, min, max, step, onChange, onReset, onPickTile, digits = 2 }: { label: string; scope: string; value: number; def: number; min: number; max: number; step: number; onChange: (v: number) => void; onReset: () => void; onPickTile?: () => void; digits?: number }) {
+  const hasSaved = useContext(SavedCtx);
   // Every slider starts at 0 (a slider whose range goes negative keeps its negative start) and has no upper limit: the number box takes any value and the slider stretches to it.
   const lo = Math.min(0, min, value);
   return (
@@ -101,8 +108,8 @@ function Slider({ label, scope, value, def, min, max, step, onChange, onReset, o
         className="w-16 bg-[#12392A] border border-white/15 rounded px-1.5 py-0.5 text-[11px] font-mono"
       />
       {onPickTile && <TilePickButton label={label} onClick={onPickTile} />}
-      {value !== def && (
-        <button type="button" onClick={onReset} title="Back to the default" className="p-1 rounded hover:bg-white/10">
+      {(value !== def || hasSaved) && (
+        <button type="button" onClick={onReset} title="Back to the value you last saved (the default if nothing was saved)" className="p-1 rounded hover:bg-white/10">
           <RotateCcw className="w-3 h-3" />
         </button>
       )}
@@ -121,6 +128,10 @@ const chip = (on: boolean) => `px-2 py-1 rounded-lg border text-xs ${on ? 'borde
 export function TileLookPanel() {
   const look = useTileLook();
   const { styles, activeId } = useTileStyles();
+  // Back to saved: a reset goes to the value of the last Save (dev panel), the built-in default only if nothing was saved. Undoable.
+  const savedLook = savedLookOf(activeId);
+  const [undoLook, setUndoLook] = useState<import('./tileLook.ts').TileLook | null>(null);
+  const rs = (fn: () => void) => () => setUndoLook(resetToSaved(fn, savedLookOf(activeId)));
   const styleB = useTileStyle() === 'b';
   const styleName = styles.find((x) => x.id === activeId)?.name ?? '';
   const [open, setOpen] = useState(false);
@@ -224,6 +235,7 @@ export function TileLookPanel() {
   const fillLabel = (f: string) => (f === 'none' ? 'No fill' : FILL_LABEL[f]);
 
   return (
+    <SavedCtx.Provider value={savedLook !== null}>
     <div className="rounded-xl bg-[#0F3324] border border-white/10 p-2.5 mb-3">
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => setOpen((o) => !o)} className="p-1 rounded hover:bg-white/10" aria-expanded={open} aria-label="Collapse or expand the tile look panel">
@@ -233,11 +245,18 @@ export function TileLookPanel() {
         <span data-tx="ssh-sub" className="text-[11px] text-[#C48A3F]" title="Edits are saved into the tile style that is picked (bottom-right button)">editing: {styleName}</span>
         <span data-tx="ssh-tert" className="text-[11px] text-[#8DB8A2]">{isDefaultLook(look) ? 'size, spacing, outline, hatch, colors and border' : 'custom look in use'}</span>
         {!isDefaultLook(look) && (
-          <button type="button" onClick={resetTileLook} className="ml-auto px-2.5 py-1 rounded-lg text-[11px] border border-white/15 hover:border-white/30">
-            Reset everything
+          <button type="button" onClick={() => setUndoLook(replaceTileLook(savedLookOf(activeId)))} title="Every setting back to what you last saved (the defaults if nothing was saved)" className="ml-auto px-2.5 py-1 rounded-lg text-[11px] border border-white/15 hover:border-white/30">
+            Everything back to saved
           </button>
         )}
       </div>
+      {undoLook && (
+        <div className="mt-1 text-[11px] text-[#E9C98F] flex items-center gap-2">
+          Went back to the saved value.
+          <button type="button" onClick={() => { replaceTileLook(undoLook); setUndoLook(null); }} className="underline hover:text-white">Undo</button>
+          <button type="button" onClick={() => setUndoLook(null)} aria-label="Dismiss" className="text-[#8DB8A2] hover:text-white">×</button>
+        </div>
+      )}
       {picking && (
         <div className="mt-2 flex items-center gap-2 rounded-lg border border-[#C48A3F] bg-[#C48A3F]/15 px-3 py-1.5 text-xs">
           <Pipette className="w-3.5 h-3.5" />
@@ -248,6 +267,7 @@ export function TileLookPanel() {
       {open && (
         <div className="mt-3 grid gap-4 lg:grid-cols-[minmax(0,320px)_1fr]">
           <div className="space-y-2.5">
+            <ColorField label="3D edge color, all tiles" value={look.edgeColor ?? '#cfc1a8'} onChange={(hex) => setEdgeColor(hex)} onReset={rs(() => setEdgeColor(undefined))} isSet={look.edgeColor !== undefined} />
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-[11px] text-[#8DB8A2]">Pick a tile to edit</span>
               <label className="flex items-center gap-1.5 text-xs" title="Settings made for a special tile are never used by regular tiles. A special tile uses the regular settings where it has none of its own.">
@@ -352,11 +372,11 @@ export function TileLookPanel() {
           <div className="space-y-3">
             <div className="space-y-1.5">
               <div data-tx="ssh" className="text-[11px] font-semibold text-[#D0E4D8]">Shape and placement</div>
-              <Slider label="Shift left / right" onPickTile={() => pickFrom('shift left / right', (p) => setShapeLook(sk, { dx: lookOf(p).dx || undefined }))} scope={sameShape} value={R.dx} def={0} min={-14} max={14} step={0.1} digits={1} onChange={(v) => setShapeLook(sk, { dx: v })} onReset={() => setShapeLook(sk, { dx: undefined })} />
-              <Slider label="Shift up / down" onPickTile={() => pickFrom('shift up / down', (p) => setShapeLook(sk, { dy: lookOf(p).dy || undefined }))} scope={sameShape} value={R.dy} def={0} min={-14} max={14} step={0.1} digits={1} onChange={(v) => setShapeLook(sk, { dy: v })} onReset={() => setShapeLook(sk, { dy: undefined })} />
-              <Slider label="Size of the shape" onPickTile={() => pickFrom('size of the shape', (p) => setShapeLook(sk, { scale: lookOf(p).scale === 1 ? undefined : lookOf(p).scale }))} scope={sameShape} value={R.scale} def={1} min={0.4} max={1.8} step={0.01} onChange={(v) => setShapeLook(sk, { scale: v })} onReset={() => setShapeLook(sk, { scale: undefined })} />
-              <Slider label="Weight of the shape (grows or shrinks its outline)" onPickTile={() => pickFrom('weight of the shape', (p) => setShapeLook(sk, { weight: lookOf(p).weight || undefined }))} scope={sameShape} value={R.weight} def={0} min={-8} max={8} step={0.1} digits={1} onChange={(v) => setShapeLook(sk, { weight: v || undefined })} onReset={() => setShapeLook(sk, { weight: undefined })} />
-              <Slider label="Rotation" onPickTile={() => pickFrom('rotation', (p) => setShapeLook(sk, { rotate: lookOf(p).rotate || undefined }))} scope={sameShape} value={R.rotate} def={0} min={-180} max={180} step={1} digits={0} onChange={(v) => setShapeLook(sk, { rotate: v })} onReset={() => setShapeLook(sk, { rotate: undefined })} />
+              <Slider label="Shift left / right" onPickTile={() => pickFrom('shift left / right', (p) => setShapeLook(sk, { dx: lookOf(p).dx || undefined }))} scope={sameShape} value={R.dx} def={0} min={-14} max={14} step={0.1} digits={1} onChange={(v) => setShapeLook(sk, { dx: v })} onReset={rs(() => setShapeLook(sk, { dx: undefined }))} />
+              <Slider label="Shift up / down" onPickTile={() => pickFrom('shift up / down', (p) => setShapeLook(sk, { dy: lookOf(p).dy || undefined }))} scope={sameShape} value={R.dy} def={0} min={-14} max={14} step={0.1} digits={1} onChange={(v) => setShapeLook(sk, { dy: v })} onReset={rs(() => setShapeLook(sk, { dy: undefined }))} />
+              <Slider label="Size of the shape" onPickTile={() => pickFrom('size of the shape', (p) => setShapeLook(sk, { scale: lookOf(p).scale === 1 ? undefined : lookOf(p).scale }))} scope={sameShape} value={R.scale} def={1} min={0.4} max={1.8} step={0.01} onChange={(v) => setShapeLook(sk, { scale: v })} onReset={rs(() => setShapeLook(sk, { scale: undefined }))} />
+              <Slider label="Weight of the shape (grows or shrinks its outline)" onPickTile={() => pickFrom('weight of the shape', (p) => setShapeLook(sk, { weight: lookOf(p).weight || undefined }))} scope={sameShape} value={R.weight} def={0} min={-8} max={8} step={0.1} digits={1} onChange={(v) => setShapeLook(sk, { weight: v || undefined })} onReset={rs(() => setShapeLook(sk, { weight: undefined }))} />
+              <Slider label="Rotation" onPickTile={() => pickFrom('rotation', (p) => setShapeLook(sk, { rotate: lookOf(p).rotate || undefined }))} scope={sameShape} value={R.rotate} def={0} min={-180} max={180} step={1} digits={0} onChange={(v) => setShapeLook(sk, { rotate: v })} onReset={rs(() => setShapeLook(sk, { rotate: undefined }))} />
               <div className="flex flex-wrap items-center gap-4 text-[11px] text-[#D0E4D8]">
                 <label className="inline-flex items-center gap-1.5 cursor-pointer" title={`Mirror left to right (${sameShape})`}>
                   <input type="checkbox" checked={R.flipX} onChange={(e) => setShapeLook(sk, { flipX: e.target.checked || undefined })} />
@@ -368,10 +388,10 @@ export function TileLookPanel() {
                 </label>
               </div>
               {effCount > 1 && (
-                <Slider label="Rotation offset per shape" onPickTile={() => pickFrom('rotation offset', (p) => setShapeLook(sk, { rotateStep: lookOf(p).rotateStep || undefined }))} scope={`${sameShape} (each next shape turns this much more)`} value={R.rotateStep} def={0} min={-90} max={90} step={1} digits={0} onChange={(v) => setShapeLook(sk, { rotateStep: v })} onReset={() => setShapeLook(sk, { rotateStep: undefined })} />
+                <Slider label="Rotation offset per shape" onPickTile={() => pickFrom('rotation offset', (p) => setShapeLook(sk, { rotateStep: lookOf(p).rotateStep || undefined }))} scope={`${sameShape} (each next shape turns this much more)`} value={R.rotateStep} def={0} min={-90} max={90} step={1} digits={0} onChange={(v) => setShapeLook(sk, { rotateStep: v })} onReset={rs(() => setShapeLook(sk, { rotateStep: undefined }))} />
               )}
               {effCount > 1 && (
-                <Slider label="Spacing between shapes" onPickTile={() => pickFrom('spacing between shapes', (p) => setShapeLook(sk, { spacing: lookOf(p).spacing === 1 ? undefined : lookOf(p).spacing }))} scope={sameShape} value={R.spacing} def={1} min={0.4} max={1.8} step={0.01} onChange={(v) => setShapeLook(sk, { spacing: v })} onReset={() => setShapeLook(sk, { spacing: undefined })} />
+                <Slider label="Spacing between shapes" onPickTile={() => pickFrom('spacing between shapes', (p) => setShapeLook(sk, { spacing: lookOf(p).spacing === 1 ? undefined : lookOf(p).spacing }))} scope={sameShape} value={R.spacing} def={1} min={0.4} max={1.8} step={0.01} onChange={(v) => setShapeLook(sk, { spacing: v })} onReset={rs(() => setShapeLook(sk, { spacing: undefined }))} />
               )}
             </div>
             {effFill === 'hatchborder' && (
@@ -386,7 +406,7 @@ export function TileLookPanel() {
                     </button>
                   ))}
                 </div>
-                <Slider label="Hatch pattern scale" scope={sameFill} value={R.patScale ?? 1} def={1} min={0.3} max={3} step={0.05} digits={2} onChange={(v) => setFillLook(fk, { patScale: v })} onReset={() => setFillLook(fk, { patScale: undefined })} />
+                <Slider label="Hatch pattern scale" scope={sameFill} value={R.patScale ?? 1} def={1} min={0.3} max={3} step={0.05} digits={2} onChange={(v) => setFillLook(fk, { patScale: v })} onReset={rs(() => setFillLook(fk, { patScale: undefined }))} />
                 {(R.inner ?? 'none') !== 'none' && <div className="text-[10px] text-[#8DB8A2]">The inside uses the settings of the {R.inner} special look (select that fill above to edit them).</div>}
               </div>
             )}
@@ -398,7 +418,7 @@ export function TileLookPanel() {
                   value={R.shapeColor ?? (effFill === 'filled' ? baseHex : '#FFFDF8')}
                   isSet={R.shapeColor !== undefined}
                   onChange={(h) => setFillLook(fk, { shapeColor: h })}
-                  onReset={() => setFillLook(fk, { shapeColor: undefined })}
+                  onReset={rs(() => setFillLook(fk, { shapeColor: undefined }))}
                   onPickTile={() => pickFrom('shape color', (p) => setFillLook(fk, { shapeColor: lookOf(p).shapeColor }))}
                 />
               )}
@@ -408,7 +428,7 @@ export function TileLookPanel() {
                   value={R.lineColor ?? baseHex}
                   isSet={R.lineColor !== undefined}
                   onChange={(h) => setFillLook(fk, { lineColor: h })}
-                  onReset={() => setFillLook(fk, { lineColor: undefined })}
+                  onReset={rs(() => setFillLook(fk, { lineColor: undefined }))}
                   onPickTile={() => pickFrom('line color', (p) => setFillLook(fk, { lineColor: lookOf(p).lineColor }))}
                 />
               )}
@@ -427,7 +447,7 @@ export function TileLookPanel() {
                 max={3}
                 step={0.05}
                 onChange={(v) => setFillLook(fk, { outline: v })}
-                onReset={() => setFillLook(fk, { outline: undefined })}
+                onReset={rs(() => setFillLook(fk, { outline: undefined }))}
               />
               )}
               {(effFill === 'hatched' || effFill === 'hatchborder') && (
@@ -440,8 +460,8 @@ export function TileLookPanel() {
                     <input type="checkbox" checked={R.hatchOut} onChange={(e) => setFillLook(fk, { hatchOut: e.target.checked ? undefined : false })} />
                     Hatch outside (offset lines outside the edge line)
                   </label>
-                  <Slider label="Hatch line thickness" onPickTile={() => pickFrom('hatch line thickness', (p) => setFillLook(fk, { hatchW: lookOf(p).hatchW === 1 ? undefined : lookOf(p).hatchW }))} scope={sameFill} value={R.hatchW} def={1} min={0.2} max={3} step={0.05} onChange={(v) => setFillLook(fk, { hatchW: v })} onReset={() => setFillLook(fk, { hatchW: undefined })} />
-                  <Slider label="Hatch line spacing" onPickTile={() => pickFrom('hatch line spacing', (p) => setFillLook(fk, { hatchPitch: lookOf(p).hatchPitch === 1 ? undefined : lookOf(p).hatchPitch }))} scope={sameFill} value={R.hatchPitch} def={1} min={0.4} max={3} step={0.05} onChange={(v) => setFillLook(fk, { hatchPitch: v })} onReset={() => setFillLook(fk, { hatchPitch: undefined })} />
+                  <Slider label="Hatch line thickness" onPickTile={() => pickFrom('hatch line thickness', (p) => setFillLook(fk, { hatchW: lookOf(p).hatchW === 1 ? undefined : lookOf(p).hatchW }))} scope={sameFill} value={R.hatchW} def={1} min={0.2} max={3} step={0.05} onChange={(v) => setFillLook(fk, { hatchW: v })} onReset={rs(() => setFillLook(fk, { hatchW: undefined }))} />
+                  <Slider label="Hatch line spacing" onPickTile={() => pickFrom('hatch line spacing', (p) => setFillLook(fk, { hatchPitch: lookOf(p).hatchPitch === 1 ? undefined : lookOf(p).hatchPitch }))} scope={sameFill} value={R.hatchPitch} def={1} min={0.4} max={3} step={0.05} onChange={(v) => setFillLook(fk, { hatchPitch: v })} onReset={rs(() => setFillLook(fk, { hatchPitch: undefined }))} />
                 </>
               )}
             </div>
@@ -480,7 +500,7 @@ export function TileLookPanel() {
                     value={shades3d(baseHex, look)[i]}
                     isSet={look.shade3d?.[i] !== undefined}
                     onChange={(h) => setShade3d(i, h)}
-                    onReset={() => setShade3d(i, undefined)}
+                    onReset={rs(() => setShade3d(i, undefined))}
                     onPickTile={() => pickFrom(name.toLowerCase(), (p) => setShade3d(i, shades3d(hexOf(p.tile.color, Boolean(p.tile.special)), getTileLook())[i]))}
                   />
                 ))}
@@ -501,7 +521,7 @@ export function TileLookPanel() {
                           step={1}
                           digits={1}
                           onChange={(v) => setRot3d(shape, rot3.map((x, k) => (k === i ? v : x)) as Rot3)}
-                          onReset={() => setRot3d(shape, rot3.map((x, k) => (k === i ? DEFAULT_ROT3[shape][i] : x)) as Rot3)}
+                          onReset={rs(() => setRot3d(shape, rot3.map((x, k) => (k === i ? DEFAULT_ROT3[shape][i] : x)) as Rot3))}
                           onPickTile={() => pickFrom(`angle ${i + 1}`, (p) => setRot3d(shape, ((): Rot3 => { const src = getTileLook().rot3d?.[p.tile.special ?? p.tile.shape] ?? DEFAULT_ROT3[shape]; return rot3.map((x, k) => (k === i ? src[i] : x)) as Rot3; })()))}
                         />
                       ))}
@@ -522,13 +542,13 @@ export function TileLookPanel() {
                   isSet={baseSet}
                   selfColor={{ on: !baseSet, set: (on) => setColorLook(ck, on ? undefined : baseHex) }}
                   onChange={(h) => setColorLook(ck, h)}
-                  onReset={() => setColorLook(ck, undefined)}
+                  onReset={rs(() => setColorLook(ck, undefined))}
                   onPickTile={() => pickFrom('base color', (p) => setColorLook(ck, hexOf(p.tile.color, Boolean(p.tile.special))))}
                 />
               ) : (
                 <div className="text-[11px] text-[#8DB8A2]">This color is only for trying a tile out; its shape, size and fill settings still carry over to the deck tiles. Pick a deck color to change its base color.</div>
               )}
-              <Slider label="Border thickness" onPickTile={() => pickFrom('border thickness', (p) => setBorderEntry(bk, { mul: p.borderMul }))} scope={`${sameBorder} (0 = no border)`} value={B.mul ?? 1} def={1} min={0} max={4} step={0.1} digits={1} onChange={(v) => setBorderEntry(bk, { mul: v })} onReset={() => setBorderEntry(bk, { mul: undefined })} />
+              <Slider label="Border thickness" onPickTile={() => pickFrom('border thickness', (p) => setBorderEntry(bk, { mul: p.borderMul }))} scope={`${sameBorder} (0 = no border)`} value={B.mul ?? 1} def={1} min={0} max={4} step={0.1} digits={1} onChange={(v) => setBorderEntry(bk, { mul: v })} onReset={rs(() => setBorderEntry(bk, { mul: undefined }))} />
               <ColorField
                 label="Border color"
                 onPickTile={() => pickFrom('border color', (p) => setBorderEntry(bk, { color: p.borderColor }))}
@@ -536,7 +556,7 @@ export function TileLookPanel() {
                 isSet={B.color !== undefined}
                 selfColor={{ on: borderSelf, set: (on) => setBorderEntry(bk, { color: on ? 'self' : '#FFFFFF' }) }}
                 onChange={(h) => setBorderEntry(bk, { color: h })}
-                onReset={() => setBorderEntry(bk, { color: undefined })}
+                onReset={rs(() => setBorderEntry(bk, { color: undefined }))}
               />
               {effFill !== 'hatchborder' && (
                 <>
@@ -546,9 +566,9 @@ export function TileLookPanel() {
                   </label>
                   {B.hatch && (
                     <>
-                      <Slider label="Border hatch pattern scale" scope={sameBorder} value={B.hatchS ?? 1} def={1} min={0.3} max={3} step={0.05} digits={2} onChange={(v) => setBorderEntry(bk, { hatchS: v })} onReset={() => setBorderEntry(bk, { hatchS: undefined })} />
-                      <Slider label="Border hatch line thickness" scope={sameBorder} value={B.hatchW ?? 1} def={1} min={0.3} max={3} step={0.1} digits={1} onChange={(v) => setBorderEntry(bk, { hatchW: v })} onReset={() => setBorderEntry(bk, { hatchW: undefined })} />
-                      <Slider label="Border hatch line spacing" scope={sameBorder} value={B.hatchP ?? 1} def={1} min={0.3} max={3} step={0.1} digits={1} onChange={(v) => setBorderEntry(bk, { hatchP: v })} onReset={() => setBorderEntry(bk, { hatchP: undefined })} />
+                      <Slider label="Border hatch pattern scale" scope={sameBorder} value={B.hatchS ?? 1} def={1} min={0.3} max={3} step={0.05} digits={2} onChange={(v) => setBorderEntry(bk, { hatchS: v })} onReset={rs(() => setBorderEntry(bk, { hatchS: undefined }))} />
+                      <Slider label="Border hatch line thickness" scope={sameBorder} value={B.hatchW ?? 1} def={1} min={0.3} max={3} step={0.1} digits={1} onChange={(v) => setBorderEntry(bk, { hatchW: v })} onReset={rs(() => setBorderEntry(bk, { hatchW: undefined }))} />
+                      <Slider label="Border hatch line spacing" scope={sameBorder} value={B.hatchP ?? 1} def={1} min={0.3} max={3} step={0.1} digits={1} onChange={(v) => setBorderEntry(bk, { hatchP: v })} onReset={rs(() => setBorderEntry(bk, { hatchP: undefined }))} />
                     </>
                   )}
                 </>
@@ -559,14 +579,14 @@ export function TileLookPanel() {
               </label>
               {B.sub && (
                 <>
-                  <Slider label="Subborder thickness" scope={sameBorder} value={B.subMul ?? 1} def={1} min={0.2} max={12} step={0.1} digits={1} onChange={(v) => setBorderEntry(bk, { subMul: v })} onReset={() => setBorderEntry(bk, { subMul: undefined })} />
+                  <Slider label="Subborder thickness" scope={sameBorder} value={B.subMul ?? 1} def={1} min={0.2} max={12} step={0.1} digits={1} onChange={(v) => setBorderEntry(bk, { subMul: v })} onReset={rs(() => setBorderEntry(bk, { subMul: undefined }))} />
                   <ColorField
                     label="Subborder color"
                     value={B.subColor === 'self' ? ownHexPanel : B.subColor ?? '#E9C98F'}
                     isSet={B.subColor !== undefined}
                     selfColor={{ on: B.subColor === 'self', set: (on) => setBorderEntry(bk, { subColor: on ? 'self' : '#E9C98F' }) }}
                     onChange={(h) => setBorderEntry(bk, { subColor: h })}
-                    onReset={() => setBorderEntry(bk, { subColor: undefined })}
+                    onReset={rs(() => setBorderEntry(bk, { subColor: undefined }))}
                   />
                 </>
               )}
@@ -575,5 +595,6 @@ export function TileLookPanel() {
         </div>
       )}
     </div>
+    </SavedCtx.Provider>
   );
 }

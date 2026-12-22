@@ -765,9 +765,11 @@ const VIEWBOX = '-1.53 -2.04 51.06 68.08';
 
 /** Set while the pattern of a hatched border is drawn: the offset rings run all the way out to the tile edges. */
 const WideCtx = createContext(false);
-export function SketchGlyph({ tile, lookAs, wide = false }: { tile: ModelTile; lookAs?: string; wide?: boolean }) {
+export function SketchGlyph({ tile, lookAs, wide = false, hatchMul }: { tile: ModelTile; lookAs?: string; wide?: boolean; hatchMul?: { w: number; p: number } }) {
   const look = useTileLook();
-  const L = resolveLook(look, lookAs ? { ...tile, specialFill: lookAs } : tile);
+  const L0 = resolveLook(look, lookAs ? { ...tile, specialFill: lookAs } : tile);
+  // A hatched border on an ordinary fill: its own line thickness and spacing sliders scale the rings' hatch lines.
+  const L = hatchMul ? { ...L0, hatchW: L0.hatchW * hatchMul.w, hatchPitch: L0.hatchPitch * hatchMul.p } : L0;
   return (
     <LookCtx.Provider value={L}>
       <WideCtx.Provider value={wide}>
@@ -1045,7 +1047,7 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
         >
           {styleB && (
             <span className="absolute inset-0 flex items-center justify-center" style={hbScale !== 1 ? { transform: `scale(${hbScale})` } : undefined}>
-              <SketchGlyph tile={ringTile} lookAs={isHBFill ? 'hatchborder' : undefined} wide />
+              <SketchGlyph tile={ringTile} lookAs={isHBFill ? 'hatchborder' : undefined} wide hatchMul={isHBFill ? undefined : { w: bord.hatchW ?? 1, p: bord.hatchP ?? 1 }} />
             </span>
           )}
         </span>
@@ -1099,7 +1101,7 @@ export function GameTileFace({ tile, size = 'md' }: { tile: ModelTile; size?: st
         >
           {styleB && (
             <span className="absolute inset-0 flex items-center justify-center" style={hbScale !== 1 ? { transform: `scale(${hbScale})` } : undefined}>
-              <SketchGlyph tile={ringTile} lookAs={isHBFill ? 'hatchborder' : undefined} wide />
+              <SketchGlyph tile={ringTile} lookAs={isHBFill ? 'hatchborder' : undefined} wide hatchMul={isHBFill ? undefined : { w: bord.hatchW ?? 1, p: bord.hatchP ?? 1 }} />
             </span>
           )}
         </span>

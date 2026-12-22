@@ -59,6 +59,8 @@ export interface BorderLook {
   hatchS?: number;
 }
 export interface TileLook {
+  /** Color of the 3D edge (the thickness shown at the bottom and right of every tile). One setting for all tiles. Blank = the usual tan. */
+  edgeColor?: string;
   /** Base colors by color value. A key starting with "sp:" is for special tiles of that color only. */
   colors: Record<string, string>;
   /** Border by fill ("filled", "outlined", "hatched"; special tiles: "sp:" + fill, or "sp:none" without a fill). */
@@ -111,12 +113,19 @@ function read(): TileLook {
     const raw = localStorage.getItem(KEY);
     if (!raw) return EMPTY;
     const p = JSON.parse(raw) as Partial<TileLook>;
-    return { colors: p.colors ?? {}, shade3d: p.shade3d, rot3d: p.rot3d, borders: p.borders, borderMul: p.borderMul, borderColor: p.borderColor, shapes: p.shapes ?? {}, fills: p.fills ?? {} };
+    return { edgeColor: p.edgeColor, colors: p.colors ?? {}, shade3d: p.shade3d, rot3d: p.rot3d, borders: p.borders, borderMul: p.borderMul, borderColor: p.borderColor, shapes: p.shapes ?? {}, fills: p.fills ?? {} };
   } catch {
     return EMPTY;
   }
 }
 let current: TileLook = EMPTY;
+
+/** The 3D edge color reaches every tile through one CSS variable (see .mahjong-tile-face in index.css). */
+function applyEdgeColor(look: TileLook): void {
+  if (typeof document === 'undefined') return;
+  if (look.edgeColor) document.documentElement.style.setProperty('--tile-edge', look.edgeColor);
+  else document.documentElement.style.removeProperty('--tile-edge');
+}
 
 /** Called with every edit, so the active tile style can keep its look. */
 let onCommit: ((look: TileLook) => void) | null = null;
@@ -126,6 +135,7 @@ export function setLookPersist(cb: (look: TileLook) => void): void {
 /** Switch to another look (a tile style was picked): not an edit, so nothing is saved back. */
 export function loadTileLook(look: TileLook): void {
   current = look;
+  applyEdgeColor(look);
   listeners.forEach((l) => l());
 }
 /** The look saved before tile styles existed. */
@@ -134,6 +144,7 @@ export function legacyTileLook(): TileLook {
 }
 function commit(next: TileLook): void {
   current = next;
+  applyEdgeColor(next);
   onCommit?.(next);
   listeners.forEach((l) => l());
 }
@@ -250,6 +261,9 @@ export function setFillLook(key: string, patch: FillLook): void {
   else delete fills[key];
   commit({ ...current, fills });
 }
+export function setEdgeColor(hex: string | undefined): void {
+  commit({ ...current, edgeColor: hex });
+}
 export function resetTileLook(): void {
   commit(EMPTY);
 }
@@ -265,6 +279,7 @@ export const isDefaultLook = (l: TileLook): boolean =>
   Object.keys(l.colors).length === 0 &&
   Object.keys(l.borders ?? {}).length === 0 &&
   l.borderMul === undefined &&
+  l.edgeColor === undefined &&
   l.borderColor === undefined &&
   Object.keys(l.shapes).length === 0 &&
   Object.keys(l.fills).length === 0;
@@ -370,4 +385,66 @@ export function lookTouches(look: TileLook, t: LookTile & { color: string }): bo
     fillEntry(look, sh, n, fn, false) !== undefined ||
     (isSp && (look.shapes[shapeKey(sh, n, true)] !== undefined || look.fills[fillKey(sh, n, fn, true)] !== undefined))
   );
+}
+
+// ---- Back to saved ----
+/**
+ * "Saved" is the last dev panel Save: it stores the tile styles (with their looks) in the saved dev settings (extra.visuals). Null when
+ * nothing was saved for this style yet (the built-in default is used then).
+ */
+export function savedLookOf(styleId: string): TileLook | null {
+  try {
+    const j = JSON.parse(localStorage.getItem('chromajong.devpanel.v1') ?? '{}') as { extra?: { visuals?: Record<string, string> } };
+    const raw = j.extra?.visuals?.['mauvejaune.tilestyles.v1'];
+    if (!raw) return null;
+    const st = (JSON.parse(raw) as { styles?: Array<{ id: string; look?: TileLook }> }).styles?.find((x) => x.id === styleId);
+    return st?.look ?? null;
+  } catch {
+    return null;
+  }
+}
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+function leafDiff(a: unknown, b: unknown, path: string[] = [], out: string[][] = []): string[][] {
+  if (isObj(a) || isObj(b)) {
+    const x = isObj(a) ? a : {};
+    const y = isObj(b) ? b : {};
+    for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) leafDiff(x[k], y[k], [...path, k], out);
+  } else if (JSON.stringify(a) !== JSON.stringify(b)) out.push(path);
+  return out;
+}
+const getAt = (o: unknown, path: string[]): unknown => path.reduce<unknown>((v, k) => (isObj(v) ? v[k] : undefined), o);
+function setAt(o: Record<string, unknown>, path: string[], val: unknown): void {
+  let cur = o;
+  for (let i = 0; i < path.length - 1; i++) {
+    if (!isObj(cur[path[i]])) cur[path[i]] = {};
+    cur = cur[path[i]] as Record<string, unknown>;
+  }
+  cur[path[path.length - 1]] = val;
+}
+/**
+ * Runs a reset (which sets one setting to its built-in default), then puts the setting back to the value of the last Save, if there was one.
+ * Returns the look from before, so the reset can be undone.
+ */
+export function resetToSaved(run: () => void, saved: TileLook | null): TileLook {
+  const prev = current;
+  run();
+  if (!saved) return prev;
+  const after = current;
+  const next = JSON.parse(JSON.stringify(after)) as Record<string, unknown>;
+  let changed = false;
+  for (const p of leafDiff(prev, after)) {
+    const v = getAt(saved, p);
+    if (v !== undefined) {
+      setAt(next, p, JSON.parse(JSON.stringify(v)));
+      changed = true;
+    }
+  }
+  if (changed) commit(next as unknown as TileLook);
+  return prev;
+}
+/** The whole look back to the saved one (or the default when nothing was saved). Returns the look from before, for undo. */
+export function replaceTileLook(look: TileLook | null): TileLook {
+  const prev = current;
+  commit(look ? (JSON.parse(JSON.stringify(look)) as TileLook) : EMPTY);
+  return prev;
 }
