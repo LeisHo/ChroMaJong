@@ -245,7 +245,8 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     const ro = new ResizeObserver(() => setBoxW((o) => (box.clientWidth && box.clientWidth !== o ? box.clientWidth : o)));
     ro.observe(box);
     return () => ro.disconnect();
-  });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wide, editing, layout]);
 
   const kids = Children.toArray(children).filter(isValidElement) as ReactElement<{ 'data-panel-id'?: string }>[];
 
@@ -284,11 +285,20 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     read();
     const ro = new ResizeObserver(read);
     els.forEach((el) => ro.observe(el));
-    // A panel with a fixed box does not resize when its content does, so the content height is also checked now and then.
-    const iv = window.setInterval(read, 1500);
+    // A panel with a fixed box does not resize when its content does: its content changing (DOM changes, settled for 150 ms) re-reads the heights and re-fits. No timer.
+    let t = 0;
+    const mo = new MutationObserver(() => {
+      window.clearTimeout(t);
+      t = window.setTimeout(() => {
+        read();
+        squeezeRef.current();
+      }, 150);
+    });
+    els.forEach((el) => mo.observe(el, { childList: true, subtree: true, characterData: true }));
     return () => {
       ro.disconnect();
-      window.clearInterval(iv);
+      mo.disconnect();
+      window.clearTimeout(t);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idKey, editing, boxW]);
@@ -422,11 +432,6 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     }, wait);
     return () => window.clearTimeout(t);
   });
-  useEffect(() => {
-    if (!free) return;
-    const t = window.setInterval(() => squeezeRef.current(), 1500);
-    return () => window.clearInterval(t);
-  }, [free]);
   if (!free || !L) {
     return (
       <div ref={boxRef} className="w-full grid lg:grid-cols-12 items-stretch" style={{ gap: GAP }}>

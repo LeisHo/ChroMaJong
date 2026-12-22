@@ -61,6 +61,11 @@ function emit() {
   subs.forEach((f) => f());
   applyUiOverrides();
 }
+/** For code outside React that must follow the dev panel values (no timers). */
+export function onDevValues(f: () => void): () => void {
+  subs.add(f);
+  return () => subs.delete(f);
+}
 export function setDevValue(id: string, v: string | number | boolean): void {
   if (vals[id] === v) return;
   vals = { ...vals, [id]: v };

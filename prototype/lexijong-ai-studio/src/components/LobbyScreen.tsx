@@ -1,6 +1,6 @@
 import { DEFAULT_MAUVE_CLOCK } from '../../shared/mauveClock.ts';
 import { randomSillyName } from '../utils/sillyNames.ts';
-import { devGame, useDevValues } from '../devpanel/devSettings.ts';
+import { devGame, getRemoteMainDeck, useDevValues } from '../devpanel/devSettings.ts';
 import { HELPER_KEYS, setHelperFlag, useHelperFlags } from '../devpanel/helperSettings.ts';
 import type { MauveClockConfig } from '../../shared/mauveClock.ts';
 import { loadPlayableDecks, resolveMainDeck } from '../deckPlay.ts';
@@ -354,7 +354,11 @@ export function LobbyScreen({
   const devVals = useDevValues();
   /** A dev panel Game Setup setting whose "Show" box is unchecked is not offered to players (its dev panel value applies). */
   const shown = (key: string) => key === 'MaxPoints' || devVals['chkGsShow' + key] === true;
-  const mainDeck = useMemo(() => resolveMainDeck(playableDecks, devVals), [playableDecks, devVals]);
+  // The main deck only depends on the chosen deck (and on the saved one arriving): not on every dev panel slider, which used to rebuild it (and everything calculated from it) on each step.
+  const mainDeckChoice = devVals.selectGsMainDeck;
+  const remoteDeckId = getRemoteMainDeck()?.id;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const mainDeck = useMemo(() => resolveMainDeck(playableDecks, devVals), [playableDecks, mainDeckChoice, remoteDeckId]);
   const helperFlags = useHelperFlags();
   const hintsMaster = devVals.chkGsHints !== false;
   const dev = useMemo(() => devGame(devVals), [devVals]);

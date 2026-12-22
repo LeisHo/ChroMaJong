@@ -66,20 +66,42 @@ function measureFit(scope: HTMLElement): Record<string, number> {
  * and only when the tiles still do not fit at the smallest spacing do they scale (--fit-set, --fit-hand, --pg-fit), as little as needed.
  * With room again the tiles come back to full size first, then the spacing.
  */
+let solveEnd = 0;
+let solveCost = 0;
+let pending = 0;
 const lastAt = new WeakMap<HTMLElement, number>();
 const lastSig = new WeakMap<HTMLElement, string>();
 /** What the result depends on: the scope's width, how many displays it holds, and the tile / panel settings. Same signature = same result, so nothing is measured. */
+let epoch = 0;
+/** Anything that cannot be seen in the signature (late fonts, ...) can ask for one more solve of every scope. */
+export const refitAll = (): void => {
+  epoch++;
+  schedule();
+};
 function signature(scope: HTMLElement): string {
   const v = getDevValues();
   let sl = '';
   for (const k in v) if (k.startsWith('sliderUiTile') || k.startsWith('sliderUiPanel')) sl += k + v[k] + ',';
-  return `${scope.clientWidth}|${scope.querySelectorAll('[data-tfit], [data-tfit-row], [data-fitbox]').length}|${sl}`;
+  // The room each display has (its parent's width: box widths inside the panel), what is in the scope (decks, examples, edited text) and the panel itself.
+  let rooms = 0;
+  scope.querySelectorAll<HTMLElement>('[data-tfit], [data-tfit-row], [data-fitbox]').forEach((el, i) => {
+    const p = el.parentElement;
+    rooms += ((p ? p.clientWidth : 0) % 997) * ((i % 7) + 1);
+  });
+  const content = (scope.textContent ?? '').length + scope.querySelectorAll('svg').length * 7;
+  return `${epoch}|${scope.clientWidth}|${scope.clientHeight}|${rooms}|${content}|${sl}`;
 }
 export function solveFit(scope: HTMLElement): void {
   lastAt.set(scope, performance.now());
   // The solver takes many layout passes of a big panel: it only runs when something it depends on changed.
   const sig0 = signature(scope);
   if (lastSig.get(scope) === sig0) return;
+  // A solve that cost a lot is not repeated until about three times its cost has passed (a size slider being dragged, a resize): the one that follows picks up the latest state.
+  const t0 = performance.now();
+  if (t0 - solveEnd < solveCost * 3) {
+    if (!pending) pending = window.setTimeout(() => ((pending = 0), schedule()), Math.max(60, solveCost * 3 - (t0 - solveEnd)));
+    return;
+  }
   const all = ['--fit-set', '--fit-hand', '--pg-fit'];
   const prev: Record<string, string> = {};
   for (const v of [...all, '--pd-sp']) prev[v] = scope.style.getPropertyValue(v);
@@ -122,6 +144,8 @@ export function solveFit(scope: HTMLElement): void {
     scope.style.setProperty(v, String(val));
   }
   lastSig.set(scope, sig0);
+  solveEnd = performance.now();
+  solveCost = solveEnd - t0;
   if (changed) window.dispatchEvent(new Event('tilefit'));
 }
 
@@ -135,6 +159,7 @@ let raf = 0;
 const SCOPES = '[data-fit-scope], [data-panel-id]';
 let lastRun = 0;
 let later = 0;
+let lastCost = 0;
 function run() {
   raf = 0;
   // While a panel is held the fitting (many layout passes of big panels) runs about four times a second, and once more on the drop.
@@ -143,12 +168,19 @@ function run() {
     if (!later) later = window.setTimeout(() => ((later = 0), schedule()), 260);
     return;
   }
+  // A solve that costs a lot (big panels) is not repeated until about four times its cost has passed, e.g. while a size slider is dragged; one more run follows when things settle.
+  const wait = Math.max(0, lastCost * 4 - (now - lastRun));
+  if (wait > 30) {
+    if (!later) later = window.setTimeout(() => ((later = 0), schedule()), wait);
+    return;
+  }
   lastRun = now;
   document.querySelectorAll<HTMLElement>(SCOPES).forEach((el) => {
     const outer = el.parentElement?.closest(SCOPES);
     // PanelGrid solves its own panels too: a scope solved a moment ago is not solved again.
     if (!outer && now - (lastAt.get(el) ?? 0) > 80) solveFit(el);
   });
+  lastCost = performance.now() - now;
 }
 const schedule = () => {
   if (!raf) raf = requestAnimationFrame(run);
@@ -157,6 +189,8 @@ const schedule = () => {
 export function initTileFit(): void {
   if (typeof window === 'undefined') return;
   window.addEventListener('resize', schedule);
+  window.addEventListener('chroma:refit', refitAll);
+  void document.fonts?.ready.then(refitAll);
   const ro = new ResizeObserver(schedule);
   const seen = new WeakSet<Element>();
   const watch = () => {

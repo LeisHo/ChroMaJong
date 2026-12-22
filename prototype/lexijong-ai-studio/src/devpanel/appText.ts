@@ -3,7 +3,7 @@
  * An edit is stored as "original text -> new text", is saved with the dev panel settings (Save), and replaces that text for
  * every player. The map is applied by walking the page's text, so it needs no ids in the components.
  */
-import { getDevValues } from './devSettings.ts';
+import { getDevValues, onDevValues } from './devSettings.ts';
 import { storeChanged } from './changeBus.ts';
 
 type TextMap = Record<string, string>;
@@ -158,7 +158,10 @@ export function initAppText(): void {
   const st = document.createElement('style');
   st.textContent = 'html.chroma-textedit button:disabled, html.chroma-textedit [aria-disabled="true"] { pointer-events: none !important; }';
   document.head.appendChild(st);
-  window.setInterval(() => document.documentElement.classList.toggle('chroma-textedit', editing()), 300);
+  // Follows the text edit switch (and dev mode) when the dev values change: no timer.
+  const mark = () => document.documentElement.classList.toggle('chroma-textedit', editing());
+  onDevValues(mark);
+  mark();
   new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
   schedule();
 }

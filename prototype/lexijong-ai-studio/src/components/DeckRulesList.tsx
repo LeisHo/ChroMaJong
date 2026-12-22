@@ -106,7 +106,18 @@ const groupBox = (g: string[], gi: number, size: 'dict' | 'sm') => (
 const validManual = (manual?: string[][][]): string[][][] => (manual ?? []).filter((h) => h.length > 0 && h.every((g) => g.length > 0 && g.every((k) => TYPE_INDEX[k] !== undefined)));
 
 /** A hand built straight from a hand type's set rules when no example was counted: one group per slot that fits the rule and the copies in the deck. Only for hand types with no whole-hand conditions. */
+const builtHands = new Map<string, string[][][]>();
+/** The same hands are asked for again whenever the page re-renders (a slider, a drag): remembered, keyed by what they are built from. */
 function buildHands(study: Study, deck: DeckGameDef): string[][][] {
+  const key = `${study.id}|${JSON.stringify(study.spec)}|${JSON.stringify(deck.cfg)}|${JSON.stringify(deck.deck)}`;
+  const hit = builtHands.get(key);
+  if (hit) return hit;
+  const out = buildHandsNow(study, deck);
+  if (builtHands.size > 200) builtHands.clear();
+  builtHands.set(key, out);
+  return out;
+}
+function buildHandsNow(study: Study, deck: DeckGameDef): string[][][] {
   const spec = study.spec;
   const slots = spec.uniform ? Array.from({ length: spec.numSets }, () => spec.slots[0]) : spec.slots.slice(0, spec.numSets);
   const hp = spec.hand;
