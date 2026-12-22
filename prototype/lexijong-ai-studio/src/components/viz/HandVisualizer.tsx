@@ -206,7 +206,7 @@ const BAND_H = 190;
 
 /** A panel floating over the 3D view: drag it by its header (it snaps to the window edges and to other panels), collapse it with the arrow;
  *  position and collapsed state are saved. Panels snapped below it follow when it collapses or expands. */
-function FloatPanel({ id, panels, onChange, hostRef, width, defX, defY, defRight, border, header, children }: {
+function FloatPanel({ id, panels, onChange, hostRef, width, defX, defY, defRight, border, bodyMax, header, children }: {
   id: string;
   panels: VizState['panels'];
   onChange: (id: string, p: { x?: number; y?: number; collapsed?: boolean }) => void;
@@ -216,6 +216,8 @@ function FloatPanel({ id, panels, onChange, hostRef, width, defX, defY, defRight
   defY: number;
   defRight?: boolean;
   border?: string;
+  /** Tailwind max-height class of the panel body. */
+  bodyMax?: string;
   header: React.ReactNode;
   children: React.ReactNode;
 }) {
@@ -308,7 +310,7 @@ function FloatPanel({ id, panels, onChange, hostRef, width, defX, defY, defRight
         <button type="button" className="text-[#8DB8A2] hover:text-white w-4" aria-label={p.collapsed ? 'Expand panel' : 'Collapse panel'} onClick={toggle}>{p.collapsed ? '▸' : '▾'}</button>
         {header}
       </div>
-      {!p.collapsed && <div className="px-2 pb-2 max-h-[min(70vh,calc(100vh-260px))] overflow-y-auto">{children}</div>}
+      {!p.collapsed && <div className={`px-2 pb-2 ${bodyMax ?? 'max-h-[min(70vh,calc(100vh-260px))]'} overflow-y-auto`}>{children}</div>}
     </div>
   );
 }
@@ -958,7 +960,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
           ))}
         </div>
             </FloatPanel>
-            <FloatPanel id="filters" panels={viz.panels} onChange={setPanel} hostRef={hostRef} width={330} defX={8} defY={380} header={<span className="font-semibold text-xs flex-1 truncate">Filters (highlight matching units){filterOn && filterMatch ? ` · ${[...shown.visible].filter((id) => filterMatch.get(id)).length} of ${shown.visible.size} shown match` : ''}</span>}>
+            <FloatPanel id="filters" panels={viz.panels} onChange={setPanel} hostRef={hostRef} width={330} defX={350} defY={120} bodyMax="max-h-[max(120px,calc(100vh-550px))]" header={<span className="font-semibold text-xs flex-1 truncate">Filters (highlight matching units){filterOn && filterMatch ? ` · ${[...shown.visible].filter((id) => filterMatch.get(id)).length} of ${shown.visible.size} shown match` : ''}</span>}>
               <div className="text-[11px]">
           <div className="p-2 pt-0 space-y-1.5">
             <div className="flex items-center gap-2" title="Only units whose hand scores inside this range stay lit.">
