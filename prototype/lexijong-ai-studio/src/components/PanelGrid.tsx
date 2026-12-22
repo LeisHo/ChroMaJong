@@ -1,4 +1,4 @@
-import { Children, cloneElement, isValidElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { Children, isValidElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Plus, X } from 'lucide-react';
 import { useDevValues } from '../devpanel/devSettings.ts';
 import { BlockHost } from './Blocks.tsx';
@@ -403,10 +403,24 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
   const squeezeRaf = useRef(0);
   const squeezeRef = useRef(solveSqueeze);
   squeezeRef.current = solveSqueeze;
+  // While a panel is held it is only the frame that moves: the heavy fitting of the contents (tile scales, minimum sizes) waits for the drop
+  // when the panel is moved, and runs at most five times a second when it is being resized.
+  const dragModeRef = useRef<'move' | 'size' | null>(null);
+  const dragStart = useRef<{ id: string; l: number; t: number } | null>(null);
+  const lastSqueeze = useRef(0);
   useLayoutEffect(() => {
     if (!free) return;
     cancelAnimationFrame(squeezeRaf.current);
-    squeezeRaf.current = requestAnimationFrame(() => squeezeRef.current());
+    const mode = drag ? dragModeRef.current : null;
+    if (mode === 'move') return;
+    const wait = mode === 'size' ? Math.max(0, 250 - (performance.now() - lastSqueeze.current)) : 0;
+    const t = window.setTimeout(() => {
+      squeezeRaf.current = requestAnimationFrame(() => {
+        lastSqueeze.current = performance.now();
+        squeezeRef.current();
+      });
+    }, wait);
+    return () => window.clearTimeout(t);
   });
   useEffect(() => {
     if (!free) return;
@@ -442,7 +456,11 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     const q = PX.get(r.id);
     if (!q) return { left: `${r.x * 100}%`, top: r.y, width: `${r.w * 100}%` };
     // A panel dragged to a height, or any panel on a grid, has an exact box; otherwise the height follows the content.
-    return { left: q.l, top: q.t, width: q.r - q.l, ...(r.fixedH || snapOn ? { height: q.b - q.t } : {}) };
+    const base = { width: q.r - q.l, ...(r.fixedH || snapOn ? { height: q.b - q.t } : {}) };
+    // A panel being moved is shifted by the compositor (transform) from where it was picked up, instead of re-laying out its large contents on every frame.
+    const mv = dragStart.current;
+    if (drag && mv && mv.id === r.id) return { ...base, left: mv.l, top: mv.t, transform: `translate(${q.l - mv.l}px, ${q.t - mv.t}px)`, willChange: 'transform' };
+    return { left: q.l, top: q.t, ...base };
   };
   const height = Math.max(200, ...effRects.map((r) => r.y + r.h)) + (editing ? 60 : 0);
   const commit = (next: PanelLayout) => setPanelLayout(next);
@@ -461,6 +479,10 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     const sx0 = window.scrollX;
     let ptr = { x: e.clientX, y: e.clientY };
     baseRef.current = L;
+    document.documentElement.classList.add('chroma-dragging'); // pauses the dev panel's polling while a panel is held
+    dragModeRef.current = mode === 'move' ? 'move' : 'size';
+    const px0 = PX.get(id);
+    dragStart.current = mode === 'move' && px0 ? { id, l: px0.l, t: px0.t } : null;
     let latest: Drag | null = null;
     const minW = Math.max(GRID, MIN_W * boxW, minsRef.current[id]?.w ?? 0);
     const minHh = Math.max(MIN_H, GRID, minsRef.current[id]?.h ?? 0);
@@ -552,9 +574,15 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
       latest = { id, x: left / boxW, y: top, w: (right - left) / boxW, h: bottom - top, fixedH: mode !== 'move' && (mode.n || mode.s) ? true : start.fixedH };
       setDrag(latest);
     };
+    // At most one layout update per frame, however many pointer events come (a fast mouse sends well over 60 a second).
+    let moveRaf = 0;
     const onMove = (ev: PointerEvent) => {
       ptr = { x: ev.clientX, y: ev.clientY };
-      update();
+      if (!moveRaf)
+        moveRaf = requestAnimationFrame(() => {
+          moveRaf = 0;
+          update();
+        });
     };
     // Auto-scroll when the pointer is near the top or bottom edge of the window.
     let raf = 0;
@@ -570,13 +598,20 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     raf = requestAnimationFrame(tick);
     window.addEventListener('scroll', update, true);
     const done = () => {
+      document.documentElement.classList.remove('chroma-dragging');
       cancelAnimationFrame(raf);
+      if (moveRaf) {
+        cancelAnimationFrame(moveRaf);
+        moveRaf = 0;
+        update();
+      }
       window.removeEventListener('scroll', update, true);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', done);
       window.removeEventListener('pointercancel', done);
       if (latest && baseRef.current) commit(resolveDrag(baseRef.current, latest, heightsRef.current, boxWRef.current, GRID, gapEff, minsRef.current));
       baseRef.current = null;
+      dragStart.current = null;
       setDrag(null);
     };
     window.addEventListener('pointermove', onMove);
@@ -652,7 +687,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
         if (!id || !r) return null;
         return (
           <div key={id ?? i} data-panel-id={id} data-pgfixed={r.fixedH ? 'h' : snapOn ? 's' : undefined} className="absolute" style={placeStyle(r)}>
-            <div className={`rounded-2xl ${editing ? 'outline outline-2 outline-dashed outline-[#C48A3F]/70' : ''}`} style={r.fixedH || snapOn ? { height: '100%' } : undefined}>{cloneElement(k as ReactElement<{ style?: React.CSSProperties }>, {})}</div>
+            <div className={`rounded-2xl ${editing ? 'outline outline-2 outline-dashed outline-[#C48A3F]/70' : ''}`} style={r.fixedH || snapOn ? { height: '100%' } : undefined}>{k}</div>
             {chrome(id, false)}
           </div>
         );

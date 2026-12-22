@@ -46,7 +46,7 @@ function measureFit(scope: HTMLElement): Record<string, number> {
   if (boxes.length && over()) {
     let lo = FIT_MIN;
     let hi = 1;
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 5; i++) {
       const mid = (lo + hi) / 2;
       scope.style.setProperty('--pg-fit', String(mid));
       if (over()) hi = mid;
@@ -64,7 +64,9 @@ function measureFit(scope: HTMLElement): Record<string, number> {
  * and only when the tiles still do not fit at the smallest spacing do they scale (--fit-set, --fit-hand, --pg-fit), as little as needed.
  * With room again the tiles come back to full size first, then the spacing.
  */
+const lastAt = new WeakMap<HTMLElement, number>();
 export function solveFit(scope: HTMLElement): void {
+  lastAt.set(scope, performance.now());
   const all = ['--fit-set', '--fit-hand', '--pg-fit'];
   const prev: Record<string, string> = {};
   for (const v of [...all, '--pd-sp']) prev[v] = scope.style.getPropertyValue(v);
@@ -86,7 +88,7 @@ export function solveFit(scope: HTMLElement): void {
     sp = 0;
     let lo = 0;
     let hi = 1;
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 4; i++) {
       const mid = (lo + hi) / 2;
       set(mid);
       if (ok(measureFit(scope), goal)) lo = mid;
@@ -117,11 +119,21 @@ export const stillOver = (scope: HTMLElement): boolean => {
 
 let raf = 0;
 const SCOPES = '[data-fit-scope], [data-panel-id]';
+let lastRun = 0;
+let later = 0;
 function run() {
   raf = 0;
+  // While a panel is held the fitting (many layout passes of big panels) runs about four times a second, and once more on the drop.
+  const now = performance.now();
+  if (document.documentElement.classList.contains('chroma-dragging') && now - lastRun < 250) {
+    if (!later) later = window.setTimeout(() => ((later = 0), schedule()), 260);
+    return;
+  }
+  lastRun = now;
   document.querySelectorAll<HTMLElement>(SCOPES).forEach((el) => {
     const outer = el.parentElement?.closest(SCOPES);
-    if (!outer) solveFit(el);
+    // PanelGrid solves its own panels too: a scope solved a moment ago is not solved again.
+    if (!outer && now - (lastAt.get(el) ?? 0) > 80) solveFit(el);
   });
 }
 const schedule = () => {

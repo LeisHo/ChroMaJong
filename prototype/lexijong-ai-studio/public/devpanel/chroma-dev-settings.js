@@ -731,7 +731,7 @@
         modesOff();
         var offTries = 0;
         var offTimer = setInterval(function () { modesOff(); if (userActed || ++offTries > 75) clearInterval(offTimer); }, 200);
-        setInterval(function () { pushChanged(); repairText(); }, 200);
+        setInterval(function () { if (document.documentElement.classList.contains('chroma-dragging')) return; pushChanged(); repairText(); }, 200); // not while a panel is being dragged (PanelGrid)
         // After the panel's own restore has run (it happens at the end of ensureDevPanelBuilt()).
         setTimeout(pushAll, 0);
         setTimeout(pushAll, 600);
