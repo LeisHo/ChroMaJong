@@ -790,6 +790,9 @@ function StudyCard({
     const sl = spec.uniform ? [spec.slots[0]] : spec.slots.slice(0, m);
     if (sl.length > 0 && sl.every((x) => x.specials === 'exclude')) return 'none';
     if (sl.length > 0 && sl.every((x) => x.specials === 'allow')) return spec.hand.specialsFree ? 'notScored' : 'scored';
+    // Stored as sets of 3+ allow specials, the pair excludes them, "don't count" on: plays exactly like Not Scored (tested), so it reads that way.
+    const big = sl.filter((x) => slotSize(x) >= 3);
+    if (spec.hand.specialsFree && big.length > 0 && big.every((x) => x.specials === 'allow') && sl.every((x) => slotSize(x) >= 3 || x.specials === 'exclude')) return 'notScored';
     return 'custom';
   })();
   /** Why a whole-hand option cannot be set (it would clash with the current settings), or null. */
