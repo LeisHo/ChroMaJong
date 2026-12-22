@@ -65,6 +65,14 @@ export interface VizState {
   outlineW: number;
   /** Opacity of the connecting lines (0-1). */
   lineOpacity: number;
+  /** How strongly busy hand types' lines are thinned out so they look as clear as sparse ones (0 = off). */
+  lineBalance: number;
+  /** Sideways offset of each block of units (matrix, outside, none), set by dragging them. */
+  blockX: Record<string, number>;
+  /** Hand types unticked in the Filters panel ('__none' = hands with no type): their units and lines are not shown. */
+  hiddenTypes: string[];
+  /** Hand-type groups opened in the hands list (all start closed). */
+  openGroups: string[];
   /** Minimum desired units for every combination of the three sort properties (a color/shape/fill group); 0 = off. Never hides units: it only picks hands for thin groups first. */
   minCell: number;
   /** Filters (highlight the matching units): points range, number-of-hand-types range (null = off) and hand contents. */
@@ -82,7 +90,8 @@ export interface VizState {
   typeColors: Record<string, string>;
 }
 
-export const defaultViz = (): VizState => ({ version: 1, hands: [], mpos: {}, maxPer: 30, hues: {}, ext: 1, colSp: 1.8, rowSp: 1.8, axisOrder: ['color', 'shape', 'fill'], specials: true, lesser: true, unitSp: 1, groupSp: 1, active: null, maxCols: 0, maxRows: 0, unitSize: 1, outlineW: 2.4, lineOpacity: 1, minCell: 0, panels: {}, fPts: null, fTypes: null, fTriple: false, fQuad: false, fSp3: false, fSp2: false, fClover: false, gradFrom: 215, gradTo: 0, typeColors: {} });
+export const defaultViz = (): VizState => ({ version: 1, hands: [], mpos: {}, maxPer: 30, hues: {}, ext: 1, colSp: 1.8, rowSp: 1.8, axisOrder: ['color', 'shape', 'fill'], specials: true, lesser: true, unitSp: 1, groupSp: 1, active: null, maxCols: 0, maxRows: 0, unitSize: 1, outlineW: 2.4, lineOpacity: 1, lineBalance: 0.75,
+    blockX: {}, hiddenTypes: [], openGroups: [], minCell: 0, panels: {}, fPts: null, fTypes: null, fTriple: false, fQuad: false, fSp3: false, fSp2: false, fClover: false, gradFrom: 215, gradTo: 0, typeColors: {} });
 
 export function loadViz(): VizState {
   try {

@@ -104,7 +104,7 @@ const HandCard = memo(function HandCard({ h, i, q, lesser, blocked, blockedName,
 
 type LinkItem = { handId: string; typeId: string; style: 'normal' | 'grey' | 'faint' };
 /** The lines from units to hand type markers. Memoized: only a change of links, colors, selection or highlight redraws them. */
-const LinkPaths = memo(function LinkPaths({ list, typeColor, selected, active, pathEls, lineOpacity }: { list: LinkItem[]; typeColor: Map<string, string>; selected: string | null; active: string[] | null; lineOpacity: number; pathEls: { current: Map<string, SVGPathElement> } }) {
+const LinkPaths = memo(function LinkPaths({ list, typeColor, selected, active, pathEls, lineOpacity, mul }: { mul: Map<string, number>; list: LinkItem[]; typeColor: Map<string, string>; selected: string | null; active: string[] | null; lineOpacity: number; pathEls: { current: Map<string, SVGPathElement> } }) {
   return (
     <>
       {list.map((l) => {
@@ -118,7 +118,7 @@ const LinkPaths = memo(function LinkPaths({ list, typeColor, selected, active, p
             stroke={l.style === 'grey' ? '#6d7a73' : typeColor.get(l.typeId) ?? '#888'}
             strokeWidth={sel ? 3 : 1.4}
             strokeDasharray={l.style === 'faint' ? '5 4' : undefined}
-            opacity={lineOpacity * (active !== null && !active.includes(l.typeId) ? 0.06 : 1) * (l.style === 'normal' ? (selected && !sel ? 0.25 : 0.85) : 0.35)}
+            opacity={lineOpacity * (sel ? 1 : (mul.get(l.typeId) ?? 1)) * (active !== null && !active.includes(l.typeId) ? 0.06 : 1) * (l.style === 'normal' ? (selected && !sel ? 0.25 : 0.85) : 0.35)}
           />
         );
       })}
@@ -199,7 +199,13 @@ function buildVizHandReport(h: VizHand, q: Qualification | undefined, props: str
   return L.join('\n');
 }
 
-/** A panel floating over the 3D view: drag it by its header, collapse it with the arrow; position and collapsed state are saved. */
+const PANEL_GAP = 8;
+const PANEL_SNAP = 12;
+/** Height of the hand-type band at the bottom; the 3D view runs behind it, floating panels stay above it. */
+const BAND_H = 190;
+
+/** A panel floating over the 3D view: drag it by its header (it snaps to the window edges and to other panels), collapse it with the arrow;
+ *  position and collapsed state are saved. Panels snapped below it follow when it collapses or expands. */
 function FloatPanel({ id, panels, onChange, hostRef, width, defX, defY, defRight, border, header, children }: {
   id: string;
   panels: VizState['panels'];
@@ -216,13 +222,79 @@ function FloatPanel({ id, panels, onChange, hostRef, width, defX, defY, defRight
   const p = panels[id] ?? {};
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
   const start = useRef<{ dx: number; dy: number } | null>(null);
-  const hostW = hostRef.current?.clientWidth ?? 900;
-  const hostH = hostRef.current?.clientHeight ?? 600;
-  const base = { x: p.x ?? (defRight ? Math.max(8, hostW - width - 8) : defX ?? 8), y: p.y ?? defY };
+  const last = useRef<{ x: number; y: number } | null>(null);
+  const elRef = useRef<HTMLDivElement>(null);
+  const pending = useRef<{ h0: number; below: { id: string; y: number }[] } | null>(null);
+  const [size, setSize] = useState({ w: hostRef.current?.clientWidth ?? 900, h: hostRef.current?.clientHeight ?? 600 });
+  // Follows the window: a panel never stays past the sides of the browser after a resize.
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const upd = () => setSize((s) => (s.w === host.clientWidth && s.h === host.clientHeight ? s : { w: host.clientWidth, h: host.clientHeight }));
+    upd();
+    const ro = new ResizeObserver(upd);
+    ro.observe(host);
+    return () => ro.disconnect();
+  }, [hostRef]);
+  const w = Math.min(width, Math.max(120, size.w - 2));
+  const clampX = (x: number) => Math.min(Math.max(0, x), Math.max(0, size.w - w));
+  const clampY = (y: number) => Math.min(Math.max(0, y), Math.max(0, size.h - BAND_H - 28));
+  const base = { x: clampX(p.x ?? (defRight ? Math.max(8, size.w - width - 8) : defX ?? 8)), y: clampY(p.y ?? defY) };
   const pos = drag ?? base;
-  const clamp = (x: number, y: number) => ({ x: Math.min(Math.max(0, x), Math.max(0, hostW - 60)), y: Math.min(Math.max(0, y), Math.max(0, hostH - 28)) });
+  const others = () => [...(hostRef.current?.querySelectorAll<HTMLElement>('[data-fpanel]') ?? [])].filter((o) => o.dataset.fpanel !== id);
+  /** Pulls a dragged position onto the window edges and the edges of the other panels (even gap, sides or tops lined up). */
+  const snap = (x: number, y: number) => {
+    const h = elRef.current?.offsetHeight ?? 100;
+    const xs = [PANEL_GAP, size.w - w - PANEL_GAP];
+    const ys = [PANEL_GAP];
+    for (const o of others()) {
+      const ox = o.offsetLeft, oy = o.offsetTop, ow = o.offsetWidth, oh = o.offsetHeight;
+      const near = PANEL_SNAP * 4;
+      const vOver = y < oy + oh + near && y + h > oy - near;
+      const hOver = x < ox + ow + near && x + w > ox - near;
+      xs.push(ox, ox + ow - w);
+      ys.push(oy, oy + oh - h);
+      if (vOver) xs.push(ox + ow + PANEL_GAP, ox - w - PANEL_GAP);
+      if (hOver) ys.push(oy + oh + PANEL_GAP, oy - h - PANEL_GAP);
+    }
+    const pick = (v: number, c: number[]) => c.reduce<number | null>((b, k) => (Math.abs(k - v) <= PANEL_SNAP && (b === null || Math.abs(k - v) < Math.abs(b - v)) ? k : b), null) ?? v;
+    return { x: clampX(pick(x, xs)), y: clampY(pick(y, ys)) };
+  };
+  const toggle = () => {
+    const el = elRef.current;
+    if (el) {
+      // Remember which panels sit right below this one (and below those), so they can follow its new height.
+      const h0 = el.offsetHeight;
+      const group = new Set<HTMLElement>([el]);
+      const below: { id: string; y: number }[] = [];
+      for (let grew = true; grew; ) {
+        grew = false;
+        for (const o of others()) {
+          if (group.has(o)) continue;
+          for (const g of group) {
+            const gb = g.offsetTop + g.offsetHeight + PANEL_GAP;
+            if (Math.abs(o.offsetTop - gb) <= 3 && o.offsetLeft < g.offsetLeft + g.offsetWidth && o.offsetLeft + o.offsetWidth > g.offsetLeft) {
+              group.add(o);
+              below.push({ id: o.dataset.fpanel ?? '', y: o.offsetTop });
+              grew = true;
+              break;
+            }
+          }
+        }
+      }
+      pending.current = { h0, below };
+    }
+    onChange(id, { collapsed: !p.collapsed });
+  };
+  useLayoutEffect(() => {
+    const pd = pending.current;
+    pending.current = null;
+    if (!pd || !elRef.current) return;
+    const d = elRef.current.offsetHeight - pd.h0;
+    if (d) for (const b of pd.below) onChange(b.id, { y: Math.max(0, b.y + d) });
+  }, [p.collapsed]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className={`absolute z-20 rounded-xl bg-[#0C2A1D]/95 border ${border ?? 'border-white/20'} shadow-xl`} style={{ left: pos.x, top: pos.y, width }}>
+    <div ref={elRef} data-fpanel={id} className={`absolute z-20 rounded-xl bg-[#0C2A1D]/95 border ${border ?? 'border-white/20'} shadow-xl`} style={{ left: pos.x, top: pos.y, width: w }}>
       <div
         className="flex items-center gap-2 px-2 py-1 text-[11px] cursor-move select-none touch-none"
         onPointerDown={(e) => {
@@ -230,10 +302,10 @@ function FloatPanel({ id, panels, onChange, hostRef, width, defX, defY, defRight
           (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
           start.current = { dx: e.clientX - base.x, dy: e.clientY - base.y };
         }}
-        onPointerMove={(e) => { if (start.current) setDrag(clamp(e.clientX - start.current.dx, e.clientY - start.current.dy)); }}
-        onPointerUp={() => { if (start.current && drag) onChange(id, { x: drag.x, y: drag.y }); start.current = null; setDrag(null); }}
+        onPointerMove={(e) => { if (start.current) { last.current = snap(e.clientX - start.current.dx, e.clientY - start.current.dy); setDrag(last.current); } }}
+        onPointerUp={() => { if (start.current && last.current) onChange(id, { x: last.current.x, y: last.current.y }); start.current = null; last.current = null; setDrag(null); }}
       >
-        <button type="button" className="text-[#8DB8A2] hover:text-white w-4" aria-label={p.collapsed ? 'Expand panel' : 'Collapse panel'} onClick={() => onChange(id, { collapsed: !p.collapsed })}>{p.collapsed ? '▸' : '▾'}</button>
+        <button type="button" className="text-[#8DB8A2] hover:text-white w-4" aria-label={p.collapsed ? 'Expand panel' : 'Collapse panel'} onClick={toggle}>{p.collapsed ? '▸' : '▾'}</button>
         {header}
       </div>
       {!p.collapsed && <div className="px-2 pb-2 max-h-[min(70vh,calc(100vh-260px))] overflow-y-auto">{children}</div>}
@@ -322,6 +394,21 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
   const typeIds = useMemo(() => new Set((ready?.types ?? []).map((t) => t.id)), [ready]);
   const typeColor = useMemo(() => new Map((ready?.types ?? []).map((t, i, a) => [t.id, viz.typeColors[t.id] ?? gradColor(i, a.length, viz.gradFrom, viz.gradTo)])), [ready, viz.gradFrom, viz.gradTo, viz.typeColors]);
 
+  // Hand types unticked in the Filters panel: their units and lines are removed (a hand that also scores a ticked type stays, without the line to the unticked one).
+  const hiddenSet = useMemo(() => new Set(viz.hiddenTypes), [viz.hiddenTypes]);
+  // Ticks in the Filters panel are a draft until Apply is pressed (one refresh for many clicks); only the applied list is used and saved.
+  const [draftHidden, setDraftHidden] = useState<string[] | null>(null);
+  const draft = draftHidden ?? viz.hiddenTypes;
+  const draftDirty = draftHidden !== null && (draftHidden.length !== viz.hiddenTypes.length || draftHidden.some((x) => !viz.hiddenTypes.includes(x)));
+  const qIdsOf = (id: string) => qualIds(quals.get(id), viz.lesser).filter((x) => !hiddenSet.has(x));
+  const pool = useMemo(() => {
+    if (!hiddenSet.size) return viz.hands;
+    return viz.hands.filter((h) => {
+      const ids = qualIds(quals.get(h.id), viz.lesser).filter((x) => typeIds.has(x));
+      return ids.length ? ids.some((x) => !hiddenSet.has(x)) : !hiddenSet.has('__none');
+    });
+  }, [viz.hands, hiddenSet, quals, viz.lesser, typeIds]);
+
   // Randomize: a seed (not saved) that re-picks which hands are shown under the cap and re-sorts the units inside each block.
   const [seed, setSeed] = useState(0);
   const rndKey = useMemo(() => {
@@ -368,14 +455,14 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     // order added, or randomly after Randomize, so Randomize never lets a commoner hand push out a rarer one.
     const pts = new Map((ready?.types ?? []).map((t) => [t.id, t.points]));
     const tier = (id: string) => Math.max(-1, ...(quals.get(id)?.linked ?? []).map((x) => pts.get(x) ?? -1));
-    const ranked = viz.hands
+    const ranked = pool
       .map((h, i) => ({ h, i, t: tier(h.id), r: rndKey.get(h.id) ?? 0 }))
       .sort((a, b) => b.t - a.t || (seed ? a.r - b.r : a.i - b.i));
     // Selection. Every pick is the hand whose values (EVERY property: color, shape, fill, ... and EVERY value of it) are the least
     // used among the hands already SHOWN, then the least used color/shape/fill combination, so a limit (Max units per hand type) never
     // fills up with one value because those hands were added first or fit under the caps more easily.
     const bal = (ready?.props ?? []).length ? ready!.props : axisOrder;
-    const vals = new Map<string, string[]>(viz.hands.map((h) => [h.id, bal.map((p) => dominantValue(h, p))]));
+    const vals = new Map<string, string[]>(pool.map((h) => [h.id, bal.map((p) => dominantValue(h, p))]));
     const cellOf = (h: VizHand) => axisOrder.slice(0, 3).map((p) => dominantValue(h, p)).join('|');
     const used = bal.map(() => new Map<string, number>());
     const counts = new Map<string, number>();
@@ -446,19 +533,19 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
       }
       a = b;
     }
-    for (const h of viz.hands) if (!visible.has(h.id)) blockedBy.set(h.id, limiting(h).find((id) => (counts.get(id) ?? 0) >= viz.maxPer) ?? '');
+    for (const h of pool) if (!visible.has(h.id)) blockedBy.set(h.id, limiting(h).find((id) => (counts.get(id) ?? 0) >= viz.maxPer) ?? '');
     return { counts, visible, blockedBy };
-  }, [viz.hands, viz.maxPer, viz.minCell, axisOrder, quals, typeIds, ready, seed, rndKey]);
+  }, [pool, viz.maxPer, viz.minCell, axisOrder, quals, typeIds, ready, seed, rndKey]);
 
   // Units shown per hand type (for the marker): scored links, plus the lesser ones when included.
   const typeUnits = useMemo(() => {
     const out = new Map<string, number>();
     for (const h of viz.hands) {
       if (!shown.visible.has(h.id)) continue;
-      for (const id of qualIds(quals.get(h.id), viz.lesser)) out.set(id, (out.get(id) ?? 0) + 1);
+      for (const id of qualIds(quals.get(h.id), viz.lesser)) if (!hiddenSet.has(id)) out.set(id, (out.get(id) ?? 0) + 1);
     }
     return out;
-  }, [viz.hands, viz.lesser, shown, quals]);
+  }, [viz.hands, viz.lesser, shown, quals, hiddenSet]);
   const links = useMemo(() => {
     const out: Array<{ handId: string; typeId: string; style: 'normal' | 'grey' | 'faint' }> = [];
     const hadLost = new Set<string>();
@@ -466,12 +553,25 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
       if (!shown.visible.has(h.id)) continue;
       const q = quals.get(h.id);
       if (!q) continue;
-      for (const id of q.linked) if (typeIds.has(id)) out.push({ handId: h.id, typeId: id, style: 'normal' });
-      for (const id of q.lost) if (typeIds.has(id)) { out.push({ handId: h.id, typeId: id, style: 'grey' }); hadLost.add(id); }
-      if (viz.lesser) for (const id of q.replaced) if (typeIds.has(id) && !q.linked.includes(id)) out.push({ handId: h.id, typeId: id, style: 'faint' });
+      for (const id of q.linked) if (typeIds.has(id) && !hiddenSet.has(id)) out.push({ handId: h.id, typeId: id, style: 'normal' });
+      for (const id of q.lost) if (typeIds.has(id) && !hiddenSet.has(id)) { out.push({ handId: h.id, typeId: id, style: 'grey' }); hadLost.add(id); }
+      if (viz.lesser) for (const id of q.replaced) if (typeIds.has(id) && !hiddenSet.has(id) && !q.linked.includes(id)) out.push({ handId: h.id, typeId: id, style: 'faint' });
     }
     return { list: out, hadLost };
-  }, [viz.hands, viz.lesser, shown, quals, typeIds]);
+  }, [viz.hands, viz.lesser, shown, quals, typeIds, hiddenSet]);
+  // Hand types with many lines get thinner lines, so they look about as clear as types with few (strength = Line balance; 0 = off).
+  // Reference = the typical (median) line count; types at or under it keep full strength, busier ones fade down to a floor.
+  const lineMul = useMemo(() => {
+    const out = new Map<string, number>();
+    if (viz.lineBalance <= 0) return out;
+    const n = new Map<string, number>();
+    for (const l of links.list) if (l.style !== 'grey') n.set(l.typeId, (n.get(l.typeId) ?? 0) + 1);
+    const counts = [...n.values()].sort((a, b) => a - b);
+    if (!counts.length) return out;
+    const ref = Math.max(4, counts[Math.floor(counts.length / 2)]);
+    for (const [id, c] of n) out.set(id, Math.min(1, Math.max(0.1, Math.pow(ref / c, viz.lineBalance))));
+    return out;
+  }, [links, viz.lineBalance]);
 
   // ---- the 3D scene ----
   const containerRef = useRef<HTMLDivElement>(null);
@@ -521,6 +621,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     const s = new VizScene(hostRef.current, {
       onHandPicked: (id) => setSelected((cur) => (cur === id ? null : id)),
       onEmptyRightClick: () => setSelected(null),
+      onBlockMoved: (block, x) => setViz((v) => ({ ...v, blockX: { ...v.blockX, [block]: x } })),
       onHover: (id, x, y) => {
         hoverPos.current = { x, y };
         placePopup();
@@ -558,6 +659,8 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
       maxRows: viz.maxRows,
       unitSize: viz.unitSize,
       outlineW: viz.outlineW,
+      blockX: viz.blockX,
+      bottomInset: BAND_H,
       hands: viz.hands
         .filter((h) => shown.visible.has(h.id))
         .map((h) => ({
@@ -567,11 +670,11 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
           color: (axisOrder.includes('color') || ready.props.includes('color')) ? COLOR_HEX[dominantValue(h, 'color')] ?? '#e6eee9' : '#e6eee9',
           rnd: rndKey.get(h.id) ?? 0,
           outside: placeOf(h),
-          dim: (viz.active !== null && placeOf(h) !== 'none' && !qualIds(quals.get(h.id), viz.lesser).some((id) => viz.active!.includes(id))) || (filterMatch !== null && !filterMatch.get(h.id)),
-          outline: qualIds(quals.get(h.id), viz.lesser).filter((id) => typeIds.has(id)).map((id) => typeColor.get(id) ?? '#888888'),
+          dim: (viz.active !== null && placeOf(h) !== 'none' && !qIdsOf(h.id).some((id) => viz.active!.includes(id))) || (filterMatch !== null && !filterMatch.get(h.id)),
+          outline: qIdsOf(h.id).filter((id) => typeIds.has(id)).map((id) => typeColor.get(id) ?? '#888888'),
         })),
     };
-  }, [ready, axisOrder, viz.ext, viz.colSp, viz.rowSp, viz.unitSp, viz.groupSp, viz.maxCols, viz.maxRows, viz.unitSize, viz.outlineW, rndKey, viz.active, filterMatch, viz.lesser, viz.hands, shown, selected, quals, typeIds, typeColor]);
+  }, [ready, axisOrder, viz.ext, viz.colSp, viz.rowSp, viz.unitSp, viz.groupSp, viz.maxCols, viz.maxRows, viz.unitSize, viz.outlineW, viz.blockX, rndKey, viz.active, filterMatch, viz.lesser, viz.hands, shown, selected, quals, typeIds, typeColor, hiddenSet]);
   useLayoutEffect(() => {
     redraw();
   }, [redraw, links, shown, viz.active, sceneModel]);
@@ -590,6 +693,16 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
   const markerPos = (_id: string, i: number, n: number) => ({ x: (i + 0.5) / n, y: 0.42 });
   // ---- adding hands ----
   const [picker, setPicker] = useState<{ id: string; x: number; y: number } | null>(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
+  // Any click outside the hand-type panel closes it (a click on another marker's right-click then opens that one's panel).
+  useEffect(() => {
+    if (!picker) return;
+    const close = (e: PointerEvent) => {
+      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) setPicker(null);
+    };
+    document.addEventListener('pointerdown', close, true);
+    return () => document.removeEventListener('pointerdown', close, true);
+  }, [picker]);
   // "Highlight related": the types linked to the units of the picked type get their marker and lines lit, without turning their units on.
   // Only valid while the highlighted set is unchanged.
   const [rel, setRel] = useState<{ sig: string; ids: string[] } | null>(null);
@@ -643,7 +756,22 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     setViz((v) => ({ ...v, hands: builder.editId ? v.hands.map((x) => (x.id === h.id ? h : x)) : [...v.hands, h] }));
     setBuilder(null);
   };
-  const [listLimit, setListLimit] = useState(60);
+  const [groupLimit, setGroupLimit] = useState<Record<string, number>>({});
+  const handIndex = useMemo(() => new Map(viz.hands.map((h, i) => [h.id, i])), [viz.hands]);
+  /** One group per hand type (in marker order) holding the hands that score it, then the hands with no type. A hand shows in every group it scores. */
+  const handGroups = useMemo(() => {
+    const byType = new Map<string, VizHand[]>((ready?.types ?? []).map((t) => [t.id, []]));
+    const none: VizHand[] = [];
+    for (const h of viz.hands) {
+      const ids = qualIds(quals.get(h.id), viz.lesser).filter((x) => byType.has(x));
+      if (!ids.length) none.push(h);
+      for (const id of ids) byType.get(id)!.push(h);
+    }
+    return [
+      ...(ready?.types ?? []).map((t) => ({ id: t.id, name: t.name, points: t.points as number | null, color: typeColor.get(t.id) ?? '#888', hands: byType.get(t.id) ?? [] })),
+      { id: '__none', name: 'No hand type', points: null as number | null, color: '#7d8a83', hands: none },
+    ];
+  }, [viz.hands, quals, viz.lesser, ready, typeColor]);
   const typeNames = useMemo(() => new Map((ready?.types ?? []).map((t) => [t.id, t.name])), [ready]);
   const onSelectHand = useCallback((id: string) => setSelected((s) => (s === id ? null : id)), []);
   const onEditHand = useCallback((h: VizHand) => setBuilder({ editId: h.id, title: h.title, tiles: [...h.groups.flat(), ...h.left] }), []);
@@ -673,7 +801,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
         <button type="button" onClick={() => sceneRef.current?.fit()} className="text-xs px-2 py-1 rounded-lg border border-white/15 hover:bg-white/10" title="Frame the whole grid">Fit view</button>
         <button type="button" onClick={() => setSeed((n) => n + 1)} className="text-xs px-2 py-1 rounded-lg border border-emerald-400/50 text-emerald-300 hover:bg-white/10" title="Re-pick which hands are shown (when the max units cap cuts some off) and re-sort the units inside each block">Randomize data set</button>
         {seed > 0 && <button type="button" onClick={() => setSeed(0)} className="text-xs px-2 py-1 rounded-lg border border-white/15 hover:bg-white/10" title="Back to the usual order">Usual order</button>}
-        <span className="ml-auto text-[11px] text-[#8DB8A2]">Hover a unit to see its hand · drag to rotate · right-drag to pan · scroll to zoom · saved to GitHub</span>
+        <span className="ml-auto text-[11px] text-[#8DB8A2]">Hover a unit to see its hand · drag empty space to rotate · drag a block sideways to move it · right-drag to pan · scroll to zoom · saved to GitHub</span>
       </header>
       {/* Fixed top panel: import, limit and sorting stay in view while the hand list scrolls. */}
       <div className="flex flex-wrap items-start gap-x-5 gap-y-2 px-3 py-2 border-b border-white/10 bg-[#0C2A1D]/70">
@@ -687,26 +815,6 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
           Max units per hand type
           <input type="number" min={1} step={1} value={viz.maxPer} onChange={(e) => patch({ maxPer: Math.max(1, Math.round(Number(e.target.value) || 1)) })} className="w-16 bg-[#12392A] border border-white/15 rounded px-1.5 py-0.5 text-xs tabular-nums" />
         </label>
-        <div className="flex items-center gap-1.5 text-xs">
-          <span title="Drag to reorder: 1st = X (columns), 2nd = Y (rows), 3rd = Z (extrusion). Each hand sits in the cell of the values it mostly uses.">Sort by</span>
-          {axisOrder.map((p, i) => (
-            <div
-              key={p}
-              draggable
-              onDragStart={() => setDragProp(p)}
-              onDragEnd={() => setDragProp(null)}
-              onDragOver={(e) => { if (dragProp) e.preventDefault(); }}
-              onDrop={() => { if (dragProp) moveProp(dragProp, p); setDragProp(null); }}
-              className={`inline-flex items-center gap-1 rounded-lg border px-1.5 py-0.5 cursor-grab bg-[#12392A] ${dragProp === p ? 'opacity-50 border-[#C48A3F]' : 'border-white/15'}`}
-              title={axisRole[i] ?? 'not shown'}
-            >
-              <GripVertical className="w-3 h-3 text-[#8DB8A2]" />
-              <span className="tabular-nums text-[#8DB8A2]">{i + 1}.</span>
-              <strong>{PROP_NAME[p] ?? p}</strong>
-              <span className="text-[10px] text-[#F4B942]">{axisRole[i] ?? ''}</span>
-            </div>
-          ))}
-        </div>
         <label className="inline-flex items-center gap-1 text-xs" title="Off: a hand type a hand reaches only through its special tiles is disconnected and greyed out">
           <input type="checkbox" checked={viz.specials} onChange={(e) => patch({ specials: e.target.checked })} /> Specials
         </label>
@@ -767,21 +875,39 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
           )}
           <Section title={`Hands (${shown.visible.size}${shown.visible.size < viz.hands.length ? ` of ${viz.hands.length} shown` : ''})`} open={open.hands} onToggle={() => setOpen((o) => ({ ...o, hands: !o.hands }))} right={<CopyAllExamplesButton label="Copy all hands" hands={viz.hands.map((h) => ({ groups: h.groups, left: h.left, title: h.title }))} />}>
             {viz.hands.length === 0 && <div className="text-[11px] text-[#8DB8A2]">No hands yet. Import copied hands or press New hand above.</div>}
-            {viz.hands.slice(0, listLimit).map((h, i) => (
-              <HandCard key={h.id} h={h} i={i} q={quals.get(h.id)} lesser={viz.lesser} blocked={shown.blockedBy.get(h.id)} blockedName={typeName(shown.blockedBy.get(h.id) ?? '')} maxPer={viz.maxPer} selected={selected === h.id} names={typeNames} onSelect={onSelectHand} onEdit={onEditHand} onDelete={deleteHand} />
-            ))}
-            {viz.hands.length > listLimit && (
-              <button type="button" className={btn} onClick={() => setListLimit((n) => n + 60)}>Show 60 more hands ({viz.hands.length - listLimit} not listed; all are still in the 3D view)</button>
-            )}
+            {handGroups.map((g) => {
+              const isOpen = viz.openGroups.includes(g.id);
+              const lim = groupLimit[g.id] ?? 60;
+              return (
+                <div key={g.id} className="rounded-lg border border-white/10 bg-[#0C2A1D]/60">
+                  <button type="button" className="w-full flex items-center gap-2 px-2 py-1 text-left text-[11px] hover:bg-white/5" onClick={() => patch({ openGroups: isOpen ? viz.openGroups.filter((x) => x !== g.id) : [...viz.openGroups, g.id] })}>
+                    <span className="text-[#8DB8A2] w-3">{isOpen ? '▾' : '▸'}</span>
+                    <span className="inline-block w-3 h-3 rounded-full shrink-0" style={{ background: g.color }} />
+                    <span className="font-semibold truncate flex-1">{g.name}</span>
+                    {g.points !== null && <span className="text-emerald-300 tabular-nums">{g.points} pts</span>}
+                    <span className="text-[#BCD6C6] tabular-nums whitespace-nowrap text-right">{g.hands.length} hand{g.hands.length === 1 ? '' : 's'}</span>
+                  </button>
+                  {isOpen && (
+                    <div className="px-1.5 pb-1.5 space-y-1.5">
+                      {g.hands.length === 0 && <div className="text-[11px] text-[#8DB8A2] px-1">No hands score this type.</div>}
+                      {g.hands.slice(0, lim).map((h) => (
+                        <HandCard key={h.id} h={h} i={handIndex.get(h.id) ?? 0} q={quals.get(h.id)} lesser={viz.lesser} blocked={shown.blockedBy.get(h.id)} blockedName={typeName(shown.blockedBy.get(h.id) ?? '')} maxPer={viz.maxPer} selected={selected === h.id} names={typeNames} onSelect={onSelectHand} onEdit={onEditHand} onDelete={deleteHand} />
+                      ))}
+                      {g.hands.length > lim && <button type="button" className={btn} onClick={() => setGroupLimit((m) => ({ ...m, [g.id]: lim + 60 }))}>Show 60 more ({g.hands.length - lim} not listed; all are still in the 3D view)</button>}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </Section>
         </aside>
         </div>
         <div ref={containerRef} className="flex-1 min-w-0 relative flex flex-col bg-[#0d241b]" onContextMenu={(e) => e.preventDefault()}>
-          <div ref={hostRef} className="flex-1 min-h-0 relative z-[1]">
+          <div ref={hostRef} className="absolute inset-0 z-[1]">
             {!deck && <div className="absolute inset-0 flex items-center justify-center text-sm text-[#8DB8A2] pointer-events-none">Waiting for the main deck (the saved "Pair copy" deck)…</div>}
-            <FloatPanel id="settings" panels={viz.panels} onChange={setPanel} hostRef={hostRef} width={330} defX={8} defY={8} header={<><span className="font-semibold text-xs flex-1">Spacing and extrusion</span><button type="button" className="text-[10px] text-[#8DB8A2] hover:text-white" onClick={() => { const d = defaultViz(); patch({ unitSp: d.unitSp, groupSp: d.groupSp, ext: d.ext, maxCols: 0, maxRows: 0, unitSize: 1, outlineW: d.outlineW, lineOpacity: d.lineOpacity, gradFrom: d.gradFrom, gradTo: d.gradTo, typeColors: {} }); }}>Reset</button></>}>
+            <FloatPanel id="settings" panels={viz.panels} onChange={setPanel} hostRef={hostRef} width={330} defX={8} defY={8} header={<><span className="font-semibold text-xs flex-1">Spacing and extrusion</span><button type="button" className="text-[10px] text-[#8DB8A2] hover:text-white" onClick={() => { const d = defaultViz(); patch({ unitSp: d.unitSp, groupSp: d.groupSp, ext: d.ext, maxCols: 0, maxRows: 0, unitSize: 1, outlineW: d.outlineW, lineOpacity: d.lineOpacity, lineBalance: d.lineBalance, gradFrom: d.gradFrom, gradTo: d.gradTo, typeColors: {} }); }}>Reset</button></>}>
               <div className="p-0 space-y-1 text-[11px]">
-          {([['unitSize', 'Unit size', 0.3, 3, 0.05], ['outlineW', 'Outline thickness', 0.5, 10, 0.1], ['lineOpacity', 'Line opacity', 0, 1, 0.05], ['unitSp', 'Unit spacing', 0.9, 2.5, 0.05], ['groupSp', 'Group spacing', 0.2, 4, 0.05], ['ext', 'Extrusion amount', 0.2, 3, 0.05]] as const).map(([key, label, min, max, step]) => (
+          {([['unitSize', 'Unit size', 0.3, 3, 0.05], ['outlineW', 'Outline thickness', 0.5, 10, 0.1], ['lineOpacity', 'Line opacity', 0, 1, 0.05], ['lineBalance', 'Line balance', 0, 1, 0.05], ['unitSp', 'Unit spacing', 0.9, 2.5, 0.05], ['groupSp', 'Group spacing', 0.2, 4, 0.05], ['ext', 'Extrusion amount', 0.2, 3, 0.05]] as const).map(([key, label, min, max, step]) => (
             <label key={key} className="flex items-center gap-2">
               <span className="w-28">{label}</span>
               <DRange min={min} max={key === 'ext' ? Math.max(max, viz.ext) : max} step={step} value={viz[key]} onCommit={(v) => patch({ [key]: v } as Partial<VizState>)} className="flex-1" />
@@ -807,8 +933,30 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
               <DRange min={0} max={360} step={1} value={viz.gradTo} onCommit={(v) => patch({ gradTo: v })} className="w-full" aria-label="Gradient end hue" />
             </div>
           </div>
-          <div className="text-[10px] text-[#8DB8A2]">Group spacing = gap between the property blocks. Z: first value = base slab, second = block up, third = block down (Fill: Solid = base, Hatch = up, Fill = down).</div>
+          <div className="text-[10px] text-[#8DB8A2]">Group spacing = gap between the property blocks.</div>
               </div>
+            </FloatPanel>
+            <FloatPanel id="sort" panels={viz.panels} onChange={setPanel} hostRef={hostRef} width={400} defX={350} defY={8} header={<span className="font-semibold text-xs flex-1">Sort by</span>}>
+        <div className="flex flex-wrap items-center gap-1.5 text-xs pt-0.5">
+          <span title="Drag to reorder: 1st = X (columns), 2nd = Y (rows), 3rd = Z (extrusion). Each hand sits in the cell of the values it mostly uses.">Sort by</span>
+          {axisOrder.map((p, i) => (
+            <div
+              key={p}
+              draggable
+              onDragStart={() => setDragProp(p)}
+              onDragEnd={() => setDragProp(null)}
+              onDragOver={(e) => { if (dragProp) e.preventDefault(); }}
+              onDrop={() => { if (dragProp) moveProp(dragProp, p); setDragProp(null); }}
+              className={`inline-flex items-center gap-1 rounded-lg border px-1.5 py-0.5 cursor-grab bg-[#12392A] ${dragProp === p ? 'opacity-50 border-[#C48A3F]' : 'border-white/15'}`}
+              title={axisRole[i] ?? 'not shown'}
+            >
+              <GripVertical className="w-3 h-3 text-[#8DB8A2]" />
+              <span className="tabular-nums text-[#8DB8A2]">{i + 1}.</span>
+              <strong>{PROP_NAME[p] ?? p}</strong>
+              <span className="text-[10px] text-[#F4B942]">{axisRole[i] ?? ''}</span>
+            </div>
+          ))}
+        </div>
             </FloatPanel>
             <FloatPanel id="filters" panels={viz.panels} onChange={setPanel} hostRef={hostRef} width={330} defX={8} defY={380} header={<span className="font-semibold text-xs flex-1 truncate">Filters (highlight matching units){filterOn && filterMatch ? ` · ${[...shown.visible].filter((id) => filterMatch.get(id)).length} of ${shown.visible.size} shown match` : ''}</span>}>
               <div className="text-[11px]">
@@ -827,6 +975,23 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
               {([['fTriple', 'Has a triple'], ['fQuad', 'Has a quad'], ['fSp3', 'Specials set (3 tiles)'], ['fSp2', 'Specials pair (2 tiles)'], ['fClover', 'Has a clover set']] as const).map(([key, label]) => (
                 <label key={key} className="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={viz[key]} onChange={(e) => patch({ [key]: e.target.checked } as Partial<VizState>)} />{label}</label>
               ))}
+            </div>
+            <div className="pt-1 border-t border-white/10">
+              <div className="flex items-center gap-2 mb-1">
+                <span className="font-semibold">Show hand types</span>
+                <button type="button" className="text-[10px] text-[#8DB8A2] hover:text-white" onClick={() => setDraftHidden([])}>All</button>
+                <button type="button" className="text-[10px] text-[#8DB8A2] hover:text-white" onClick={() => setDraftHidden([...(ready?.types ?? []).map((t) => t.id), '__none'])}>None</button>
+                <button type="button" disabled={!draftDirty} className={`ml-auto text-[11px] px-2 py-0.5 rounded-lg border ${draftDirty ? 'border-[#F4B942] bg-[#F4B942] text-[#06120c] font-semibold' : 'border-white/15 text-[#8DB8A2] opacity-60'}`} title="Unticked hand types lose their units and lines. Nothing changes until you press Apply." onClick={() => { patch({ hiddenTypes: draft }); setDraftHidden(null); }}>Apply</button>
+              </div>
+              <div className="max-h-28 overflow-y-auto space-y-0.5 pr-1">
+                {[...(ready?.types ?? []).map((t) => ({ id: t.id, name: t.name, color: typeColor.get(t.id) ?? '#888' })), { id: '__none', name: 'No hand type', color: '#7d8a83' }].map((t) => (
+                  <label key={t.id} className="flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" checked={!draft.includes(t.id)} onChange={(e) => setDraftHidden(e.target.checked ? draft.filter((x) => x !== t.id) : [...draft, t.id])} />
+                    <span className="inline-block w-2.5 h-2.5 rounded-full shrink-0" style={{ background: t.color }} />
+                    <span className="truncate">{t.name}</span>
+                  </label>
+                ))}
+              </div>
             </div>
             {filterOn && <button type="button" className={btn} onClick={() => patch({ fPts: null, fTypes: null, fTriple: false, fQuad: false, fSp3: false, fSp2: false, fClover: false })}>Clear filters</button>}
           </div>
@@ -897,7 +1062,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
             })()}
           </div>
           {/* Flat row of hand types along the bottom: not part of the 3D, so it never pans, zooms or rotates. */}
-          <div ref={bandRef} className="relative z-[2] h-[190px] shrink-0 border-t border-white/15">
+          <div ref={bandRef} className="absolute left-0 right-0 bottom-0 z-[2] pointer-events-none border-t border-white/15" style={{ height: BAND_H }}>
             {(ready?.types ?? []).map((t, i) => {
               const p = markerPos(t.id, i, nTypes);
               const n = typeUnits.get(t.id) ?? 0;
@@ -906,7 +1071,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
               const color = greyed ? '#6d7a73' : typeColor.get(t.id) ?? '#888';
               const on = lit === null || lit.includes(t.id);
               return (
-                <div key={t.id} className="absolute flex flex-col items-center cursor-pointer select-none" onClick={() => toggleType(t.id)} onContextMenu={(e) => { e.preventDefault(); const r = bandRef.current?.getBoundingClientRect(); setPicker({ id: t.id, x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) }); }} style={{ opacity: on ? 1 : 0.3, left: `${p.x * 100}%`, top: `${p.y * 100}%`, transform: 'translate(-50%, -50%)' }}>
+                <div key={t.id} className="absolute flex flex-col items-center cursor-pointer select-none pointer-events-auto" onClick={() => toggleType(t.id)} onContextMenu={(e) => { e.preventDefault(); const r = bandRef.current?.getBoundingClientRect(); setPicker({ id: t.id, x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) }); }} style={{ opacity: hiddenSet.has(t.id) ? 0.18 : on ? 1 : 0.3, left: `${p.x * 100}%`, top: `${p.y * 100}%`, transform: 'translate(-50%, -50%)' }}>
                   <div ref={(el) => { if (el) markerEls.current.set(t.id, el); else markerEls.current.delete(t.id); }} className={`rounded-full border-2 ${selLinked.includes(t.id) ? 'border-white ring-2 ring-white' : viz.active?.includes(t.id) ? 'border-white ring-2 ring-[#F4B942]' : 'border-[#06120c]'}`} style={{ width: size, height: size, background: color, boxShadow: `inset -${size / 6}px -${size / 6}px 0 rgba(0,0,0,0.22)` }} />
                   <div className={`mt-1 w-[130px] text-center text-[11px] leading-tight font-semibold ${greyed ? 'text-[#98a49d]' : 'text-white'}`}>{t.name}</div>
                   <div className="text-[10px] text-[#BCD6C6]">{t.points} pts · {n} unit{n === 1 ? '' : 's'}</div>
@@ -914,7 +1079,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
               );
             })}
             {picker && (
-              <div className="absolute z-20 rounded-lg bg-[#0C2A1D] border border-[#F4B942]/60 p-2 shadow-xl text-[11px] space-y-1.5" style={{ left: Math.max(4, picker.x), top: Math.max(4, picker.y - 70) }} onClick={(e) => e.stopPropagation()}>
+              <div ref={pickerRef} className="absolute z-20 pointer-events-auto rounded-lg bg-[#0C2A1D] border border-[#F4B942]/60 p-2 shadow-xl text-[11px] space-y-1.5" style={{ left: Math.max(4, picker.x), top: Math.max(4, picker.y - 70) }} onClick={(e) => e.stopPropagation()}>
                 <div className="font-semibold truncate max-w-[160px]">{typeName(picker.id)}</div>
                 <input type="color" value={typeColor.get(picker.id) ?? '#888888'} onChange={(e) => patch({ typeColors: { ...viz.typeColors, [picker.id]: e.target.value } })} className="w-full h-7 bg-transparent" aria-label="Hand type color" />
                 <button type="button" className={`${btn} w-full`} onClick={() => {
@@ -933,7 +1098,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
             )}
           </div>
           <svg className="absolute inset-0 z-0 w-full h-full pointer-events-none overflow-visible">
-            <LinkPaths list={links.list} typeColor={typeColor} selected={selected} active={lit} pathEls={pathEls} lineOpacity={viz.lineOpacity} />
+            <LinkPaths list={links.list} typeColor={typeColor} selected={selected} active={lit} pathEls={pathEls} lineOpacity={viz.lineOpacity} mul={lineMul} />
           </svg>
         </div>
       </div>

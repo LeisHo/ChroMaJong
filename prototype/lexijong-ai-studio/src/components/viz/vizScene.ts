@@ -42,8 +42,14 @@ export interface SceneModel {
   unitSize: number;
   outlineW: number;
   hands: SceneHand[];
+  /** Sideways offset of each block (matrix, outside, none), set by dragging. */
+  blockX?: Record<string, number>;
+  /** Pixels at the bottom of the canvas that are covered by the marker band (the scene is centred above it). */
+  bottomInset?: number;
 }
 export interface SceneCallbacks {
+  /** A block was dragged sideways and dropped. */
+  onBlockMoved?: (block: string, x: number) => void;
   onHandPicked: (id: string) => void;
   /** Right click (no drag) on empty space. */
   onEmptyRightClick?: () => void;
@@ -145,6 +151,10 @@ export class VizScene {
   private hoverId: string | null = null;
   private ro: ResizeObserver;
   private downAt: { x: number; y: number } | null = null;
+  private blockGroups = new Map<string, THREE.Group>();
+  private unitBlock = new Map<string, string>();
+  private inset = 0;
+  private drag: { block: string; startX: number; startY: number; plane: THREE.Plane; startWorldX: number; startOffset: number; moved: boolean; pointerId: number } | null = null;
 
   constructor(private host: HTMLElement, private cb: SceneCallbacks) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -155,7 +165,7 @@ export class VizScene {
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
-    this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 400);
+    this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 5000);
     this.camera.position.set(-3, -9, 16);
     this.camera.up.set(0, 1, 0);
     this.gradient = new THREE.DataTexture(new Uint8Array([70, 150, 255]), 3, 1, THREE.RedFormat);
@@ -207,16 +217,25 @@ export class VizScene {
     this.lastSize = { w, h };
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
+    this.applyView();
     for (const m of this.lineMats) m.resolution.set(w, h);
     this.requestRender();
+  }
+
+  private applyView() {
+    const w = Math.max(1, this.host.clientWidth);
+    const h = Math.max(1, this.host.clientHeight);
+    if (this.inset > 0) this.camera.setViewOffset(w, h, 0, this.inset / 2, w, h);
+    else this.camera.clearViewOffset();
+    this.camera.updateProjectionMatrix();
   }
 
   /** Where a unit is on the screen, in CSS pixels from the top left of the 3D area (null = unknown). */
   screenPos(id: string): { x: number; y: number } | null {
     const p = this.unitPos.get(id);
     if (!p) return null;
-    const v = p.clone().project(this.camera);
+    const g = this.blockGroups.get(this.unitBlock.get(id) ?? '');
+    const v = p.clone().add(new THREE.Vector3(g?.position.x ?? 0, 0, 0)).project(this.camera);
     return { x: ((v.x + 1) / 2) * this.host.clientWidth, y: ((1 - v.y) / 2) * this.host.clientHeight };
   }
 
@@ -246,6 +265,10 @@ export class VizScene {
   }
 
   private buildDeck(m: SceneModel) {
+    this.inset = m.bottomInset ?? 0;
+    this.applyView();
+    this.blockGroups.clear();
+    this.unitBlock.clear();
     this.clear(this.deckGroup);
     this.clear(this.handGroup);
     this.unitPos.clear();
@@ -280,7 +303,7 @@ export class VizScene {
     // layout is ragged: a column of blocks is as wide as its widest block, a row of blocks as tall as its tallest.
     type Item = { hand: SceneHand; ix: number; iy: number; iz: number };
     const mkItems = (g: string): Item[] => m.hands.filter((hd) => hd.outside === g).map((hand) => ({ hand, ix: 0, iy: 0, iz: Math.max(0, vz.indexOf(hand.vals[2] ?? '')) }));
-    const sideGroups = [{ label: 'Outside the matrix', items: mkItems('outside') }, { label: 'No hand type', items: mkItems('none') }].filter((g) => g.items.length);
+    const sideGroups = [{ id: 'outside', label: 'Quads', items: mkItems('outside') }, { id: 'none', label: 'No hand type', items: mkItems('none') }].filter((g) => g.items.length);
     const items: Item[] = m.hands.filter((hd) => !hd.outside).map((hand) => ({
       hand,
       ix: Math.max(0, vx.indexOf(hand.vals[0] ?? '')),
@@ -333,8 +356,6 @@ export class VizScene {
       }
       return mt;
     };
-    const linePos: number[] = [];
-    const lineCol: number[] = [];
     const colorCache = new Map<string, THREE.Color>();
     const colorOf = (c: string) => {
       let v = colorCache.get(c);
@@ -344,8 +365,24 @@ export class VizScene {
       }
       return v;
     };
-    const addUnit = (it: Item, x: number, y: number) => {
+    const blockGroup = (id: string): THREE.Group => {
+      let g = this.blockGroups.get(id);
+      if (!g) {
+        g = new THREE.Group();
+        g.position.x = m.blockX?.[id] ?? 0;
+        this.blockGroups.set(id, g);
+        this.handGroup.add(g);
+      }
+      return g;
+    };
+    const lines = new Map<string, { pos: number[]; col: number[] }>();
+    const addUnit = (it: Item, x: number, y: number, block: string) => {
       const grp = new THREE.Group();
+      const linePos: number[] = [];
+      const lineCol: number[] = [];
+      const bl = lines.get(block) ?? { pos: linePos, col: lineCol };
+      lines.set(block, bl);
+      const lp = bl.pos, lc = bl.col;
       grp.position.set(x, y, 0);
       const fill = it.hand.selected ? '#FFFFFF' : it.hand.color;
       // The whole unit (slab + extrusion) is ONE mesh and one outline: only the silhouette, no lines where slab and extrusion meet.
@@ -369,7 +406,7 @@ export class VizScene {
         unitShapes.set(it.iz, shape);
       }
       const mesh = new THREE.Mesh(shape.geo, unitMat(fill, !!it.hand.dim));
-      mesh.userData = it.hand.dim ? {} : { id: it.hand.id }; // faded units cannot be hovered or picked
+      mesh.userData = it.hand.dim ? { block } : { id: it.hand.id, block }; // faded units cannot be hovered or picked
       grp.add(mesh);
       // Outline in the colors of the hand types it pays (several types alternate along the edges). Faded units have none.
       if (!it.hand.dim) {
@@ -379,12 +416,13 @@ export class VizScene {
           const cc = colorOf(colors[s2 % colors.length]);
           for (let e = 0; e < 2; e++) {
             const o = s2 * 6 + e * 3;
-            linePos.push(shape.segs[o] + x, shape.segs[o + 1] + y, shape.segs[o + 2]);
-            lineCol.push(cc.r, cc.g, cc.b);
+            lp.push(shape.segs[o] + x, shape.segs[o + 1] + y, shape.segs[o + 2]);
+            lc.push(cc.r, cc.g, cc.b);
           }
         }
       }
-      this.handGroup.add(grp);
+      blockGroup(block).add(grp);
+      this.unitBlock.set(it.hand.id, block);
       this.unitPos.set(it.hand.id, new THREE.Vector3(x, y, U_THICK / 2));
     };
     for (const [key, list] of blocks) {
@@ -413,7 +451,7 @@ export class VizScene {
         const rowVis = fy === 1 ? nR - 1 - r : r;
         const x = ox + colX[ix] + dx + (c + cShift) * PITCH_X + PITCH_X / 2;
         const y = oy - rowY[iy] - dy - rowVis * PITCH_Y - PITCH_Y / 2;
-        addUnit(it, x, y);
+        addUnit(it, x, y, 'matrix');
       });
     }
 
@@ -424,41 +462,39 @@ export class VizScene {
       const list = g.items;
       const oc = Math.max(1, Math.min(list.length, Math.max(C, Math.ceil(Math.sqrt(list.length)))));
       list.sort((a, b) => a.iz - b.iz || (a.hand.rnd ?? 0) - (b.hand.rnd ?? 0));
-      list.forEach((it, j) => addUnit(it, sx + (j % oc) * PITCH_X + PITCH_X / 2, oy - Math.floor(j / oc) * PITCH_Y - PITCH_Y / 2));
+      list.forEach((it, j) => addUnit(it, sx + (j % oc) * PITCH_X + PITCH_X / 2, oy - Math.floor(j / oc) * PITCH_Y - PITCH_Y / 2, g.id));
       const lab = labelSprite(g.label, { size: 0.4, color: '#F4B942' });
       lab.position.set(sx + (oc * PITCH_X) / 2, oy + 0.8, 0.3);
-      this.deckGroup.add(lab);
+      blockGroup(g.id).add(lab);
       rightEdge = sx + oc * PITCH_X;
       sx = rightEdge + GAP * 2.2;
     }
 
-    if (linePos.length) {
+    for (const [block, l] of lines) {
+      if (!l.pos.length) continue;
       const eg = new LineSegmentsGeometry();
-      eg.setPositions(linePos);
-      eg.setColors(lineCol);
+      eg.setPositions(l.pos);
+      eg.setColors(l.col);
       const lm = new LineMaterial({ linewidth: m.outlineW || 2.4, vertexColors: true, resolution: new THREE.Vector2(w, h) });
       this.lineMats.push(lm);
       const ol = new LineSegments2(eg, lm);
       ol.frustumCulled = false;
       ol.raycast = () => {};
-      this.handGroup.add(ol);
+      blockGroup(block).add(ol);
     }
 
     // Axis labels.
     vx.forEach((v, i) => {
       const s2 = labelSprite(valueName(px, v), { size: 0.4 });
       s2.position.set(ox + colX[i] + (colW[i] * PITCH_X) / 2, oy + 0.8, 0.3);
-      this.deckGroup.add(s2);
+      blockGroup('matrix').add(s2);
     });
     vy.forEach((v, j) => {
       const s2 = labelSprite(valueName(py, v), { size: 0.4 });
       s2.position.set(ox - 1.4, oy - rowY[j] - (rowH[j] * PITCH_Y) / 2, 0.3);
-      this.deckGroup.add(s2);
+      blockGroup('matrix').add(s2);
     });
-    const title = labelSprite(`X ${px ? cap1(px) : ''} · Y ${py ? cap1(py) : ''} · Z ${pz ? cap1(pz) : ''}`, { size: 0.46, color: '#F4B942', sub: pz ? vz.map((v, i) => `${valueName(pz, v)} = ${i === 0 ? 'base' : i === 1 ? 'up' : 'down'}`).join(' · ') : undefined });
-    title.position.set(0, oy + 2.2, 0.3);
-    this.deckGroup.add(title);
-    this.bounds = { left: ox - 2.5, right: rightEdge + 1, bottom: oy - totalH - 1, top: oy + 3.2 };
+    this.bounds = { left: ox - 2.5, right: rightEdge + 1, bottom: oy - totalH - 1, top: oy + 1.6 };
   }
 
   private bounds = { left: -6, right: 6, bottom: -5, top: 6 };
@@ -478,13 +514,44 @@ export class VizScene {
     const h = this.ray.intersectObjects(this.handGroup.children, true).find((x) => (x.object as THREE.Mesh).isMesh && !!(x.object.userData as { id?: string }).id);
     return (h?.object.userData as { id?: string } | undefined)?.id ?? null;
   }
+  /** The block (matrix / outside / none) of the unit under the pointer, faded units included. */
+  private hitBlock(e: PointerEvent): { block: string; point: THREE.Vector3 } | null {
+    this.ray.setFromCamera(this.ndc(e), this.camera);
+    const h = this.ray.intersectObjects(this.handGroup.children, true).find((x) => (x.object as THREE.Mesh).isMesh && !!(x.object.userData as { block?: string }).block);
+    return h ? { block: (h.object.userData as { block: string }).block, point: h.point.clone() } : null;
+  }
+  private worldAt(e: PointerEvent, plane: THREE.Plane): THREE.Vector3 | null {
+    this.ray.setFromCamera(this.ndc(e), this.camera);
+    return this.ray.ray.intersectPlane(plane, new THREE.Vector3());
+  }
   private onDown = (e: PointerEvent) => {
     this.downAt = { x: e.clientX, y: e.clientY };
+    // Dragging a unit moves its whole block sideways (hold Shift to rotate instead); dragging empty space rotates as before.
+    if (e.button !== 0 || e.shiftKey) return;
+    const b = this.hitBlock(e);
+    if (!b) return;
+    const dir = this.camera.getWorldDirection(new THREE.Vector3());
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(dir, b.point);
+    const w0 = this.worldAt(e, plane);
+    if (!w0) return;
+    this.controls.enabled = false;
+    this.drag = { block: b.block, startX: e.clientX, startY: e.clientY, plane, startWorldX: w0.x, startOffset: this.blockGroups.get(b.block)?.position.x ?? 0, moved: false, pointerId: e.pointerId };
+    this.renderer.domElement.setPointerCapture(e.pointerId);
   };
   /** A click (no drag) on a unit selects it. */
   private onUp = (e: PointerEvent) => {
     const d = this.downAt;
     this.downAt = null;
+    const dr = this.drag;
+    if (dr) {
+      this.drag = null;
+      this.controls.enabled = true;
+      try { this.renderer.domElement.releasePointerCapture(dr.pointerId); } catch { /* already released */ }
+      if (dr.moved) {
+        this.cb.onBlockMoved?.(dr.block, this.blockGroups.get(dr.block)?.position.x ?? 0);
+        return;
+      }
+    }
     if (!d || (e.button !== 0 && e.button !== 2) || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
     const id = this.hit(e);
     if (e.button === 2) {
@@ -494,6 +561,19 @@ export class VizScene {
     if (id) this.cb.onHandPicked(id);
   };
   private onMove = (e: PointerEvent) => {
+    const dr = this.drag;
+    if (dr) {
+      if (!dr.moved && Math.hypot(e.clientX - dr.startX, e.clientY - dr.startY) > 4) dr.moved = true;
+      if (dr.moved) {
+        const wp = this.worldAt(e, dr.plane);
+        const g = this.blockGroups.get(dr.block);
+        if (wp && g) {
+          g.position.x = dr.startOffset + (wp.x - dr.startWorldX);
+          this.requestRender();
+        }
+      }
+      return;
+    }
     if (e.buttons) return;
     const id = this.hit(e);
     this.hoverId = id;
@@ -511,7 +591,9 @@ export class VizScene {
     const cx = (left + right) / 2;
     const cy = (bottom + top) / 2;
     const tanV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-    const dist = Math.max((right - left) / 2 / (tanV * this.camera.aspect), (top - bottom) / 2 / tanV) * 0.95;
+    const hh = Math.max(1, this.host.clientHeight);
+    const visFrac = Math.max(0.2, (hh - this.inset) / hh);
+    const dist = Math.max((right - left) / 2 / (tanV * this.camera.aspect), (top - bottom) / 2 / (tanV * visFrac)) * 0.95;
     this.controls.target.set(cx, cy, 0);
     this.camera.position.set(cx - dist * 0.12, cy - dist * 0.32, dist * 0.93);
     this.controls.update();

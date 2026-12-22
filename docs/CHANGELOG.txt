@@ -1105,3 +1105,15 @@ pushed yet when written.
 
 2026-12-22 12:58 AM EST - One-time restore of the deck "Pair copy" (restoreDeck.ts, restorePairCopyDeck.ts, public/devpanel/restore-pair-copy-results.json, main.tsx)
 - Pair copy was deleted at 10:50 PM EST on 12-21 (by mistake: Leis thought its 18 hand types were in the Pair deck). Its calculated examples are tied to that exact deck, so they vanished from the screen (they were still stored). The deck is added back exactly as saved at 10:47 PM EST, at the end of the deck list, without changing the active deck; any of its 18 results missing from the cache are added back too (none were missing). Runs once (a synced flag), so deleting it again later sticks. Other decks, studies and settings untouched.
+
+2026-12-22 11:20 PM EST - Hand visualizer batch (thread "Build the 3D hand visualizer page")
+- Line balance slider (Spacing and extrusion panel, default 0.75, 0 = old look): hand types with many lines get thinner lines so they look as clear as sparse ones; only the selected hand's lines are unscaled.
+- "Outside the matrix" label is now "Quads" (label only; in Leis's saves all 35 hands in it are quad hands). The matrix block, Quads block and No hand type block can each be dragged sideways (X only) by dragging a unit; positions saved (blockX). Drag on empty space rotates; Shift+drag on a unit rotates too.
+- X/Y/Z legend and Solid/Hatch/Fill base/up/down text removed (value labels and sort chips kept).
+- 3D canvas now fills the whole area behind the hand-type markers (camera view offset keeps the framing centred above them, far plane 5000), so panning never clips the cubes.
+- Floating panels snap to each other and to the window edges (8 px gap, sides/tops aligned), stay inside the window after resize, and panels snapped below follow when one collapses/expands.
+- Sort by chips are their own floating panel ("Sort by").
+- Right-click hand type panel closes on any click outside it.
+- Hands list is grouped into collapsible groups per hand type (+ "No hand type"); groups start closed, open state saved.
+- Filters panel: "Show hand types" checkboxes with All/None and Apply; unticked types lose their units and lines (hidden units don't count toward the cap, Units shown or line balance). Saved: hiddenTypes.
+- Files: src/components/viz/HandVisualizer.tsx, vizModel.ts, vizScene.ts
