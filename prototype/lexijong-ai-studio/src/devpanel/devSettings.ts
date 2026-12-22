@@ -474,7 +474,7 @@ export function applyUiOverrides(): void {
     const r = Number(vals['sliderUiTile' + k]);
     if (Number.isFinite(r) && r > 0 && r !== 100) css.push(`[data-trole="${role}"]{zoom:${((baseTile * r) / 10000).toFixed(4)}}`);
   }
-  for (const [id, place, attr] of [['sliderUiTileDeckPanel', 'deckPanel', 'tgroup'], ['sliderUiTileDeckPanelB', 'deckPanel', 'tgroupb'], ['sliderUiTileDeckSets', 'deckPanel', 'tgroupset'], ['sliderUiTileHowTo', 'howTo', 'tgroup'], ['sliderUiTileHowToB', 'howTo', 'tgroupb'], ['sliderUiTileHowToB', 'howTo', 'tgroupset'], ['sliderUiTileFullDeck', 'fullDeck', 'tgroup']]) {
+  for (const [id, place, attr] of [['sliderUiTileDeckPanel', 'deckPanel', 'tgroup'], ['sliderUiTileDeckPanelB', 'deckPanel', 'tgroupb'], ['sliderUiTileDeckSets', 'deckPanel', 'tgroupset'], ['sliderUiTileHowTo', 'howTo', 'tgroup'], ['sliderUiTileHowToB', 'howTo', 'tgroupb'], ['sliderUiTileHowToB', 'howTo', 'tgroupset'], ['sliderUiTileFullDeck', 'fullDeck', 'tgroup'], ['sliderUiInfoTiles', 'deckPanel', 'tinfo']]) {
     const own = Number.isFinite(Number(vals[id])) && Number(vals[id]) > 0 ? Number(vals[id]) : null;
     // Set displays without a saved size of their own look like the hand displays did before they were split.
     const r = own ?? (id === 'sliderUiTileDeckSets' && Number(vals.sliderUiTileDeckPanelB) > 0 ? Number(vals.sliderUiTileDeckPanelB) : 100);
@@ -486,6 +486,15 @@ export function applyUiOverrides(): void {
     // --fit-own (tileFit.ts: a panel narrower than its tile displays scales them down further, 1 when there is room).
     css.push(`[data-tileplace="${place}"] [data-${attr}]${host}{zoom:calc(${z.toFixed(4)} * var(--fit-own, 1))}`);
   }
+  // Tile and set spacing of the tile displays (dev panel UI > Sizes): custom properties the displays read, with today's values as their fallbacks.
+  const sp = (id: string): string | null => (vals[id] !== undefined && vals[id] !== '' && Number.isFinite(Number(vals[id])) ? `${Number(vals[id])}px` : null);
+  const vars = (sel: string, list: Array<[string, string]>) => {
+    const d = list.map(([id, v]) => (sp(id) ? `${v}:${sp(id)}` : '')).filter(Boolean).join(';');
+    if (d) css.push(`${sel}{${d}}`);
+  };
+  vars('[data-block-host="deck"],[data-tileplace="deckPanel"]', [['sliderUiHandTileGap', '--hand-tg'], ['sliderUiHandSetGap', '--hand-sg'], ['sliderUiSetTileGap', '--set-tg']]);
+  vars('[data-tileplace="howTo"]', [['sliderUiHowHandTileGap', '--hand-tg'], ['sliderUiHowHandSetGap', '--hand-sg'], ['sliderUiHowSetTileGap', '--set-tg']]);
+  vars('[data-block-host="fulldeck"]', [['sliderUiFullTileGap', '--fd-tg'], ['sliderUiFullSetGap', '--fd-sg']]);
   const sk = Number(vals.sliderUiSketchWidth);
   if (Number.isFinite(sk) && sk > 0 && sk !== 1400) css.push(`[data-sketcher-main]{max-width:${sk}px}`);
   const round = Number(vals.sliderUiRadius);

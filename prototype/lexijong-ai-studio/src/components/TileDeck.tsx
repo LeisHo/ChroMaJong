@@ -8,6 +8,7 @@ import { useTileLook } from './sketcher/tileLook.ts';
 import { createPortal } from 'react-dom';
 import { Blk, blockHost, setBlockSizes, useBlockEditing, useBlockList } from './Blocks.tsx';
 import { useBlockLayout } from '../devpanel/blockLayout.ts';
+import { useDevValues } from '../devpanel/devSettings.ts';
 import { COLOR_HEX } from '../../shared/deckConfig.ts';
 
 type StudyResults = Record<string, ConstructorResult | undefined>;
@@ -33,10 +34,10 @@ function demo(deck: DeckGameDef, over: Partial<ModelTile> & { color?: string; sh
   return { key: `demo_${color}_${shape}_${fill}_${count}`, props: { color, shape, fill, count: String(count) }, color, count, shape, fill, triple: false, label: '', shortCode: '', ...over } as ModelTile;
 }
 
-function Labeled({ tile, label, sub, bare = false, lines, times, legend = false }: { tile: ModelTile; label: string; sub?: string; bare?: boolean; lines?: string[]; times?: number; legend?: boolean }) {
+function Labeled({ tile, label, sub, bare = false, lines, times, legend = false, info = false }: { info?: boolean; tile: ModelTile; label: string; sub?: string; bare?: boolean; lines?: string[]; times?: number; legend?: boolean }) {
   return (
     <div className="flex flex-col items-center gap-1">
-      <div data-tgroupb className={`${bare ? 'tile-shapeonly howto-shapeonly' : ''} ${legend ? 'invisible' : ''}`}>
+      <div {...(info ? { 'data-tinfo': '' } : { 'data-tgroupb': '' })} className={`${bare ? 'tile-shapeonly howto-shapeonly' : ''} ${legend ? 'invisible' : ''}`}>
         <SketchTile tile={tile} size="sm" />
       </div>
       {lines ? (
@@ -74,7 +75,7 @@ function SetKind({ name, text, groups: raw }: { name: string; text: string; grou
   return (
     <div className={`flex flex-col items-center gap-1 ${groups.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={groups.length > 1 ? 'Click for another example' : undefined}>
       {g ? (
-        <div data-tgroupb className="flex gap-1.5">
+        <div data-tgroupb className="flex" style={{ columnGap: 'var(--set-tg, 6px)' }}>
           {g.map((k, i) => (
             <SketchTile key={i} tile={TILE_META[k]} size="sm" />
           ))}
@@ -143,11 +144,17 @@ export function TileTypesBlock({ deck, blocks = false }: { deck: DeckGameDef | n
             </p>
           ))}
           {K('deck.tt.sd', (
-            <div className="flex flex-wrap justify-center gap-x-[72px] gap-y-3">
-              {info.specials[0] && <Labeled legend tile={TILE_META[info.specials[0].key] ?? info.specials[0]} label="" lines={['Shape', 'Color', 'Fill']} times={0} />}
-              {info.specials.map((t) => (
-                <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label="" lines={[title(specialName(t.special as string)), title(String(t.color ?? '')), title(fillWord(t.specialFill, t.fillWild))].filter(Boolean)} times={copiesOf(TYPE_INDEX[t.key], deck.deck)} />
-              ))}
+            // The special tiles are centered on the panel's middle; the Shape / Color / Fill legend sits to their left and does not count for the centering.
+            <div className="grid grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_1fr] items-start gap-x-6">
+              <div className="justify-self-end">
+                {info.specials[0] && <Labeled legend tile={TILE_META[info.specials[0].key] ?? info.specials[0]} label="" lines={['Shape', 'Color', 'Fill']} times={0} />}
+              </div>
+              <div className="flex flex-wrap justify-center gap-x-[72px] gap-y-3">
+                {info.specials.map((t) => (
+                  <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label="" lines={[title(specialName(t.special as string)), title(String(t.color ?? '')), title(fillWord(t.specialFill, t.fillWild))].filter(Boolean)} times={copiesOf(TYPE_INDEX[t.key], deck.deck)} />
+                ))}
+              </div>
+              <div />
             </div>
           ))}
         </div>
@@ -161,11 +168,12 @@ function FillGlyph({ fill }: { fill: string }) {
   const id = `hg_${fill}`;
   return (
     <svg viewBox="0 0 44 56" preserveAspectRatio="xMidYMid slice" className="w-10 h-13 sm:w-11 sm:h-14 rounded-[7px] border-[2.2px] sm:border-[2.68px] border-white box-border" aria-hidden>
-      {fill === 'filled' && <rect x="8" y="14" width="28" height="28" fill="#fff" />}
+      {fill === 'filled' && <rect x="11.3" y="17.3" width="21.4" height="21.4" fill="#fff" />}
       {fill === 'outlined' && (
         <>
-          <rect x="0" y="0" width="44" height="56" fill="#fff" />
-          <rect x="9.5" y="15.5" width="25" height="25" fill="none" stroke="#0C2A1D" strokeWidth="3" />
+          {/* An empty square (the background shows through) in the same size as the Face shape, with the thin second outline the hatched tile has. */}
+          <rect x="11.3" y="17.3" width="21.4" height="21.4" fill="none" stroke="#fff" strokeWidth="2.4" />
+          <rect x="4" y="6" width="36" height="44" fill="none" stroke="#fff" strokeWidth="1.2" opacity="0.7" />
         </>
       )}
       {fill === 'hatched' && (
@@ -192,7 +200,13 @@ export function PropDisplays({ deck, gapX = 64 }: { deck: DeckGameDef | null; ga
   const [links, setLinks] = useState<Array<{ x1: number; y1: number; x2: number; y2: number; c: string }>>([]);
   const [dim, setDim] = useState({ w: 0, h: 0 });
   const rowRef = useRef<HTMLDivElement>(null);
-  const gx = gapX; // the spacing gives way first (--pd-sp, tileFit.ts)
+  const dv = useDevValues();
+  const num = (k: string, d: number): number => (Number.isFinite(Number(dv[k])) && dv[k] !== '' && dv[k] !== null && dv[k] !== undefined ? Number(dv[k]) : d);
+  // The Tile info display's spacing sliders (dev panel, UI > Sizes > Tile info display); the spacing gives way first when the panel is narrow (--pd-sp, tileFit.ts).
+  const gx = num('sliderUiInfoSetGap', gapX === 128 ? 90 : gapX);
+  const tg = num('sliderUiInfoTileGap', 19);
+  const tg3 = num('sliderUiInfoTileGap3', 72);
+  const drop = num('sliderUiInfoDrop', 64);
   const cfgOk = !!deck;
   const cfg = deck?.cfg;
   const has = (p: string) => !!cfg && cfg.props.includes(p);
@@ -245,7 +259,7 @@ export function PropDisplays({ deck, gapX = 64 }: { deck: DeckGameDef | null; ga
       window.clearTimeout(t);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sig, look, gx]);
+  }, [sig, look, gx, tg, tg3, drop]);
   if (!cfgOk || !deck) return null;
   const propBlocks: Array<{ p: BaseProp; node: React.ReactNode }> = [];
   if (colors.length)
@@ -253,10 +267,10 @@ export function PropDisplays({ deck, gapX = 64 }: { deck: DeckGameDef | null; ga
       p: 'color',
       node: colors.map((v) => (
         <div key={v} data-pd={`color:${v}`} className="flex flex-col items-center gap-1">
-          <div data-tgroupb>
+          <div data-tinfo>
             <div className="w-10 h-13 sm:w-11 sm:h-14 rounded-[7px] border-[2.6px] sm:border-[3.15px] border-white" style={{ background: look.colors[v] ?? COLOR_HEX[v] ?? v }} />
           </div>
-          <div className="text-[10px] font-bold tracking-wide text-[#F5F0E1] text-center leading-tight w-0 min-w-full break-words">{title(v)}</div>
+          <div className="text-[10px] font-bold tracking-wide text-[#F5F0E1] leading-tight w-0 min-w-full flex justify-center whitespace-nowrap">{title(v)}</div>
         </div>
       )),
     });
@@ -265,7 +279,7 @@ export function PropDisplays({ deck, gapX = 64 }: { deck: DeckGameDef | null; ga
       p: 'shape',
       node: shapes.map((v) => (
         <div key={v} data-pd={`shape:${v}`}>
-          <Labeled bare tile={demo(deck, { color: 'white', shape: v, fill: 'outlined' })} label={shapeName(v)} />
+          <Labeled bare info tile={demo(deck, { color: 'white', shape: v, fill: 'outlined' })} label={shapeName(v)} />
         </div>
       )),
     });
@@ -274,10 +288,10 @@ export function PropDisplays({ deck, gapX = 64 }: { deck: DeckGameDef | null; ga
       p: 'fill',
       node: fills.map((v) => (
         <div key={v} data-pd={`fill:${v}`} className="flex flex-col items-center gap-1">
-          <div data-tgroupb>
+          <div data-tinfo>
             <FillGlyph fill={v} />
           </div>
-          <div className="text-[10px] font-bold tracking-wide text-[#F5F0E1] text-center leading-tight w-0 min-w-full break-words">{FILL_NAME[v]}</div>
+          <div className="text-[10px] font-bold tracking-wide text-[#F5F0E1] leading-tight w-0 min-w-full flex justify-center whitespace-nowrap">{FILL_NAME[v]}</div>
         </div>
       )),
     });
@@ -295,7 +309,7 @@ export function PropDisplays({ deck, gapX = 64 }: { deck: DeckGameDef | null; ga
           {propBlocks.map((b) => (
             <div key={b.p} data-pb className="flex flex-col items-center space-y-1.5 shrink-0">
               <div className="text-xs font-semibold text-[#F5F0E1] text-center">{(PROP_NAME[b.p] ?? b.p).toUpperCase()}</div>
-              <div className="flex" style={{ columnGap: 'max(4px, calc(19px * var(--pd-sp, 1)))' }}>{b.node}</div>
+              <div className="flex" style={{ columnGap: `max(4px, calc(${tg}px * var(--pd-sp, 1)))` }}>{b.node}</div>
             </div>
           ))}
         </div>
@@ -306,9 +320,9 @@ export function PropDisplays({ deck, gapX = 64 }: { deck: DeckGameDef | null; ga
                 <line key={i} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke={l.c} strokeWidth="3.36" strokeLinecap="round" />
               ))}
             </svg>
-            <div className="flex justify-center mt-16" style={{ columnGap: 'max(12px, calc(72px * var(--pd-sp, 1)))' }}>
+            <div className="flex justify-center" style={{ marginTop: drop, columnGap: `max(12px, calc(${tg3}px * var(--pd-sp, 1)))` }}>
               {ex.map((e, i) => (
-                <div key={i} data-ex={i} data-tgroupb>
+                <div key={i} data-ex={i} data-tinfo>
                   <SketchTile tile={demo(deck, { color: e.color, shape: e.shape, fill: e.fill })} size="sm" />
                 </div>
               ))}
@@ -522,16 +536,16 @@ export function FullDeckBlocks({ deck }: { deck: DeckGameDef | null }) {
       {/* Unseen copies of the displays, only to learn how wide they want to be. They sit in a zero-size clip so they never count as content of the panel. */}
       <div aria-hidden className="absolute left-0 top-0 w-0 h-0 overflow-hidden invisible pointer-events-none">
        <div data-tileplace="fullDeck">
-        <div ref={probeRef} data-fdprobe="std" className="flex flex-nowrap gap-3 w-max">
+        <div ref={probeRef} data-fdprobe="std" className="flex flex-nowrap w-max" style={{ columnGap: 'var(--fd-sg, 12px)' }}>
           {data.mats.map((m, mi) => (
             <div key={mi} className="space-y-1.5">
               {m.map((row, i) => (
-                <div key={i} className="flex flex-nowrap gap-1.5">{row.map((t) => cell(t, data.copies))}</div>
+                <div key={i} className="flex flex-nowrap" style={{ columnGap: 'var(--fd-tg, 6px)' }}>{row.map((t) => cell(t, data.copies))}</div>
               ))}
             </div>
           ))}
         </div>
-        <div ref={spProbeRef} data-fdprobe="sp" className="flex flex-nowrap gap-1.5 w-max">
+        <div ref={spProbeRef} data-fdprobe="sp" className="flex flex-nowrap w-max" style={{ columnGap: 'var(--fd-tg, 6px)' }}>
           {data.specials.map((t) => cell(t, data.spCopies))}
         </div>
        </div>
@@ -542,11 +556,11 @@ export function FullDeckBlocks({ deck }: { deck: DeckGameDef | null }) {
       <Blk id="fulldeck.std" home="fulldeck" auto={auto('fulldeck.std')}>
         <div data-tileplace="fullDeck" className="pt-1">
           {wide ? (
-            <div className="flex flex-nowrap gap-3">
+            <div className="flex flex-nowrap" style={{ columnGap: 'var(--fd-sg, 12px)' }}>
               {data.mats.map((m0, mi) => (
                 <div key={mi} className="space-y-1.5">
                   {turn(m0).map((row, i) => (
-                    <div key={i} className="flex flex-nowrap gap-1.5">{row.map((t) => cell(t, data.copies))}</div>
+                    <div key={i} className="flex flex-nowrap" style={{ columnGap: 'var(--fd-tg, 6px)' }}>{row.map((t) => cell(t, data.copies))}</div>
                   ))}
                 </div>
               ))}
@@ -554,7 +568,7 @@ export function FullDeckBlocks({ deck }: { deck: DeckGameDef | null }) {
           ) : (
             <div className="space-y-2">
               {data.rows.map((row, i) => (
-                <div key={i} className="flex flex-wrap gap-1.5">{row.map((t) => cell(t, data.copies))}</div>
+                <div key={i} className="flex flex-wrap" style={{ gap: 'var(--fd-tg, 6px)' }}>{row.map((t) => cell(t, data.copies))}</div>
               ))}
             </div>
           )}
@@ -567,7 +581,7 @@ export function FullDeckBlocks({ deck }: { deck: DeckGameDef | null }) {
           </Blk>
           <Blk id="fulldeck.sp" home="fulldeck" auto={auto('fulldeck.sp')}>
             <div data-tileplace="fullDeck" className="pt-1">
-              <div className="flex flex-wrap gap-1.5">{data.specials.map((t) => cell(t, data.spCopies))}</div>
+              <div className="flex flex-wrap" style={{ gap: 'var(--fd-tg, 6px)' }}>{data.specials.map((t) => cell(t, data.spCopies))}</div>
             </div>
           </Blk>
         </>

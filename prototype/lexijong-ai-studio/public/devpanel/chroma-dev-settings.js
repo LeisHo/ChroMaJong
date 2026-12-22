@@ -611,16 +611,39 @@
             { id: 'sliderUiTileDeckPanelB', type: 'slider', label: 'Hand displays (hand types and the example hand) (%):', value: 173, min: 40, max: 250, step: 1 },
             { id: 'sliderUiTileDeckSets', type: 'slider', label: 'Set displays (%):', value: 173, min: 40, max: 250, step: 1 },
         ], SIZES_CONTENT['Draw, discard, build sets'] = addSubgroup(sizesContent, 'Draw, discard, build sets'), 'UI_SIZES_1');
-        ['sliderUiTileDeckPanelB', 'sliderUiTileDeckSets'].forEach(function (i) { SIZES_GROUP_OF[i] = 'Draw, discard, build sets'; });
+        addControls([
+            { id: 'sliderUiHandTileGap', type: 'slider', label: 'Hand displays: tile spacing (px):', value: 2, min: 0, max: 40, step: 1 },
+            { id: 'sliderUiHandSetGap', type: 'slider', label: 'Hand displays: set spacing (px):', value: 4, min: 0, max: 60, step: 1 },
+            { id: 'sliderUiSetTileGap', type: 'slider', label: 'Set displays: tile spacing (px):', value: 6, min: 0, max: 40, step: 1 },
+        ], SIZES_CONTENT['Draw, discard, build sets'], 'UI_SIZES_1B');
+        ['sliderUiTileDeckPanelB', 'sliderUiTileDeckSets', 'sliderUiHandTileGap', 'sliderUiHandSetGap', 'sliderUiSetTileGap'].forEach(function (i) { SIZES_GROUP_OF[i] = 'Draw, discard, build sets'; });
+        // The first display of that panel (shapes, colors, fills and the three example tiles tied to them by lines), Leis 12-22: a subgroup of its own.
+        addControls([
+            { id: 'sliderUiInfoTiles', type: 'slider', label: 'Tile size, all 12 tiles (%):', value: 173, min: 40, max: 250, step: 1 },
+            { id: 'sliderUiInfoTileGap', type: 'slider', label: 'Tile spacing, top 9 tiles (px):', value: 19, min: 0, max: 80, step: 1 },
+            { id: 'sliderUiInfoSetGap', type: 'slider', label: 'Set spacing, between Color, Shape and Fill (px):', value: 90, min: 0, max: 300, step: 1 },
+            { id: 'sliderUiInfoTileGap3', type: 'slider', label: 'Tile spacing, bottom 3 tiles (px):', value: 72, min: 0, max: 250, step: 1 },
+            { id: 'sliderUiInfoDrop', type: 'slider', label: 'Bottom 3 tiles: shift down (px):', value: 64, min: 0, max: 250, step: 1 },
+        ], SIZES_CONTENT['Tile info display'] = addSubgroup(sizesContent, 'Tile info display'), 'UI_SIZES_1C');
+        ['sliderUiInfoTiles', 'sliderUiInfoTileGap', 'sliderUiInfoSetGap', 'sliderUiInfoTileGap3', 'sliderUiInfoDrop'].forEach(function (i) { SIZES_GROUP_OF[i] = 'Tile info display'; });
         addControls([
             { id: 'sliderUiTileFullDeck', type: 'slider', label: 'Full deck tiles (%):', value: 100, min: 40, max: 250, step: 1 },
         ], SIZES_CONTENT['Full deck panel'] = addSubgroup(sizesContent, 'Full deck panel'), 'UI_SIZES_2');
-        ['sliderUiTileFullDeck'].forEach(function (i) { SIZES_GROUP_OF[i] = 'Full deck panel'; });
+        addControls([
+            { id: 'sliderUiFullTileGap', type: 'slider', label: 'Full deck: tile spacing (px):', value: 6, min: 0, max: 40, step: 1 },
+            { id: 'sliderUiFullSetGap', type: 'slider', label: 'Full deck: set spacing, between the color matrices (px):', value: 12, min: 0, max: 80, step: 1 },
+        ], SIZES_CONTENT['Full deck panel'], 'UI_SIZES_2B');
+        ['sliderUiTileFullDeck', 'sliderUiFullTileGap', 'sliderUiFullSetGap'].forEach(function (i) { SIZES_GROUP_OF[i] = 'Full deck panel'; });
         addControls([
             { id: 'sliderUiTileHowTo', type: 'slider', label: 'How to play tiles (%):', value: 100, min: 40, max: 250, step: 1 },
             { id: 'sliderUiTileHowToB', type: 'slider', label: 'How to play tiles (B) (%):', value: 100, min: 40, max: 250, step: 1 },
         ], SIZES_CONTENT['How to play'] = addSubgroup(sizesContent, 'How to play'), 'UI_SIZES_3');
-        ['sliderUiTileHowTo', 'sliderUiTileHowToB'].forEach(function (i) { SIZES_GROUP_OF[i] = 'How to play'; });
+        addControls([
+            { id: 'sliderUiHowHandTileGap', type: 'slider', label: 'How to play hands: tile spacing (px):', value: 2, min: 0, max: 40, step: 1 },
+            { id: 'sliderUiHowHandSetGap', type: 'slider', label: 'How to play hands: set spacing (px):', value: 4, min: 0, max: 60, step: 1 },
+            { id: 'sliderUiHowSetTileGap', type: 'slider', label: 'How to play sets: tile spacing (px):', value: 6, min: 0, max: 40, step: 1 },
+        ], SIZES_CONTENT['How to play'], 'UI_SIZES_3B');
+        ['sliderUiTileHowTo', 'sliderUiTileHowToB', 'sliderUiHowHandTileGap', 'sliderUiHowHandSetGap', 'sliderUiHowSetTileGap'].forEach(function (i) { SIZES_GROUP_OF[i] = 'How to play'; });
         addControls([
             { id: 'sliderUiTileScale', type: 'slider', label: 'Table tile size (%):', value: 100, min: 60, max: 160, step: 1 },
             { id: 'sliderUiTileOppHand', type: 'slider', label: 'Opponent hand tiles size (%):', value: 100, min: 40, max: 250, step: 1 },
