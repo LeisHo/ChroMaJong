@@ -769,7 +769,13 @@ export function SketchGlyph({ tile, lookAs, wide = false, hatchMul }: { tile: Mo
   const look = useTileLook();
   const L0 = resolveLook(look, lookAs ? { ...tile, specialFill: lookAs } : tile);
   // A hatched border on an ordinary fill: its own line thickness and spacing sliders scale the rings' hatch lines.
-  const L = hatchMul ? { ...L0, hatchW: L0.hatchW * hatchMul.w, hatchPitch: L0.hatchPitch * hatchMul.p } : L0;
+  // A special tile's hatched border rings use only the border's own settings: they never pick up the hatch line thickness, spacing, outline or line color of the
+  // regular shape's Hatch fill (so the same border hatch scale looks the same on every special).
+  const L = hatchMul
+    ? tile.special
+      ? { ...L0, hatchW: hatchMul.w, hatchPitch: hatchMul.p, outline: 1, lineColor: undefined }
+      : { ...L0, hatchW: L0.hatchW * hatchMul.w, hatchPitch: L0.hatchPitch * hatchMul.p }
+    : L0;
   return (
     <LookCtx.Provider value={L}>
       <WideCtx.Provider value={wide}>
