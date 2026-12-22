@@ -1,0 +1,403 @@
+/**
+ * Data and geometry of the Sketchpad page (dev mode): a free canvas with hand / set displays, text boxes, drawings, nested groups and wires.
+ * Everything lives in one save key, so it syncs to GitHub like every other save. Tiles are stored by key and strokes as rounded numbers.
+ */
+export const PAD_KEY = 'chromajong.sketchpad.v1';
+/** Camera and open list groups: kept per browser and deliberately outside the synced keys, so looking around never causes an upload. */
+export const PAD_VIEW_KEY = 'sketchpad.view';
+
+export type Dash = 'solid' | 'dashed' | 'dotted';
+export interface LineStyle {
+  color: string;
+  width: number;
+  dash: Dash;
+  opacity: number;
+}
+interface Base {
+  id: string;
+  x: number;
+  y: number;
+  /** The group this item sits in directly (a group can sit in another group; nothing sits in two). */
+  parent?: string;
+}
+export interface TilesItem extends Base {
+  type: 'tiles';
+  kind: 'hand' | 'set';
+  /** Where it came from (shown in the details only). */
+  title: string;
+  /** The name the user gave it: shown above the display, collapsed or not. Never filled in automatically. */
+  name?: string;
+  groups: string[][];
+  left?: string[];
+  open?: boolean;
+}
+/** A panel that reports on what is wired to it. */
+export interface CalcItem extends Base {
+  type: 'calc';
+  op: 'score' | 'compare' | 'best';
+  /** Scoring panel: order of the list (as wired when missing), and the winning extras to add to every hand. */
+  sort?: 'up' | 'down';
+  selfDraw?: boolean;
+  concealed?: boolean;
+  locked?: boolean;
+  /** Width it was dragged to (its own size when missing). */
+  w?: number;
+}
+export interface TextItem extends Base {
+  type: 'text';
+  w: number;
+  text: string;
+  color: string;
+  size: number;
+  bold?: boolean;
+  italic?: boolean;
+}
+export interface BoxItem extends Base, LineStyle {
+  type: 'rect' | 'ellipse';
+  w: number;
+  h: number;
+  fill?: string;
+}
+export interface ArrowItem extends Base, LineStyle {
+  type: 'arrow';
+  /** Vector from the tail (x, y) to the head. */
+  dx: number;
+  dy: number;
+}
+export interface PathItem extends Base, LineStyle {
+  type: 'draw' | 'poly';
+  /** x0, y0, x1, y1, ... relative to (x, y). */
+  pts: number[];
+  fill?: string;
+}
+export type Item = TilesItem | CalcItem | TextItem | BoxItem | ArrowItem | PathItem;
+export type ShapeItem = BoxItem | ArrowItem | PathItem;
+export interface Group {
+  id: string;
+  parent?: string;
+}
+export type Side = 'l' | 'r';
+/** A visual link between two nodes (a hand / set display, a text box or a group). It stores ids, never positions, so it follows them. */
+export interface Wire extends LineStyle {
+  id: string;
+  a: string;
+  as: Side;
+  b: string;
+  bs: Side;
+}
+/** What undo and redo cover. Array order of `items` is the stacking order. */
+export interface Doc {
+  items: Item[];
+  groups: Group[];
+  wires: Wire[];
+}
+/** A hand or set kept in the left list. */
+export interface Stock {
+  id: string;
+  title: string;
+  /** Typed by the user in the builder. */
+  name?: string;
+  groups: string[][];
+  left?: string[];
+}
+export interface PadStyle extends LineStyle {
+  fill: string | null;
+  textColor: string;
+  size: number;
+  bold: boolean;
+  italic: boolean;
+}
+export interface PadSave extends Doc {
+  version: 1;
+  hands: Stock[];
+  sets: Stock[];
+  /** Width of the left panel. */
+  leftW: number;
+  style: PadStyle;
+}
+export const LEFT_W = 300;
+
+export const DEFAULT_STYLE: PadStyle = { color: '#F4B942', width: 3, dash: 'solid', opacity: 1, fill: null, textColor: '#F5F0E1', size: 16, bold: false, italic: false };
+export const WIRE_STYLE: LineStyle = { color: '#8DB8A2', width: 2.5, dash: 'solid', opacity: 0.9 };
+export const emptyPad = (): PadSave => ({ version: 1, items: [], groups: [], wires: [], hands: [], sets: [], leftW: LEFT_W, style: DEFAULT_STYLE });
+
+const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+export function loadPad(): PadSave {
+  try {
+    const v = JSON.parse(localStorage.getItem(PAD_KEY) ?? 'null') as Partial<PadSave> | null;
+    if (!v || v.version !== 1) return emptyPad();
+    return { version: 1, ...normalize({ items: arr(v.items), groups: arr(v.groups), wires: arr(v.wires) }), hands: arr(v.hands), sets: arr(v.sets), leftW: Number(v.leftW) || LEFT_W, style: { ...DEFAULT_STYLE, ...v.style } };
+  } catch {
+    return emptyPad();
+  }
+}
+/** False when the browser had no room for it. */
+export function savePad(p: PadSave): boolean {
+  try {
+    localStorage.setItem(PAD_KEY, JSON.stringify(p));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+let uidN = 0;
+export const padUid = (p = 'p') => `${p}${Date.now().toString(36)}${(uidN++).toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
+export const r1 = (n: number) => Math.round(n * 10) / 10;
+export const isShape = (it: Item): it is ShapeItem => it.type !== 'tiles' && it.type !== 'calc' && it.type !== 'text';
+
+// ---------------------------------------------------------------- groups
+type Tree = Pick<Doc, 'items' | 'groups'>;
+/** The groups an item or group sits in, outermost first. */
+export function chainOf(doc: Tree, parent: string | undefined): string[] {
+  const by = new Map(doc.groups.map((g) => [g.id, g]));
+  const out: string[] = [];
+  for (let p = parent; p && by.has(p) && !out.includes(p); p = by.get(p)!.parent) out.unshift(p);
+  return out;
+}
+/** Every item inside a group, at any depth. */
+export function itemsIn(doc: Tree, gid: string): string[] {
+  return doc.items.filter((i) => i.parent && chainOf(doc, i.parent).includes(gid)).map((i) => i.id);
+}
+/** The items that go with this one when it is clicked: its whole outermost group. */
+export function unitOf(doc: Tree, id: string): string[] {
+  const it = doc.items.find((i) => i.id === id);
+  const top = it && chainOf(doc, it.parent)[0];
+  return top ? itemsIn(doc, top) : [id];
+}
+/** Groups left with fewer than two members dissolve, dangling parents are dropped, and wires whose end is gone are removed. */
+export function normalize(doc: Doc): Doc {
+  let { items, groups } = doc;
+  for (;;) {
+    const ids = new Set(groups.map((g) => g.id));
+    items = items.map((i) => (i.parent && !ids.has(i.parent) ? { ...i, parent: undefined } : i));
+    groups = groups.map((g) => (g.parent && !ids.has(g.parent) ? { ...g, parent: undefined } : g));
+    const n = new Map<string, number>();
+    for (const x of [...items, ...groups]) if (x.parent) n.set(x.parent, (n.get(x.parent) ?? 0) + 1);
+    const bad = groups.find((g) => (n.get(g.id) ?? 0) < 2);
+    if (!bad) break;
+    items = items.map((i) => (i.parent === bad.id ? { ...i, parent: bad.parent } : i));
+    groups = groups.filter((g) => g !== bad).map((g) => (g.parent === bad.id ? { ...g, parent: bad.parent } : g));
+  }
+  const nodes = new Set([...items.filter((i) => !isShape(i)).map((i) => i.id), ...groups.map((g) => g.id)]);
+  return { items, groups, wires: doc.wires.filter((w) => w.a !== w.b && nodes.has(w.a) && nodes.has(w.b)) };
+}
+/** What the selection is made of: whole groups and single items, plus the group they all sit in (if they share one). */
+export function unitsOf(doc: Tree, sel: Set<string>): { units: string[]; parent: string | undefined } {
+  const chosen = doc.items.filter((i) => sel.has(i.id));
+  if (!chosen.length) return { units: [], parent: undefined };
+  const chains = chosen.map((i) => chainOf(doc, i.parent));
+  let n = 0;
+  while (chains.every((c) => c.length > n && c[n] === chains[0][n])) n++;
+  // A shared group that is selected as a whole is itself the unit.
+  while (n > 0 && itemsIn(doc, chains[0][n - 1]).every((id) => sel.has(id))) n--;
+  return { units: [...new Set(chosen.map((i, k) => chains[k][n] ?? i.id))], parent: n > 0 ? chains[0][n - 1] : undefined };
+}
+export function groupSelection(doc: Doc, sel: Set<string>): Doc {
+  const { units, parent } = unitsOf(doc, sel);
+  if (units.length < 2) return doc;
+  const id = padUid('g');
+  const put = <T extends { id: string; parent?: string }>(x: T): T => (units.includes(x.id) ? { ...x, parent: id } : x);
+  return normalize({ items: doc.items.map(put), groups: [...doc.groups.map(put), { id, ...(parent ? { parent } : {}) }], wires: doc.wires });
+}
+/** The groups "Ungroup" takes apart: the selected ones, or (for a single item picked inside a group) the group it sits in. */
+export function ungroupTargets(doc: Tree, sel: Set<string>): string[] {
+  const gs = new Set(doc.groups.map((g) => g.id));
+  const { units, parent } = unitsOf(doc, sel);
+  const own = units.filter((u) => gs.has(u));
+  return own.length ? own : parent ? [parent] : [];
+}
+/** Takes groups apart by one level: groups inside them stay whole. */
+export function ungroup(doc: Doc, gids: string[]): Doc {
+  const up = new Map(doc.groups.map((g) => [g.id, g.parent]));
+  const put = <T extends { parent?: string }>(x: T): T => (x.parent && gids.includes(x.parent) ? { ...x, parent: up.get(x.parent) } : x);
+  return normalize({ items: doc.items.map(put), groups: doc.groups.filter((g) => !gids.includes(g.id)).map(put), wires: doc.wires });
+}
+/** Takes one item out of the group it sits in; in a nested group it moves to the group around it. */
+export function removeFromGroup(doc: Doc, id: string): Doc {
+  const up = new Map(doc.groups.map((g) => [g.id, g.parent]));
+  return normalize({ ...doc, items: doc.items.map((i) => (i.id === id && i.parent ? { ...i, parent: up.get(i.parent) } : i)) });
+}
+
+// ---------------------------------------------------------------- copy and paste
+export const PAD_CLIP = 'chromajong-sketchpad';
+export function buildClip(doc: Doc, sel: Set<string>): string {
+  const items = doc.items.filter((i) => sel.has(i.id));
+  // Only groups that are copied whole stay groups.
+  const groups = doc.groups.filter((g) => { const m = itemsIn(doc, g.id); return m.length > 0 && m.every((id) => sel.has(id)); });
+  return JSON.stringify({ app: PAD_CLIP, version: 1, ...normalize({ items, groups, wires: doc.wires }) });
+}
+export function parseClip(text: string): Doc | null {
+  if (!text.includes(PAD_CLIP)) return null;
+  try {
+    const o = JSON.parse(text) as Partial<Doc> & { app?: string };
+    if (o.app !== PAD_CLIP || !arr(o.items).length) return null;
+    return normalize({ items: arr(o.items), groups: arr(o.groups), wires: arr(o.wires) });
+  } catch {
+    return null;
+  }
+}
+/** The same content with new ids, moved by (dx, dy). */
+export function cloneDoc(d: Doc, dx: number, dy: number): Doc {
+  const m = new Map<string, string>();
+  for (const i of d.items) m.set(i.id, padUid());
+  for (const g of d.groups) m.set(g.id, padUid('g'));
+  const up = (p?: string) => (p ? m.get(p) : undefined);
+  return {
+    items: d.items.map((i) => ({ ...i, id: m.get(i.id)!, parent: up(i.parent), x: r1(i.x + dx), y: r1(i.y + dy) })),
+    groups: d.groups.map((g) => ({ id: m.get(g.id)!, parent: up(g.parent) })),
+    wires: d.wires.map((w) => ({ ...w, id: padUid('w'), a: m.get(w.a)!, b: m.get(w.b)! })),
+  };
+}
+
+// ---------------------------------------------------------------- geometry
+export interface Rect { x: number; y: number; w: number; h: number }
+export type Sizes = Map<string, { w: number; h: number }>;
+export function boundsOf(it: Item, sizes: Sizes): Rect {
+  if (it.type === 'rect' || it.type === 'ellipse') return { x: it.x, y: it.y, w: it.w, h: it.h };
+  if (it.type === 'arrow') return { x: Math.min(it.x, it.x + it.dx), y: Math.min(it.y, it.y + it.dy), w: Math.abs(it.dx), h: Math.abs(it.dy) };
+  if (it.type === 'draw' || it.type === 'poly') {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < it.pts.length; i += 2) {
+      x0 = Math.min(x0, it.pts[i]); x1 = Math.max(x1, it.pts[i]);
+      y0 = Math.min(y0, it.pts[i + 1]); y1 = Math.max(y1, it.pts[i + 1]);
+    }
+    return { x: it.x + x0, y: it.y + y0, w: x1 - x0, h: y1 - y0 };
+  }
+  const s = sizes.get(it.id) ?? { w: it.type === 'text' ? it.w : 120, h: 34 };
+  return { x: it.x, y: it.y, w: s.w, h: s.h };
+}
+export function union(rs: Rect[]): Rect | null {
+  if (!rs.length) return null;
+  const x = Math.min(...rs.map((r) => r.x)), y = Math.min(...rs.map((r) => r.y));
+  return { x, y, w: Math.max(...rs.map((r) => r.x + r.w)) - x, h: Math.max(...rs.map((r) => r.y + r.h)) - y };
+}
+export const inside = (r: Rect, box: Rect) => r.x >= box.x && r.y >= box.y && r.x + r.w <= box.x + box.w && r.y + r.h <= box.y + box.h;
+
+/** Does the segment cross or sit in the box? (Liang-Barsky) */
+function segHits(x0: number, y0: number, x1: number, y1: number, b: Rect): boolean {
+  let t0 = 0, t1 = 1;
+  const dx = x1 - x0, dy = y1 - y0;
+  for (const [p, q] of [[-dx, x0 - b.x], [dx, b.x + b.w - x0], [-dy, y0 - b.y], [dy, b.y + b.h - y0]]) {
+    if (p === 0) { if (q < 0) return false; continue; }
+    const t = q / p;
+    if (p < 0) t0 = Math.max(t0, t); else t1 = Math.min(t1, t);
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+/** Does the selection box touch the item as drawn? An unfilled shape is only its line, so a box drawn inside it does not touch it. */
+export function touches(it: Item, sizes: Sizes, b: Rect): boolean {
+  const r = boundsOf(it, sizes);
+  if (r.x > b.x + b.w || r.y > b.y + b.h || r.x + r.w < b.x || r.y + r.h < b.y) return false;
+  if (!isShape(it)) return true;
+  let p: number[] = [];
+  let closed = true;
+  if (it.type === 'arrow') { p = [it.x, it.y, it.x + it.dx, it.y + it.dy]; closed = false; }
+  else if (it.type === 'rect') p = [it.x, it.y, it.x + it.w, it.y, it.x + it.w, it.y + it.h, it.x, it.y + it.h];
+  else if (it.type === 'ellipse') for (let k = 0; k < 40; k++) p.push(it.x + it.w / 2 + (it.w / 2) * Math.cos((k * Math.PI) / 20), it.y + it.h / 2 + (it.h / 2) * Math.sin((k * Math.PI) / 20));
+  else if (it.type === 'draw' || it.type === 'poly') { p = it.pts.map((v, i) => v + (i % 2 ? it.y : it.x)); closed = it.type === 'poly'; }
+  const n = p.length / 2;
+  for (let i = 0; i < (closed ? n : Math.max(1, n - 1)); i++) {
+    const j = (i + 1) % n;
+    if (segHits(p[2 * i], p[2 * i + 1], p[2 * j], p[2 * j + 1], b)) return true;
+  }
+  if (!closed || !('fill' in it) || !it.fill) return false;
+  // Filled: a selection box that lies wholly inside touches it too.
+  let ins = false;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    if (p[2 * i + 1] > b.y !== p[2 * j + 1] > b.y && b.x < ((p[2 * j] - p[2 * i]) * (b.y - p[2 * i + 1])) / (p[2 * j + 1] - p[2 * i + 1]) + p[2 * i]) ins = !ins;
+  }
+  return ins;
+}
+
+/** Outline boxes of every group. An outer group is drawn a little wider than the ones inside it. */
+export function groupRects(doc: Tree, sizes: Sizes): Map<string, Rect> {
+  const out = new Map<string, Rect>();
+  if (!doc.groups.length) return out;
+  const up = new Map(doc.groups.map((g) => [g.id, g.parent]));
+  // How many levels of groups each group holds.
+  const deep = new Map<string, number>();
+  for (const g of doc.groups) for (let p: string | undefined = g.id, n = 0; p && n < 50; p = up.get(p), n++) deep.set(p, Math.max(deep.get(p) ?? 0, n));
+  const box = new Map<string, [number, number, number, number]>();
+  for (const it of doc.items) {
+    if (!it.parent) continue;
+    const r = boundsOf(it, sizes);
+    for (let p: string | undefined = it.parent, n = 0; p && n < 50; p = up.get(p), n++) {
+      const b = box.get(p);
+      if (!b) box.set(p, [r.x, r.y, r.x + r.w, r.y + r.h]);
+      else { b[0] = Math.min(b[0], r.x); b[1] = Math.min(b[1], r.y); b[2] = Math.max(b[2], r.x + r.w); b[3] = Math.max(b[3], r.y + r.h); }
+    }
+  }
+  for (const [id, b] of box) {
+    const pad = 9 + 9 * (deep.get(id) ?? 0);
+    out.set(id, { x: b[0] - pad, y: b[1] - pad, w: b[2] - b[0] + 2 * pad, h: b[3] - b[1] + 2 * pad });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- wires
+/**
+ * Connects two nubs. Without `add` the new wire replaces every wire on both nubs; with it (Shift) the existing wires stay.
+ * The same two nubs are never connected twice.
+ */
+export function connect(doc: Doc, from: { id: string; s: Side }, to: { id: string; s: Side }, add: boolean, style: LineStyle): Doc {
+  if (from.id === to.id) return doc;
+  const on = (w: Wire, n: { id: string; s: Side }) => (w.a === n.id && w.as === n.s) || (w.b === n.id && w.bs === n.s);
+  const wires = doc.wires.filter((w) => (add ? !(on(w, from) && on(w, to)) : !on(w, from) && !on(w, to)));
+  return { ...doc, wires: [...wires, { id: padUid('w'), a: from.id, as: from.s, b: to.id, bs: to.s, ...style }] };
+}
+export const wiresAt = (doc: Doc, id: string, s?: Side): Wire[] => doc.wires.filter((w) => (w.a === id && (!s || w.as === s)) || (w.b === id && (!s || w.bs === s)));
+
+/** Fewer points for a freehand stroke, without visibly changing it (Ramer-Douglas-Peucker). */
+export function simplify(p: number[], tol: number): number[] {
+  const n = p.length / 2;
+  if (n < 3) return p;
+  const keep = new Uint8Array(n);
+  keep[0] = keep[n - 1] = 1;
+  const stack: Array<[number, number]> = [[0, n - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop()!;
+    const ax = p[2 * a], ay = p[2 * a + 1], dx = p[2 * b] - ax, dy = p[2 * b + 1] - ay;
+    const len = dx * dx + dy * dy;
+    let best = 0, at = -1;
+    for (let i = a + 1; i < b; i++) {
+      const t = len ? Math.max(0, Math.min(1, ((p[2 * i] - ax) * dx + (p[2 * i + 1] - ay) * dy) / len)) : 0;
+      const d = Math.hypot(p[2 * i] - ax - t * dx, p[2 * i + 1] - ay - t * dy);
+      if (d > best) { best = d; at = i; }
+    }
+    if (at > 0 && best > tol) { keep[at] = 1; stack.push([a, at], [at, b]); }
+  }
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) if (keep[i]) out.push(p[2 * i], p[2 * i + 1]);
+  return out;
+}
+export function pathOf(type: 'draw' | 'poly', p: number[], closed = true): string {
+  const n = p.length / 2;
+  if (n === 0) return '';
+  if (type === 'poly') return `M${p[0]},${p[1]}` + Array.from({ length: n - 1 }, (_, i) => `L${p[2 * i + 2]},${p[2 * i + 3]}`).join('') + (closed ? 'Z' : '');
+  if (n === 1) return `M${p[0]},${p[1]}l0.01,0`;
+  let d = `M${p[0]},${p[1]}`;
+  for (let i = 1; i < n - 1; i++) d += `Q${p[2 * i]},${p[2 * i + 1]} ${r1((p[2 * i] + p[2 * i + 2]) / 2)},${r1((p[2 * i + 1] + p[2 * i + 3]) / 2)}`;
+  return d + `L${p[2 * n - 2]},${p[2 * n - 1]}`;
+}
+export const dashOf = (dash: Dash, w: number): string | undefined => (dash === 'dashed' ? `${w * 3.5} ${w * 3}` : dash === 'dotted' ? `0.01 ${w * 2.4}` : undefined);
+/** Wire from one nub to another: leaves and arrives sideways, like in Grasshopper. */
+export function wirePath(a: { x: number; y: number; s: Side }, b: { x: number; y: number; s: Side }): string {
+  const k = Math.max(30, Math.min(220, Math.abs(b.x - a.x) * 0.5 + Math.abs(b.y - a.y) * 0.15));
+  return `M${r1(a.x)},${r1(a.y)}C${r1(a.x + (a.s === 'r' ? k : -k))},${r1(a.y)} ${r1(b.x + (b.s === 'r' ? k : -k))},${r1(b.y)} ${r1(b.x)},${r1(b.y)}`;
+}
+
+/** The hands and sets wired to a node, in the order they were connected; a wired group brings every hand and set in it. */
+export function inputsOf(doc: Doc, id: string): TilesItem[] {
+  const by = new Map(doc.items.map((i) => [i.id, i]));
+  const out = new Map<string, TilesItem>();
+  for (const w of wiresAt(doc, id)) {
+    const other = w.a === id ? w.b : w.a;
+    for (const k of by.has(other) ? [other] : itemsIn(doc, other)) {
+      const it = by.get(k);
+      if (it?.type === 'tiles') out.set(k, it);
+    }
+  }
+  return [...out.values()];
+}

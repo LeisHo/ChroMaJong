@@ -14,6 +14,7 @@ import { LexiconModal, RulesModal, TileBagModal } from './components/Modals.tsx'
 import { TableArena } from './components/TableArena.tsx';
 import { SetSketcher } from './components/sketcher/SetSketcher.tsx';
 import { HandVisualizer } from './components/viz/HandVisualizer.tsx';
+import { Sketchpad } from './components/pad/Sketchpad.tsx';
 import { useLocalGame } from './hooks/useLocalGame.ts';
 import { TileSkinContext } from './components/tileSkin.ts';
 import { isDeckMode } from '../shared/deckGame.ts';
@@ -34,7 +35,7 @@ export default function App() {
   const onlineGame = useOnlineGame();
 
   const [gameEdition, setGameEdition] = useState<GameEdition>('mauve');
-  // The set sketcher and hand visualizer are dev mode pages: outside dev mode their addresses open the startup page.
+  // The set sketcher, hand visualizer and sketchpad are dev mode pages: outside dev mode their addresses open the startup page.
   const devMode = typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode');
   const [showSketcher, setShowSketcher] = useState(
     () => devMode && typeof window !== 'undefined' && window.location.hash === '#sketcher'
@@ -60,6 +61,14 @@ export default function App() {
     history.pushState('', document.title, window.location.pathname + window.location.search);
     setShowViz(false);
   };
+  const [showPad, setShowPad] = useState(
+    () => devMode && typeof window !== 'undefined' && window.location.hash === '#sketchpad'
+  );
+  useEffect(() => {
+    const onHash = () => setShowPad(devMode && window.location.hash === '#sketchpad');
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
   const [muted, setMuted] = useState(false);
   const [tilesModalOpen, setTilesModalOpen] = useState(false);
   const [rulesModalEdition, setRulesModalEdition] = useState<GameEdition | null>(null);
@@ -218,6 +227,9 @@ export default function App() {
   }
   if (showViz) {
     return <HandVisualizer onBack={closeViz} />;
+  }
+  if (showPad) {
+    return <Sketchpad />;
   }
 
   return (

@@ -1,21 +1,22 @@
 import { useEffect, useState } from 'react';
 
 /**
- * Dev mode only: "Set sketcher" and "Hand visualizer" buttons on every page, left of the DEV button (same look and size).
- * On the sketcher the first becomes "Main page", on the visualizer the second does, so a page never offers a button to itself.
- * Pages are the hash of the address (#sketcher, #visualizer); the game state lives in App, so switching pages loses nothing.
+ * Dev mode only: "Set sketcher", "Hand visualizer" and "Sketchpad" buttons on every page, left of the DEV button (same look and size).
+ * The button of the page being shown becomes "Main page", so a page never offers a button to itself.
+ * Pages are the hash of the address (#sketcher, #visualizer, #sketchpad); the game state lives in App, so switching pages loses nothing.
  */
-const page = (): 'sketcher' | 'viz' | 'main' => (window.location.hash === '#sketcher' ? 'sketcher' : window.location.hash === '#visualizer' ? 'viz' : 'main');
-export const goPage = (p: 'sketcher' | 'viz' | 'main') => {
+type Page = 'sketcher' | 'viz' | 'pad' | 'main';
+const page = (): Page => (window.location.hash === '#sketcher' ? 'sketcher' : window.location.hash === '#visualizer' ? 'viz' : window.location.hash === '#sketchpad' ? 'pad' : 'main');
+export const goPage = (p: Page) => {
   if (p === 'main') {
     history.pushState('', document.title, window.location.pathname + window.location.search);
     window.dispatchEvent(new HashChangeEvent('hashchange'));
-  } else window.location.hash = p === 'sketcher' ? 'sketcher' : 'visualizer';
+  } else window.location.hash = p === 'sketcher' ? 'sketcher' : p === 'pad' ? 'sketchpad' : 'visualizer';
 };
 
 export function DevPageButtons() {
   const isDev = typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode');
-  const [cur, setCur] = useState<'sketcher' | 'viz' | 'main'>(() => (typeof window === 'undefined' ? 'main' : page()));
+  const [cur, setCur] = useState<Page>(() => (typeof window === 'undefined' ? 'main' : page()));
   const [right, setRight] = useState(70);
   useEffect(() => {
     if (!isDev) return;
@@ -49,7 +50,7 @@ export function DevPageButtons() {
     opacity: 0.85,
     whiteSpace: 'nowrap',
   };
-  const b = (label: string, to: 'sketcher' | 'viz' | 'main', title: string) => (
+  const b = (label: string, to: Page, title: string) => (
     <button type="button" data-no-apptext style={style} title={title} onClick={() => goPage(to)} onMouseEnter={(e) => (e.currentTarget.style.opacity = '1')} onMouseLeave={(e) => (e.currentTarget.style.opacity = '0.85')}>
       {label}
     </button>
@@ -58,6 +59,7 @@ export function DevPageButtons() {
     <div data-no-apptext className="fixed flex gap-1.5" style={{ bottom: 10, right, zIndex: 100000, maxWidth: 'calc(100vw - 5rem)' }}>
       {cur === 'sketcher' ? b('MAIN PAGE', 'main', 'Back to the main page') : b('SET SKETCHER', 'sketcher', 'Open the set sketcher')}
       {cur === 'viz' ? b('MAIN PAGE', 'main', 'Back to the main page') : b('HAND VISUALIZER', 'viz', 'Open the 3D hand visualizer')}
+      {cur === 'pad' ? b('MAIN PAGE', 'main', 'Back to the main page') : b('SKETCHPAD', 'pad', 'Open the sketchpad')}
     </div>
   );
 }

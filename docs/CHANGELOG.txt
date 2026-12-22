@@ -1123,3 +1123,12 @@ pushed yet when written.
 2026-12-22 11:50 PM EST - Hand visualizer: floating panels can be resized by dragging their left or right edge (min 220 px). The width snaps to a neighbouring panel's width (and to neighbour/window edges), and is saved with the panel (panels.<id>.w). All panels now default to 330 px ("Sort by" was 400; its chips wrap). Files: src/components/viz/HandVisualizer.tsx, vizModel.ts
 
 2026-12-22 11:58 PM EST - Hand visualizer: removed the instruction text at the top right and the per-value unit count text (Color: red 266 ... through the fill values). All controls and the "Units shown: N of M" text are kept. File: src/components/viz/HandVisualizer.tsx
+
+2026-12-21 11:40 PM EST - Sketchpad, a new dev mode page (thread "Build the Sketchpad brainstorming page")
+- SKETCHPAD button at the bottom right (#sketchpad), next to Set sketcher and Hand visualizer; annotations have their own page key there.
+- Left panel (width can be dragged, saved): own hands and sets, the Hand visualizer's hands, examples per hand type, sets per set type; Import, New hand, New set. Drag onto the pad. Collapsed = tiles only (plus the name when one was given), expanded = points and why.
+- Pad: text boxes, pen, arrow, box, circle, polygon (color, thickness, line type, opacity, fill); left-to-right box selects what is enclosed, right-to-left what it touches; right-click menu; nested groups (Ctrl+G, Ctrl+Shift+G, remove one from group); copy, cut, paste, duplicate, undo, redo.
+- Wires between hands, sets, text boxes, report panels and groups: a plain drag replaces the wires on both nubs, Shift adds, Ctrl+drag from a nub removes all of its wires. Styled per wire or for all wires of a panel.
+- Report panels: Score (self-drawn, fully concealed and locked use the deck's own values and count for hands only; sorting), Similarities (hands or sets, by points), Highest shared type (each hand once, under its best shared type). They only read the scoring functions.
+- Saved in chromajong.sketchpad.v1 (synced to GitHub); zoom and position stay in the browser (sketchpad.view).
+- Files: src/components/pad/ (Sketchpad.tsx, PadLeft.tsx, PadTiles.tsx, padDeck.ts, padModel.ts), src/App.tsx, src/components/DevPageButtons.tsx, src/components/DevAnnotations.tsx

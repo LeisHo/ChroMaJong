@@ -35,6 +35,7 @@ const DEFAULT_TEXT = '#1C1C1C';
 const isDevMode = () => typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode');
 export const currentPage = (): string => {
   if (window.location.hash === '#sketcher') return 'sketcher';
+  if (window.location.hash === '#sketchpad') return 'sketchpad';
   // The How to play panel has its own annotations: they show while it is open and hide when it closes.
   if (document.querySelector('[data-howto-modal]')) return 'howto';
   return document.querySelector('[data-copy-state-btn]') ? 'game' : 'startup';
