@@ -1,7 +1,7 @@
 {
  "app": "chromajong-saves",
  "version": 1,
- "exportedAt": "2026-12-22T03:57:43.740Z",
+ "exportedAt": "2026-12-22T03:57:47.925Z",
  "keys": {
   "chromajong.seeded.quadsintypes.v1": "1",
   "chromajong.layoutcache.v1": "{\"panelLayout\":{\"rects\":[{\"id\":\"deck\",\"x\":0.11160714285714286,\"y\":0,\"w\":0.8050595238095238,\"h\":3700},{\"id\":\"setup\",\"x\":0.8928571428571429,\"y\":3720,\"w\":0.2976190476190476,\"h\":400},{\"id\":\"fulldeck\",\"x\":0.8928571428571429,\"y\":4210,\"w\":0.2976190476190476,\"h\":410,\"fixedH\":true},{\"id\":\"rules\",\"x\":-0.18601190476190477,\"y\":300,\"w\":0.21577380952380953,\"h\":980},{\"id\":\"custom_mxvsnoc2\",\"x\":-0.18601190476190477,\"y\":0,\"w\":0.21577380952380953,\"h\":280}],\"custom\":[{\"id\":\"custom_mxvsnoc2\",\"title\":\"\",\"body\":\"\"}]},\"appText\":{\"Minimum points\":\"Min Points\",\"Maximum points\":\"Max Points\",\"Online Room\":\"ONLINE\",\"Solo vs AI\":\"SOLO\",\"Deal\":\"PLAY\"},\"blockLayout\":null}",
