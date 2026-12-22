@@ -1186,6 +1186,23 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   const spTop = spDisplay.length ? Math.min(...spDisplay.map((t) => t.y)) - 4 : 0;
   const stdHeight = Math.max(CELL_H + 12, ...stdDisplay.map((t) => t.y + CELL_H + 10));
   const spHeight = Math.max(CELL_H + 12, ...spDisplay.map((t) => t.y - spTop + CELL_H + 10));
+  /** Real tile counts of the deck as it is now: copies per type, grouped ("4 × 26 + 2 × 1 = 106"). */
+  const mixOf = (special: boolean) => {
+    const by = new Map<number, number>();
+    let total = 0;
+    for (const m of ALL_MAUVE_TILE_TYPES) {
+      if (!!TILE_META_BY_KEY[m.key]?.special !== special) continue;
+      const c = copiesOf(TYPE_INDEX[m.key], deck);
+      if (c <= 0) continue;
+      by.set(c, (by.get(c) ?? 0) + 1);
+      total += c;
+    }
+    return { parts: [...by.entries()].sort((x, y) => y[0] - x[0]), total };
+  };
+  const stdMix = mixOf(false);
+  const spMix = mixOf(true);
+  const mixText = (m: { parts: [number, number][]; total: number }) =>
+    m.parts.length === 0 ? '0' : `${m.parts.map(([c, n]) => `${c} × ${n}`).join(' + ')}${m.parts.length > 1 || m.parts[0][0] === 1 ? '' : ''} = ${m.total}`;
   const groupHeader = (g: 'std' | 'special', title: string, count: number) => (
     <button
       type="button"
@@ -1230,27 +1247,6 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
             )}
           </span>
           <div className="ml-auto flex flex-wrap items-center gap-2 text-xs">
-            <label className="inline-flex items-center gap-1.5">
-              Specials
-              <select
-                value={deck.specialCopies}
-                onChange={(e) => {
-                  const perTile = Object.fromEntries(
-                    Object.entries(deck.perTile ?? {}).filter(([k]) => !TILE_META_BY_KEY[k as TileTypeKey]?.special)
-                  );
-                  const d: DeckSpec = { ...deck, specialCopies: Number(e.target.value), perTile: Object.keys(perTile).length ? perTile : undefined };
-                  setDeck(d);
-                  if (showDuplicates) relayout(true, sortOrder, d);
-                }}
-                className="bg-[#12392A] border border-white/15 rounded-lg px-2 py-1"
-              >
-                {[0, 2, 3, 4, 5, 6, 8].map((n) => (
-                  <option key={n} value={n}>
-                    x{n}
-                  </option>
-                ))}
-              </select>
-            </label>
             <label className="inline-flex items-center gap-1.5">
               Deal
               <input
@@ -1384,7 +1380,15 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
             <span data-tx="sub-sub" className="text-xs px-2 py-1 rounded-lg bg-[#C82828]/15 text-[#C48A3F] font-semibold tabular-nums" title="Total tiles in the deck">
               Deck total: {N}
             </span>
+            <span data-tx="sub-sub" className="text-xs px-2 py-1 rounded-lg bg-white/5 text-[#F4F1EA] tabular-nums" title="Standard tiles in the deck, counted from the tiles as they are now">
+              Standard tiles: {mixText(stdMix)}
+            </span>
+            <span data-tx="sub-sub" className="text-xs px-2 py-1 rounded-lg bg-white/5 text-[#F4F1EA] tabular-nums" title="Special tiles in the deck, counted from the tiles as they are now">
+              Special tiles: {mixText(spMix)}
+            </span>
+          </div>
             {!collapsed.f1 && (
+          <div className="flex flex-wrap items-center gap-2 mb-3">
               <>
             <div className="inline-flex rounded-lg overflow-hidden border border-white/15 text-xs">
               <button
@@ -1476,12 +1480,20 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
               <LayoutGrid className="w-3.5 h-3.5" /> Re-arrange
             </button>}
               </>
-            )}
           </div>
+            )}
           {!collapsed.f1 && (
             <>
           <TileLookPanel />
-          <AddTilesPanel config={config} collapsed={collapsedTiles} onToggleCollapsed={() => setCollapsedTiles((c) => !c)} onRequest={requestConfig} />
+          <AddTilesPanel config={config} collapsed={collapsedTiles} onToggleCollapsed={() => setCollapsedTiles((c) => !c)} onRequest={requestConfig}
+            copiesStd={deck.copiesPerTile}
+            copiesSpecial={deck.specialCopies}
+            onDefaultCopies={(n) => {
+              const d: DeckSpec = { ...deck, copiesPerTile: n, specialCopies: n };
+              setDeck(d);
+              if (showDuplicates) relayout(true, sortOrder, d);
+            }}
+          />
           {matrix.on ? (
             <div className="overflow-x-auto rounded-xl bg-[#0C2A1D] border border-white/5 p-2">
               {groupHeader('std', 'Standard tiles', stdDisplay.length)}

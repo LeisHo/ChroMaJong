@@ -84,8 +84,15 @@ export function AddTilesPanel({
   collapsed,
   onToggleCollapsed,
   onRequest,
+  copiesStd,
+  copiesSpecial,
+  onDefaultCopies,
 }: {
   config: DeckConfig;
+  /** Default copies per standard / special tile (a tile with its own number keeps it). */
+  copiesStd: number;
+  copiesSpecial: number;
+  onDefaultCopies: (n: number) => void;
   collapsed: boolean;
   onToggleCollapsed: () => void;
   onRequest: (cfg: DeckConfig, label: string) => void;
@@ -145,6 +152,26 @@ export function AddTilesPanel({
       </div>
       {!collapsed && (
         <div className="mt-2 space-y-3">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <label className="inline-flex items-center gap-1.5" title="Copies of each tile type. Applies to every tile, standard and special, including ones you add later. A tile you changed by right-click keeps its own number.">
+              <span className="text-[#8DB8A2]">Default copies per tile</span>
+              <input
+                type="number"
+                min={0}
+                max={12}
+                step={1}
+                value={copiesStd === copiesSpecial ? copiesStd : ''}
+                placeholder={`${copiesStd} / ${copiesSpecial}`}
+                onChange={(e) => {
+                  const n = Math.round(Number(e.target.value));
+                  if (e.target.value !== '' && n >= 0 && n <= 12) onDefaultCopies(n);
+                }}
+                aria-label="Default copies per tile"
+                className="w-16 bg-[#12392A] border border-white/15 rounded-lg px-2 py-1 tabular-nums"
+              />
+            </label>
+            {copiesStd !== copiesSpecial && <span className="text-[11px] text-[#8DB8A2]">standard {copiesStd}, special {copiesSpecial}; type a number to set both</span>}
+          </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="text-[#8DB8A2]">Properties</span>
             {config.props.map((p, i) => (
@@ -275,11 +302,13 @@ export function AddTilesPanel({
               {config.specials.map((s, i) => {
                 const t = TYPES.find((x) => x.special === s.symbol && x.color === s.color && x.specialFill === s.fill && Boolean(x.fillWild) === Boolean(s.fillWild)) ?? TILE_META[''];
                 return t ? (
-                  <div key={`s${i}`} className="relative" title={`${SYMBOL_LABEL[s.symbol] ?? s.symbol}`}>
-                    <SketchTile tile={t} size="sm" />
-                    <button type="button" onClick={() => removeSpecial(i)} title="Remove from the deck" className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-black/70 hover:bg-red-600 inline-flex items-center justify-center">
-                      <X className="w-3 h-3" />
-                    </button>
+                  <div key={`s${i}`} title={`${SYMBOL_LABEL[s.symbol] ?? s.symbol}`}>
+                    <div className="relative w-fit">
+                      <SketchTile tile={t} size="sm" />
+                      <button type="button" onClick={() => removeSpecial(i)} title="Remove from the deck" className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-black/70 hover:bg-red-600 inline-flex items-center justify-center">
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
                     <label className="mt-1 flex items-center gap-1 text-[10px] text-[#D0E4D8] cursor-pointer" title="In whole-hand fill conditions (all filled, all outlined, all hatched...) this special fits whatever the fill is. Not used where specials are excluded or not counted.">
                       <input
                         type="checkbox"
