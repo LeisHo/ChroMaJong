@@ -203,5 +203,3 @@ html, body { max-width: 100%; overflow-x: clip; }
 [data-tgroup], [data-tgroupb], [data-tgroupset] { --fit-own: var(--pg-fit, 1); }
 [data-tfit="set"] { --fit-own: var(--fit-set, 1); }
 [data-tfit="hand"] { --fit-own: var(--fit-hand, 1); }
-[data-fitbox] { zoom: var(--pg-fit, 1); }
-[data-fitbox] [data-tgroup], [data-fitbox] [data-tgroupb], [data-fitbox] [data-tgroupset] { --fit-own: 1; }

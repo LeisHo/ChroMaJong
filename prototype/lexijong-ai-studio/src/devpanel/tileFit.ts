@@ -7,6 +7,8 @@
  * Set displays and hand displays can differ in size, but within a kind they never differ.
  */
 export const FIT_MIN = 0.3;
+/** Hand displays may grow past their slider size up to this, to fill the room of the tightest one. */
+export const HAND_MAX = 3;
 const VARS: Array<[string, string]> = [
   ['set', '--fit-set'],
   ['hand', '--fit-hand'],
@@ -21,16 +23,11 @@ function room(el: HTMLElement): number {
   return p.getBoundingClientRect().width - num(cs.paddingLeft) - num(cs.paddingRight) - num(cs.borderLeftWidth) - num(cs.borderRightWidth);
 }
 
-export function solveFit(scope: HTMLElement): void {
-  const prev: Record<string, string> = {};
-  const all = ['--fit-set', '--fit-hand', '--pg-fit'];
-  for (const v of all) {
-    prev[v] = scope.style.getPropertyValue(v);
-    scope.style.setProperty(v, '1');
-  }
-  const final: Record<string, number> = { '--fit-set': 1, '--fit-hand': 1, '--pg-fit': 1 };
+/** How much each kind needs to fit right now (1 = fits), measured with the scales reset to 1. */
+function measureFit(scope: HTMLElement): Record<string, number> {
+  const out: Record<string, number> = { '--fit-set': 1, '--fit-hand': 1, '--pg-fit': 1 };
   for (const [kind, v] of VARS) {
-    let f = 1;
+    let f = kind === 'hand' ? HAND_MAX : 1;
     // A row of displays that shrink-wraps them (data-tfit-row) is measured as a whole; the displays inside it are not measured one by one.
     scope.querySelectorAll<HTMLElement>(`[data-tfit="${kind}"], [data-tfit-row="${kind}"]`).forEach((el) => {
       if (el.hasAttribute('data-tfit') && el.parentElement?.hasAttribute('data-tfit-row')) return;
@@ -38,24 +35,78 @@ export function solveFit(scope: HTMLElement): void {
       if (w <= 0) return;
       const r = room(el);
       if (r <= 0) f = FIT_MIN;
-      else if (w > r + 0.5) f = Math.min(f, (r / w) * 0.985);
+      else f = Math.min(f, w > r + 0.5 ? (r / w) * 0.985 : Math.max(1, (r / w) * 0.985));
     });
-    final[v] = f;
+    out[v] = f;
   }
+  // Displays that cannot wrap scale their tiles only (text keeps its size), so the width is not proportional: look for the scale by halving.
+  const boxes = Array.from(scope.querySelectorAll<HTMLElement>('[data-fitbox]')).filter((el) => el.clientWidth > 0);
+  const over = () => boxes.some((el) => el.scrollWidth > el.clientWidth + 1);
   let g = 1;
-  scope.querySelectorAll<HTMLElement>('[data-fitbox]').forEach((el) => {
-    if (el.clientWidth <= 0) return;
-    const need = el.scrollWidth;
-    if (need > el.clientWidth + 1) g = Math.min(g, (el.clientWidth / need) * 0.985);
-  });
-  final['--pg-fit'] = g;
+  if (boxes.length && over()) {
+    let lo = FIT_MIN;
+    let hi = 1;
+    for (let i = 0; i < 7; i++) {
+      const mid = (lo + hi) / 2;
+      scope.style.setProperty('--pg-fit', String(mid));
+      if (over()) hi = mid;
+      else lo = mid;
+    }
+    g = lo;
+    scope.style.setProperty('--pg-fit', '1');
+  }
+  out['--pg-fit'] = g;
+  return out;
+}
+
+/**
+ * Order of giving way, when a panel gets narrower: first the spacing (the empty space left and right of a display, the gaps inside it, --pd-sp 1 down to 0, with small floors in CSS),
+ * and only when the tiles still do not fit at the smallest spacing do they scale (--fit-set, --fit-hand, --pg-fit), as little as needed.
+ * With room again the tiles come back to full size first, then the spacing.
+ */
+export function solveFit(scope: HTMLElement): void {
+  const all = ['--fit-set', '--fit-hand', '--pg-fit'];
+  const prev: Record<string, string> = {};
+  for (const v of [...all, '--pd-sp']) prev[v] = scope.style.getPropertyValue(v);
+  for (const v of all) scope.style.setProperty(v, '1');
+  const set = (sp: number) => scope.style.setProperty('--pd-sp', String(sp));
+  const ok = (m: Record<string, number>, t: Record<string, number>) => all.every((v) => m[v] >= t[v] - 0.004);
+  const one = Object.fromEntries(all.map((v) => [v, 1]));
+  set(1);
+  let sp = 1;
+  let final = measureFit(scope);
+  if (!ok(final, one)) {
+    // (not everything fits at full spacing and size)
+    // The tiles' best size is what they get with the spacing at its smallest; then the spacing takes back as much room as that size leaves.
+    set(0);
+    const best = measureFit(scope);
+    for (const v of all) best[v] = Math.max(FIT_MIN, Math.min(v === '--fit-hand' ? HAND_MAX : 1, best[v]));
+    final = best;
+    const goal = Object.fromEntries(all.map((v) => [v, Math.min(1, best[v])]));
+    sp = 0;
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 5; i++) {
+      const mid = (lo + hi) / 2;
+      set(mid);
+      if (ok(measureFit(scope), goal)) lo = mid;
+      else hi = mid;
+    }
+    sp = lo;
+  }
+  const oldSp = parseFloat(prev['--pd-sp']);
+  if (Number.isFinite(oldSp) && Math.abs(oldSp - sp) < 0.02) sp = oldSp;
+  set(sp);
+  let changed = !Number.isFinite(oldSp) || oldSp !== sp;
   for (const v of all) {
-    const f = Math.max(FIT_MIN, Math.min(1, final[v]));
+    const f = Math.max(FIT_MIN, Math.min(v === '--fit-hand' ? HAND_MAX : 1, final[v]));
     const old = parseFloat(prev[v]);
     // Keep the old value when the change is tiny, so nothing twitches.
-    const val = Number.isFinite(old) && Math.abs(old - f) < 0.004 ? old : f >= 0.999 ? 1 : f;
+    const val = Number.isFinite(old) && Math.abs(old - f) < 0.004 ? old : Math.abs(f - 1) < 0.001 ? 1 : f;
+    if (val !== old) changed = true;
     scope.style.setProperty(v, String(val));
   }
+  if (changed) window.dispatchEvent(new Event('tilefit'));
 }
 
 /** Is anything in the scope still wider than it can be, after scaling? Used to decide a panel's minimum width. */

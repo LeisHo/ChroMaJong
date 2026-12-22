@@ -34,7 +34,8 @@ function WithPts({ pts, hideZero, tight, children }: { pts?: number; hideZero?: 
   const show = pts !== undefined && !(hideZero && pts === 0);
   return (
     <div className="relative">
-      <div className={`min-w-0 ${tight ? 'px-7' : 'px-11'}`}>{children}</div>
+      {/* The empty space beside the display shrinks first (--pd-sp, tileFit.ts); the points keep their own room. */}
+      <div className="min-w-0" style={{ paddingLeft: `max(4px, calc(${tight ? 28 : 44}px * var(--pd-sp, 1)))`, paddingRight: `max(${show ? 26 : 4}px, calc(${tight ? 28 : 44}px * var(--pd-sp, 1)))` }}>{children}</div>
       {show && <span className="absolute right-0 top-1/2 -translate-y-1/2 text-xs text-[#C48A3F] tabular-nums font-mono font-extrabold">+{pts}</span>}
     </div>
   );
@@ -94,7 +95,7 @@ export function useStudyResults(deck: DeckGameDef | null): Record<string, Constr
 
 // Set displays ('sm') all share one tile size and hand displays ('dict') another (tileFit.ts keeps each kind equal when panels shrink).
 const groupBox = (g: string[], gi: number, size: 'dict' | 'sm') => (
-  <div key={gi} {...(size === 'sm' ? { 'data-tgroupset': '', 'data-tfit': 'set' } : { 'data-tgroupb': '', 'data-tfit': 'hand' })} className={`flex ${size === 'sm' ? 'gap-1.5' : 'gap-0.5'} p-0.5 rounded-md bg-[#12392A] border border-white/10`}>
+  <div key={gi} {...(size === 'sm' ? { 'data-tgroupset': '', 'data-tfit': 'set' } : { 'data-tgroupb': '', 'data-tfit': 'hand' })} style={{ columnGap: size === 'sm' ? 'max(2px, calc(6px * var(--pd-sp, 1)))' : undefined }} className={`flex ${size === 'sm' ? '' : 'gap-0.5'} p-0.5 rounded-md bg-[#12392A] border border-white/10`}>
     {g.map((k, ti) => (
       <SketchTile key={ti} tile={TILE_META[k]} size={size} />
     ))}
@@ -199,7 +200,9 @@ function HandExample({ res, manual, study, deck }: { res?: ConstructorResult; ma
     return () => ro.disconnect();
   }, [cur]);
   if (!cur) return <div className="text-[11px] text-[#8DB8A2]">{res ? 'No example yet (calculate this hand type in the Set sketcher, then Save in the dev panel)' : 'Finding an example...'}</div>;
-  const zoom = maxNat > 0 && avail > 0 ? Math.max(1, Math.min(3, avail / maxNat)) : 1;
+  // Every hand display is drawn at the same scale (the hand tile slider times the shared fit, tileFit.ts): no growing of single rows to fill their space.
+  const zoom = 1;
+  void maxNat; void avail;
   return (
     <div ref={boxRef} className="w-full flex justify-center" style={natH ? { height: natH * zoom } : undefined}>
       <div ref={rowRef} data-tfit-row="hand" style={{ transform: `scale(${zoom})`, transformOrigin: 'center top' }} className={`flex flex-nowrap w-max self-start gap-1 ${list.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={list.length > 1 ? 'Click for another example' : undefined}>

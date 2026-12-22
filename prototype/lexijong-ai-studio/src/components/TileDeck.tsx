@@ -181,7 +181,7 @@ export function PropDisplays({ deck, gapX = 64 }: { deck: DeckGameDef | null; ga
   const [links, setLinks] = useState<Array<{ x1: number; y1: number; x2: number; y2: number; c: string }>>([]);
   const [dim, setDim] = useState({ w: 0, h: 0 });
   const rowRef = useRef<HTMLDivElement>(null);
-  const [gx, setGx] = useState(gapX);
+  const gx = gapX; // the spacing gives way first (--pd-sp, tileFit.ts)
   const cfgOk = !!deck;
   const cfg = deck?.cfg;
   const has = (p: string) => !!cfg && cfg.props.includes(p);
@@ -200,23 +200,6 @@ export function PropDisplays({ deck, gapX = 64 }: { deck: DeckGameDef | null; ga
       ]
     : [];
   const sig = ex.map((e) => `${e.color}${e.shape}${e.fill}`).join();
-  useLayoutEffect(() => {
-    const row = rowRef.current;
-    if (!row) return;
-    const fit = () => {
-      // Scaled down as a whole (tileFit.ts): the gaps stay as they were when the scaling began.
-      if ((parseFloat(getComputedStyle(row).getPropertyValue('--pg-fit')) || 1) < 0.999) return;
-      const kids = Array.from(row.querySelectorAll<HTMLElement>(':scope > [data-pb]'));
-      if (kids.length < 2) return;
-      const sum = kids.reduce((a, k) => a + k.offsetWidth, 0);
-      const g = Math.max(8, Math.min(gapX, Math.floor((row.clientWidth - sum - 2) / (kids.length - 1))));
-      setGx((o) => (o === g ? o : g));
-    };
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(row);
-    return () => ro.disconnect();
-  }, [gapX, sig]);
   useLayoutEffect(() => {
     const box = boxRef.current;
     if (!box || !ex.length) return;
@@ -244,7 +227,9 @@ export function PropDisplays({ deck, gapX = 64 }: { deck: DeckGameDef | null; ga
     const ro = new ResizeObserver(measure);
     ro.observe(box);
     const t = window.setTimeout(measure, 400);
+    window.addEventListener('tilefit', measure);
     return () => {
+      window.removeEventListener('tilefit', measure);
       ro.disconnect();
       window.clearTimeout(t);
     };
@@ -295,22 +280,22 @@ export function PropDisplays({ deck, gapX = 64 }: { deck: DeckGameDef | null; ga
     <>
       <style>{`.howto-shapeonly .mahjong-tile-face { background: transparent !important; background-image: none !important; box-shadow: none !important; border: 2.55px solid #fff !important; border-radius: 7px !important; } .howto-shapeonly svg > rect:first-child { display: none; }`}</style>
       <div ref={boxRef} data-fitbox className="relative">
-        <div ref={rowRef} className="flex flex-nowrap items-start justify-center" style={{ columnGap: gx }}>
+        <div ref={rowRef} className="flex flex-nowrap items-start justify-center" style={{ columnGap: `max(8px, calc(${gx}px * var(--pd-sp, 1)))` }}>
           {propBlocks.map((b) => (
             <div key={b.p} data-pb className="flex flex-col items-center space-y-1.5 shrink-0">
               <div className="text-xs font-semibold text-[#F5F0E1] text-center">{(PROP_NAME[b.p] ?? b.p).toUpperCase()}</div>
-              <div className="flex gap-[19px]">{b.node}</div>
+              <div className="flex" style={{ columnGap: 'max(4px, calc(19px * var(--pd-sp, 1)))' }}>{b.node}</div>
             </div>
           ))}
         </div>
         {ex.length > 0 && (
           <>
-            <svg className="absolute left-0 top-0 pointer-events-none" width={dim.w} height={dim.h} aria-hidden>
+            <svg className="absolute left-0 top-0 pointer-events-none" style={{ maxWidth: '100%' }} width={dim.w} height={dim.h} aria-hidden>
               {[...links].sort((a, b) => b.x2 - a.x2).map((l, i) => (
                 <line key={i} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke={l.c} strokeWidth="3.36" strokeLinecap="round" />
               ))}
             </svg>
-            <div className="flex justify-center gap-[72px] mt-16">
+            <div className="flex justify-center mt-16" style={{ columnGap: 'max(12px, calc(72px * var(--pd-sp, 1)))' }}>
               {ex.map((e, i) => (
                 <div key={i} data-ex={i} data-tgroupb>
                   <SketchTile tile={demo(deck, { color: e.color, shape: e.shape, fill: e.fill })} size="sm" />
