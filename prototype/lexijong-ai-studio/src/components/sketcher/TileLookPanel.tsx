@@ -154,7 +154,7 @@ export function TileLookPanel() {
       if (sp) {
         setShape(sp);
         setCount(1);
-        setFill(t.fillWild ? 'none' : t.specialFill ?? 'none');
+        setFill(t.specialFill ?? 'none'); // includes 'hatchborder' (the Clover); wild is a scoring flag, not a look
       } else {
         setShape(t.shape);
         setCount(Math.min(3, Math.max(1, Number(t.props?.count ?? t.count) || 1)));
