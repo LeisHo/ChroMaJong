@@ -6,7 +6,8 @@ export const PAD_KEY = 'chromajong.sketchpad.v1';
 /** Camera and open list groups: kept per browser and deliberately outside the synced keys, so looking around never causes an upload. */
 export const PAD_VIEW_KEY = 'sketchpad.view';
 
-export type Dash = 'solid' | 'dashed' | 'dotted';
+/** Line types (drawn in PadLine.tsx). */
+export type Dash = 'solid' | 'dashed' | 'dotted' | 'longdash' | 'dashdot' | 'double' | 'wavy' | 'zigzag';
 export interface LineStyle {
   color: string;
   width: number;
@@ -110,8 +111,10 @@ export interface Doc {
 export interface Stock {
   id: string;
   title: string;
-  /** Typed by the user in the builder. */
+  /** Typed by the user. A copy dragged onto the pad starts with it; after that the two are named apart from each other. */
   name?: string;
+  /** Its number for the automatic name, from the same count as the ones on the pad, so that two different hands never have the same. */
+  no?: number;
   groups: string[][];
   left?: string[];
 }
@@ -145,7 +148,11 @@ export function loadPad(): PadSave {
     const v = JSON.parse(localStorage.getItem(PAD_KEY) ?? 'null') as Partial<PadSave> | null;
     if (!v || v.version !== 1) return emptyPad();
     const count: Count = { hand: Number(v.count?.hand) || 0, set: Number(v.count?.set) || 0 };
-    return { version: 1, ...numberItems(sortWires(normalize({ items: arr(v.items), groups: arr(v.groups), wires: arr(v.wires) })), count), count, hands: arr(v.hands), sets: arr(v.sets), leftW: Number(v.leftW) || LEFT_W, style: { ...DEFAULT_STYLE, ...v.style } };
+    // Numbers in use first. A hand or set listed before there were names keeps the title it was shown with.
+    const stock = (v: unknown, kind: 'hand' | 'set') => arr<Stock>(v).map((s) => { count[kind] = Math.max(count[kind], s.no ?? 0); return s.no || s.name ? s : { ...s, name: s.title }; });
+    const hands0 = stock(v.hands, 'hand'), sets0 = stock(v.sets, 'set');
+    const doc = numberItems(sortWires(normalize({ items: arr(v.items), groups: arr(v.groups), wires: arr(v.wires) })), count);
+    return { version: 1, ...doc, hands: numberStock(hands0, 'hand', count), sets: numberStock(sets0, 'set', count), count, leftW: Number(v.leftW) || LEFT_W, style: { ...DEFAULT_STYLE, ...v.style } };
   } catch {
     return emptyPad();
   }
@@ -164,7 +171,7 @@ let uidN = 0;
 export const padUid = (p = 'p') => `${p}${Date.now().toString(36)}${(uidN++).toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
 export const r1 = (n: number) => Math.round(n * 10) / 10;
 /** What a hand or set on the pad is called: the user's name for it, else its automatic one. */
-export const autoName = (i: TilesItem) => `${i.kind === 'set' ? 'Set' : 'Hand'} ${i.no ?? '?'}`;
+export const autoName = (i: { kind: 'hand' | 'set'; no?: number }) => `${i.kind === 'set' ? 'Set' : 'Hand'} ${i.no ?? '?'}`;
 export const nameOf = (i: TilesItem) => i.name ?? autoName(i);
 /** Gives every hand and set without a number the next free one, and counts it in `count`. The same document when all have one. */
 export function numberItems(doc: Doc, count: Count): Doc {
@@ -172,6 +179,8 @@ export function numberItems(doc: Doc, count: Count): Doc {
   if (!doc.items.some((i) => i.type === 'tiles' && !i.no)) return doc;
   return { ...doc, items: doc.items.map((i) => (i.type === 'tiles' && !i.no ? { ...i, no: ++count[i.kind] } : i)) };
 }
+/** The same for the hands or sets of the left list. */
+export const numberStock = (list: Stock[], kind: 'hand' | 'set', count: Count): Stock[] => list.map((s) => (s.no ? s : { ...s, no: ++count[kind] }));
 export const isShape = (it: Item): it is ShapeItem => it.type !== 'tiles' && it.type !== 'calc' && it.type !== 'text';
 
 // ---------------------------------------------------------------- groups
@@ -483,7 +492,6 @@ export function pathOf(type: 'draw' | 'poly', p: number[], closed = true): strin
   for (let i = 1; i < n - 1; i++) d += `Q${p[2 * i]},${p[2 * i + 1]} ${r1((p[2 * i] + p[2 * i + 2]) / 2)},${r1((p[2 * i + 1] + p[2 * i + 3]) / 2)}`;
   return d + `L${p[2 * n - 2]},${p[2 * n - 1]}`;
 }
-export const dashOf = (dash: Dash, w: number): string | undefined => (dash === 'dashed' ? `${w * 3.5} ${w * 3}` : dash === 'dotted' ? `0.01 ${w * 2.4}` : undefined);
 /** Wire from one nub to another: leaves and arrives straight out of the side the nub is on, like in Grasshopper. */
 export function wirePath(a: { x: number; y: number; s: Side }, b: { x: number; y: number; s: Side }): string {
   const out = (p: { x: number; y: number; s: Side }): string => {

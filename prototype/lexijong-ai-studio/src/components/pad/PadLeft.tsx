@@ -7,7 +7,7 @@ import { bestSplit } from '../sketcher/ScoreBench.tsx';
 import { parseHandsText } from '../sketcher/handShare.ts';
 import { loadViz } from '../viz/vizModel.ts';
 import { handExamples, setLabel, setsOf, type PadDeck, type Study } from './padDeck.ts';
-import { LEFT_W, padUid, type Stock } from './padModel.ts';
+import { autoName, LEFT_W, padUid, type Stock } from './padModel.ts';
 import { Tiles } from './PadTiles.tsx';
 
 export type Kind = 'hand' | 'set';
@@ -28,18 +28,27 @@ function Fold({ id, title, open, toggle, color, load }: { id: string; title: str
   );
 }
 
-function List({ list, kind, onGrab, onDelete, empty }: { list: Stock[]; kind: Kind; onGrab: (e: React.PointerEvent, kind: Kind, s: NewStock) => void; onDelete?: (id: string) => void; empty: string }) {
+/** Name field of a hand or set in the list. Enter or leaving it keeps the name, Escape drops it; empty brings the automatic one back. */
+function ListName({ s, auto, onDone }: { s: Stock; auto: string; onDone: (v: string | null) => void }) {
+  const [v, setV] = useState(s.name ?? '');
+  const done = useRef(false);
+  const end = (x: string | null) => { if (done.current) return; done.current = true; onDone(x); };
+  return <input autoFocus value={v} aria-label="Name" placeholder={auto} onFocus={(e) => e.target.select()} onChange={(e) => setV(e.target.value)} onBlur={() => end(v)} onKeyDown={(e) => { if (e.key === 'Enter') end(v); else if (e.key === 'Escape') end(null); e.stopPropagation(); }} className="flex-1 min-w-0 w-24 rounded border border-[#F4B942] bg-[#12392A] px-1 text-[11px] text-[#F5F0E1] outline-none" />;
+}
+
+function List({ list, kind, onGrab, onDelete, onRename, empty }: { onRename?: (id: string, name: string) => void; list: Stock[]; kind: Kind; onGrab: (e: React.PointerEvent, kind: Kind, s: NewStock) => void; onDelete?: (id: string) => void; empty: string }) {
   const [n, setN] = useState(PAGE);
+  const [naming, setNaming] = useState<string | null>(null);
   if (!list.length) return <div className="text-[10px] text-[#8DB8A2]">{empty}</div>;
   return (
     <>
       <div className={kind === 'set' ? 'flex flex-wrap gap-1' : 'space-y-1'}>
         {list.slice(0, n).map((s) => (
-          <div key={s.id} data-stock={kind} title={`${s.title}. Drag onto the pad.`} onPointerDown={(e) => { if (!(e.target as HTMLElement).closest('button')) onGrab(e, kind, s); }} className="relative group rounded-md bg-[#0C2A1D] border border-white/10 p-1 cursor-grab select-none hover:border-[#F4B942]">
+          <div key={s.id} data-stock={kind} title={onRename ? 'Drag onto the pad. Right-click to name it' : `${s.title}. Drag onto the pad.`} onContextMenu={onRename && ((e) => { if ((e.target as HTMLElement).closest('input')) return; e.preventDefault(); setNaming(s.id); })} onPointerDown={(e) => { if (!(e.target as HTMLElement).closest('button, input')) onGrab(e, kind, s); }} className="relative group rounded-md bg-[#0C2A1D] border border-white/10 p-1 cursor-grab select-none hover:border-[#F4B942]">
             {onDelete && (
               <div className="flex items-center gap-1 text-[10px]">
-                <span className="flex-1 truncate">{s.title}</span>
-                <button type="button" aria-label={`Delete ${s.title} from the list`} className="text-red-300 px-1" onClick={() => onDelete(s.id)}>✕</button>
+                {naming === s.id && onRename ? <ListName s={s} auto={autoName({ kind, no: s.no })} onDone={(v) => { setNaming(null); if (v !== null) onRename(s.id, v); }} /> : <span data-stock-name className="flex-1 min-w-0 truncate" onDoubleClick={() => setNaming(s.id)}>{s.name ?? autoName({ kind, no: s.no })}</span>}
+                <button type="button" aria-label={`Delete ${s.name ?? autoName({ kind, no: s.no })} from the list`} className="text-red-300 px-1" onClick={() => onDelete(s.id)}>✕</button>
               </div>
             )}
             <Tiles groups={s.groups} left={s.left} wrap />
@@ -60,7 +69,7 @@ export function cached(d: PadDeck, key: string, make: () => Stock[]): Stock[] {
   return v;
 }
 
-export function PadLeft({ d, hands, sets, width, onWidth, openIds, toggle, onAdd, onDelete, onGrab, edit, onEdited }: {
+export function PadLeft({ d, hands, sets, width, onWidth, openIds, toggle, onAdd, onDelete, onRename, onGrab, edit, onEdited }: {
   d: PadDeck | null;
   hands: Stock[];
   sets: Stock[];
@@ -70,6 +79,7 @@ export function PadLeft({ d, hands, sets, width, onWidth, openIds, toggle, onAdd
   toggle: (id: string) => void;
   onAdd: (kind: Kind, list: Stock[]) => void;
   onDelete: (kind: Kind, id: string) => void;
+  onRename: (kind: Kind, id: string, name: string) => void;
   onGrab: (e: React.PointerEvent, kind: Kind, s: NewStock) => void;
   /** A hand or set on the pad to open in the builder (a new object each time it is asked for). */
   edit: (NewStock & { id: string; kind: Kind }) | null;
@@ -89,11 +99,11 @@ export function PadLeft({ d, hands, sets, width, onWidth, openIds, toggle, onAdd
   const doImport = () => {
     const r = parseHandsText(text, (k) => TYPE_INDEX[k] !== undefined);
     if (!r.hands.length) return setMsg('No copied hand found in that text.');
-    const mk = (h: (typeof r.hands)[number], i: number, base: string): Stock => ({ id: padUid('s'), title: h.title || `${base} ${i + 1}`, groups: h.groups, ...(h.left?.length ? { left: h.left } : {}) });
+    const mk = (h: (typeof r.hands)[number], base: string): Stock => ({ id: padUid('s'), title: h.title || base, ...(h.title ? { name: h.title } : {}), groups: h.groups, ...(h.left?.length ? { left: h.left } : {}) });
     const one = r.hands.filter((h) => h.groups.length === 1 && !h.left?.length);
     const many = r.hands.filter((h) => !one.includes(h));
-    if (one.length) onAdd('set', one.map((h, i) => mk(h, sets.length + i, 'Set')));
-    if (many.length) onAdd('hand', many.map((h, i) => mk(h, hands.length + i, 'Hand')));
+    if (one.length) onAdd('set', one.map((h) => mk(h, 'Your set')));
+    if (many.length) onAdd('hand', many.map((h) => mk(h, 'Your hand')));
     setText('');
     setMsg(`Added ${r.hands.length}.${r.unknownTiles ? ` ${r.unknownTiles} tiles are not in this deck.` : ''}`);
   };
@@ -102,7 +112,7 @@ export function PadLeft({ d, hands, sets, width, onWidth, openIds, toggle, onAdd
   const save = () => {
     if (!build || !d) return;
     const g = build.kind === 'set' ? [build.tiles] : split!.groups;
-    const title = build.title.trim() || (build.kind === 'set' ? setLabel(d, build.tiles) : `Hand ${hands.length + 1}`);
+    const title = build.title.trim() || (build.kind === 'set' ? setLabel(d, build.tiles) : 'Your hand');
     const s: NewStock = { title, ...(build.title.trim() ? { name: title } : {}), groups: g, ...(split?.left.length ? { left: split.left } : {}) };
     if (build.id) onEdited(build.id, s);
     else onAdd(build.kind, [{ id: padUid('s'), ...s }]);
@@ -148,14 +158,14 @@ export function PadLeft({ d, hands, sets, width, onWidth, openIds, toggle, onAdd
         <>
           <Fold id="hands" title="Hands" open={is('hands')} toggle={toggle} load={() => (
             <>
-              <Fold id="h:mine" title={`My hands (${hands.length})`} color="#F4B942" open={is('h:mine')} toggle={toggle} load={() => <List list={hands} kind="hand" onGrab={onGrab} onDelete={(id) => onDelete('hand', id)} empty="Import a copied hand or press New hand." />} />
+              <Fold id="h:mine" title={`My hands (${hands.length})`} color="#F4B942" open={is('h:mine')} toggle={toggle} load={() => <List list={hands} kind="hand" onGrab={onGrab} onDelete={(id) => onDelete('hand', id)} onRename={(id, v) => onRename('hand', id, v)} empty="Import a copied hand or press New hand." />} />
               <Fold id="h:viz" title={`From the Hand visualizer (${vizHands.length})`} color="#F4B942" open={is('h:viz')} toggle={toggle} load={() => <List list={vizHands} kind="hand" onGrab={onGrab} empty="The visualizer has no hands yet." />} />
               {d.hands.map((s) => <Fold key={s.id} id={`h:${s.id}`} title={pts(s)} open={is(`h:${s.id}`)} toggle={toggle} load={() => <List list={examples(s)} kind="hand" onGrab={onGrab} empty="No examples yet. Calculate this hand type in the Set sketcher." />} />)}
             </>
           )} />
           <Fold id="sets" title="Sets" open={is('sets')} toggle={toggle} load={() => (
             <>
-              <Fold id="s:mine" title={`My sets (${sets.length})`} color="#F4B942" open={is('s:mine')} toggle={toggle} load={() => <List list={sets} kind="set" onGrab={onGrab} onDelete={(id) => onDelete('set', id)} empty="Press New set to make one." />} />
+              <Fold id="s:mine" title={`My sets (${sets.length})`} color="#F4B942" open={is('s:mine')} toggle={toggle} load={() => <List list={sets} kind="set" onGrab={onGrab} onDelete={(id) => onDelete('set', id)} onRename={(id, v) => onRename('set', id, v)} empty="Press New set to make one." />} />
               {d.sets.map((s) => <Fold key={s.id} id={`s:${s.id}`} title={pts(s)} open={is(`s:${s.id}`)} toggle={toggle} load={() => <List list={setList(s)} kind="set" onGrab={onGrab} empty="This deck cannot make this set." />} />)}
             </>
           )} />

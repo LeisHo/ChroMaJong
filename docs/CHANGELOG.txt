@@ -1150,3 +1150,10 @@ pushed yet when written.
 - Scoring button on the right: a panel with every hand type and set type of the deck in use, points (highest first) and one example, which can be dragged onto the pad. Width and open or closed stay in the browser (sketchpad.scoring).
 - Messages show over the pad instead of moving it.
 - Files: src/components/pad/ (Sketchpad.tsx, PadTiles.tsx, PadLeft.tsx, padModel.ts, padDeck.ts, new padFlow.ts, new PadScoring.tsx)
+
+2026-12-22 12:34 AM EST - Sketchpad: grouped toolbar, names in the left panel, line types (thread "Build the Sketchpad brainstorming page")
+- Toolbar in five boxes: Select; annotations (Text, Pen, Arrow, Box, Circle, Polygon); computation panels (Score, Similarities, Shared type, Tile display); Undo and Redo; Fit view and 100%. The hint text on the right is gone.
+- My hands and My sets on the left always have a name: Hand 5, Set 2 when not named, from the same count as the pad. Right-click (or double-click the name) to name one. A copy dragged onto the pad starts with that name; after that the two are renamed separately. Entries from before keep the title they showed.
+- Line type is a dropdown with previews, for drawings and wires: solid, dashed, long dash, dotted, dash dot, double, wavy, zigzag. Double, wavy and zigzag are worked out from the path itself (PadLine.tsx).
+- The right-click menu stays above the page buttons.
+- Files: src/components/pad/ (Sketchpad.tsx, PadLeft.tsx, padModel.ts, new PadLine.tsx)

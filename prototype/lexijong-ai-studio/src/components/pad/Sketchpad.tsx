@@ -1,15 +1,16 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { parseHandsText } from '../sketcher/handShare.ts';
 import { copyText } from '../sketcher/CopyHandButton.tsx';
+import { boxPath, ellipsePath, Line, LineType } from './PadLine.tsx';
 import { PadScoring } from './PadScoring.tsx';
 import { PadLeft, type Kind, type NewStock } from './PadLeft.tsx';
 import { CalcPanel, NameField, SHOW_W, Tiles, type RowSpots, TilesPanel } from './PadTiles.tsx';
 import { usePadDeck, type PadDeck } from './padDeck.ts';
 import { flowOf } from './padFlow.ts';
 import {
-  autoName, boundsOf, buildClip, canJoin, chainOf, cloneDoc, connect, dashOf, groupRects, groupSelection, inside, isData, isShape, itemsIn, LINK_STYLE, loadPad, nameOf, nameRoom, normalize, numberItems, OPPOSITE, PAD_KEY, PAD_VIEW_KEY, padUid, parseClip, pathOf,
+  autoName, boundsOf, buildClip, canJoin, chainOf, cloneDoc, connect, groupRects, groupSelection, inside, isData, isShape, itemsIn, LINK_STYLE, loadPad, nameOf, nameRoom, normalize, numberItems, numberStock, OPPOSITE, PAD_KEY, PAD_VIEW_KEY, padUid, parseClip, pathOf,
   r1, reaches, removeFromGroup, rename, savePad, sidesOf, simplify, touches, ungroup, ungroupTargets, union, unitOf, unitsOf, wirePath, wiresAt, wiresOn, WIRE_STYLE,
-  type CalcItem, type Dash, type Doc, type Item, type LineStyle, type Nub, type PadStyle, type Rect, type ShapeItem, type Side, type Sizes, type Stock, type TextItem, type TilesItem, type Wire,
+  type CalcItem, type Doc, type Item, type LineStyle, type Nub, type PadStyle, type Rect, type ShapeItem, type Side, type Sizes, type Stock, type TextItem, type TilesItem, type Wire,
 } from './padModel.ts';
 import { snap, snapTargets, type Block, type Guide, type Part } from './padSnap.ts';
 
@@ -29,6 +30,13 @@ const TOOLS: Array<[Tool, string, string, string]> = [
   ['show', 'Tile display', 'l', 'Click the pad to place a panel that shows the hands and sets wired to it as tiles. A row of another panel can be wired into it too'],
   ['best', 'Shared type panel', 'b', 'Click the pad to place a panel that shows the highest hand type (or set type) the wired ones share'],
 ];
+/** How the toolbar is divided. */
+const TOOL_GROUPS: Array<[string, Tool[]]> = [
+  ['Select', ['select']],
+  ['Annotations', ['text', 'draw', 'arrow', 'rect', 'ellipse', 'poly']],
+  ['Computation panels', ['score', 'compare', 'best', 'show']],
+];
+const btnGroup = 'flex flex-wrap gap-1 rounded-xl border border-white/15 bg-black/25 p-1';
 const SWATCHES = ['#F5F0E1', '#F4B942', '#C82828', '#E07B39', '#4CAF6E', '#3B82F6', '#A06CD5', '#1C1C1C'];
 const btn = 'px-2 py-1 rounded-lg text-xs border border-white/15 hover:bg-white/10 disabled:opacity-35 disabled:hover:bg-transparent';
 const btnOn = 'px-2 py-1 rounded-lg text-xs border border-[#F4B942] bg-[#F4B942] text-[#1C1C1C] font-semibold';
@@ -64,13 +72,7 @@ function LineFields({ s, set, disabled }: { s: LineStyle; set: (p: Partial<LineS
     <>
       <Colors label="Line color" value={s.color} disabled={disabled} onPick={(color) => set({ color })} />
       <label className="inline-flex items-center gap-1">Thickness<input type="range" disabled={disabled} min={1} max={30} step={0.5} value={s.width} onChange={(e) => set({ width: Number(e.target.value) })} className="w-20" /><span className="w-5 tabular-nums">{s.width}</span></label>
-      <span className="inline-flex gap-0.5">
-        {(['solid', 'dashed', 'dotted'] as Dash[]).map((d) => (
-          <button key={d} type="button" disabled={disabled} aria-label={`${d} line`} aria-pressed={s.dash === d} title={d} onClick={() => set({ dash: d })} className={`px-1 py-0.5 rounded border ${s.dash === d ? 'border-[#F4B942]' : 'border-white/15'}`}>
-            <svg width="26" height="10"><line x1="3" x2="23" y1="5" y2="5" stroke="currentColor" strokeWidth="2.5" strokeLinecap={d === 'dotted' ? 'round' : 'butt'} strokeDasharray={d === 'dashed' ? '6 4' : d === 'dotted' ? '0.01 5' : undefined} /></svg>
-          </button>
-        ))}
-      </span>
+      <LineType value={s.dash} disabled={disabled} onPick={(dash) => set({ dash })} />
       <label className="inline-flex items-center gap-1">Opacity<input type="range" disabled={disabled} min={5} max={100} step={5} value={Math.round(s.opacity * 100)} onChange={(e) => set({ opacity: Number(e.target.value) / 100 })} className="w-20" /><span className="w-8 tabular-nums">{Math.round(s.opacity * 100)}%</span></label>
     </>
   );
@@ -78,19 +80,19 @@ function LineFields({ s, set, disabled }: { s: LineStyle; set: (p: Partial<LineS
 
 // ---------------------------------------------------------------- items
 function Shape({ it, live }: { it: ShapeItem; live: boolean }) {
-  const line = { stroke: it.color, strokeWidth: it.width, strokeDasharray: dashOf(it.dash, it.width), strokeLinecap: (it.dash === 'dashed' ? 'butt' : 'round') as 'butt' | 'round', strokeLinejoin: 'round' as const };
+  const line = { color: it.color, width: it.width, dash: it.dash };
   const fill = 'fill' in it && it.fill ? it.fill : 'none';
   // A wide invisible line on top makes thin strokes easy to grab.
   const hit = { stroke: 'transparent', strokeWidth: Math.max(14, it.width + 8), fill: fill === 'none' ? 'none' : 'transparent', style: { pointerEvents: (live ? (fill === 'none' ? 'stroke' : 'all') : 'none') as 'stroke' | 'all' | 'none', cursor: 'move' } };
   let body: React.ReactNode;
-  if (it.type === 'rect') body = <><rect width={it.w} height={it.h} rx={3} fill={fill} {...line} /><rect width={it.w} height={it.h} {...hit} /></>;
-  else if (it.type === 'ellipse') { const e = { cx: it.w / 2, cy: it.h / 2, rx: it.w / 2, ry: it.h / 2 }; body = <><ellipse {...e} fill={fill} {...line} /><ellipse {...e} {...hit} /></>; }
+  if (it.type === 'rect') body = <><Line d={boxPath(it.w, it.h)} fill={fill} {...line} /><rect width={it.w} height={it.h} {...hit} /></>;
+  else if (it.type === 'ellipse') { const e = { cx: it.w / 2, cy: it.h / 2, rx: it.w / 2, ry: it.h / 2 }; body = <><Line d={ellipsePath(it.w, it.h)} fill={fill} {...line} /><ellipse {...e} {...hit} /></>; }
   else if (it.type === 'arrow') {
     const len = Math.hypot(it.dx, it.dy) || 1;
     const h = Math.min(len, 8 + it.width * 2.6);
     const ux = it.dx / len, uy = it.dy / len, bx = it.dx - ux * h, by = it.dy - uy * h, k = h * 0.5;
-    body = <><line x2={it.dx - ux * h * 0.8} y2={it.dy - uy * h * 0.8} {...line} /><polygon points={`${it.dx},${it.dy} ${bx - uy * k},${by + ux * k} ${bx + uy * k},${by - ux * k}`} fill={it.color} /><line x2={it.dx} y2={it.dy} {...hit} /></>;
-  } else if (it.type === 'draw' || it.type === 'poly') { const d = pathOf(it.type, it.pts); body = <><path d={d} fill={fill} {...line} /><path d={d} {...hit} /></>; }
+    body = <><Line d={`M0,0L${it.dx - ux * h * 0.8},${it.dy - uy * h * 0.8}`} {...line} /><polygon points={`${it.dx},${it.dy} ${bx - uy * k},${by + ux * k} ${bx + uy * k},${by - ux * k}`} fill={it.color} /><line x2={it.dx} y2={it.dy} {...hit} /></>;
+  } else if (it.type === 'draw' || it.type === 'poly') { const d = pathOf(it.type, it.pts); body = <><Line d={d} fill={fill} {...line} /><path d={d} {...hit} /></>; }
   return <svg width={1} height={1} style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible', pointerEvents: 'none' }}><g opacity={it.opacity}>{body}</g></svg>;
 }
 
@@ -274,7 +276,7 @@ export function Sketchpad() {
   };
   const setTool = (t: Tool) => { setToolState(t); setPoly(null); if (t !== 'select') { setSel(new Set()); setWireSel(null); } };
   const add = (it: Item) => { commit({ ...now.current.doc, items: [...now.current.doc.items, it] }); setSel(new Set([it.id])); setWireSel(null); };
-  const addTiles = (kind: Kind, s: NewStock, p: P) => add({ id: padUid(), type: 'tiles', kind, title: s.title, ...(s.name ? { name: s.name } : {}), groups: s.groups, ...(s.left?.length ? { left: s.left } : {}), x: r1(p.x), y: r1(p.y) });
+  const addTiles = (kind: Kind, s: NewStock, p: P) => add({ id: padUid(), type: 'tiles', kind, title: s.title, ...(s.name ? { name: s.name } : {}), ...(s.no ? { no: s.no } : {}), groups: s.groups, ...(s.left?.length ? { left: s.left } : {}), x: r1(p.x), y: r1(p.y) });
   const lineStyle = (): LineStyle => { const s = now.current.style; return { color: s.color, width: s.width, dash: s.dash, opacity: s.opacity }; };
   const withFill = () => (now.current.style.fill ? { fill: now.current.style.fill } : {});
 
@@ -299,10 +301,11 @@ export function Sketchpad() {
     if (clip) return insert(clip, at);
     const { hands } = parseHandsText(text, () => true);
     if (hands.length) {
-      const mk = (h: (typeof hands)[number], i: number): Stock => ({ id: padUid('s'), title: h.title || `Pasted ${i + 1}`, groups: h.groups, ...(h.left?.length ? { left: h.left } : {}) });
+      const mk = (h: (typeof hands)[number]): Stock => ({ id: padUid('s'), title: h.title || 'Your hand', ...(h.title ? { name: h.title } : {}), groups: h.groups, ...(h.left?.length ? { left: h.left } : {}) });
       const isSet = (h: (typeof hands)[number]) => h.groups.length === 1 && !h.left?.length;
-      setStock((s) => ({ ...s, hands: [...s.hands, ...hands.filter((h) => !isSet(h)).map(mk)], sets: [...s.sets, ...hands.filter(isSet).map(mk)] }));
-      if (hands.length === 1) addTiles(isSet(hands[0]) ? 'set' : 'hand', mk(hands[0], 0), at);
+      const newHands = numberStock(hands.filter((h) => !isSet(h)).map(mk), 'hand', count.current), newSets = numberStock(hands.filter(isSet).map(mk), 'set', count.current);
+      setStock((s) => ({ ...s, hands: [...s.hands, ...newHands], sets: [...s.sets, ...newSets] }));
+      if (hands.length === 1) addTiles(newSets.length ? 'set' : 'hand', newSets[0] ?? newHands[0], at);
       else setNotice(`${hands.length} hands added to the list on the left.`);
       return;
     }
@@ -872,16 +875,21 @@ export function Sketchpad() {
     <div data-no-apptext className="fixed inset-0 z-30 flex flex-col bg-[#0A1F16] text-[#DCEBE2]">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 border-b border-white/10 bg-[#0C2A1D]">
         <h1 className="font-semibold text-sm">Sketchpad</h1>
-        <div className="flex flex-wrap gap-1" role="toolbar" aria-label="Tools">
-          {TOOLS.map(([t, label, k, tip]) => <button key={t} type="button" aria-pressed={tool === t} title={`${tip} (${k.toUpperCase()})`} onClick={() => setTool(t)} className={tool === t ? btnOn : btn}>{label}</button>)}
+        <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Tools">
+          {TOOL_GROUPS.map(([name, ids]) => (
+            <div key={name} role="group" aria-label={name} title={name} className={btnGroup}>
+              {ids.map((id) => TOOLS.find((x) => x[0] === id)!).map(([t, label, k, tip]) => <button key={t} type="button" aria-pressed={tool === t} title={`${tip} (${k.toUpperCase()})`} onClick={() => setTool(t)} className={tool === t ? btnOn : btn}>{label}</button>)}
+            </div>
+          ))}
         </div>
-        <div className="flex flex-wrap gap-1">
+        <div role="group" aria-label="Undo and redo" className={btnGroup}>
           <button type="button" className={btn} disabled={!past.current.length} onClick={undo} title="Ctrl+Z">Undo</button>
           <button type="button" className={btn} disabled={!future.current.length} onClick={redo} title="Ctrl+Y">Redo</button>
+        </div>
+        <div role="group" aria-label="View" className={btnGroup}>
           <button type="button" className={btn} onClick={fit} title="Show everything on the pad">Fit view</button>
           <button type="button" className={btn} title="Back to 100%" onClick={() => { const r = host.current!.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1 / z); }}>{Math.round(z * 100)}%</button>
         </div>
-        <span className="ml-auto text-[11px] text-[#8DB8A2]">Scroll to zoom · right-drag to pan · right-click for options</span>
       </header>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-1 px-3 py-1.5 border-b border-white/10 bg-[#0C2A1D]/70 text-xs">
         <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 ${lineOff ? 'opacity-35' : ''}`}>
@@ -903,8 +911,9 @@ export function Sketchpad() {
       <div className="relative flex-1 min-h-0 flex">
         <PadLeft d={d} hands={stock.hands} sets={stock.sets} width={stock.leftW} onWidth={(leftW) => setStock((s) => ({ ...s, leftW }))} openIds={openIds} toggle={(id) => setOpenIds((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]))} onGrab={onGrab} edit={edit}
           onEdited={(id, s) => { const c = now.current.doc; commit({ ...c, items: c.items.map((i) => (i.id === id && i.type === 'tiles' ? { ...i, name: s.name, groups: s.groups, left: s.left } : i)) }); }}
-          onAdd={(kind, l) => { setStock((s) => (kind === 'hand' ? { ...s, hands: [...s.hands, ...l] } : { ...s, sets: [...s.sets, ...l] })); setOpenIds((o) => [...new Set([...o, kind === 'hand' ? 'hands' : 'sets', kind === 'hand' ? 'h:mine' : 's:mine'])]); }}
-          onDelete={(kind, id) => setStock((s) => (kind === 'hand' ? { ...s, hands: s.hands.filter((h) => h.id !== id) } : { ...s, sets: s.sets.filter((h) => h.id !== id) }))} />
+          onAdd={(kind, l0) => { const l = numberStock(l0, kind, count.current); setStock((s) => (kind === 'hand' ? { ...s, hands: [...s.hands, ...l] } : { ...s, sets: [...s.sets, ...l] })); setOpenIds((o) => [...new Set([...o, kind === 'hand' ? 'hands' : 'sets', kind === 'hand' ? 'h:mine' : 's:mine'])]); }}
+          onDelete={(kind, id) => setStock((s) => (kind === 'hand' ? { ...s, hands: s.hands.filter((h) => h.id !== id) } : { ...s, sets: s.sets.filter((h) => h.id !== id) }))}
+          onRename={(kind, id, name) => { const put = (h: Stock): Stock => (h.id === id ? { ...h, name: name.trim() || undefined } : h); setStock((s) => (kind === 'hand' ? { ...s, hands: s.hands.map(put) } : { ...s, sets: s.sets.map(put) })); }} />
         <div
           ref={host}
           data-pad
@@ -947,13 +956,13 @@ export function Sketchpad() {
                   <g key={w.id} data-wire={w.id} data-idle={idle || undefined}>
                     {idle && <title>Nothing in this row right now</title>}
                     {wireSel === w.id && <path d={p} fill="none" stroke="#fff" strokeOpacity={0.35} strokeWidth={w.width + 6 / z} />}
-                    <path d={p} fill="none" stroke={cut ? '#ff5252' : w.color} strokeWidth={w.width} opacity={cut ? 1 : idle ? 0.25 : w.opacity} strokeDasharray={cut ? '6 5' : idle ? '2 6' : dashOf(w.dash, w.width)} strokeLinecap={w.dash === 'dashed' ? 'butt' : 'round'} />
+                    {cut || idle ? <path d={p} fill="none" stroke={cut ? '#ff5252' : w.color} strokeWidth={w.width} opacity={cut ? 1 : 0.25} strokeDasharray={cut ? '6 5' : '2 6'} /> : <g opacity={w.opacity}><Line d={p} color={w.color} width={w.width} dash={w.dash} /></g>}
                     <path d={p} fill="none" stroke="transparent" strokeWidth={Math.max(w.width + 4, 12 / z)} style={{ pointerEvents: live ? 'stroke' : 'none', cursor: 'pointer' }} />
                   </g>
                 );
               })}
               {pull && pullFrom && pullTo && <path d={wirePath({ ...spotAt(pullFrom, pull.from), s: pull.from.s }, pullTo)} fill="none" stroke={pull.cut ? '#ff5252' : '#F4B942'} strokeWidth={2.5} strokeDasharray={pull.cut ? '6 5' : undefined} />}
-              {poly && <><path d={pathOf('poly', [...poly.pts, poly.cur.x, poly.cur.y], false)} fill="none" stroke={style.color} strokeWidth={style.width} strokeDasharray={dashOf(style.dash, style.width)} opacity={style.opacity} /><circle cx={poly.pts[0]} cy={poly.pts[1]} r={6 / z} fill="#F5F0E1" stroke="#1C1C1C" strokeWidth={1.5 / z} /></>}
+              {poly && <><g opacity={style.opacity}><Line d={pathOf('poly', [...poly.pts, poly.cur.x, poly.cur.y], false)} color={style.color} width={style.width} dash={style.dash} /></g><circle cx={poly.pts[0]} cy={poly.pts[1]} r={6 / z} fill="#F5F0E1" stroke="#1C1C1C" strokeWidth={1.5 / z} /></>}
               {chosen.map((i) => { const r = boundsOf(i, sizes.current); const m = (isShape(i) ? 4 + i.width / 2 : 2); return <rect key={i.id} data-sel x={r.x - m} y={r.y - m} width={r.w + 2 * m} height={r.h + 2 * m} fill="none" stroke="#F4B942" strokeWidth={1.2 / z} />; })}
               {guides.map((g, i) => <line key={i} data-guide {...g} stroke="#FF6FB5" strokeOpacity={0.75} strokeWidth={1 / z} />)}
               {box && <rect data-box={crossing ? 'touch' : 'inside'} x={Math.min(box.a.x, box.b.x)} y={Math.min(box.a.y, box.b.y)} width={Math.abs(box.b.x - box.a.x)} height={Math.abs(box.b.y - box.a.y)} fill={crossing ? 'rgba(76,175,110,0.15)' : 'rgba(59,130,246,0.15)'} stroke={crossing ? '#4CAF6E' : '#3B82F6'} strokeWidth={1.2 / z} strokeDasharray={crossing ? `${6 / z} ${4 / z}` : undefined} />}
@@ -1007,14 +1016,14 @@ function MenuName({ label, auto, name, onName, onClose }: { label: string; auto:
   );
 }
 
-/** Right-click menu, kept inside the pad. */
+/** Right-click menu, kept inside the pad and above the page buttons at its bottom. */
 function MenuBox({ x, y, children }: { x: number; y: number; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [p, setP] = useState({ x, y });
   useLayoutEffect(() => {
     const el = ref.current!;
     const h = el.parentElement!;
-    setP({ x: Math.max(4, Math.min(x, h.clientWidth - el.offsetWidth - 4)), y: Math.max(4, Math.min(y, h.clientHeight - el.offsetHeight - 4)) });
+    setP({ x: Math.max(4, Math.min(x, h.clientWidth - el.offsetWidth - 4)), y: Math.max(4, Math.min(y, h.clientHeight - el.offsetHeight - 46)) });
   }, [x, y]);
   return <div ref={ref} data-pad-menu className="absolute z-20 min-w-52 rounded-lg border border-white/20 bg-[#12392A] p-1 text-xs shadow-2xl" style={{ left: p.x, top: p.y }}>{children}</div>;
 }
