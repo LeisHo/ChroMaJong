@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { storeChanged } from './changeBus.ts';
 
 /**
  * Startup page panel layout (dev panel "Panel sizing mode"). x and w are fractions of the container width, y and h are pixels,
@@ -63,6 +64,7 @@ export function setPanelLayout(l: PanelLayout | null): void {
   cleared = l === null; // Reset layout: the original grid, even over a saved layout, until the next Save
   // In memory only: lost on reload unless the dev panel Save uploads it.
   emit();
+  storeChanged();
 }
 export function usePanelLayout(): PanelLayout | null {
   return useSyncExternalStore(

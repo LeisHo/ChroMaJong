@@ -4,6 +4,7 @@
  * every player. The map is applied by walking the page's text, so it needs no ids in the components.
  */
 import { getDevValues } from './devSettings.ts';
+import { storeChanged } from './changeBus.ts';
 
 type TextMap = Record<string, string>;
 
@@ -15,6 +16,12 @@ let scheduled = false;
 
 const effective = (): TextMap => ({ ...remote, ...local });
 export const getAppText = (): TextMap => ({ ...local });
+/** Puts back a whole set of edits (undo / redo). */
+export function setLocalAppText(m: TextMap): void {
+  local = { ...m };
+  schedule();
+  storeChanged();
+}
 export function setRemoteAppText(m: unknown): void {
   if (m && typeof m === 'object') {
     remote = m as TextMap;
@@ -110,6 +117,7 @@ function onClick(e: MouseEvent) {
     originals.delete(textNode);
     persist();
     apply();
+    storeChanged();
   };
   // A <button> treats Space as a click, so a space could not be typed into button text: type it ourselves.
   const onKey = (ev: KeyboardEvent) => {

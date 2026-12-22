@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { markPanelLayoutSettled, setRemotePanelLayout } from './panelLayout.ts';
 import { setRemoteAppText } from './appText.ts';
+import { storeChanged } from './changeBus.ts';
 import { setRemoteRulesList } from './rulesList.ts';
 import { setRemoteBlockLayout } from './blockLayout.ts';
 
@@ -365,6 +366,7 @@ export function setTextClasses(v: unknown): void {
   textClasses = t;
   applyUiOverrides();
   scheduleTag();
+  storeChanged();
 }
 
 const DEV_UI = '#dev-panel-host, .dev-hotkey-modal, .dev-undock-panel';

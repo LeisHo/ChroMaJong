@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { storeChanged } from './changeBus.ts';
 
 /**
  * Where the startup page's objects (a text, a display, a setting group...) sit: which panel and in which order, plus the
@@ -27,6 +28,7 @@ export function setBlockLayout(l: BlockLayout | null): void {
   local = l;
   cleared = l === null;
   emit();
+  storeChanged();
 }
 export function setRemoteBlockLayout(l: unknown): void {
   if (valid(l)) {

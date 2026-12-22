@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useDevValues } from '../devpanel/devSettings.ts';
+import { redo, undo, useHistory } from '../devpanel/undoHistory.ts';
 import { setGuide, useGuides } from '../devpanel/panelGuides.ts';
 import { AnnotationButton } from './DevAnnotations.tsx';
 
@@ -138,6 +139,7 @@ export function DevQuickButtons() {
   }, [isDev]);
 
   const guides = useGuides();
+  const hist = useHistory();
   if (!isDev) return null;
   const panelOn = dev.chkUiPanelEdit === true;
   const btn = (on: boolean) =>
@@ -177,6 +179,14 @@ export function DevQuickButtons() {
       <button type="button" className={btn(panelOn)} onClick={() => click('chkUiPanelEdit')} title="Panel sizing mode: drag, resize, add and delete panels on the startup page">
         Panel sizing: {panelOn ? 'ON' : 'OFF'}
       </button>
+      <span className="inline-flex gap-1">
+        <button type="button" disabled={!hist.undo} className={`${btn(false)} ${hist.undo ? '' : 'opacity-40 cursor-not-allowed'}`} onClick={() => undo()} title="Undo the last edit of panels, boxes and texts (Ctrl+Z)">
+          Undo
+        </button>
+        <button type="button" disabled={!hist.redo} className={`${btn(false)} ${hist.redo ? '' : 'opacity-40 cursor-not-allowed'}`} onClick={() => redo()} title="Redo (Ctrl+Shift+Z or Ctrl+Y)">
+          Redo
+        </button>
+      </span>
       {panelOn && (
         <>
           <button type="button" className={btn(false)} onClick={() => window.dispatchEvent(new Event('chroma:add-panel'))} title="Add a new panel (title and body you can type into)">

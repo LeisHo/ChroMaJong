@@ -14,6 +14,7 @@ import { initDevSettings, loadDevPanelIfAllowed } from './devpanel/devSettings.t
 import { initAppText } from './devpanel/appText.ts';
 import { initEditGuard } from './devpanel/editGuard.ts';
 import { initTileFit } from './devpanel/tileFit.ts';
+import { initUndoHistory } from './devpanel/undoHistory.ts';
 import './index.css';
 
 initDevSettings();
@@ -21,6 +22,7 @@ loadDevPanelIfAllowed();
 initAppText();
 initEditGuard();
 initTileFit();
+initUndoHistory();
 void applyResultsSeed();
 startSync();
 // One-time: puts the deck "Pair copy" back (after startSync so the change is uploaded); see restoreDeck.ts.

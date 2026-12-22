@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { storeChanged } from './changeBus.ts';
 
 /**
  * Display-only edits of the Game rules list (dev text edit mode): order, added and deleted lines. They never change rule logic.
@@ -18,6 +19,7 @@ export const getRulesList = (): RuleItem[] | null => list;
 export function setRulesList(l: RuleItem[] | null): void {
   list = l;
   emit();
+  storeChanged();
 }
 export function setRemoteRulesList(l: unknown): void {
   if (Array.isArray(l) && l.every((x) => x && typeof (x as RuleItem).id === 'string')) setRulesList(l as RuleItem[]);
