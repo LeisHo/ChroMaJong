@@ -557,6 +557,16 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   const [collapsedRank, setCollapsedRank] = useState(true);
   const [collapsedBench, setCollapsedBench] = useState(true);
   const [collapsedTiles, setCollapsedTiles] = useState(true);
+  /** Standard / Special tile groups in "All tiles" can each be folded away (browser-only view setting). */
+  const [tileGroups, setTileGroups] = useState<{ std: boolean; special: boolean }>(() => {
+    try { const v = JSON.parse(localStorage.getItem('cmj.ui.tilegroups') || 'null'); if (v && typeof v === 'object') return { std: !!v.std, special: !!v.special }; } catch { /* default */ }
+    return { std: false, special: false };
+  });
+  const toggleTileGroup = (g: 'std' | 'special') => setTileGroups((c) => {
+    const n = { ...c, [g]: !c[g] };
+    try { localStorage.setItem('cmj.ui.tilegroups', JSON.stringify(n)); } catch { /* ignore */ }
+    return n;
+  });
   const [matrix, setMatrix] = useState<{ on: boolean; x: PropName; y: PropName }>(
     () => (initial.matrix as { on: boolean; x: PropName; y: PropName } | undefined) ?? { on: false, x: 'count', y: 'color' }
   );
@@ -768,7 +778,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
         .find(Boolean);
       const rect = zone?.getBoundingClientRect();
       const lx = rect ? e.clientX - rect.left - d.offX + (zone!.scrollLeft || 0) : 0;
-      const ly = rect ? e.clientY - rect.top - d.offY + (zone!.scrollTop || 0) : 0;
+      const ly = rect ? e.clientY - rect.top - d.offY + (zone!.scrollTop || 0) + (Number(zone!.dataset.yoff) || 0) : 0;
       const zoneType = zone?.dataset.dropzone;
       const targetRowId = zone?.dataset.rowId;
 
@@ -1137,7 +1147,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   };
 
 
-  const displayTile = (t: PlacedTile, inMatrix: boolean) => {
+  const displayTile = (t: PlacedTile, inMatrix: boolean, yOff = 0) => {
         const ti = TYPE_INDEX[t.key];
         const copies = copiesOf(ti, deck);
         const edited = copies !== defaultCopiesOf(ti, deck);
@@ -1151,7 +1161,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
             }}
             className={`${inMatrix ? '' : 'absolute'} cursor-grab active:cursor-grabbing select-none rounded-lg ${edited ? 'ring-2 ring-[#C48A3F]/80' : ''}`}
             style={{
-              ...(inMatrix ? { position: 'relative' as const } : { left: t.x, top: t.y }),
+              ...(inMatrix ? { position: 'relative' as const } : { left: t.x, top: t.y - yOff }),
               width: CELL_W,
               height: CELL_H,
               touchAction: 'none',
@@ -1170,6 +1180,24 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
           </div>
         );
   };
+
+  const stdDisplay = display.filter((t) => !TILE_META_BY_KEY[t.key]?.special);
+  const spDisplay = display.filter((t) => TILE_META_BY_KEY[t.key]?.special);
+  const spTop = spDisplay.length ? Math.min(...spDisplay.map((t) => t.y)) - 4 : 0;
+  const stdHeight = Math.max(CELL_H + 12, ...stdDisplay.map((t) => t.y + CELL_H + 10));
+  const spHeight = Math.max(CELL_H + 12, ...spDisplay.map((t) => t.y - spTop + CELL_H + 10));
+  const groupHeader = (g: 'std' | 'special', title: string, count: number) => (
+    <button
+      type="button"
+      onClick={() => toggleTileGroup(g)}
+      aria-expanded={!tileGroups[g]}
+      className="flex items-center gap-1.5 mb-1 mt-1 text-xs font-semibold text-[#C48A3F] hover:text-[#E9C98F]"
+    >
+      <ChevronDown className={`w-4 h-4 transition-transform ${tileGroups[g] ? '-rotate-90' : ''}`} />
+      {title}
+      <span className="text-[11px] font-normal text-[#7FAA94] tabular-nums">{count} {count === 1 ? 'tile' : 'tiles'}</span>
+    </button>
+  );
 
   const N = deckSize(deck);
   const overrideCount = Object.keys(deck.perTile ?? {}).length;
@@ -1456,7 +1484,8 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
           <AddTilesPanel config={config} collapsed={collapsedTiles} onToggleCollapsed={() => setCollapsedTiles((c) => !c)} onRequest={requestConfig} />
           {matrix.on ? (
             <div className="overflow-x-auto rounded-xl bg-[#0C2A1D] border border-white/5 p-2">
-              <div className="grid gap-1.5" style={{ gridTemplateColumns: `max-content repeat(${stdValues(mxProp).length}, max-content)`, justifyContent: "start" }}>
+              {groupHeader('std', 'Standard tiles', stdDisplay.length)}
+              {!tileGroups.std && <div className="grid gap-1.5" style={{ gridTemplateColumns: `max-content repeat(${stdValues(mxProp).length}, max-content)`, justifyContent: "start" }}>
                 <div className="text-[10px] text-[#8DB8A2] self-end px-1">{PROP_LABEL[myProp]} \ {PROP_LABEL[mxProp]}</div>
                 {stdValues(mxProp).map((xo) => (
                   <div key={xo.value} className="text-[11px] font-semibold text-center text-[#C48A3F] self-end">{xo.label}</div>
@@ -1498,26 +1527,46 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                     ))}
                   </Fragment>
                 ))}
-              </div>
+              </div>}
               {display.some((t) => TILE_META_BY_KEY[t.key]?.special) && (
                 <div className="mt-2 pt-2 border-t border-white/10">
-                  <div className="text-[11px] text-[#8DB8A2] mb-1">Special</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {display.filter((t) => TILE_META_BY_KEY[t.key]?.special).map((t) => displayTile(t, true))}
-                  </div>
+                  {groupHeader('special', 'Special tiles', spDisplay.length)}
+                  {!tileGroups.special && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {spDisplay.map((t) => displayTile(t, true))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
           ) : (
-          <div
-            ref={displayRef}
-            data-dropzone="display"
-            className="relative w-full overflow-x-auto rounded-xl bg-[#0C2A1D] border border-white/5"
-            style={{
-              height: displayHeight,
-            }}
-          >
-            {display.map((t) => displayTile(t, false))}
+          <div ref={displayRef} className="w-full">
+            {groupHeader('std', 'Standard tiles', stdDisplay.length)}
+            {!tileGroups.std && (
+              <div
+                data-dropzone="display"
+                className="relative w-full overflow-x-auto rounded-xl bg-[#0C2A1D] border border-white/5"
+                style={{ height: stdHeight }}
+              >
+                {stdDisplay.map((t) => displayTile(t, false))}
+              </div>
+            )}
+            {spDisplay.length > 0 && (
+              <>
+                <div className="mt-3" />
+                {groupHeader('special', 'Special tiles', spDisplay.length)}
+                {!tileGroups.special && (
+                  <div
+                    data-dropzone="display"
+                    data-yoff={spTop}
+                    className="relative w-full overflow-x-auto rounded-xl bg-[#0C2A1D] border border-white/5"
+                    style={{ height: spHeight }}
+                  >
+                    {spDisplay.map((t) => displayTile(t, false, spTop))}
+                  </div>
+                )}
+              </>
+            )}
           </div>
           )}
             </>
