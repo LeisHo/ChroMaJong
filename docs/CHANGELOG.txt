@@ -1166,3 +1166,10 @@ pushed yet when written.
 - Right-click with a tool on goes back to Select without a menu; a polygon being drawn is closed, or dropped with fewer than three corners.
 - Ctrl+drag leaves the original and drags a copy (whole selection or group, with the wires inside it). Ctrl+click still adds or takes out.
 - Files: src/components/pad/ (Sketchpad.tsx, padModel.ts)
+
+2026-12-22 12:51 AM EST - Sketchpad: several named sketches (thread "Build the Sketchpad brainstorming page")
+- A dropdown beside the title opens a sketch; New, Rename, Duplicate and Delete (asks first, can't be undone) next to it. All sketches share the hands and sets on the left; deleting a hand there leaves the ones on the pads.
+- What was on the pad is "Sketch 1". Everything saves by itself, also right before switching. Undo starts anew in each sketch. Each browser remembers the camera of each sketch and the one that was open; that is not uploaded.
+- Save: new key chromajong.sketches.v1, one list with sketches, hands and sets, each with an id. The old key chromajong.sketchpad.v1 is only read (until the first change) and stays as it was. A tab still running the old version saves to the old key, which the new version no longer looks at after that.
+- GitHub sync merges that list one by one (one LISTS entry in githubSync.ts). The same sketch changed on two devices is kept twice, the second as "(other copy)".
+- Files: src/components/pad/ (PadSketches.tsx new, Sketchpad.tsx, padModel.ts), src/components/sketcher/githubSync.ts

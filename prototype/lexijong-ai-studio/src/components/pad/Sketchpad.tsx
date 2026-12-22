@@ -3,13 +3,14 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { parseHandsText } from '../sketcher/handShare.ts';
 import { copyText } from '../sketcher/CopyHandButton.tsx';
 import { boxPath, ellipsePath, Line, LineType } from './PadLine.tsx';
+import { PadSketches } from './PadSketches';
 import { PadScoring } from './PadScoring.tsx';
 import { PadLeft, type Kind, type NewStock } from './PadLeft.tsx';
 import { CalcPanel, NameField, SHOW_W, Tiles, type RowSpots, TilesPanel } from './PadTiles.tsx';
 import { usePadDeck, type PadDeck } from './padDeck.ts';
 import { flowOf } from './padFlow.ts';
 import {
-  align, autoName, boundsOf, buildClip, canJoin, chainOf, cloneDoc, connect, groupRects, groupSelection, inside, isData, isIn, isShape, itemsIn, LINK_STYLE, loadPad, matchStyle, nameOf, nameRoom, normalize, numberItems, numberStock, OPPOSITE, PAD_KEY, PAD_VIEW_KEY, padUid, parseClip, pathOf,
+  align, autoName, boundsOf, buildClip, canJoin, chainOf, cloneDoc, connect, editSketches, FIRST_SKETCH, groupRects, groupSelection, inside, isData, isIn, isShape, itemsIn, LINK_STYLE, loadPad, matchStyle, nameOf, nameRoom, normalize, numberItems, numberStock, OPPOSITE, PAD_KEY, PAD_VIEW_KEY, padUid, parseClip, pathOf,
   r1, reaches, removeFromGroup, rename, savePad, sidesOf, simplify, styleTwins, touches, ungroup, ungroupTargets, union, unitOf, unitsOf, wirePath, wiresAt, wiresOn, WIRE_STYLE,
   type Align, type CalcItem, type Doc, type Item, type LineStyle, type Nub, type PadStyle, type Rect, type ShapeItem, type Side, type Sizes, type Stock, type TextItem, type TilesItem, type Wire,
 } from './padModel.ts';
@@ -50,14 +51,21 @@ function typing(): boolean {
   if (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return true;
   return el.tagName === 'INPUT' && !['range', 'checkbox', 'color', 'radio', 'button'].includes((el as HTMLInputElement).type);
 }
-const readView = (): { v: View; open: string[] } => {
+/** The camera of each sketch, the sketch that is open, and the open list groups. */
+interface ViewSave { views: Record<string, View>; at?: string; open: string[] }
+const START: View = { x: 40, y: 40, z: 1 };
+const isView = (v: unknown): v is View => { const o = v as View | null; return !!o && Number.isFinite(o.x) && Number.isFinite(o.y) && o.z > 0; };
+const readView = (): ViewSave => {
   try {
     const o = JSON.parse(localStorage.getItem(PAD_VIEW_KEY) ?? '');
-    if (Number.isFinite(o.v.x) && Number.isFinite(o.v.y) && o.v.z > 0) return { v: o.v, open: Array.isArray(o.open) ? o.open : ['hands', 'sets'] };
+    const views: Record<string, View> = {};
+    if (isView(o.v)) views[FIRST_SKETCH] = o.v; // from before there were several sketches
+    for (const [id, v] of Object.entries(o.views ?? {})) if (isView(v)) views[id] = v;
+    return { views, at: typeof o.at === 'string' ? o.at : undefined, open: Array.isArray(o.open) ? o.open : ['hands', 'sets'] };
   } catch {
     /* first visit */
   }
-  return { v: { x: 40, y: 40, z: 1 }, open: ['hands', 'sets'] };
+  return { views: {}, open: ['hands', 'sets'] };
 };
 
 // ---------------------------------------------------------------- style controls (toolbar and right-click menus)
@@ -143,10 +151,15 @@ type Pull = { from: Nub; cut: boolean; to: P; over: Nub | null };
 const NO_ROOM = 'Not saved: this browser has no room left. Delete something and try again.';
 export function Sketchpad() {
   const d = usePadDeck();
-  const init = useRef(loadPad());
-  const [doc, setDoc] = useState<Doc>(() => ({ items: init.current.items, groups: init.current.groups, wires: init.current.wires }));
-  const [stock, setStock] = useState<{ hands: Stock[]; sets: Stock[]; leftW: number }>(() => ({ hands: init.current.hands, sets: init.current.sets, leftW: init.current.leftW }));
-  const [style, setStyle] = useState<PadStyle>(init.current.style);
+  const first = useRef<ViewSave | null>(null);
+  first.current ??= readView();
+  const [start] = useState(() => loadPad(first.current!.at));
+  /** The sketch on the pad, and all sketches there are. */
+  const [sketch, setSketch] = useState(start.id);
+  const [sketches, setSketches] = useState(start.sketches);
+  const [doc, setDoc] = useState<Doc>(() => ({ items: start.items, groups: start.groups, wires: start.wires }));
+  const [stock, setStock] = useState<{ hands: Stock[]; sets: Stock[]; leftW: number }>(() => ({ hands: start.hands, sets: start.sets, leftW: start.leftW }));
+  const [style, setStyle] = useState<PadStyle>(start.style);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [wireSel, setWireSel] = useState<string | null>(null);
   const [tool, setToolState] = useState<Tool>('select');
@@ -171,15 +184,14 @@ export function Sketchpad() {
   }, [notice]);
   /** The hand or set on the pad whose tiles are open in the builder on the left. */
   const [edit, setEdit] = useState<TilesItem | null>(null);
-  const first = useRef(readView());
-  const [view, setView] = useState<View>(first.current.v);
+  const [view, setView] = useState<View>(first.current.views[start.id] ?? START);
   const [openIds, setOpenIds] = useState<string[]>(first.current.open);
   const [, bump] = useState(0);
   const host = useRef<HTMLDivElement>(null);
 
   // Handlers read the latest values from here, so they never work on an old copy.
-  const now = useRef({ open, doc, sel, view, tool, style, poly, editing, wireSel, stock });
-  now.current = { open, doc: now.current.doc, sel, view, tool, style, poly, editing, wireSel, stock };
+  const now = useRef({ sketch, sketches, openIds, open, doc, sel, view, tool, style, poly, editing, wireSel, stock });
+  now.current = { sketch, sketches, openIds, open, doc: now.current.doc, sel, view, tool, style, poly, editing, wireSel, stock };
 
   // ---- sizes of the panels and text boxes, for selection boxes, group outlines and wires ----
   const sizes = useRef<Sizes>(new Map());
@@ -196,7 +208,7 @@ export function Sketchpad() {
   const past = useRef<Doc[]>([]);
   const future = useRef<Doc[]>([]);
   const lastTag = useRef<{ tag: string; t: number } | null>(null);
-  const count = useRef({ ...init.current.count });
+  const count = useRef({ ...start.count });
   const put = useCallback((next: Doc) => { now.current.doc = next; setDoc(next); }, []);
   const record = useCallback((before: Doc) => { past.current = [...past.current.slice(-199), before]; future.current = []; lastTag.current = null; }, []);
   /** One undo step. Changes with the same tag right after each other (a slider being dragged, typing) are one step together. */
@@ -228,13 +240,56 @@ export function Sketchpad() {
   // ---- saving: in the browser shortly after each change; the saves sync takes it to GitHub from there ----
   const dirty = useRef(false);
   const saved = useRef({ doc, stock, style });
-  const flush = useCallback(() => {
-    if (!dirty.current) return;
-    dirty.current = false;
+  /** The library as it was last read or saved: what is different from it is what this tab changed. */
+  const library = useRef(stock);
+  /** Another tab saved while this one had changes of its own waiting. */
+  const missed = useRef(false);
+  /** Shows a sketch as it is saved, and the library. Undo starts anew when the sketch is another one or was changed elsewhere. */
+  const show = useCallback((id: string) => {
+    const p = loadPad(id);
     const n = now.current;
-    const ok = savePad({ version: 1, count: count.current, ...n.doc, ...n.stock, style: n.style });
+    const other = p.id !== n.sketch;
+    const read = { items: p.items, groups: p.groups, wires: p.wires };
+    const nd = !other && JSON.stringify(read) === JSON.stringify(n.doc) ? n.doc : read;
+    const ns = { hands: p.hands, sets: p.sets, leftW: p.leftW };
+    saved.current = { doc: nd, stock: ns, style: p.style };
+    library.current = ns;
+    count.current = { hand: Math.max(count.current.hand, p.count.hand), set: Math.max(count.current.set, p.count.set) };
+    setStock(ns);
+    setStyle(p.style);
+    setSketches(p.sketches);
+    if (nd === n.doc) return;
+    past.current = [];
+    future.current = [];
+    lastTag.current = null;
+    put(nd);
+    if (!other) return;
+    n.sketch = p.id;
+    n.editing = null;
+    setSketch(p.id);
+    setSel(new Set());
+    setWireSel(null);
+    setEditing(null);
+    setOpened(null);
+    setMenu(null);
+    setPoly(null);
+    setEdit(null);
+    const v = first.current!.views[p.id];
+    fitNext.current = !v && nd.items.length > 0;
+    setView(v ?? START);
+  }, [put]);
+  /** Saves what is waiting. False when there was no room: it stays waiting. */
+  const flush = useCallback(() => {
+    if (!dirty.current) return true;
+    const n = now.current;
+    const ok = savePad(n.sketch, n.sketches.find((x) => x.id === n.sketch)?.name ?? 'Sketch', { count: count.current, ...n.doc, ...n.stock, style: n.style }, library.current);
     setNotice((n) => (!ok ? NO_ROOM : n === NO_ROOM ? '' : n));
-  }, []);
+    if (!ok) return false;
+    dirty.current = false;
+    library.current = n.stock;
+    if (missed.current) { missed.current = false; show(n.sketch); }
+    return true;
+  }, [show]);
   useEffect(() => {
     if (saved.current.doc === doc && saved.current.stock === stock && saved.current.style === style) return;
     saved.current = { doc, stock, style };
@@ -243,32 +298,46 @@ export function Sketchpad() {
     return () => clearTimeout(t);
   }, [doc, stock, style, flush]);
   useEffect(() => {
-    // Another tab saved the pad: show that copy, unless this one has changes of its own waiting.
+    // Another tab saved: show that copy, or once this one's own changes are saved.
     const onStore = (e: StorageEvent) => {
-      if (e.key !== PAD_KEY || dirty.current) return;
-      const p = loadPad();
-      const nd = { items: p.items, groups: p.groups, wires: p.wires };
-      const ns = { hands: p.hands, sets: p.sets, leftW: p.leftW };
-      saved.current = { doc: nd, stock: ns, style: p.style };
-      past.current = [];
-      future.current = [];
-      count.current = { hand: Math.max(count.current.hand, p.count.hand), set: Math.max(count.current.set, p.count.set) };
-      put(nd);
-      setStock(ns);
-      setStyle(p.style);
+      if (e.key !== PAD_KEY) return;
+      if (dirty.current) missed.current = true;
+      else show(now.current.sketch);
     };
+    const onHide = () => { flush(); };
     window.addEventListener('storage', onStore);
-    window.addEventListener('pagehide', flush);
+    window.addEventListener('pagehide', onHide);
     return () => {
       window.removeEventListener('storage', onStore);
-      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('pagehide', onHide);
       flush();
     };
-  }, [flush, put]);
+  }, [flush, show]);
+
+  // ---- where each sketch is looked at from, and which one is open ----
+  /** A sketch that was never looked at in this browser is shown whole. */
+  const fitNext = useRef(false);
+  const saveView = useCallback(() => {
+    const n = now.current, f = first.current!;
+    f.views[n.sketch] = n.view;
+    f.at = n.sketch;
+    f.open = n.openIds;
+    const views = Object.fromEntries(n.sketches.filter((x) => f.views[x.id]).map((x) => [x.id, f.views[x.id]]));
+    try { localStorage.setItem(PAD_VIEW_KEY, JSON.stringify({ views, at: f.at, open: f.open })); } catch { /* not important */ }
+  }, []);
   useEffect(() => {
-    const t = setTimeout(() => { try { localStorage.setItem(PAD_VIEW_KEY, JSON.stringify({ v: view, open: openIds })); } catch { /* not important */ } }, 400);
+    const t = setTimeout(saveView, 400);
     return () => clearTimeout(t);
-  }, [view, openIds]);
+  }, [view, openIds, sketch, saveView]);
+  /** Opens a sketch, or changes the list of sketches and opens the one that comes out of it. What is on the pad is saved first. */
+  const toSketch = useCallback((to: string | Parameters<typeof editSketches>[0]) => {
+    if (!flush()) return;
+    saveView();
+    const id = typeof to === 'string' ? to : editSketches(to);
+    if (id === null) { setNotice(NO_ROOM); return; }
+    if (typeof to !== 'string' && 'add' in to && to.from) first.current!.views[id] = now.current.view;
+    show(id);
+  }, [flush, saveView, show]);
 
   // ---- helpers ----
   const world = useCallback((e: { clientX: number; clientY: number }): P => {
@@ -742,6 +811,14 @@ export function Sketchpad() {
     const z = Math.min(2, Math.max(0.08, Math.min((r.width - 80) / Math.max(1, b.w), (r.height - 80) / Math.max(1, b.h))));
     setView({ z, x: r.width / 2 - (b.x + b.w / 2) * z, y: r.height / 2 - (b.y + b.h / 2) * z });
   };
+  // Once the sketch is on the pad and its panels have been measured.
+  useEffect(() => {
+    if (!fitNext.current) return;
+    fitNext.current = false;
+    const t = setTimeout(fit, 60);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sketch]);
 
   // ---- keyboard and clipboard: one set of listeners that always calls the latest handlers ----
   const lastS = useRef(-1e9);
@@ -936,6 +1013,7 @@ export function Sketchpad() {
     <div data-no-apptext className="fixed inset-0 z-30 flex flex-col bg-[#0A1F16] text-[#DCEBE2]">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 border-b border-white/10 bg-[#0C2A1D]">
         <h1 className="font-semibold text-sm">Sketchpad</h1>
+        <PadSketches at={sketch} all={sketches} to={toSketch} />
         <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Tools">
           {TOOL_GROUPS.map(([name, ids]) => (
             <div key={name} role="group" aria-label={name} title={name} className={btnGroup}>

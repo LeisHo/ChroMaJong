@@ -2,7 +2,9 @@
  * Data and geometry of the Sketchpad page (dev mode): a free canvas with hand / set displays, text boxes, drawings, nested groups and wires.
  * Everything lives in one save key, so it syncs to GitHub like every other save. Tiles are stored by key and strokes as rounded numbers.
  */
-export const PAD_KEY = 'chromajong.sketchpad.v1';
+export const PAD_KEY = 'chromajong.sketches.v1';
+/** The single pad from before there were several sketches. Only read, never written or removed. */
+export const OLD_PAD_KEY = 'chromajong.sketchpad.v1';
 /** Camera and open list groups: kept per browser and deliberately outside the synced keys, so looking around never causes an upload. */
 export const PAD_VIEW_KEY = 'sketchpad.view';
 
@@ -125,8 +127,8 @@ export interface PadStyle extends LineStyle {
   bold: boolean;
   italic: boolean;
 }
+/** What the page works with: one sketch and the library. */
 export interface PadSave extends Doc {
-  version: 1;
   hands: Stock[];
   sets: Stock[];
   count: Count;
@@ -140,31 +142,103 @@ export const DEFAULT_STYLE: PadStyle = { color: '#F4B942', width: 3, dash: 'soli
 export const WIRE_STYLE: LineStyle = { color: '#8DB8A2', width: 2.5, dash: 'solid', opacity: 0.9 };
 /** Visual links look different from data wires from the start. */
 export const LINK_STYLE: LineStyle = { color: '#C9B8E8', width: 2, dash: 'dashed', opacity: 0.9 };
-export const emptyPad = (): PadSave => ({ version: 1, count: { hand: 0, set: 0 }, items: [], groups: [], wires: [], hands: [], sets: [], leftW: LEFT_W, style: DEFAULT_STYLE });
 
 const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
-export function loadPad(): PadSave {
+/** A sketch as it is kept, or a hand or set of the library all sketches share. One list with ids, so that the GitHub sync merges them one by one. */
+type Entry = { id: string; t: 'sketch' | 'hand' | 'set' } & Record<string, unknown>;
+interface Store { version: 2; leftW?: number; style?: Partial<PadStyle>; count: Count; list: Entry[] }
+/** The id of the sketch made from the one pad there was before (always the same, so two devices make the same sketch of it). */
+export const FIRST_SKETCH = 'sketch1';
+const newSketch = (id: string, name: string, doc?: Doc): Entry => ({ id, t: 'sketch', name, items: doc?.items ?? [], groups: doc?.groups ?? [], wires: doc?.wires ?? [] });
+
+/** What is saved, untouched. Without a save of this kind: the pad from before there were sketches, as "Sketch 1" (its own save stays where it is). */
+function readStore(): Store {
   try {
-    const v = JSON.parse(localStorage.getItem(PAD_KEY) ?? 'null') as Partial<PadSave> | null;
-    if (!v || v.version !== 1) return emptyPad();
-    const count: Count = { hand: Number(v.count?.hand) || 0, set: Number(v.count?.set) || 0 };
-    // Numbers in use first. A hand or set listed before there were names keeps the title it was shown with.
-    const stock = (v: unknown, kind: 'hand' | 'set') => arr<Stock>(v).map((s) => { count[kind] = Math.max(count[kind], s.no ?? 0); return s.no || s.name ? s : { ...s, name: s.title }; });
-    const hands0 = stock(v.hands, 'hand'), sets0 = stock(v.sets, 'set');
-    const doc = numberItems(sortWires(normalize({ items: arr(v.items), groups: arr(v.groups), wires: arr(v.wires) })), count);
-    return { version: 1, ...doc, hands: numberStock(hands0, 'hand', count), sets: numberStock(sets0, 'set', count), count, leftW: Number(v.leftW) || LEFT_W, style: { ...DEFAULT_STYLE, ...v.style } };
+    const v = JSON.parse(localStorage.getItem(PAD_KEY) ?? 'null') as Store | null;
+    if (v?.version === 2 && Array.isArray(v.list)) return { ...v, count: { hand: Number(v.count?.hand) || 0, set: Number(v.count?.set) || 0 } };
   } catch {
-    return emptyPad();
+    /* unreadable: as if there were none */
   }
+  try {
+    const v = JSON.parse(localStorage.getItem(OLD_PAD_KEY) ?? 'null') as (Partial<PadSave> & { version?: number }) | null;
+    if (v?.version === 1) {
+      const count: Count = { hand: Number(v.count?.hand) || 0, set: Number(v.count?.set) || 0 };
+      // Numbers in use first. A hand or set listed before there were names keeps the title it was shown with.
+      const stock = (l: unknown, kind: 'hand' | 'set') => arr<Stock>(l).map((s) => { count[kind] = Math.max(count[kind], s.no ?? 0); return s.no || s.name ? s : { ...s, name: s.title }; });
+      const hands = stock(v.hands, 'hand'), sets = stock(v.sets, 'set');
+      const doc = numberItems(sortWires(normalize({ items: arr(v.items), groups: arr(v.groups), wires: arr(v.wires) })), count);
+      return { version: 2, leftW: v.leftW, style: v.style, count, list: [newSketch(FIRST_SKETCH, 'Sketch 1', doc), ...numberStock(hands, 'hand', count).map((s) => ({ ...s, t: 'hand' as const })), ...numberStock(sets, 'set', count).map((s) => ({ ...s, t: 'set' as const }))] };
+    }
+  } catch {
+    /* unreadable: start empty */
+  }
+  return { version: 2, count: { hand: 0, set: 0 }, list: [newSketch(FIRST_SKETCH, 'Sketch 1')] };
 }
 /** False when the browser had no room for it. */
-export function savePad(p: PadSave): boolean {
+function writeStore(s: Store): boolean {
   try {
-    localStorage.setItem(PAD_KEY, JSON.stringify(p));
+    localStorage.setItem(PAD_KEY, JSON.stringify(s));
     return true;
   } catch {
     return false;
   }
+}
+
+export interface SketchName { id: string; name: string }
+const names = (s: Store): SketchName[] => s.list.filter((e) => e.t === 'sketch').map((e) => ({ id: e.id, name: String(e.name ?? 'Sketch') }));
+/** The sketch with this id (else the first one), the shared library, and the names of all sketches. */
+export function loadPad(id?: string): PadSave & { id: string; sketches: SketchName[] } {
+  const s = readStore();
+  if (!s.list.some((e) => e.t === 'sketch')) s.list.unshift(newSketch(FIRST_SKETCH, 'Sketch 1'));
+  // Numbers used anywhere count, also those that came from another device.
+  for (const e of s.list) for (const i of (e.t === 'sketch' ? arr<Item>(e.items) : [e as unknown as TilesItem])) { const kind = e.t === 'sketch' ? (i.type === 'tiles' ? i.kind : null) : (e.t as 'hand' | 'set'); const no = (i as TilesItem).no; if (kind && no) s.count[kind] = Math.max(s.count[kind], no); }
+  const own = s.list.find((e) => e.t === 'sketch' && e.id === id) ?? s.list.find((e) => e.t === 'sketch')!;
+  const doc = numberItems(sortWires(normalize({ items: arr(own.items), groups: arr(own.groups), wires: arr(own.wires) })), s.count);
+  const lib = (t: 'hand' | 'set') => numberStock(s.list.filter((e) => e.t === t).map(({ t: _t, ...x }) => x as unknown as Stock), t, s.count);
+  return { ...doc, id: own.id, sketches: names(s), hands: lib('hand'), sets: lib('set'), count: s.count, leftW: Number(s.leftW) || LEFT_W, style: { ...DEFAULT_STYLE, ...s.style } };
+}
+type Library = Pick<PadSave, 'hands' | 'sets'>;
+/**
+ * Saves one sketch, and what changed in the library since `was`. Everything else is left exactly as it is saved now, so another tab's or device's changes
+ * to other sketches and other hands stay.
+ */
+export function savePad(id: string, name: string, p: PadSave, was: Library): boolean {
+  const s = readStore();
+  const at = s.list.findIndex((e) => e.t === 'sketch' && e.id === id);
+  const sketch = newSketch(id, at < 0 ? name : String(s.list[at].name ?? name), p); // renamed elsewhere: that name stays
+  let list = at < 0 ? [...s.list, sketch] : s.list.map((e, k) => (k === at ? sketch : e));
+  for (const [t, now, old] of [['hand', p.hands, was.hands], ['set', p.sets, was.sets]] as const) {
+    const gone = new Set(old.filter((o) => !now.some((n) => n.id === o.id)).map((o) => o.id));
+    if (gone.size) list = list.filter((e) => e.t !== t || !gone.has(e.id));
+    for (const n of now) {
+      if (old.includes(n)) continue; // not changed here (or deleted elsewhere meanwhile)
+      const e: Entry = { ...n, t };
+      list = list.some((x) => x.id === n.id) ? list.map((x) => (x.id === n.id ? e : x)) : [...list, e];
+    }
+  }
+  return writeStore({ version: 2, leftW: p.leftW, style: p.style, count: { hand: Math.max(s.count.hand, p.count.hand), set: Math.max(s.count.set, p.count.set) }, list });
+}
+const freeName = (l: SketchName[]): string => { let n = 1; while (l.some((x) => x.name === `Sketch ${n}`)) n++; return `Sketch ${n}`; };
+
+/** Changes the list of sketches. `add` with `from` copies that sketch. Gives the id of the sketch to show, or null when there was no room to save it. */
+export function editSketches(e: { add: true; from?: string } | { rename: string; name: string } | { remove: string }): string | null {
+  const s = readStore();
+  let id: string;
+  if ('add' in e) {
+    id = padUid('k');
+    const src = e.from ? s.list.find((x) => x.t === 'sketch' && x.id === e.from) : undefined;
+    s.list.push(src ? { ...src, id, name: `${String(src.name)} copy` } : newSketch(id, freeName(names(s))));
+  } else if ('rename' in e) {
+    id = e.rename;
+    s.list = s.list.map((x) => (x.t === 'sketch' && x.id === id ? { ...x, name: e.name.trim() || x.name } : x));
+  } else {
+    const all = names(s), k = all.findIndex((x) => x.id === e.remove);
+    s.list = s.list.filter((x) => x.t !== 'sketch' || x.id !== e.remove);
+    const next = all[k + 1] ?? all[k - 1];
+    id = next?.id ?? padUid('k');
+    if (!next) s.list.unshift(newSketch(id, 'Sketch 1'));
+  }
+  return writeStore(s) ? id : null;
 }
 
 let uidN = 0;

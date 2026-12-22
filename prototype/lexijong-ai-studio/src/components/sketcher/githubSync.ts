@@ -165,6 +165,8 @@ type Item = { id: string; name?: string };
 const LISTS: Record<string, { get: (v: any) => Item[] | null; set: (v: any, items: Item[]) => any }> = {
   'mauvejaune.sketcher.variants.v1': { get: (v) => (Array.isArray(v?.variants) ? v.variants : null), set: (v, items) => ({ ...v, variants: items, activeId: items.some((i) => i.id === v.activeId) ? v.activeId : items[0]?.id }) },
   'mauvejaune.sketcher.studies.v1': { get: (v) => (Array.isArray(v) ? v : null), set: (_v, items) => items },
+  // Sketchpad: its sketches, and the hands and sets they share, one by one
+  'chromajong.sketches.v1': { get: (v) => (Array.isArray(v?.list) ? v.list : null), set: (v, items) => ({ ...v, list: items }) },
 };
 const itemsOf = (k: string, text: string | null): Item[] | null => {
   if (text === null) return null;
