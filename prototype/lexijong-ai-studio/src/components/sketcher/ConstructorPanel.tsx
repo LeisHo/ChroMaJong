@@ -284,7 +284,7 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
   );
 }
 
-export function SlotEditor({ rule, onChange, allDiff, hideSize }: { rule: SlotRule; onChange: (r: SlotRule) => void; allDiff: boolean; hideSize?: boolean }) {
+export function SlotEditor({ rule, onChange, allDiff, hideSize, hideSpecials }: { rule: SlotRule; onChange: (r: SlotRule) => void; allDiff: boolean; hideSize?: boolean; hideSpecials?: boolean }) {
   const toggleKind = (k: MauveSetKind) =>
     onChange({ ...rule, kinds: rule.kinds.includes(k) ? rule.kinds.filter((x) => x !== k) : [...rule.kinds, k] });
   const setProp = (p: PropName, patch: Partial<SlotRule['props'][PropName]>) =>
@@ -338,14 +338,14 @@ export function SlotEditor({ rule, onChange, allDiff, hideSize }: { rule: SlotRu
           </div>
         )
       )}
-      <div className="flex flex-wrap items-center gap-1">
+      {!hideSpecials && <div className="flex flex-wrap items-center gap-1">
         <span className="text-[11px] text-[#8DB8A2] w-16">Specials</span>
         {(['allow', 'exclude', 'only'] as const).map((s) => (
           <Chip key={s} on={rule.specials === s} onClick={() => onChange({ ...rule, specials: s })}>
             {s === 'allow' ? 'Allowed' : s === 'exclude' ? 'None' : 'Only specials'}
           </Chip>
         ))}
-      </div>
+      </div>}
       {PROPS.includes('count') && (
         <label className="flex items-center gap-1.5 text-[11px] cursor-pointer">
           <span className="w-16 text-[#8DB8A2]">Numbers</span>
@@ -776,6 +776,20 @@ function StudyCard({
     </button>
   );
   const m = spec.uniform ? spec.numSets : Math.min(spec.numSets, spec.slots.length);
+  // The Specials dropdown of a hand type: Not Scored = specials may be in the hand but are ignored when it is checked; Scored = they may be
+  // in the hand and must fit its rules; Not Allowed = no specials. Sets that mix settings ("Only specials", or some groups with and some
+  // without) keep their per-group buttons: 'custom'.
+  const specialsMode: 'scored' | 'notScored' | 'none' | 'custom' = (() => {
+    const sl = spec.uniform ? [spec.slots[0]] : spec.slots.slice(0, m);
+    if (sl.length > 0 && sl.every((x) => x.specials === 'exclude')) return 'none';
+    if (sl.length > 0 && sl.every((x) => x.specials === 'allow')) return spec.hand.specialsFree ? 'notScored' : 'scored';
+    return 'custom';
+  })();
+  const setSpecialsMode = (v: 'scored' | 'notScored' | 'none') =>
+    setSpec({
+      slots: spec.slots.map((x) => ({ ...x, specials: v === 'none' ? ('exclude' as const) : ('allow' as const) })),
+      hand: { ...spec.hand, specialsFree: v === 'notScored' },
+    });
   // What the collapsed card shows: the result (even an out-of-date one), or just generated examples when nothing was calculated.
   const genFit = [...genEx.filter((e) => exampleFits(e, deck, study, allDiff)), ...carriedEx.fit].filter((e, i, a) => a.findIndex((x) => JSON.stringify(x) === JSON.stringify(e)) === i);
   const cRes = res && !stale && res.diverseExample ? res : genFit.length ? ({ examples: genFit, diverseExample: genFit[0] } as unknown as typeof res) : res && !stale ? res : undefined;
@@ -1204,6 +1218,7 @@ function StudyCard({
                 onChange={(r) => (spec.sharedAll && !spec.uniform ? setSpec({ shared: r }) : updateSlot(spec.uniform ? 0 : Math.min(slotTab, m - 1), r))}
                 allDiff={allDiff}
                 hideSize={!!spec.sharedAll && !spec.uniform}
+                hideSpecials={kind === 'hand' && m > 1 && specialsMode !== 'custom'}
               />
             </div>
             {spec.sharedAll && !spec.uniform && (
@@ -1213,24 +1228,14 @@ function StudyCard({
                 {Array.from(new Set(spec.slots.slice(0, m).map((x) => slotSize(x)))).map((z) => {
                   const cnt = spec.slots.slice(0, m).filter((x) => slotSize(x) === z).length;
                   const ad = adaptSlotToSize(spec.shared ?? spec.slots[0], z);
-                  const on = !!spec.sizeExtras?.[String(z)]?.identical;
+                  if (z !== 2 && ad.dropped.length === 0) return null;
                   return (
                     <div key={z} className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
                       <span className="w-40">
-                        Extra for {z}-tile groups ({cnt}x)
+                        {z}-tile groups ({cnt}x)
                       </span>
                       {z === 2 && (
                         <span className="text-[#8DB8A2]">always 2 identical tiles; the set rule does not apply, but the tiles count in whole-hand conditions</span>
-                      )}
-                      {z >= 3 && (
-                        <label className="inline-flex items-center gap-1 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={on}
-                            onChange={(e) => setSpec({ sizeExtras: { ...(spec.sizeExtras ?? {}), [String(z)]: { ...(spec.sizeExtras?.[String(z)] ?? {}), identical: e.target.checked } } })}
-                          />
-                          all tiles identical (replaces the match-type condition for this size)
-                        </label>
                       )}
                       {ad.dropped.length > 0 && <span className="text-amber-300/90">skipped here: {ad.dropped.join('; ')}</span>}
                     </div>
@@ -1281,10 +1286,25 @@ function StudyCard({
                     Only curves
                   </label>
                 </div>
-                <label className="flex items-center gap-1.5 text-[11px] text-[#DCEBE2]" title="Clover, Moon and Sun Triples may replace any group, in any number, and are ignored by the conditions above">
-                  <input type="checkbox" checked={Boolean(spec.hand.specialsFree)} onChange={(e) => setSpec({ hand: { ...spec.hand, specialsFree: e.target.checked } })} />
-                  Specials don't count
+                <label className="flex items-center gap-1.5 text-[11px] text-[#DCEBE2]" title="Not Scored: Clover, Moon and Sun may be in the hand, may replace any group as a Triple, and are ignored when checking whether the hand qualifies. Scored: they may be in the hand and must fit the rules. Not Allowed: no specials. This does not govern the Specials set (4 different special tiles).">
+                  Specials
+                  <select
+                    value={specialsMode}
+                    onChange={(e) => setSpecialsMode(e.target.value as 'scored' | 'notScored' | 'none')}
+                    className="bg-[#12392A] border border-white/15 rounded px-1.5 py-0.5 text-[11px]"
+                  >
+                    <option value="notScored">Not Scored</option>
+                    <option value="scored">Scored</option>
+                    <option value="none" disabled={Boolean(spec.hand.allSpecials) || spec.hand.specialTriplesMin > 0} title="Not available while the hand must hold specials">Not Allowed</option>
+                    {specialsMode === 'custom' && <option value="custom" disabled>Custom (per group below)</option>}
+                  </select>
                 </label>
+                {specialsMode === 'custom' && (
+                  <label className="flex items-center gap-1.5 text-[11px] text-[#DCEBE2]" title="Clover, Moon and Sun Triples may replace any group, in any number, and are ignored by the conditions above">
+                    <input type="checkbox" checked={Boolean(spec.hand.specialsFree)} onChange={(e) => setSpec({ hand: { ...spec.hand, specialsFree: e.target.checked } })} />
+                    Specials don't count
+                  </label>
+                )}
                 
                 <label className="flex items-center gap-1.5 text-[11px] text-[#DCEBE2]" title="The hand holds every special tile (Clover, Moon, Sun...) in a group of any size: pair, triple or quad. Optionally never as the pair.">
                   Specials in the hand
