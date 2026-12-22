@@ -79,21 +79,123 @@ export function getCachedResult(specJson: string): { result: ConstructorResult; 
   }
 }
 
+/**
+ * Small pointer entries ("this hand type's last result is that one", stored under hash('last|' + type id)) and
+ * generated-examples entries live in the same cache. The pointed-to results are never trimmed away while a
+ * pointer names them, so a hand type keeps showing its last result after its deck or rules change.
+ */
+const LAST_PREFIX = 'last|';
+const GEN_PREFIX = 'genex|';
+const pointerTarget = (e: Entry | undefined): string | null => {
+  try {
+    const v = e && (JSON.parse(e.r) as { ptr?: string });
+    return v && typeof v.ptr === 'string' ? v.ptr : null;
+  } catch {
+    return null;
+  }
+};
+const isPointer = (e: Entry | undefined): boolean => pointerTarget(e) !== null;
+
+/** Which entries to keep: every pointer and what it names, then the newest others up to the usual limits. */
+function trimEntries(all: Record<string, Entry>, force?: string): Record<string, Entry> {
+  const must = new Set<string>();
+  for (const [key, e] of Object.entries(all)) {
+    const t = pointerTarget(e);
+    if (t) {
+      must.add(key);
+      must.add(t);
+    }
+  }
+  if (force) must.add(force);
+  const keys = Object.keys(all).filter((k) => typeof all[k]?.r === 'string').sort((a, b) => (all[b].t ?? 0) - (all[a].t ?? 0));
+  const keep: Record<string, Entry> = {};
+  let total = 0;
+  let n = 0;
+  for (const key of keys) {
+    const protectedKey = must.has(key);
+    if (!protectedKey && (n >= MAX_ENTRIES || total + all[key].r.length > MAX_CHARS)) continue;
+    keep[key] = all[key];
+    total += all[key].r.length;
+    if (!protectedKey) n++;
+  }
+  return keep;
+}
+
+/** The last result a hand type had (kept after its deck or rules changed), with the calculation input it was made for. */
+export function getLastResult(studyId: string): { result: ConstructorResult; sig: string; key: string } | null {
+  const all = load();
+  const t = pointerTarget(all[hash(LAST_PREFIX + studyId)]);
+  const e = t ? all[t] : undefined;
+  if (!t || !e) return null;
+  try {
+    return { result: JSON.parse(e.r, reviver) as ConstructorResult, sig: e.sig ?? '', key: t };
+  } catch {
+    return null;
+  }
+}
+/** Remember that `specJson`'s result is this hand type's latest. */
+export function setLastResult(studyId: string, specJson: string): void {
+  try {
+    const all = load();
+    const pk = hash(LAST_PREFIX + studyId);
+    const target = hash(specJson);
+    if (!all[target]) return;
+    if (pointerTarget(all[pk]) === target) return;
+    all[pk] = { t: Date.now(), r: JSON.stringify({ ptr: target }) };
+    localStorage.setItem(KEY, JSON.stringify(trimEntries(all)));
+  } catch {
+    // storage full: the pointer is optional
+  }
+}
+
+/**
+ * Examples that belong to a hand / set type itself (not to one calculation): made by Generate examples (no odds), and
+ * "carried" ones, old examples re-written for a changed deck (each with a few candidate tiles for new properties,
+ * resolved against the real scorer when shown). Kept per type id, merged and synced like results.
+ */
+function readEntry<T>(key: string): T | null {
+  try {
+    const e = load()[key];
+    return e ? (JSON.parse(e.r) as T) : null;
+  } catch {
+    return null;
+  }
+}
+function writeEntry(key: string, value: unknown): void {
+  try {
+    const all = load();
+    all[key] = { t: Date.now(), r: JSON.stringify(value) };
+    localStorage.setItem(KEY, JSON.stringify(trimEntries(all)));
+  } catch {
+    // storage full: the in-memory copy still lasts for this visit
+  }
+}
+export function getGenExamples(studyId: string): string[][][] {
+  return readEntry<{ examples?: string[][][] }>(hash(GEN_PREFIX + studyId))?.examples ?? [];
+}
+export function putGenExamples(studyId: string, examples: string[][][]): void {
+  writeEntry(hash(GEN_PREFIX + studyId), { examplesOnly: true, examples });
+}
+/** Old examples re-written for a changed deck: for each, the candidate versions (best first). */
+export function getCarried(studyId: string): string[][][][] {
+  return readEntry<{ carried?: string[][][][] }>(hash('carry|' + studyId))?.carried ?? [];
+}
+export function putCarried(studyId: string, carried: string[][][][]): void {
+  writeEntry(hash('carry|' + studyId), { examplesOnly: true, carried });
+}
+/** The examples a type holds apart from its results: the last result's, the generated ones (used when the deck changes). */
+export function getStudyExamples(studyId: string): string[][][] {
+  const last = getLastResult(studyId);
+  return [...(((last?.result.examples as string[][][] | undefined) ?? [])), ...getGenExamples(studyId)];
+}
+
 export function putCachedResult(specJson: string, result: ConstructorResult, sig: string): void {
   const k = hash(specJson);
   memory.set(k, { result, sig });
   try {
     const all = load();
     all[k] = { t: Date.now(), sig, r: JSON.stringify(result, replacer) };
-    let keys = Object.keys(all).sort((a, b) => all[b].t - all[a].t);
-    let total = 0;
-    const keep: Record<string, Entry> = {};
-    for (const key of keys.slice(0, MAX_ENTRIES)) {
-      total += all[key].r.length;
-      if (total > MAX_CHARS && key !== k) continue;
-      keep[key] = all[key];
-    }
-    localStorage.setItem(KEY, JSON.stringify(keep));
+    localStorage.setItem(KEY, JSON.stringify(trimEntries(all, k)));
   } catch {
     // storage full or unavailable: the in-memory copy still lasts for this visit
   }
@@ -132,13 +234,5 @@ export function mergeResultCaches(a: string | null | undefined, b: string | null
     if (!all[k]) all[k] = e;
     else all[k] = (e?.t ?? 0) > (all[k].t ?? 0) ? joinExamples(e, all[k]) : joinExamples(all[k], e);
   }
-  const keys = Object.keys(all).filter((k) => typeof all[k]?.r === 'string').sort((x, y) => (all[y].t ?? 0) - (all[x].t ?? 0));
-  const keep: Record<string, Entry> = {};
-  let total = 0;
-  for (const key of keys.slice(0, MAX_ENTRIES)) {
-    total += all[key].r.length;
-    if (total > MAX_CHARS) continue;
-    keep[key] = all[key];
-  }
-  return JSON.stringify(keep);
+  return JSON.stringify(trimEntries(all));
 }

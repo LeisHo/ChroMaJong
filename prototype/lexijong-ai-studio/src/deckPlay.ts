@@ -26,7 +26,11 @@ export function deckFromVariant(v: Variant): DeckGameDef {
   });
   const scoring = { ...base, claimRules };
   // Examples saved with the main deck (from the sketcher's calculated results), so a browser that never calculated them shows them at once.
-  const studies = ws.constructors?.map((st) => (v.examples?.[st.id] ? { ...st, savedExamples: v.examples[st.id] } : st));
+  // (The user's private descriptions are left out: players never get them.)
+  const studies = ws.constructors?.map((st0) => {
+    const { userDescription: _private, ...st } = st0 as typeof st0 & { userDescription?: string };
+    return v.examples?.[st.id] ? { ...st, savedExamples: v.examples[st.id] } : st;
+  });
   return { id: v.id, name: v.name, cfg: config, scoring, deck: ws.deck ?? { ...DEFAULT_DECK }, dealSize: ws.dealSize ?? 12, allDiff: true, studies };
 }
 

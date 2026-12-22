@@ -49,7 +49,7 @@ import { SketchTile as MauveTileView } from './SketchTile.tsx';
 
 type MauveSetKind = string;
 const pr = (rule: SlotRule, p: PropName): PropRule => rule.props[p] ?? defaultPropRule();
-import { calcKey, getCachedResult, pointsSig, putCachedResult } from './resultCache.ts';
+import { calcKey, getCachedResult, getGenExamples, getLastResult, pointsSig, putCachedResult, putGenExamples, setLastResult } from './resultCache.ts';
 import { makeUid, type ConstructorStudy, type StudyKind } from './sketcherStore.ts';
 
 const PROP_LABEL = PROP_NAME;
@@ -457,6 +457,27 @@ interface RunState {
   /** The result came from the saved results and its points table was made with other point values. */
   /** Point values the points table was made with. */
   resultSig?: string;
+  /** The result shown is the type's last one, made for an earlier deck or rules (cache key of that result). */
+  outdatedKey?: string;
+}
+
+/** An example still fits when every tile exists in the deck with enough copies and (for a hand type) the hand is paid under this type. */
+function exampleFits(ex: string[][], deck: DeckSpec, study: ConstructorStudy, allDiff: boolean): boolean {
+  const used: Record<string, number> = {};
+  for (const g of ex) for (const k of g) {
+    const ix = TYPE_INDEX[k];
+    if (ix === undefined) return false;
+    used[k] = (used[k] ?? 0) + 1;
+    if (used[k] > copiesOf(ix, deck)) return false;
+  }
+  if ((study.kind ?? 'hand') === 'hand' && study.points && !study.off) {
+    try {
+      return (scoreTileGroups(ex, allDiff).paidTypes ?? []).includes(study.id);
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }
 
 function StudyCard({
@@ -500,7 +521,16 @@ function StudyCard({
   }, [collapseSignal.n]); // eslint-disable-line react-hooks/exhaustive-deps
   const [slotTab, setSlotTab] = useState(0);
   const [exCycle, setExCycle] = useState(0);
-  const [run, setRun] = useState<RunState>({ status: 'idle', progress: 0 });
+  const [run, setRun] = useState<RunState>(() => {
+    // A type whose deck or rules changed keeps showing its last result (out of date) until it is recalculated.
+    const hit = getCachedResult(calcKey(study.spec, deck, allDiff, dealSize, config, scoring));
+    if (hit) return { status: 'idle', progress: 0 };
+    const last = getLastResult(study.id);
+    return last ? { status: 'done', progress: 1, result: last.result, specJson: last.key, resultSig: last.sig, outdatedKey: last.key } : { status: 'idle', progress: 0 };
+  });
+  /** Examples made by Generate examples (no odds), per calculation input. */
+  const [genEx, setGenEx] = useState<string[][][]>([]);
+  const [genState, setGenState] = useState<{ busy: boolean; msg?: string }>({ busy: false });
   const workerRef = useRef<Worker | null>(null);
   const jobRef = useRef(0);
   const recalcRef = useRef(false);
@@ -524,38 +554,50 @@ function StudyCard({
   const start = (force = false) => {
     if (tooManyTiles) {
       workerRef.current?.terminate();
-      setRun({ status: 'error', progress: 0, error: `Impossible: the groups need ${specTileCount(spec)} tiles but the deal is ${dealSize}.`, specJson });
+      // The earlier result (if any) stays on screen, out of date.
+      setRun((r) => ({ status: 'error', progress: 0, error: `Impossible: the groups need ${specTileCount(spec)} tiles but the deal is ${dealSize}.`, specJson: r.result ? r.specJson : specJson, ...(r.result ? { result: r.result, resultSig: r.resultSig } : {}) }));
       return;
     }
     const hit = force ? null : getCachedResult(specJson);
     if (hit) {
       workerRef.current?.terminate();
       setRun({ status: 'done', progress: 1, result: hit.result, specJson, resultSig: hit.sig });
+      setLastResult(study.id, specJson);
       return;
     }
-    // Recalculating a type that already has examples keeps them and looks for more, up to MAX_EXAMPLES in all.
-    const prevEx: string[][][] = force ? ((getCachedResult(specJson)?.result ?? (run.specJson === specJson ? run.result : undefined))?.examples as string[][][] | undefined) ?? [] : [];
-    const prevResult = prevEx.length ? (getCachedResult(specJson)?.result ?? (run.specJson === specJson ? run.result : undefined)) : undefined;
+    // Recalculating keeps the type's earlier examples (also those found for other tiles or rules) and looks for more, up to MAX_EXAMPLES in all.
+    // Earlier examples that still fit come first; the ones that no longer fit are kept after them (marked, not counted) while there is room.
+    const earlier = getCachedResult(specJson)?.result ?? (run.result as ConstructorResult | undefined) ?? getLastResult(study.id)?.result;
+    const genPrev = getGenExamples(specJson);
+    const fitsNow = (ex: string[][]): boolean => exampleFits(ex, deck, study, allDiff);
+    const prevAllEx: string[][][] = [...(((earlier?.examples as string[][][] | undefined) ?? [])), ...genPrev];
+    const prevEx: string[][][] = [...prevAllEx.filter(fitsNow), ...prevAllEx.filter((e) => !fitsNow(e))].slice(0, MAX_EXAMPLES);
+    const prevResult = prevEx.length ? (earlier ?? ({} as ConstructorResult)) : undefined;
     workerRef.current?.terminate();
     const w = new Worker(new URL('./constructorWorker.ts', import.meta.url), { type: 'module' });
     workerRef.current = w;
     const jobId = ++jobRef.current;
     // Recalculating keeps the old result on screen (display and examples) while the new one is worked out.
-    const shownBefore = force ? (getCachedResult(specJson)?.result ?? (run.specJson === specJson ? run.result : undefined)) : undefined;
-    setRun({ status: 'running', progress: 0, specJson, ...(shownBefore ? { result: shownBefore, resultSig: getCachedResult(specJson)?.sig ?? run.resultSig } : {}) });
+    const shownBefore = getCachedResult(specJson)?.result ?? (run.result as ConstructorResult | undefined);
+    setRun({ status: 'running', progress: 0, specJson: shownBefore && run.specJson !== specJson ? run.specJson : specJson, ...(shownBefore ? { result: shownBefore, resultSig: getCachedResult(specJson)?.sig ?? run.resultSig } : {}) });
     w.onmessage = (e) => {
       if (e.data.jobId !== jobId) return;
       if (typeof e.data.progress === 'number') setRun((r) => ({ ...r, progress: e.data.progress, phase: e.data.phase }));
       if (e.data.result) {
         let result = e.data.result;
         if (prevResult) {
+          // Earlier examples that still fit stay, new ones are added after them, and earlier ones that no longer fit fill what is left (up to MAX_EXAMPLES).
           const sig = (ex: string[][]) => ex.map((g) => [...g].sort().join('.')).sort().join('|');
-          const seen = new Set(prevEx.map((x) => sig(x)));
-          const merged = [...prevEx];
-          for (const x of (result.examples ?? []) as string[][][]) {
-            if (merged.length >= MAX_EXAMPLES) break;
-            if (!seen.has(sig(x))) { seen.add(sig(x)); merged.push(x); }
-          }
+          const seen = new Set<string>();
+          const merged: string[][][] = [];
+          const add = (x: string[][]) => {
+            if (merged.length >= MAX_EXAMPLES || seen.has(sig(x))) return;
+            seen.add(sig(x));
+            merged.push(x);
+          };
+          prevEx.filter((x) => exampleFits(x, deck, study, allDiff)).forEach(add);
+          ((result.examples ?? []) as string[][][]).forEach(add);
+          prevEx.forEach(add);
           result = { ...result, examples: merged };
         }
         tallyExamples(exampleTally, result.examples);
@@ -563,10 +605,11 @@ function StudyCard({
         if (prevResult) setExCycle(Math.min(prevEx.length, Math.max(0, (result.examples?.length ?? 1) - 1)) + 1);
         setRun({ status: 'done', progress: 1, result, specJson, resultSig: sigNow });
         putCachedResult(specJson, result, sigNow);
+        setLastResult(study.id, specJson);
         w.terminate();
       }
       if (e.data.error) {
-        setRun({ status: 'error', progress: 0, error: e.data.error, specJson });
+        setRun((r) => ({ status: 'error', progress: 0, error: e.data.error, specJson: r.result ? r.specJson : specJson, ...(r.result ? { result: r.result, resultSig: r.resultSig } : {}) }));
         w.terminate();
       }
     };
@@ -575,10 +618,66 @@ function StudyCard({
     w.postMessage({ jobId, spec, deck, allDiff, dealSize, balance, studyId: study.id, config, scoring, maxExamples: force ? MAX_EXAMPLES : undefined });
   };
 
+  /** Generate examples: build hands from the rules (fast, no odds). They join the type's examples (up to MAX_EXAMPLES) and survive reloads and sync. */
+  const generateExamples = () => {
+    if (genState.busy) return;
+    const w = new Worker(new URL('./constructorWorker.ts', import.meta.url), { type: 'module' });
+    const jobId = ++jobRef.current;
+    setGenState({ busy: true });
+    const own = getCachedResult(specJson)?.result ?? (run.result as ConstructorResult | undefined);
+    const haveAll: string[][][] = [...((own?.examples as string[][][] | undefined) ?? []), ...genEx];
+    const have = haveAll.filter((e) => exampleFits(e, deck, study, allDiff));
+    const room = Math.max(0, MAX_EXAMPLES - have.length);
+    // Room is made by passing over the ones that no longer fit; with 50 that fit already, nothing new is added.
+    if (room === 0) {
+      setGenState({ busy: false, msg: `Already ${have.length} examples that fit.` });
+      w.terminate();
+      return;
+    }
+    w.onmessage = (e) => {
+      if (e.data.jobId !== jobId) return;
+      const out = e.data.generated as { examples: string[][][]; ms: number; note?: string } | undefined;
+      if (out) {
+        const sig = (ex: string[][]) => ex.map((g) => [...g].sort().join('.')).sort().join('|');
+        const seen = new Set(haveAll.map(sig));
+        const fresh = out.examples.filter((x) => !seen.has(sig(x)));
+        const cached = getCachedResult(specJson);
+        if (cached) {
+          // A calculated type: the new examples join its result (odds untouched).
+          const merged: string[][][] = [];
+          const sg = new Set<string>();
+          const add = (x: string[][]) => { if (merged.length < MAX_EXAMPLES && !sg.has(sig(x))) { sg.add(sig(x)); merged.push(x); } };
+          (cached.result.examples as string[][][]).filter((x) => exampleFits(x, deck, study, allDiff)).forEach(add);
+          fresh.forEach(add);
+          (cached.result.examples as string[][][]).forEach(add);
+          const next = { ...cached.result, examples: merged };
+          putCachedResult(specJson, next, cached.sig);
+          setRun((r) => (r.specJson === specJson ? { ...r, result: next } : r));
+          setExCycle(Math.min(have.length, Math.max(0, merged.length - 1)) + 1);
+        } else {
+          const next = [...genEx.filter((x) => exampleFits(x, deck, study, allDiff)), ...fresh].slice(0, MAX_EXAMPLES);
+          putGenExamples(specJson, next);
+          setGenEx(next);
+          setExCycle(Math.min(genEx.length, Math.max(0, next.length - 1)) + 1);
+        }
+        tallyExamples(exampleTally, fresh as never);
+        setGenState({ busy: false, msg: fresh.length ? `Added ${fresh.length} in ${(out.ms / 1000).toFixed(1)}s.` : out.note ?? 'No new examples found.' });
+        w.terminate();
+      }
+      if (e.data.error) {
+        setGenState({ busy: false, msg: `Error: ${e.data.error}` });
+        w.terminate();
+      }
+    };
+    w.postMessage({ jobId, gen: { want: room, existing: haveAll, name: study.name }, spec, deck, allDiff, dealSize, studyId: study.id, config, scoring });
+  };
+
   useEffect(() => {
     const hit = getCachedResult(specJson);
+    setGenEx(getGenExamples(specJson));
     if (hit) {
       setRun({ status: 'done', progress: 1, result: hit.result, specJson, resultSig: hit.sig });
+      setLastResult(study.id, specJson);
       return;
     }
     if (tooManyTiles || estimate <= AUTO_RUN_LIMIT) {
@@ -604,14 +703,16 @@ function StudyCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recalcCurrent]);
   useEffect(() => {
-    if (recalcRef.current && recalcCurrent === study.id && (run.status === 'done' || run.status === 'error') && run.specJson === specJson) {
+    if (recalcRef.current && recalcCurrent === study.id && ((run.status === 'done' && run.specJson === specJson) || run.status === 'error')) {
       recalcRef.current = false;
       onRecalcDone();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run.status]);
 
-  const stale = run.specJson !== specJson;
+  // A result made for other tiles / rules is still shown, with Recalculate highlighted (outdated); stale = nothing to show.
+  const outdated = run.specJson !== specJson && !!run.result;
+  const stale = run.specJson !== specJson && !run.result;
   // Examples only use tiles that exist in this deck (known type, with enough copies); anything else is dropped.
   const res = useMemo(() => {
     const r = run.result;
@@ -627,6 +728,7 @@ function StudyCard({
       }
       return true;
     };
+    const allEx = (r.examples ?? []) as string[][][];
     let examples = (r.examples ?? []).filter((e) => ok(e as string[][]));
     // A hand that also qualifies for a higher-scoring hand type is paid under that one, so it isn't an example of this type.
     let diverseIn = r.diverseExample;
@@ -656,7 +758,9 @@ function StudyCard({
       if (diverseIn && !mine(diverseIn as string[][])) diverseIn = undefined;
     }
     const diverse = diverseIn && ok(diverseIn as string[][]) ? diverseIn : examples[0] as typeof r.diverseExample;
-    return { ...r, examples, diverseExample: diverse, paidInstead };
+    // Saved examples that no longer fit (a tile left the deck, rules changed) are kept, shown dimmed, and never counted.
+    const misfit = allEx.filter((e) => !examples.includes(e as never));
+    return { ...r, examples, diverseExample: diverse, paidInstead, misfit };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run.result, deck, study.off]);
   const kind: StudyKind = study.kind ?? 'hand';
@@ -674,6 +778,23 @@ function StudyCard({
     </button>
   );
   const m = spec.uniform ? spec.numSets : Math.min(spec.numSets, spec.slots.length);
+  // What the collapsed card shows: the result (even an out-of-date one), or just generated examples when nothing was calculated.
+  const genFit = genEx.filter((e) => exampleFits(e, deck, study, allDiff));
+  const cRes = res && !stale && res.diverseExample ? res : genFit.length ? ({ examples: genFit, diverseExample: genFit[0] } as unknown as typeof res) : res && !stale ? res : undefined;
+  /** A row of example hands (tiles that left the deck show as a small label, so an old example never breaks the page). */
+  const exRow = (list: string[][][], dim = false) => (
+    <div className={`flex flex-wrap gap-2 ${dim ? 'opacity-50' : ''}`}>
+      {list.map((ex, i) => (
+        <div key={i} className="flex gap-1 p-1 rounded-lg bg-[#0C2A1D] border border-white/8 items-center">
+          {ex.map((set, si) => (
+            <div key={si} className="flex gap-0.5 pr-1 border-r last:border-r-0 border-white/10">
+              {set.map((k, ti) => (TILE_META_BY_KEY[k] ? <MauveTileView key={ti} tile={TILE_META_BY_KEY[k]} size="dict" /> : <span key={ti} title="This tile is no longer in the deck" className="px-1 text-[9px] font-mono text-amber-200 border border-amber-400/40 rounded">{k}</span>))}
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
   const fo = res ? formatOdds(res.truncated && res.sampled && res.sampled.hits >= 20 ? res.sampled.p : res.p) : null;
   const slots = spec.uniform ? [spec.slots[0]] : spec.slots.slice(0, m);
   const totalTiles = specTileCount(spec);
@@ -775,16 +896,14 @@ function StudyCard({
           className={`bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-sm font-medium px-1 py-0.5 min-w-[160px] ${kind === 'hand' ? 'flex-none' : 'flex-1'}`}
           aria-label="Study name"
         />
-        {kind === 'hand' && (
-          <input
-            value={study.description ?? ''}
-            onChange={(e) => onChange({ ...study, description: e.target.value || undefined })}
-            placeholder="Description (optional)"
-            title="Shown with this hand type on the startup page and in How to play"
-            className="bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-[11px] text-[#D0E4D8] px-1 py-0.5 flex-[1_1_260px] min-w-[200px]"
-            aria-label="Hand type description"
-          />
-        )}
+        <input
+          value={study.description ?? ''}
+          onChange={(e) => onChange({ ...study, description: e.target.value || undefined })}
+          placeholder="Public description (optional)"
+          title="Public description: the text players see with this type (startup page deck panel, How to play)"
+          className="bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-[11px] text-[#D0E4D8] px-1 py-0.5 flex-[1_1_260px] min-w-[200px]"
+          aria-label="Public description"
+        />
         {(
           <label className="inline-flex items-center gap-1 text-[11px] text-[#D0E4D8]" title={kind === 'set' ? 'Points (blank = game value)' : 'Points for a hand of this type (added to its score)'}>
             Points
@@ -841,6 +960,7 @@ function StudyCard({
         {res && !stale && fo && (
           <span className="text-xs font-mono tabular-nums text-[#C48A3F]">
             {fo.oneIn} <span className="text-[#8DB8A2]">({fo.pct})</span>
+            {outdated && <span className="ml-1 text-[10px] font-sans text-amber-300" title="Made for earlier tiles or rules. Press Recalculate to update.">out of date</span>}
           </span>
         )}
         <button type="button" title={study.off ? 'Off: not part of the deck. Click to switch on' : 'On: part of the deck. Click to switch off (keeps it, odds still work)'} onClick={() => onChange({ ...study, off: !study.off })} className={`px-2 py-1 rounded-lg text-[11px] border ${study.off ? 'border-white/10 text-[#8DB8A2]' : 'border-emerald-400/50 text-emerald-300'}`}>
@@ -850,11 +970,23 @@ function StudyCard({
           type="button"
           disabled={run.status === 'running'}
           onClick={() => { resetExampleBalance(); start(true); }}
-          title="Calculate this type again from scratch, ignoring the saved result"
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border border-white/10 hover:bg-white/10 disabled:opacity-40"
+          title={outdated ? 'Out of date: the tiles or rules changed since this was calculated. The old odds and examples are kept until you recalculate.' : 'Calculate this type again from scratch, ignoring the saved result'}
+          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border disabled:opacity-40 ${outdated || stale ? 'border-amber-400 bg-amber-400/20 text-amber-200 font-semibold hover:bg-amber-400/30 ring-1 ring-amber-400/60' : 'border-white/10 hover:bg-white/10'}`}
         >
           <Play className="w-3.5 h-3.5" /> Recalculate
         </button>
+        {(study.kind ?? 'hand') === 'hand' && (
+          <button
+            type="button"
+            disabled={run.status === 'running' || genState.busy}
+            onClick={generateExamples}
+            title="Build example hands straight from this type's rules. Quick: it does not count odds, and keeps every example you already have."
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border border-white/10 hover:bg-white/10 disabled:opacity-40"
+          >
+            <Plus className="w-3.5 h-3.5" /> {genState.busy ? 'Generating…' : 'Generate examples'}
+          </button>
+        )}
+        {genState.msg && <span className="text-[11px] text-[#BCD6C6]">{genState.msg}</span>}
         {open && startExampleBtn}
         <button type="button" onClick={onDuplicate} title="Duplicate" className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border border-white/10 hover:bg-white/10">
           <Copy className="w-3.5 h-3.5" /> Duplicate
@@ -867,6 +999,17 @@ function StudyCard({
       <div className="p-3 grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-4">
         {open && (
           <div className="space-y-3">
+            <label className="block text-[11px] text-[#8DB8A2]" title="Private: only in the sketcher, never shown to players or saved with the main deck. Describe what you want this type to be, to compare with its rules later.">
+              User's description
+              <textarea
+                value={study.userDescription ?? ''}
+                onChange={(e) => onChange({ ...study, userDescription: e.target.value || undefined })}
+                rows={3}
+                placeholder="What should this type be? (private, longer notes)"
+                aria-label="User's description"
+                className="mt-0.5 w-full resize-y bg-[#0A2418] border border-white/10 focus:border-[#C48A3F] outline-none rounded-lg px-2 py-1 text-[12px] text-[#E4F0E8] leading-snug"
+              />
+            </label>
             <div className="flex flex-wrap items-center gap-2 text-[11px]">
               <span className="text-[#8DB8A2] w-16">{kind === 'set' ? 'Set size' : 'Hand size'}</span>
               <button type="button" title="One fewer tile" onClick={shrinkHand} className="w-7 h-7 rounded-md bg-white/10 hover:bg-white/20 inline-flex items-center justify-center">
@@ -1285,11 +1428,11 @@ function StudyCard({
           {!open ? (
             <div className="rounded-xl bg-[#0A2418] border border-white/10 p-3 space-y-2">
               {run.status === 'running' && <div className="text-xs text-[#BCD6C6]">{run.phase === 'sampling' ? 'Estimating odds from random deals' : 'Counting'}… {Math.round(run.progress * 100)}%</div>}
-              {res && !stale && res.diverseExample ? (
+              {cRes && cRes.diverseExample ? (
                 <>
                   {(() => {
-                    const n = (res.examples?.length ?? 0) + 1;
-                    const cur = (exCycle % n === 0 ? res.diverseExample : (res.examples as string[][][])[(exCycle % n) - 1]) as string[][];
+                    const n = (cRes.examples?.length ?? 0) + 1;
+                    const cur = (exCycle % n === 0 ? cRes.diverseExample : (cRes.examples as string[][][])[(exCycle % n) - 1]) as string[][];
                     return (
                       <div className="flex flex-wrap items-start gap-3">
                         <div
@@ -1410,7 +1553,7 @@ function StudyCard({
                 </div>
               </div>
             )}
-            {(run.status === 'idle' || (stale && run.status !== 'running')) && (
+            {(run.status === 'idle' || ((stale || outdated) && run.status !== 'running')) && (
               <div className="flex flex-wrap items-center gap-2 text-xs text-[#BCD6C6]">
                 <span>
                   {estimate.toLocaleString()} combinations
@@ -1426,6 +1569,15 @@ function StudyCard({
               </div>
             )}
             {run.status === 'error' && <div className="text-xs text-red-300">Error: {run.error}</div>}
+            {outdated && (
+              <div className="text-[11px] text-amber-300">Out of date: the tiles or rules changed after this was calculated. Showing the last odds and examples; press Recalculate to update them.</div>
+            )}
+            {!(res && !stale && fo) && genFit.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Generated examples ({genFit.length}) · odds not calculated yet</div>
+                {exRow(genFit)}
+              </div>
+            )}
             {res && !stale && fo && (
               <div className="space-y-2">
                 <div className="text-sm">
@@ -1513,6 +1665,12 @@ function StudyCard({
                         </div>
                       ))}
                     </div>
+                  </div>
+                )}
+                {(res.misfit?.length ?? 0) > 0 && (
+                  <div className="space-y-1">
+                    <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">No longer fitting ({res.misfit!.length}) · kept, not counted</div>
+                    {exRow(res.misfit as string[][][], true)}
                   </div>
                 )}
                 {res.combos === 0 && <div className="text-xs text-[#8DB8A2]">Impossible: {explainImpossible(spec, deck, dealSize)}</div>}

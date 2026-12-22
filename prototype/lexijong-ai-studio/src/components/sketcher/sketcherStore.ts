@@ -28,6 +28,9 @@ export interface StudyRow {
   exposeOnTurn?: boolean;
   /** Switched off: not part of the deck's rules (no points, claims or win checks); odds can still be calculated. */
   off?: boolean;
+  /** Public description (text for players, for building displays later) and the user's own private description of what this set / hand should be. */
+  description?: string;
+  userDescription?: string;
   /** An example started with Add example that does not hold all its tiles yet. */
   unfinished?: boolean;
   /** Tiles whose type is not in the current deck: kept here (never deleted) and put back if the type returns. */
@@ -50,8 +53,10 @@ export interface ConstructorStudy {
   exposeOnTurn?: boolean;
   /** Switched off: not part of the deck's rules (no points, claims or win checks); odds can still be calculated. */
   off?: boolean;
-  /** Optional free-text explanation of this type, shown in the startup page's deck panel and in How to play. */
+  /** Public description: optional text for players, shown in the startup page's deck panel and in How to play. */
   description?: string;
+  /** User's description: Leis's private, longer notes on what this type should be (compared with its rules later). Never shown to players, never saved with the main deck, not part of any calculation key. */
+  userDescription?: string;
   /** Examples made by hand inside this type's card (each a list of groups of tile keys). */
   manual?: string[][][];
   /** Set once the one-time default for the 4-tile set types had its turn. */

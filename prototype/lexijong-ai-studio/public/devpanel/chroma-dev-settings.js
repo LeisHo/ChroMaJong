@@ -104,7 +104,10 @@
             if (!v) return null;
             var ex = null;
             try { ex = window.chromaMainDeckExamples ? window.chromaMainDeckExamples() : null; } catch (e) { /* none */ }
-            var deckOut = { id: v.id, name: v.name, workspace: v.workspace };
+            // The user's own descriptions are private notes: they never go into the deck players load.
+            var ws = v.workspace;
+            try { ws = JSON.parse(JSON.stringify(ws, function (k, val) { return k === 'userDescription' ? undefined : val; })); } catch (e2) { /* keep as is */ }
+            var deckOut = { id: v.id, name: v.name, workspace: ws };
             if (ex) deckOut.examples = ex;
             return deckOut;
         } catch (e) { return null; }

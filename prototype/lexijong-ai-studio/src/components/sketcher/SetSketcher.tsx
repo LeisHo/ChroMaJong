@@ -1807,6 +1807,29 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                   )}
                   {!rowCollapsed && (
                     <>
+                  <div className="grid sm:grid-cols-2 gap-2 text-[11px] text-[#8DB8A2]" onClick={(e) => e.stopPropagation()}>
+                    <label className="block" title="Public description: the text to use when building displays for players">
+                      Public description
+                      <input
+                        value={row.description ?? ''}
+                        onChange={(e) => { const v = e.target.value; setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, description: v || undefined } : r))); }}
+                        placeholder="Public description (optional)"
+                        aria-label="Public description"
+                        className="mt-0.5 w-full bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-[12px] text-[#D0E4D8] px-1 py-0.5"
+                      />
+                    </label>
+                    <label className="block" title="Private: only in the sketcher, never shown to players or saved with the main deck. Describe what you want this to be.">
+                      User's description
+                      <textarea
+                        value={row.userDescription ?? ''}
+                        onChange={(e) => { const v = e.target.value; setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, userDescription: v || undefined } : r))); }}
+                        rows={2}
+                        placeholder="What should this be? (private, longer notes)"
+                        aria-label="User's description"
+                        className="mt-0.5 w-full resize-y bg-[#0A2418] border border-white/10 focus:border-[#C48A3F] outline-none rounded-lg px-2 py-1 text-[12px] text-[#E4F0E8] leading-snug"
+                      />
+                    </label>
+                  </div>
                   <div className="overflow-x-auto rounded-lg bg-[#0C2A1D]">
                     <div
                       data-dropzone="row"

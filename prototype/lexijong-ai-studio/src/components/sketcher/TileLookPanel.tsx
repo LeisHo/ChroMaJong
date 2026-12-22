@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { ChevronDown, Pipette, RotateCcw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronDown, Pipette, RotateCcw, Trash2 } from 'lucide-react';
+import { cleanPreviewHtml, saveShownPreviews, saveTilePreviews, uniquifyIds, useTilePreviews } from './tilePreviews.ts';
 import { ALL_COLORS, BASE_VALUES, COLOR_HEX, FILL_LABEL, MAX_NUMBER, SHAPE_NAME, SPECIAL_SYMBOLS, SYMBOL_LABEL, type ModelTile } from '../../../shared/deckConfig.ts';
 import { ShapeIcon, SketchTile, SymbolIcon } from './SketchTile.tsx';
 import {
@@ -110,6 +111,10 @@ function Slider({ label, scope, value, def, min, max, step, onChange, onReset, o
   );
 }
 
+/** The main preview's size; saved previews use exactly the same scale and box. */
+const PREVIEW_SCALE = 1.6;
+const PREVIEW_W = 132;
+const PREVIEW_H = 172;
 const hexOf = (c: string, special: boolean): string => resolveColor(getTileLook(), c, special) ?? COLOR_HEX[c] ?? c;
 const chip = (on: boolean) => `px-2 py-1 rounded-lg border text-xs ${on ? 'border-[#C48A3F] bg-[#C48A3F]/20' : 'border-white/15 hover:border-white/30'}`;
 
@@ -125,6 +130,20 @@ export function TileLookPanel() {
   const [count, setCount] = useState(1);
   const [asSpecial, setAsSpecial] = useState(false);
   const isDeckColor = ALL_COLORS.includes(color);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const saved = useTilePreviews();
+  const shownPreviews = saved.list.filter((p) => saved.shown.includes(p.id));
+  const [previewName, setPreviewName] = useState('');
+  /** Freeze the tile as it looks right now (its drawing, with ids of its own). */
+  const savePreview = () => {
+    const html = previewRef.current?.innerHTML;
+    if (!html) return;
+    const id = `tp_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-3)}`;
+    const name = previewName.trim() || `Look ${saved.list.length + 1}`;
+    saveTilePreviews([...saved.list, { id, name, html: uniquifyIds(html, `${id}-`), label: tile.label, savedAt: new Date().toISOString() }]);
+    saveShownPreviews([...saved.shown, id]);
+    setPreviewName('');
+  };
   const picking = useTilePicking();
   const [pickLabel, setPickLabel] = useState('');
   /** Wait for a click on a deck tile, then copy one setting from it. */
@@ -255,20 +274,59 @@ export function TileLookPanel() {
                 </button>
               ))}
             </div>
-            <div className="flex items-end gap-4 pt-1">
-              <div style={{ width: 132, height: 172 }}>
-                <div style={{ transform: 'scale(1.6)', transformOrigin: 'top left' }}>
-                  <SketchTile tile={tile} size="xl" />
-                </div>
+            <div className="pt-1" style={{ width: PREVIEW_W, height: PREVIEW_H }}>
+              <div ref={previewRef} style={{ transform: `scale(${PREVIEW_SCALE})`, transformOrigin: 'top left' }}>
+                <SketchTile tile={tile} size="xl" />
               </div>
-              <div className="flex flex-col gap-1 text-[10px] text-[#8DB8A2]">
-                <span>live preview</span>
-                <div className="flex gap-1">
-                  {fillOptions.map((f) => (
-                    <SketchTile key={f} tile={{ ...tile, ...(asSpecial ? { specialFill: f === 'none' ? undefined : f } : { fill: f, props: { ...tile.props, fill: f } }), key: `${tile.key}_${f}` }} size="sm" />
+            </div>
+            {/* Saved previews that are ticked: the same size as the main preview, wrapping to more rows when they do not fit. */}
+            {shownPreviews.length > 0 && (
+              <div className="flex flex-wrap gap-3 pt-1" aria-label="Saved previews shown">
+                {shownPreviews.map((p) => (
+                  <div key={p.id} className="flex flex-col gap-0.5">
+                    <div style={{ width: PREVIEW_W, height: PREVIEW_H }}>
+                      <div style={{ transform: `scale(${PREVIEW_SCALE})`, transformOrigin: 'top left' }} dangerouslySetInnerHTML={{ __html: cleanPreviewHtml(p.html) }} />
+                    </div>
+                    <span className="text-[10px] text-[#8DB8A2] max-w-[132px] truncate" title={`${p.name} · ${p.label}`}>{p.name}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="space-y-1 rounded-lg bg-[#0C2A1D] border border-white/10 p-2" data-tx="ssh-sub">
+              <div className="text-[11px] font-semibold text-[#D0E4D8]">Saved previews</div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input
+                  value={previewName}
+                  onChange={(e) => setPreviewName(e.target.value)}
+                  placeholder="Name this look"
+                  aria-label="Name for the saved preview"
+                  className="bg-[#12392A] border border-white/15 rounded-lg px-2 py-1 text-[11px] w-36"
+                />
+                <button type="button" onClick={savePreview} title="Save the tile above exactly as it looks now. Later changes to the look never change it." className="px-2.5 py-1 rounded-lg text-[11px] border border-[#C48A3F]/60 text-[#E9C98F] hover:bg-white/10 font-semibold">
+                  Save preview
+                </button>
+              </div>
+              {saved.list.length === 0 ? (
+                <div className="text-[10px] text-[#8DB8A2]">None yet. A saved preview keeps the look it had when saved, to compare with the tile you are editing.</div>
+              ) : (
+                <ul className="space-y-1">
+                  {saved.list.map((p) => (
+                    <li key={p.id} className="flex items-center gap-1.5">
+                      <input type="checkbox" checked={saved.shown.includes(p.id)} onChange={(e) => saveShownPreviews(e.target.checked ? [...saved.shown, p.id] : saved.shown.filter((x) => x !== p.id))} aria-label={`Show ${p.name}`} />
+                      <input
+                        value={p.name}
+                        onChange={(e) => saveTilePreviews(saved.list.map((x) => (x.id === p.id ? { ...x, name: e.target.value } : x)))}
+                        aria-label="Preview name"
+                        className="bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-[11px] px-1 py-0.5 w-36"
+                      />
+                      <span className="text-[10px] text-[#8DB8A2] truncate" title={p.label}>{p.label}</span>
+                      <button type="button" onClick={() => { saveTilePreviews(saved.list.filter((x) => x.id !== p.id)); saveShownPreviews(saved.shown.filter((x) => x !== p.id)); }} title="Delete this saved preview" aria-label={`Delete ${p.name}`} className="ml-auto p-1 rounded hover:bg-red-500/20 text-red-300">
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </li>
                   ))}
-                </div>
-              </div>
+                </ul>
+              )}
             </div>
           </div>
 

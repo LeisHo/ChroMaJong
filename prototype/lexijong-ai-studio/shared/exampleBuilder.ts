@@ -1,0 +1,332 @@
+/**
+ * Generate examples for a hand type by BUILDING hands from its rules (no counting, no odds):
+ * the most restrictive groups are placed first (e.g. the groups that must be specials), the whole-hand conditions
+ * (one color, two fills, a family of shapes, ...) are decided up front and used to leave out every tile that could
+ * not fit, and the rest is filled in group by group, backing up when a choice does not fit.
+ * The finished hand is always checked by the real scorer, so only hands that pay this very type are returned.
+ *
+ * Call activateDeck(config, scoring) first (the engine must know the deck and the type's own scoring rule).
+ */
+import {
+  PROPS,
+  TYPES,
+  activeScoring,
+  copiesOf,
+  generateGroups,
+  makeGroup,
+  scoreTileGroups,
+  slotSize,
+  tileInFamily,
+  type ConstructorSpec,
+  type DeckSpec,
+  type GroupType,
+  type HandPropMode,
+} from './mauveProbability.ts';
+import type { CustomHandRule } from './deckScoring.ts';
+
+/**
+ * The scoring to activate before building: the type's own rule must be in it, so hands can be checked against it.
+ * A type that is off or has no points is added with 1 point (it is only used to check the hands, never saved).
+ */
+export function scoringForBuild<S extends { customHandRules?: CustomHandRule[] }>(scoring: S, study: { id: string; name?: string; spec: ConstructorSpec }): S {
+  if ((scoring.customHandRules ?? []).some((r) => r.conId === study.id)) return scoring;
+  const m = study.spec.uniform ? study.spec.numSets : Math.min(study.spec.numSets, study.spec.slots.length);
+  const rule: CustomHandRule = {
+    id: `hcon:${study.id}`,
+    name: study.name || 'Hand type',
+    points: 1,
+    slots: Array.from({ length: m }, (_x, i) => (study.spec.uniform ? study.spec.slots[0] : study.spec.slots[i])),
+    conId: study.id,
+    hand: study.spec.hand,
+  };
+  return { ...scoring, customHandRules: [...(scoring.customHandRules ?? []), rule] };
+}
+
+export interface BuildOptions {
+  allDiff?: boolean;
+  /** The hand type's id (examples must be paid under it). */
+  studyId: string;
+  /** How many new examples to return at most. */
+  want: number;
+  /** Examples the type already has (never repeated). */
+  existing?: string[][][];
+  /** Stop looking after this many milliseconds. */
+  maxMs?: number;
+  seed?: number;
+}
+
+export interface BuildResult {
+  examples: string[][][];
+  /** Hands completed and checked (valid or not). */
+  checked: number;
+  ms: number;
+  /** Why fewer than wanted were found. */
+  note?: string;
+}
+
+const sigOf = (ex: string[][]): string => ex.map((g) => [...g].sort().join('.')).sort().join('|');
+
+function rng(seed: number): () => number {
+  let s = seed >>> 0 || 0x9e3779b9;
+  return () => {
+    s ^= s << 13;
+    s >>>= 0;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    s >>>= 0;
+    return s / 0x100000000;
+  };
+}
+
+const tileVal = (ti: number, p: string): string | undefined => {
+  const t = TYPES[ti];
+  if (t.special) return p === 'color' ? t.props[p] : p === 'fill' && t.specialFill ? t.props[p] : undefined;
+  return t.props[p];
+};
+
+export function buildExamples(spec: ConstructorSpec, deck: DeckSpec, opts: BuildOptions): BuildResult {
+  const t0 = Date.now();
+  const maxMs = opts.maxMs ?? 2500;
+  const rand = rng(opts.seed ?? 12345);
+  const allDiff = Boolean(opts.allDiff);
+  const m = spec.uniform ? spec.numSets : Math.min(spec.numSets, spec.slots.length);
+  const slots = Array.from({ length: m }, (_x, i) => (spec.uniform ? spec.slots[0] : spec.slots[i]));
+  const hand = spec.hand;
+  const specialsFree = Boolean(hand.specialsFree) && slots.some((sl) => sl.specials !== 'exclude');
+  const NT = TYPES.length;
+  const caps = TYPES.map((_t, i) => copiesOf(i, deck));
+  const shuffle = <T,>(a: T[]): T[] => {
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  };
+
+  // ---- candidate groups per slot (the same candidates the counter uses) ----
+  const baseLists: GroupType[][] = [];
+  const listCache = new Map<string, GroupType[]>();
+  for (const slot of slots) {
+    const ck = JSON.stringify(slot);
+    let list = listCache.get(ck);
+    if (!list) {
+      list = generateGroups(slot, deck);
+      if (hand.quadsAsTriples && slotSize(slot) === 3) {
+        const quads = list.filter((g) => g.kind === 'pure_triple' && caps[g.tiles[0]] >= 4).map((g) => makeGroup([g.tiles[0], g.tiles[0], g.tiles[0], g.tiles[0]]));
+        list = [...list, ...quads];
+      }
+      if (specialsFree && slotSize(slot) === 2) {
+        const have = new Set(list.map((g) => g.key));
+        for (let i = 0; i < NT; i++) if (TYPES[i].special && caps[i] >= 2 && !have.has(`${i}.${i}`)) list.push(makeGroup([i, i]));
+      }
+      if (specialsFree && slotSize(slot) === 3) {
+        const have = new Set(list.map((g) => g.key));
+        for (let i = 0; i < NT; i++) if (TYPES[i].special && caps[i] >= 3 && !have.has(`${i}.${i}.${i}`)) list.push(makeGroup([i, i, i], 'pure_triple'));
+      }
+      listCache.set(ck, list);
+    }
+    baseLists.push(list);
+  }
+  if (m === 0 || baseLists.some((l) => l.length === 0)) {
+    return { examples: [], checked: 0, ms: Date.now() - t0, note: 'No group of this type can be made from the deck.' };
+  }
+
+  const isSpecialTriple = (g: GroupType) => g.anySpecial && (g.kind === 'pure_triple' || (g.size === 2 && g.tiles[0] === g.tiles[1]) || (g.size >= 4 && g.tiles.every((t) => TYPES[t].special)));
+
+  // ---- the whole-hand property conditions ----
+  const limited = PROPS.filter((p) => ['single', 'two', 'max_two'].includes(hand.props[p] ?? 'any'));
+  const checkedAll = PROPS.filter((p) => (hand.props[p] ?? 'any') !== 'any').length;
+  const needAll = checkedAll === 0 ? 0 : hand.propsMin !== undefined ? Math.min(hand.propsMin, checkedAll) : hand.propsOr ? 1 : checkedAll;
+  const valuesOf = (p: string): string[] => [...new Set(TYPES.filter((t) => !t.special && t.props[p] !== undefined).map((t) => t.props[p]))];
+
+  /** One random plan: which tiles may be used at all, and the pinned groups. */
+  interface Plan {
+    allowed: boolean[];
+    sameProp?: string;
+    /** Slot index -> the single value (of a property) every tile of that group must have. */
+    single: Map<number, { p: string; v: string }>;
+    /** Slot index that must hold every special. */
+    allSpecialsSlot?: number;
+    /** The first `n` slots in "repeat" order must be identical groups. */
+    repeatN: number;
+  }
+  const makePlan = (): Plan => {
+    const allowed = new Array(NT).fill(true);
+    // Which of the limited properties are enforced in this plan (at least needAll of the checked ones must hold).
+    const enforced = shuffle([...limited]).slice(0, Math.max(0, Math.min(limited.length, needAll)));
+    for (const p of enforced) {
+      const mode = hand.props[p] as HandPropMode;
+      const vals = valuesOf(p);
+      const k = mode === 'single' ? 1 : mode === 'two' ? 2 : rand() < 0.5 ? 1 : 2;
+      const pickV = new Set(shuffle([...vals]).slice(0, Math.min(k, vals.length)));
+      for (let i = 0; i < NT; i++) {
+        const t = TYPES[i];
+        if (!allowed[i]) continue;
+        if (p === 'fill' && t.special && t.fillWild) continue;
+        const v = tileVal(i, p);
+        if (v === undefined || !pickV.has(v)) allowed[i] = false;
+      }
+    }
+    if (hand.family) for (let i = 0; i < NT; i++) if (!TYPES[i].special && !tileInFamily(i, hand.family)) allowed[i] = false;
+    const plan: Plan = { allowed, single: new Map(), repeatN: hand.repeatSets && hand.repeatSets > 1 ? hand.repeatSets : 0 };
+    if (hand.sameProp) plan.sameProp = shuffle([...PROPS])[0];
+    if (hand.rainbow && hand.rainbow.min > 0) {
+      const p = hand.rainbow.prop === 'any' ? shuffle([...PROPS])[0] : hand.rainbow.prop;
+      const vals = shuffle(valuesOf(p)).slice(0, hand.rainbow.min);
+      const idx = shuffle(slots.map((sl, i) => (slotSize(sl) === 3 ? i : -1)).filter((i) => i >= 0));
+      vals.forEach((v, k) => idx[k] !== undefined && plan.single.set(idx[k], { p, v }));
+    }
+    if (hand.allSpecials) {
+      const spIdx = TYPES.map((t, i) => (t.special ? i : -1)).filter((i) => i >= 0);
+      const cands = slots
+        .map((_sl, i) => i)
+        .filter((i) => baseLists[i].some((g) => spIdx.every((s) => g.tiles.includes(s)) && (hand.allSpecials !== 'notPair' || g.size !== 2)));
+      if (cands.length) plan.allSpecialsSlot = cands[Math.floor(rand() * cands.length)];
+    }
+    return plan;
+  };
+
+  const groupSame = (g: GroupType, p: string): boolean => {
+    const v0 = tileVal(g.tiles[0], p);
+    return v0 !== undefined && g.tiles.every((t) => tileVal(t, p) === v0);
+  };
+
+  const prepare = (plan: Plan): GroupType[][] =>
+    baseLists.map((list, si) => {
+      const pin = plan.single.get(si);
+      const sp = plan.allSpecialsSlot === si ? TYPES.map((t, i) => (t.special ? i : -1)).filter((i) => i >= 0) : null;
+      return list.filter((g) => {
+        if (specialsFree && isSpecialTriple(g) && !pin && !sp) return true;
+        if (!g.tiles.every((t) => plan.allowed[t])) return false;
+        if (plan.sameProp && g.size >= 3 && !groupSame(g, plan.sameProp)) return false;
+        if (pin && !g.tiles.every((t) => tileVal(t, pin.p) === pin.v)) return false;
+        if (sp && !sp.every((s) => g.tiles.includes(s))) return false;
+        return true;
+      });
+    });
+
+  // ---- the final judge: is the finished hand paid under this very type? ----
+  const ownRule = (activeScoring().customHandRules ?? []).find((r) => r.conId === opts.studyId);
+  const paysThis = (groups: string[][]): boolean => {
+    if (!ownRule) return true; // nothing to check against (the type is not in the scoring)
+    return (scoreTileGroups(groups, allDiff).paidTypes ?? []).includes(opts.studyId);
+  };
+
+  // ---- build ----
+  const seen = new Set<string>((opts.existing ?? []).map((e) => sigOf(e)));
+  const pool: { ex: string[][]; groups: GroupType[] }[] = [];
+  let checked = 0;
+  let plans = 0;
+  const target = Math.max(opts.want + 10, 30);
+  const used = new Array(NT).fill(0);
+
+  const tryPlan = (plan: Plan): void => {
+    const lists = prepare(plan);
+    if (lists.some((l) => l.length === 0)) return;
+    // Most restrictive first: the shortest candidate lists, so e.g. the groups that must be specials go in first.
+    const order = slots.map((_s, i) => i).sort((a, b) => lists[a].length - lists[b].length);
+    const shuffled = lists.map((l) => shuffle([...l]));
+    const chosen: GroupType[] = new Array(m);
+    let pureNow = 0;
+    let spTripNow = 0;
+    let nodes = 0;
+    const NODE_CAP = 3000;
+    const dfs = (depth: number): boolean => {
+      if (Date.now() - t0 > maxMs || pool.length >= target) return true;
+      if (depth === m) {
+        checked++;
+        const groups = chosen.map((g) => g.tiles.map((t) => TYPES[t].key as string));
+        const sg = sigOf(groups);
+        if (seen.has(sg)) return false;
+        if (!paysThis(groups)) return false;
+        seen.add(sg);
+        pool.push({ ex: groups, groups: [...chosen] });
+        return pool.length >= 1 && rand() < 0.5; // one hand per plan most of the time: more variety across plans
+      }
+      const si = order[depth];
+      const list = shuffled[si];
+      const remaining = m - depth - 1;
+      for (let k = 0; k < list.length; k++) {
+        if (++nodes > NODE_CAP) return false;
+        const g = list[k];
+        // forced repeats: slots placed first must match the first group
+        if (plan.repeatN > 0 && depth > 0 && depth < plan.repeatN && g.key !== chosen[order[0]].key) continue;
+        let ok = true;
+        for (const t of g.tiles) {
+          used[t]++;
+          if (used[t] > caps[t]) ok = false;
+        }
+        const isPure = g.size === 3 && g.kind === 'pure_triple';
+        const isSpT = isPure && g.anySpecial;
+        if (isPure) pureNow++;
+        if (isSpT) spTripNow++;
+        if (ok && hand.pureMax !== undefined && hand.pureMax < m && pureNow > hand.pureMax) ok = false;
+        if (ok && hand.pureMin > 0 && pureNow + remaining < hand.pureMin) ok = false;
+        if (ok && hand.specialTriplesMin > 0 && spTripNow + remaining < hand.specialTriplesMin) ok = false;
+        if (ok && hand.distinctSets) for (let d = 0; d < depth; d++) if (chosen[order[d]].key === g.key) ok = false;
+        if (ok && hand.noRepeats) {
+          for (const t of g.tiles) if (used[t] > 1 && !(g.size === 2 && used[t] === 2)) ok = false;
+          if (ok && g.size !== 2) for (let d = 0; d < depth; d++) if (chosen[order[d]].size === 2 && g.tiles.includes(chosen[order[d]].tiles[0])) ok = false;
+          if (ok && g.size === 2) for (let d = 0; d < depth; d++) if (chosen[order[d]].tiles.includes(g.tiles[0])) ok = false;
+        }
+        let done = false;
+        if (ok) {
+          chosen[si] = g;
+          done = dfs(depth + 1);
+        }
+        if (isPure) pureNow--;
+        if (isSpT) spTripNow--;
+        for (const t of g.tiles) used[t]--;
+        if (done) return true;
+      }
+      return false;
+    };
+    dfs(0);
+  };
+
+  let note: string | undefined;
+  while (pool.length < target && Date.now() - t0 <= maxMs) {
+    const before = pool.length;
+    tryPlan(makePlan());
+    plans++;
+    if (plans > 3000 && pool.length === before && pool.length === 0) break;
+  }
+
+  // ---- choose the most varied of what was found ----
+  const tally = new Map<string, number>();
+  const bump = (g: GroupType[], d: number) => {
+    for (const grp of g) for (const t of grp.tiles) for (const p of PROPS) {
+      const v = tileVal(t, p);
+      if (v !== undefined) tally.set(`${p}:${v}`, (tally.get(`${p}:${v}`) ?? 0) + d);
+    }
+  };
+  for (const e of opts.existing ?? []) {
+    const gs = e.map((g) => makeGroup(g.map((k) => TYPES.findIndex((t) => t.key === k)).filter((i) => i >= 0)));
+    bump(gs, 1);
+  }
+  const picked: string[][][] = [];
+  const left = [...pool];
+  while (picked.length < opts.want && left.length) {
+    let best = 0;
+    let bestScore = -1;
+    for (let i = 0; i < left.length; i++) {
+      let s = 0;
+      for (const grp of left[i].groups) for (const t of grp.tiles) for (const p of PROPS) {
+        const v = tileVal(t, p);
+        if (v !== undefined) s += 1 / (1 + (tally.get(`${p}:${v}`) ?? 0));
+      }
+      s += rand() * 0.01;
+      if (s > bestScore) {
+        bestScore = s;
+        best = i;
+      }
+    }
+    const [x] = left.splice(best, 1);
+    picked.push(x.ex);
+    bump(x.groups, 1);
+  }
+  if (picked.length < opts.want) {
+    note = picked.length === 0 ? 'No hand found that pays this type (it may be impossible, or too tight to build quickly).' : `Only ${picked.length} found in ${Math.round((Date.now() - t0) / 100) / 10}s.`;
+  }
+  return { examples: picked, checked, ms: Date.now() - t0, note };
+}
