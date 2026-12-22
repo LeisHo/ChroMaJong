@@ -22,7 +22,7 @@ const wsNeed = (c: Ctor) => WS_P2.has((c.name ?? '').trim()) && c.spec.hand.same
  */
 export function withOneTimeFixes<V extends HasWorkspace>(variants: V[]): V[] {
   return variants.map((v) => {
-    if (!FIX_DECKS.has(v.id)) return v;
+    if (!FIX_DECKS.has(v.id) || !v.workspace) return v;
     const ws = v.workspace;
     const rowsNeed = ws.rows?.some((r) => r.kind === 'set' && r.name === 'Specials' && !r.exposeSeeded);
     const specialsNeed = ws.config?.specials?.some((s) => !s.triple && !s.tripleSeeded);

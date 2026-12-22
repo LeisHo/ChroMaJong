@@ -40,7 +40,20 @@ export function quadsOn<T extends { numSets: number; uniform: boolean; slots: Sl
   if (!out.hand.quadsAsTriples && used.some((sl) => sl && slotSize(sl) === 3)) out = { ...out, hand: { ...out.hand, quadsAsTriples: true } };
   // The Specials set (4 different specials) is ignored when a hand qualifies, unless the type disallows specials: it may take the place of a group of 3 or 4.
   if (!out.hand.specialsSet && used.some((sl) => sl && (slotSize(sl) === 3 || slotSize(sl) === 4)) && !disallowsSpecials(used)) out = { ...out, hand: { ...out.hand, specialsSet: true } };
+  // A hand of nothing but identical pairs (seven pairs) also earns the whole-hand value types (see pairsHandEarns): the counts include those hands.
+  if (!out.hand.sevenPairs && sevenPairsApply(r.uniform ? Array.from({ length: r.numSets }, () => r.slots[0]) : r.slots.slice(0, r.numSets), r.hand)) out = { ...out, hand: { ...out.hand, sevenPairs: true } };
   return out;
+}
+
+/** Can a hand of nothing but identical pairs qualify for a type with these groups and whole-hand rule? (A type about sets, or one that is itself all pairs, cannot / needs no extra count.) */
+export function sevenPairsApply(slots: SlotRule[], h: HandRule | undefined): boolean {
+  if (!h || slots.length < 2 || slots.some((x) => !x)) return false;
+  const tiles = slots.reduce((n, x) => n + slotSize(x), 0);
+  if (tiles % 2 !== 0 || tiles < 4 || slots.every((x) => slotSize(x) === 2)) return false;
+  const valueRule = PROPS.some((p) => (h.props[p] ?? 'any') !== 'any') || !!h.family;
+  const setRule = h.pureMin > 0 || h.specialTriplesMin > 0 || h.distinctSets || h.noRepeats || sharedNeed(h) > 0 || h.matchTypes || h.matchValues || (h.repeatSets ?? 0) > 1 || h.rainbow || h.allSpecials;
+  if (!valueRule || setRule) return false;
+  return handRuleLevels({ slots, hand: h } as unknown as CustomHandRule).sets === undefined; // a type that fixes how every set matches is about the sets
 }
 
 let LAST_SCORING_REF: DeckScoring | null = null;
@@ -358,6 +371,8 @@ export interface HandRule {
   quadsAsTriples?: boolean;
   /** Hidden, set by quadsOn: the Specials set (4 different specials) may stand in for a group of 3 or 4 (it is ignored when qualifying). */
   specialsSet?: boolean;
+  /** Hidden, set by quadsOn: seven-pair hands (nothing but identical pairs) also qualify for this type, so the counts include them. */
+  sevenPairs?: boolean;
 }
 
 export interface ConstructorSpec {
@@ -827,10 +842,8 @@ export function customRuleBonuses(groups: TileTypeKey[][]): Array<{ label: strin
  */
 function pairsHandEarns(hr: CustomHandRule, gts: GroupType[]): boolean {
   const h = hr.hand;
-  if (!h || !hr.conId) return false;
-  const valueRule = PROPS.some((p) => (h.props[p] ?? 'any') !== 'any') || !!h.family;
-  const setRule = h.pureMin > 0 || h.specialTriplesMin > 0 || h.distinctSets || h.noRepeats || sharedNeed(h) > 0 || h.matchTypes || h.matchValues || (h.repeatSets ?? 0) > 1 || h.rainbow || h.allSpecials;
-  if (!valueRule || setRule || handRuleLevels(hr).sets !== undefined) return false; // a type that fixes how every set matches is about the sets
+  if (!h || !hr.conId || !sevenPairsApply(hr.slots, h)) return false;
+  if (gts.length * 2 !== hr.slots.reduce((n, x) => n + slotSize(x), 0)) return false; // as many pairs as the type has tiles / 2
   if (disallowsSpecials(hr.slots) && gts.some((g) => g.anySpecial)) return false;
   const v = new Array<number>(TYPES.length).fill(0);
   for (const g of gts) for (const t of g.tiles) v[t]++;
@@ -1607,6 +1620,9 @@ export function runConstructor(
   let partial = 0;
   let waysBig = 0n;
   let combos = 0;
+  let interC = 0;
+  let interPartial = 0;
+  let interBig = 0n;
   const byTiles = new Map<number, bigint>(); // quads as triples: hands of different sizes, each judged against hands of its own size
   const patterns = new Map<string, { combos: number; partial: number; big: bigint }>();
   const pointsMap = new Map<number, { combos: number; partial: number; big: bigint }>();
@@ -1750,6 +1766,18 @@ export function runConstructor(
     let w = 1;
     for (let i = 0; i < NT; i++) if (v[i]) w *= ways1[i][v[i] - 1];
     combos++;
+    if (spec.hand.sevenPairs) {
+      // Hands that are also a seven-pairs hand (every tile count even) were already counted: remembered so they are not counted twice.
+      let tl = 0;
+      for (const g of chosen) tl += g.size;
+      let even = tl === tileCount;
+      for (let i = 0; even && i < NT; i++) if (v[i] % 2 !== 0) even = false;
+      if (even) {
+        interC++;
+        interPartial += w;
+        if (interPartial > 4e15) { interBig += BigInt(interPartial); interPartial = 0; }
+      }
+    }
     if (spec.hand.quadsAsTriples) {
       let tl = 0;
       for (const g of chosen) tl += g.size;
@@ -1947,6 +1975,81 @@ export function runConstructor(
       }
       curLists = lists;
       variant = null;
+    }
+  }
+
+  // Seven-pairs hands (nothing but identical pairs) that also qualify for this type: counted once, after the hands made of its groups.
+  if (spec.hand.sevenPairs && !truncated && combos >= 0) {
+    const slotsUsed = spec.uniform ? Array.from({ length: m }, () => spec.slots[0]) : spec.slots.slice(0, m);
+    const noSp = disallowsSpecials(slotsUsed);
+    const nPairs = tileCount / 2;
+    const pairG = TY.map((_t, i) => makeGroup([i, i]));
+    const hB = { ...spec.hand, pairsCount: true };
+    const specB = { ...spec, hand: hB };
+    const maxPairs = TY.map((t, i) => (noSp && t.special ? 0 : Math.floor(caps[i] / 2)));
+    const suffix = new Array(NT + 1).fill(0);
+    for (let i = NT - 1; i >= 0; i--) suffix[i] = suffix[i + 1] + maxPairs[i];
+    const vB = new Array(NT).fill(0);
+    const pickedT: number[] = [];
+    const condP = PROPS.filter((p) => (hB.props[p] ?? 'any') !== 'any');
+    const needB = condP.length === 0 ? 0 : hB.propsMin !== undefined ? Math.min(hB.propsMin, condP.length) : hB.propsOr ? 1 : condP.length;
+    const maxVals = (p: PropName) => { const md = hB.props[p] ?? 'any'; return md === 'single' ? 1 : md === 'two' || md === 'max_two' ? 2 : 99; };
+    let bC = 0;
+    let bPartial = 0;
+    let bBig = 0n;
+    const alive = (): boolean => {
+      // A half-built hand with too many values of enough properties can never come back (values only get added).
+      let dead = 0;
+      for (const p of condP) {
+        const lim = maxVals(p);
+        if (lim >= 99) continue;
+        const vals = new Set<string>();
+        let none = false;
+        for (const t of pickedT) {
+          if (hB.specialsFree && TY[t].special) continue;
+          if (p === 'fill' && TY[t].special && TY[t].fillWild) continue;
+          if (tileHas(TY[t], p)) vals.add(propVal(TY[t], p));
+          else none = true;
+        }
+        if (vals.size + (none ? 2 : 0) > lim) dead++;
+      }
+      return condP.length - dead >= needB;
+    };
+    const rec = (i: number, left: number, w: number): void => {
+      if (left === 0) {
+        const groups: GroupType[] = [];
+        for (const t of pickedT) for (let k = 0; k < vB[t] / 2; k++) groups.push(pairG[t]);
+        if (handOk(vB, groups, specB)) {
+          bC++;
+          bPartial += w;
+          if (bPartial > 4e15) { bBig += BigInt(bPartial); bPartial = 0; }
+        }
+        return;
+      }
+      if (i >= NT || suffix[i] < left) return;
+      for (let c = Math.min(maxPairs[i], left); c >= 0; c--) {
+        if (c > 0) {
+          vB[i] = 2 * c;
+          pickedT.push(i);
+          if (!alive()) { pickedT.pop(); vB[i] = 0; continue; }
+          rec(i + 1, left - c, w * Number(binom(caps[i], 2 * c)));
+          pickedT.pop();
+          vB[i] = 0;
+        } else rec(i + 1, left, w);
+      }
+    };
+    rec(0, nPairs, 1);
+    const extraC = bC - interC;
+    const extraW = bBig + BigInt(bPartial) - (interBig + BigInt(interPartial));
+    if (extraC > 0) {
+      combos += extraC;
+      waysBig += extraW;
+      if (spec.hand.quadsAsTriples) byTiles.set(tileCount, (byTiles.get(tileCount) ?? 0n) + extraW);
+      patterns.set('Seven pairs', { combos: extraC, partial: 0, big: extraW });
+      const p0 = pointsMap.get(0) ?? { combos: 0, partial: 0, big: 0n };
+      p0.combos += extraC;
+      p0.big += extraW;
+      pointsMap.set(0, p0);
     }
   }
 
@@ -2159,6 +2262,16 @@ export function estimateByDeals(
     return passed >= need;
   };
   const chosen: GroupType[] = [];
+  const pairSlots = spec.uniform ? Array.from({ length: m }, () => spec.slots[0]) : spec.slots.slice(0, m);
+  const pairsDealOk = (): boolean => {
+    const groups: GroupType[] = [];
+    for (let i = 0; i < NT; i++) {
+      if (vSnap[i] % 2 !== 0) return false;
+      if (vSnap[i] > 0 && TYPES[i].special && disallowsSpecials(pairSlots)) return false;
+      for (let k = 0; k < vSnap[i] / 2; k++) groups.push(makeGroup([i, i]));
+    }
+    return handOk(vSnap, groups, { ...spec, hand: { ...h, pairsCount: true } });
+  };
   const contains = (g: GroupType) => {
     for (let k = 0; k < g.uniq.length; k++) if (v[g.uniq[k]] < g.mult[k]) return false;
     return true;
@@ -2198,9 +2311,20 @@ export function estimateByDeals(
       idx[j] = tmp;
       v[idx[k]]++;
     }
-    if (!pre()) continue;
+    if (!pre()) {
+      if (h.sevenPairs) {
+        let even = true;
+        for (let i = 0; i < NT; i++) if (v[i] % 2 !== 0) { even = false; break; }
+        if (even) {
+          for (let i = 0; i < NT; i++) vSnap[i] = v[i];
+          if (pairsDealOk()) hits++;
+        }
+      }
+      continue;
+    }
     for (let i = 0; i < NT; i++) vSnap[i] = v[i];
     if (search(0, 0)) hits++;
+    else if (h.sevenPairs && pairsDealOk()) hits++; // a hand of identical pairs counts too (see sevenPairsApply)
   }
   const p = hits / done;
   return { p, se: Math.sqrt(Math.max(p * (1 - p), 1e-30) / done), hits, samples: done };
