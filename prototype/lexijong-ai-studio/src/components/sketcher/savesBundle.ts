@@ -30,11 +30,29 @@ export function parseBundle(text: string): SavesBundle {
 /** Writes the bundle into this browser (replacing the same keys) and returns how many keys were written. */
 export function applySaves(b: SavesBundle): number {
   let n = 0;
-  for (const [k, v] of Object.entries(b.keys)) {
+  // A phone's browser keeps only about 5 MB per site. When a key does not fit, the old browser backup (it can be as big as the saves
+  // themselves) is dropped to make room, and a key that still does not fit no longer stops the keys after it.
+  const put = (k: string, v: string): boolean => {
+    try {
+      localStorage.setItem(k, v);
+      return true;
+    } catch {
+      try {
+        localStorage.removeItem('chromajong.syncbackup');
+        localStorage.setItem(k, v);
+        return true;
+      } catch {
+        console.warn('ChroMaJong saves: no room in this browser for', k, v.length, 'characters');
+        return false;
+      }
+    }
+  };
+  // Results first: they are what the collapsed hand type cards show.
+  const entries = Object.entries(b.keys).sort(([a], [c]) => Number(c === RESULTS_KEY) - Number(a === RESULTS_KEY));
+  for (const [k, v] of entries) {
     if (!isSaveKey(k) || typeof v !== 'string') continue;
     // The result cache is only ever added to: calculations from both copies are kept.
-    localStorage.setItem(k, k === RESULTS_KEY ? mergeResultCaches(localStorage.getItem(k), v) : v);
-    n++;
+    if (put(k, k === RESULTS_KEY ? mergeResultCaches(localStorage.getItem(k), v) : v)) n++;
   }
   return n;
 }

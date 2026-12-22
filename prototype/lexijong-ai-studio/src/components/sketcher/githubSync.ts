@@ -201,7 +201,10 @@ export function restoreLocalBackup(): boolean {
 
 export function pullRemote(b: SavesBundle): void {
   try {
-    localStorage.setItem(BACKUP_KEY, JSON.stringify(collectSaves()));
+    // The backup leaves out the calculated results (they only ever accumulate), so it stays small enough for a phone's storage.
+    const snap = collectSaves();
+    delete snap.keys[RESULTS_KEY];
+    localStorage.setItem(BACKUP_KEY, JSON.stringify(snap));
   } catch {
     /* no room for a backup: the pull goes on */
   }

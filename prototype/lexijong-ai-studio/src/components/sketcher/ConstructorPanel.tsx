@@ -1321,7 +1321,9 @@ function StudyCard({
                         ? res.paidInstead[0] === '__old'
                           ? 'These saved examples were found before examples were checked against this type. Press Recalculate to find new ones.'
                           : `No example: hands of this type are paid under ${res.paidInstead.join(' / ')} instead.`
-                        : '…'}
+                        : res && !stale
+                          ? 'No example saved for this type yet. Press Recalculate.'
+                          : 'No saved result for this type in this browser yet. Press Recalculate (or wait for the sync to finish).'}
                   </div>
                 )
               )}
