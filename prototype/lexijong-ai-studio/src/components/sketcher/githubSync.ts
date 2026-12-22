@@ -248,7 +248,9 @@ function takeOverRemoteChanges(remote: SavesBundle, base: Record<string, string>
     const lp = localStorage.getItem(k);
     if (lp === rp) continue;
     if (k in LISTS) {
-      const m = mergeList(k, lp, rp, baseItems?.[k]);
+      // A list that did not exist at the last agreement (a brand-new save on both devices) has nothing deleted yet: merge it item by item
+      // from an empty base. A list that did exist but has no item record (an older record) is not merged this way, so nothing deleted comes back.
+      const m = mergeList(k, lp, rp, baseItems?.[k] ?? (base[k] === undefined ? {} : undefined));
       if (m) {
         if (m.text !== lp) {
           localStorage.setItem(k, m.text);
