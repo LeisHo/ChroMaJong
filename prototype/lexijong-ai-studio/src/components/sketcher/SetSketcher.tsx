@@ -1226,13 +1226,6 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
       {/* Header */}
       <header className="sticky top-0 z-30 bg-[#0C2A1D]/95 backdrop-blur border-b border-white/10">
         <div className="max-w-[1400px] mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-sm"
-          >
-            <ArrowLeft className="w-4 h-4" /> Back
-          </button>
           <h1 className="text-xl font-semibold">Set sketcher</h1>
           <span className="text-xs text-[#8DB8A2]">
             <strong data-tx="page-sub" className="text-[#C48A3F] text-sm tabular-nums">{N} tiles in the deck</strong> · <span data-tx="page-tert">{ALL_MAUVE_TILE_TYPES.length} types</span>

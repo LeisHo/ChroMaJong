@@ -668,9 +668,6 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
   return (
     <div className="fixed inset-0 z-30 flex flex-col bg-[#0A1F16] text-[#DCEBE2]">
       <header className="flex flex-wrap items-center gap-3 px-3 py-2 border-b border-white/10 bg-[#0C2A1D]">
-        <button type="button" onClick={onBack} className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded-lg border border-white/15 hover:bg-white/10">
-          <ArrowLeft className="w-3.5 h-3.5" /> Back
-        </button>
         <h1 className="font-semibold text-sm">Hand visualizer</h1>
         <span className="text-[11px] text-[#8DB8A2]">{deck ? `Deck: ${deck.name}` : 'No main deck found yet'}</span>
         <button type="button" onClick={() => sceneRef.current?.fit()} className="text-xs px-2 py-1 rounded-lg border border-white/15 hover:bg-white/10" title="Frame the whole grid">Fit view</button>

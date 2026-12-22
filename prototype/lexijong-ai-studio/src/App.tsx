@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Shapes, Orbit } from 'lucide-react';
 import { computeUnseenLetterCounts } from '../shared/gameEngine.ts';
 import { computeUnseenMauveCounts } from '../shared/mauveEngine.ts';
 import type { LexiconThemeId } from '../shared/types.ts';
@@ -35,26 +34,25 @@ export default function App() {
   const onlineGame = useOnlineGame();
 
   const [gameEdition, setGameEdition] = useState<GameEdition>('mauve');
+  // The set sketcher and hand visualizer are dev mode pages: outside dev mode their addresses open the startup page.
+  const devMode = typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode');
   const [showSketcher, setShowSketcher] = useState(
-    () => typeof window !== 'undefined' && window.location.hash === '#sketcher'
+    () => devMode && typeof window !== 'undefined' && window.location.hash === '#sketcher'
   );
   useEffect(() => {
-    const onHash = () => setShowSketcher(window.location.hash === '#sketcher');
+    const onHash = () => setShowSketcher(devMode && window.location.hash === '#sketcher');
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
-  const openSketcher = () => {
-    window.location.hash = 'sketcher';
-  };
   const closeSketcher = () => {
     history.pushState('', document.title, window.location.pathname + window.location.search);
     setShowSketcher(false);
   };
   const [showViz, setShowViz] = useState(
-    () => typeof window !== 'undefined' && window.location.hash === '#visualizer'
+    () => devMode && typeof window !== 'undefined' && window.location.hash === '#visualizer'
   );
   useEffect(() => {
-    const onHash = () => setShowViz(window.location.hash === '#visualizer');
+    const onHash = () => setShowViz(devMode && window.location.hash === '#visualizer');
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -224,27 +222,6 @@ export default function App() {
 
   return (
     <TileSkinContext.Provider value={deckSkin}>
-      {!activeMauveState && !activeLexiState && (
-      <button
-        type="button"
-        onClick={openSketcher}
-        data-sketcher-fab
-        title="Open the set sketcher"
-        className="fixed bottom-4 left-4 z-40 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#F4B942] text-[#1C1226] text-xs font-semibold shadow-lg hover:bg-[#f7c763]"
-      >
-        <Shapes className="w-4 h-4" /> Set sketcher
-      </button>
-      )}
-      {!activeMauveState && !activeLexiState && (
-      <button
-        type="button"
-        onClick={() => { window.location.hash = 'visualizer'; }}
-        title="Open the 3D hand visualizer"
-        className="fixed bottom-4 left-44 z-40 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#F4B942] text-[#1C1226] text-xs font-semibold shadow-lg hover:bg-[#f7c763]"
-      >
-        <Orbit className="w-4 h-4" /> Hand visualizer
-      </button>
-      )}
       {activeMauveState ? (
         <MauveTableArena
           state={activeMauveState}

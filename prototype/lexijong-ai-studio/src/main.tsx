@@ -5,6 +5,7 @@ import App from './App.tsx';
 import {TileStylePanel} from './components/sketcher/TileStylePanel.tsx';
 import {SyncStatus} from './components/sketcher/SyncStatus.tsx';
 import {DevQuickButtons} from './components/DevQuickButtons.tsx';
+import {DevPageButtons} from './components/DevPageButtons.tsx';
 import {AnnotationLayer} from './components/DevAnnotations.tsx';
 import {startSync} from './components/sketcher/githubSync.ts';
 import {restorePairCopyDeck, restorePairCopyResults} from './components/sketcher/restoreDeck.ts';
@@ -30,6 +31,7 @@ createRoot(document.getElementById('root')!).render(
     <TileStylePanel />
     <SyncStatus />
     <DevQuickButtons />
+    <DevPageButtons />
     <AnnotationLayer />
   </>
 );

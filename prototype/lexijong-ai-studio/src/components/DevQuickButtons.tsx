@@ -22,7 +22,6 @@ export function DevQuickButtons() {
   const [textOn, setTextOn] = useState(false);
   const [msg, setMsg] = useState('');
   // Page-dependent bits, read from the page: the Set sketcher button (startup page only) and the in-game copy button.
-  const [fab, setFab] = useState(false);
   const [inGame, setInGame] = useState(false);
   const isDev = typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode');
   // The buttons live in one panel that can be dragged anywhere (grab its title bar); where it sits is remembered and saved with the other saves.
@@ -74,7 +73,6 @@ export function DevQuickButtons() {
   useEffect(() => {
     if (!isDev) return;
     const read = () => {
-      setFab(!!document.querySelector('[data-sketcher-fab]'));
       setInGame(!!document.querySelector('[data-copy-state-btn]'));
       setTextOn(/ON\s*$/i.test(document.getElementById('btnUiTextFamilyEditor')?.textContent ?? ''));
     };
@@ -116,7 +114,7 @@ export function DevQuickButtons() {
       ref={boxRef}
       data-no-apptext
       className="fixed z-[70] rounded-2xl bg-[#1C1C1C]/90 border border-[#F5F0E1]/40 shadow-2xl backdrop-blur-sm max-w-[min(30rem,calc(100vw-1rem))]"
-      style={pos ? { left: pos.x, top: pos.y } : { bottom: '1rem', left: fab ? '9.5rem' : '1rem' }}
+      style={pos ? { left: pos.x, top: pos.y } : { bottom: '1rem', left: '1rem' }}
     >
       <div onPointerDown={startMove} className="cursor-move select-none touch-none px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#F5F0E1]/80 border-b border-[#F5F0E1]/20" title="Drag to move this panel">
         ⠿ Dev tools
