@@ -25,6 +25,53 @@ const MIN_BLOCK = 300;
 
 export type TileLib = string[];
 
+// ---- LZW text packing ---------------------------------------------------------------------------------------------------------------
+// Second layer: the numbered text is still very repetitive, so it is packed with LZW (codes written as ordinary characters, never in
+// the surrogate range or the control characters, so browsers and JSON keep them as they are). Stored as TAGZ + packed text.
+const TAGZ = '\u0001Z';
+const OFF = 32;
+const MAXCODE = 0xd7ff - OFF;
+const chr = (n: number): string => String.fromCharCode(n + OFF);
+export function lzwEncode(s: string): string | null {
+  const alpha = Array.from(new Set(s.split('')));
+  const n = alpha.length;
+  if (n === 0 || n > 3000) return null;
+  const dict = new Map<string, number>();
+  alpha.forEach((c, i) => dict.set(c, i));
+  const out: string[] = [chr(n >> 8), chr(n & 255)];
+  for (const c of alpha) out.push(chr(c.charCodeAt(0) >> 8), chr(c.charCodeAt(0) & 255));
+  let next = n;
+  let w = s[0];
+  for (let i = 1; i < s.length; i++) {
+    const wc = w + s[i];
+    if (dict.has(wc)) w = wc;
+    else {
+      out.push(chr(dict.get(w)!));
+      if (next < MAXCODE) dict.set(wc, next++);
+      w = s[i];
+    }
+  }
+  out.push(chr(dict.get(w)!));
+  return out.join('');
+}
+export function lzwDecode(z: string): string {
+  const code = (i: number) => z.charCodeAt(i) - OFF;
+  const n = (code(0) << 8) | code(1);
+  const dict: string[] = [];
+  for (let i = 0; i < n; i++) dict.push(String.fromCharCode((code(2 + 2 * i) << 8) | code(3 + 2 * i)));
+  let p = 2 + 2 * n;
+  let prev = dict[code(p++)];
+  const out: string[] = [prev];
+  for (; p < z.length; p++) {
+    const c = code(p);
+    const entry = c < dict.length ? dict[c] : prev + prev[0];
+    out.push(entry);
+    if (dict.length < MAXCODE) dict.push(prev + entry[0]);
+    prev = entry;
+  }
+  return out.join('');
+}
+
 export function parseLib(raw: string | null | undefined): TileLib {
   try {
     const v = JSON.parse(raw ?? '[]');
@@ -95,7 +142,7 @@ function expand(root: J, blocks: J[]): J {
 }
 
 /** Plain stored text -> compact text. Falls back to the plain text whenever the compact form would not decode back to the same text. */
-export function encodeValue(plain: string, lib: TileLib, index: Map<string, number>, withBlocks: boolean): string {
+export function encodeValue(plain: string, lib: TileLib, index: Map<string, number>, withBlocks: boolean, pack = true): string {
   if (plain.startsWith('\u0001') || plain.includes(SEP) || plain.length < 400) return plain;
   const before = lib.length;
   const fail = (): string => {
@@ -111,6 +158,10 @@ export function encodeValue(plain: string, lib: TileLib, index: Map<string, numb
       const d = dedupe(JSON.parse(plain));
       out = d.blocks.length ? TAG2 + tokens(JSON.stringify({ b: d.blocks, r: d.root }), lib, index) : TAG1 + tokens(plain, lib, index);
     } else out = TAG1 + tokens(plain, lib, index);
+    if (pack && out.length > 2000) {
+      const z = lzwEncode(out);
+      if (z && TAGZ.length + z.length < out.length) out = TAGZ + z;
+    }
     if (out.length >= plain.length || decodeValue(out, lib) !== plain) return fail();
     return out;
   } catch {
@@ -121,6 +172,7 @@ export function encodeValue(plain: string, lib: TileLib, index: Map<string, numb
 /** Compact text -> plain text (plain text passes through unchanged). */
 export function decodeValue(stored: string, lib: TileLib): string {
   if (stored.charCodeAt(0) !== 1) return stored;
+  if (stored.startsWith(TAGZ)) return decodeValue(lzwDecode(stored.slice(TAGZ.length)), lib);
   if (stored.startsWith(TAG1)) return untokens(stored.slice(TAG1.length), lib);
   if (stored.startsWith(TAG2)) {
     const w = JSON.parse(untokens(stored.slice(TAG2.length), lib)) as { b: J[]; r: J };
@@ -129,13 +181,25 @@ export function decodeValue(stored: string, lib: TileLib): string {
   return stored;
 }
 
-/** The saves that are compacted: only ones the app itself reads (the dev panel pages read their own keys straight from the browser). */
-export const COMPACT_KEYS: Record<string, { blocks: boolean }> = {
+/**
+ * The saves that are compacted. The dev panel's scripts run inside the app's own page and read localStorage through the same getItem /
+ * setItem, so they see plain text too (name-notes.html is a separate page and only reads chromajong.names, which is not compacted).
+ */
+/**
+ * Staged rollout. Tabs still running the first compact version cannot read packed text (they would take it for an empty save, and the next
+ * calculation there would overwrite the results cache). So this version READS everything, but only WRITES what the first version could read.
+ * Switch PACK_WRITE to true in a later push, once every open tab runs a version that reads packed text.
+ */
+export const PACK_WRITE = false;
+export const COMPACT_KEYS: Record<string, { blocks: boolean; packOnly?: boolean }> = {
   'mauvejaune.sketcher.studies.v1': { blocks: true },
   'mauvejaune.sketcher.workspace.v1': { blocks: true },
   'mauvejaune.sketcher.results.v4': { blocks: false },
   'chromajong.handviz.v1': { blocks: false },
   'chromajong.rankhands.v1': { blocks: false },
+  // Not compacted by the first version (its tabs read these keys as plain text): only once PACK_WRITE is on.
+  'mauvejaune.sketcher.variants.v1': { blocks: true, packOnly: true },
+  'chromajong.devpanel.v1': { blocks: true, packOnly: true },
 };
 
 // ---- browser side -------------------------------------------------------------------------------------------------------------------
@@ -145,6 +209,32 @@ let lib: TileLib = [];
 let index = new Map<string, number>();
 let libRaw: string | null = null;
 const decoded = new Map<string, { raw: string; plain: string }>();
+/** Saves written but not yet packed: packing a big save on every slider tick would be slow, so it waits for a short pause (reads see the new text at once). */
+const pending = new Map<string, string>();
+let flushTimer: ReturnType<typeof setTimeout> | undefined;
+export function flushTileStorage(): void {
+  clearTimeout(flushTimer);
+  if (!rawSet || pending.size === 0) return;
+  syncLib();
+  for (const [k, v] of [...pending]) {
+    pending.delete(k);
+    const out = encodeValue(v, lib, index, COMPACT_KEYS[k].blocks, PACK_WRITE);
+    if (lib.length) saveLib();
+    try {
+      rawSet.call(localStorage, k, out);
+      decoded.set(k, { raw: out, plain: v });
+    } catch {
+      try {
+        // No room: the browser's old backup copy (it can be as big as the saves themselves) goes first, then the save is tried again.
+        rawGet!.call(localStorage, 'chromajong.syncbackup') !== null && localStorage.removeItem('chromajong.syncbackup');
+        rawSet.call(localStorage, k, out);
+        decoded.set(k, { raw: out, plain: v });
+      } catch {
+        console.warn('ChroMaJong saves: no room in this browser for', k);
+      }
+    }
+  }
+}
 
 /** Library as stored right now (re-read when another tab or an import changed it). */
 function syncLib(): void {
@@ -162,10 +252,16 @@ function saveLib(): void {
 }
 
 /** The stored (compact) text of a save, for the sync bundle. */
-export const rawSave = (k: string): string | null => (rawGet ? rawGet.call(localStorage, k) : localStorage.getItem(k));
+export const rawSave = (k: string): string | null => {
+  flushTileStorage();
+  return rawGet ? rawGet.call(localStorage, k) : localStorage.getItem(k);
+};
 /** The tile library of this browser (index -> tile key). */
 export function tileLibrary(): readonly string[] {
-  if (rawGet) syncLib();
+  if (rawGet) {
+    flushTileStorage();
+    syncLib();
+  }
   return lib;
 }
 /** Library of a bundle that came from elsewhere (for turning its compact values back into plain text). */
@@ -178,6 +274,7 @@ export function installTileStorage(): void {
   rawGet = Storage.prototype.getItem;
   rawSet = Storage.prototype.setItem;
   Storage.prototype.getItem = function (this: Storage, k: string): string | null {
+    if (this === localStorage && pending.has(k)) return pending.get(k)!;
     const raw = rawGet!.call(this, k);
     if (raw === null || this !== localStorage || !(k in COMPACT_KEYS) || raw.charCodeAt(0) !== 1) return raw;
     const c = decoded.get(k);
@@ -189,20 +286,30 @@ export function installTileStorage(): void {
   };
   Storage.prototype.setItem = function (this: Storage, k: string, v: string): void {
     const spec = this === localStorage ? COMPACT_KEYS[k] : undefined;
-    if (!spec || typeof v !== 'string') return rawSet!.call(this, k, v);
-    syncLib();
-    const out = encodeValue(v, lib, index, spec.blocks);
-    if (lib.length) saveLib();
-    rawSet!.call(this, k, out);
-    decoded.set(k, { raw: out, plain: v });
+    if (!spec || (spec.packOnly && !PACK_WRITE) || typeof v !== 'string') return rawSet!.call(this, k, v);
+    pending.set(k, v);
+    clearTimeout(flushTimer);
+    flushTimer = setTimeout(flushTileStorage, 500);
   };
-  // Saves made before this existed are plain: compact them once.
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('pagehide', flushTileStorage);
+    window.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushTileStorage();
+    });
+  }
+  // Saves made before this existed are plain, or packed less: pack them once.
   try {
     for (const k of Object.keys(COMPACT_KEYS)) {
+      if (COMPACT_KEYS[k].packOnly && !PACK_WRITE) continue;
       const raw = rawGet.call(localStorage, k);
-      if (raw && raw.charCodeAt(0) !== 1) localStorage.setItem(k, raw);
+      if (raw && raw.length > 2000 && (PACK_WRITE ? !raw.startsWith(TAGZ) : raw.charCodeAt(0) !== 1)) localStorage.setItem(k, raw.charCodeAt(0) === 1 ? decodeStored(k, raw) : raw);
     }
+    flushTileStorage();
   } catch {
-    /* no room to rewrite: the plain copy still works */
+    /* no room to rewrite: the old copy still works */
   }
+}
+function decodeStored(k: string, raw: string): string {
+  syncLib();
+  return decodeValue(raw, lib);
 }
