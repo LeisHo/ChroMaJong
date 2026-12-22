@@ -51,6 +51,7 @@ type MauveSetKind = string;
 const pr = (rule: SlotRule, p: PropName): PropRule => rule.props[p] ?? defaultPropRule();
 import { adoptLegacyGen, calcKey, exampleSig, getArchive, getCachedResult, getCarried, getExampleState, getGenExamples, getLastResult, pointsSig, putArchive, putCachedResult, putExampleState, putGenExamples, seedArchiveFromResults, setLastResult } from './resultCache.ts';
 import { handFacts, textHash } from './exampleArchive.ts';
+import { handConflicts, newConflict } from './handConflicts.ts';
 import { carriedCandidates } from './carryExamples.ts';
 import { makeUid, type ConstructorStudy, type StudyKind } from './sketcherStore.ts';
 
@@ -270,12 +271,14 @@ function SlotSummary({ rule, index, uniform, numSets }: { rule: SlotRule; index:
 // Editor
 // ---------------------------------------------------------------------------
 
-function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+function Chip({ on, onClick, children, disabled, title }: { on: boolean; onClick: () => void; children: React.ReactNode; disabled?: boolean; title?: string }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`px-2 py-1 rounded-md text-[11px] border transition-colors ${
+      disabled={disabled}
+      title={title}
+      className={`px-2 py-1 rounded-md text-[11px] border transition-colors ${disabled ? 'opacity-35 cursor-not-allowed ' : ''}${
         on ? 'bg-[#C82828] text-[#F5F0E1] border-[#C48A3F] font-bold' : 'bg-[#12392A] border-white/15 hover:border-white/30'
       }`}
     >
@@ -284,7 +287,7 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
   );
 }
 
-export function SlotEditor({ rule, onChange, allDiff, hideSize, hideSpecials }: { rule: SlotRule; onChange: (r: SlotRule) => void; allDiff: boolean; hideSize?: boolean; hideSpecials?: boolean }) {
+export function SlotEditor({ rule, onChange, allDiff, hideSize, hideSpecials, kindBlock }: { rule: SlotRule; onChange: (r: SlotRule) => void; allDiff: boolean; hideSize?: boolean; hideSpecials?: boolean; kindBlock?: (kinds: MauveSetKind[]) => string | null }) {
   const toggleKind = (k: MauveSetKind) =>
     onChange({ ...rule, kinds: rule.kinds.includes(k) ? rule.kinds.filter((x) => x !== k) : [...rule.kinds, k] });
   const setProp = (p: PropName, patch: Partial<SlotRule['props'][PropName]>) =>
@@ -321,7 +324,7 @@ export function SlotEditor({ rule, onChange, allDiff, hideSize, hideSpecials }: 
         <div className="flex flex-wrap items-center gap-1">
           <span className="text-[11px] text-[#8DB8A2] w-16">Set kind</span>
           {kindOptions().map((o) => (
-            <Chip key={o.kind} on={rule.kinds.includes(o.kind)} onClick={() => toggleKind(o.kind)}>
+            <Chip key={o.kind} on={rule.kinds.includes(o.kind)} onClick={() => toggleKind(o.kind)} disabled={!!kindBlock?.(rule.kinds.includes(o.kind) ? rule.kinds.filter((x) => x !== o.kind) : [...rule.kinds, o.kind])} title={kindBlock?.(rule.kinds.includes(o.kind) ? rule.kinds.filter((x) => x !== o.kind) : [...rule.kinds, o.kind]) ?? undefined}>
               {o.label}
             </Chip>
           ))}
@@ -435,7 +438,11 @@ function StudyCard({
   rangeValue,
   cancelSignal = 0,
   onBusy,
+  queued = false,
+  onCancelQueued,
 }: {
+  queued?: boolean;
+  onCancelQueued?: (id: string) => void;
   cancelSignal?: number;
   onBusy?: (id: string, busy: boolean) => void;
   rangeValue?: number | null;
@@ -785,6 +792,9 @@ function StudyCard({
     if (sl.length > 0 && sl.every((x) => x.specials === 'allow')) return spec.hand.specialsFree ? 'notScored' : 'scored';
     return 'custom';
   })();
+  /** Why a whole-hand option cannot be set (it would clash with the current settings), or null. */
+  const hb = (patch: Partial<HandRule>): string | null => newConflict(spec, { ...spec, hand: { ...spec.hand, ...patch } });
+  const clashes = kind === 'hand' ? handConflicts(spec) : [];
   const setSpecialsMode = (v: 'scored' | 'notScored' | 'none') =>
     setSpec({
       slots: spec.slots.map((x) => ({ ...x, specials: v === 'none' ? ('exclude' as const) : ('allow' as const) })),
@@ -815,20 +825,27 @@ function StudyCard({
   /** Odds-or-examples missing: no hands to show for this type at all. */
   const noExamples = kind === 'hand' && (res?.examples?.length ?? 0) === 0 && genFit.length === 0;
   // Cancel: stops this card's calculation and example search; the earlier odds and examples stay as they were.
-  useEffect(() => {
-    if (cancelSignal === 0) return;
+  /** Stops this card's calculation and example search (earlier odds and examples stay). */
+  const cancelThis = () => {
+    const wasQueueCurrent = recalcRef.current;
     recalcRef.current = false;
     if (workerRef.current && run.status === 'running') {
       workerRef.current.terminate();
       const hit = getCachedResult(specJson);
       const b = beforeRunRef.current;
       setRun(hit ? { status: 'done', progress: 1, result: hit.result, specJson, resultSig: hit.sig } : b && b.status !== 'running' ? b : { status: 'idle', progress: 0 });
+      // In a Recalculate-all queue the queue moves on to the next type.
+      if (wasQueueCurrent && recalcCurrent === study.id) onRecalcDone();
     }
     if (genState.busy) {
       genWorkerRef.current?.terminate();
       jobRef.current++;
       setGenState({ busy: false, msg: 'Cancelled.' });
     }
+  };
+  useEffect(() => {
+    if (cancelSignal === 0) return;
+    cancelThis();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cancelSignal]);
   useEffect(() => {
@@ -1039,25 +1056,25 @@ function StudyCard({
         </button>
         <button
           type="button"
-          disabled={run.status === 'running'}
-          onClick={() => { resetExampleBalance(); start(true); }}
+          onClick={() => { if (run.status === 'running') { cancelThis(); return; } if (queued) { onCancelQueued?.(study.id); return; } resetExampleBalance(); start(true); }}
           title={outdated ? 'Out of date: the tiles or rules changed since this was calculated. The old odds and examples are kept until you recalculate.' : 'Calculate this type again from scratch, ignoring the saved result'}
           className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border disabled:opacity-40 ${outdated || stale ? 'border-red-500 bg-red-600/30 text-red-200 font-semibold hover:bg-red-600/45 ring-1 ring-red-500/70' : 'border-white/10 hover:bg-white/10'}`}
         >
-          <Play className="w-3.5 h-3.5" /> Recalculate
+          <Play className="w-3.5 h-3.5" /> {run.status === 'running' || queued ? 'Cancel' : 'Recalculate'}
         </button>
         {(study.kind ?? 'hand') === 'hand' && (
           <button
             type="button"
-            disabled={run.status === 'running' || genState.busy}
-            onClick={generateExamples}
+            disabled={run.status === 'running' && !genState.busy}
+            onClick={() => (genState.busy ? cancelThis() : generateExamples())}
             title={exStale ? "Some of this type's examples no longer fit its rules (they are in the archive). Press to fill the list again." : noExamples ? 'No examples yet. Press to make some.' : "Build example hands straight from this type's rules (archived hands that fit come first). Quick: it does not count odds."}
             className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border disabled:opacity-40 ${exStale || noExamples ? 'border-red-500 bg-red-600/30 text-red-200 font-semibold hover:bg-red-600/45 ring-1 ring-red-500/70' : 'border-white/10 hover:bg-white/10'}`}
           >
-            <Plus className="w-3.5 h-3.5" /> {genState.busy ? 'Generating…' : 'Generate examples'}
+            <Plus className="w-3.5 h-3.5" /> {genState.busy ? 'Cancel generating' : 'Generate examples'}
           </button>
         )}
         {genState.msg && <span className="text-[11px] text-[#BCD6C6]">{genState.msg}</span>}
+        {clashes.length > 0 && <span className="text-[10px] font-sans text-amber-300" title={clashes.map((c) => c.text).join('\n')}>settings clash: {clashes[0].text}{clashes.length > 1 ? ` (+${clashes.length - 1} more)` : ''}</span>}
         {exStale && <span className="text-[10px] font-sans text-red-300" title="Some examples no longer fit this type's rules or the deck. Press Generate examples.">examples out of date</span>}
         {open && startExampleBtn}
         <button type="button" onClick={onDuplicate} title="Duplicate" className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border border-white/10 hover:bg-white/10">
@@ -1219,6 +1236,7 @@ function StudyCard({
                 allDiff={allDiff}
                 hideSize={!!spec.sharedAll && !spec.uniform}
                 hideSpecials={kind === 'hand' && m > 1 && specialsMode !== 'custom'}
+                kindBlock={kind === 'hand' && m > 1 ? (kinds) => newConflict(spec, spec.sharedAll && !spec.uniform ? { ...spec, shared: { ...(spec.shared ?? spec.slots[0]), kinds }, slots: spec.slots.map((x) => (slotSize(x) === 3 ? { ...x, kinds } : x)) } : { ...spec, slots: spec.slots.map((x, i) => (spec.uniform || i === Math.min(slotTab, m - 1) ? { ...x, kinds } : x)) }) : undefined}
               />
             </div>
             {spec.sharedAll && !spec.uniform && (
@@ -1295,7 +1313,7 @@ function StudyCard({
                   >
                     <option value="notScored">Not Scored</option>
                     <option value="scored">Scored</option>
-                    <option value="none" disabled={Boolean(spec.hand.allSpecials) || spec.hand.specialTriplesMin > 0} title="Not available while the hand must hold specials">Not Allowed</option>
+                    <option value="none" disabled={!!newConflict(spec, { ...spec, slots: spec.slots.map((x) => ({ ...x, specials: 'exclude' as const })) })} title="Not available while the hand must hold specials">Not Allowed</option>
                     {specialsMode === 'custom' && <option value="custom" disabled>Custom (per group below)</option>}
                   </select>
                 </label>
@@ -1314,8 +1332,8 @@ function StudyCard({
                     className="bg-[#12392A] border border-white/15 rounded px-1.5 py-0.5 text-[11px]"
                   >
                     <option value="">No condition</option>
-                    <option value="any">Contains every special, any group size</option>
-                    <option value="notPair">Contains every special, none as the pair</option>
+                    <option value="any" disabled={!!newConflict(spec, { ...spec, hand: { ...spec.hand, allSpecials: 'any' } })} title={newConflict(spec, { ...spec, hand: { ...spec.hand, allSpecials: 'any' } }) ?? undefined}>Contains every special, any group size</option>
+                    <option value="notPair" disabled={!!newConflict(spec, { ...spec, hand: { ...spec.hand, allSpecials: 'notPair' } })} title={newConflict(spec, { ...spec, hand: { ...spec.hand, allSpecials: 'notPair' } }) ?? undefined}>Contains every special, none as the pair</option>
                   </select>
                 </label>
                 <div className="flex flex-wrap items-center gap-2 text-[11px]">
@@ -1332,7 +1350,7 @@ function StudyCard({
                       onChange={(e) => setSpec({ hand: { ...spec.hand, pureMin: Number(e.target.value) } })}
                       className="bg-[#12392A] border border-white/15 rounded px-1"
                     >
-                      {Array.from({ length: m + 1 }, (_, i) => <option key={i} value={i}>{i}</option>)}
+                      {Array.from({ length: m + 1 }, (_, i) => <option key={i} value={i} disabled={i !== spec.hand.pureMin && !!hb({ pureMin: i })} title={hb({ pureMin: i }) ?? undefined}>{i}</option>)}
                     </select>
                     and at most
                     <select
@@ -1340,7 +1358,7 @@ function StudyCard({
                       onChange={(e) => setSpec({ hand: { ...spec.hand, pureMax: Number(e.target.value) } })}
                       className="bg-[#12392A] border border-white/15 rounded px-1"
                     >
-                      {Array.from({ length: m + 1 }, (_, i) => <option key={i} value={i}>{i}</option>)}
+                      {Array.from({ length: m + 1 }, (_, i) => <option key={i} value={i} disabled={i !== Math.min(spec.hand.pureMax, m) && !!hb({ pureMax: i })} title={hb({ pureMax: i }) ?? undefined}>{i}</option>)}
                     </select>
                   </label>
                   
@@ -1354,7 +1372,7 @@ function StudyCard({
                       onChange={(e) => setSpec({ hand: { ...spec.hand, specialTriplesMin: Number(e.target.value) } })}
                       className="bg-[#12392A] border border-white/15 rounded px-1"
                     >
-                      {Array.from({ length: Math.max(TYPES.filter((t) => t.special).length, spec.hand.specialTriplesMin) + 1 }, (_x, i) => i).map((i) => <option key={i} value={i}>{i}</option>)}
+                      {Array.from({ length: Math.max(TYPES.filter((t) => t.special).length, spec.hand.specialTriplesMin) + 1 }, (_x, i) => i).map((i) => <option key={i} value={i} disabled={i !== spec.hand.specialTriplesMin && !!hb({ specialTriplesMin: i })} title={hb({ specialTriplesMin: i }) ?? undefined}>{i}</option>)}
                     </select>
                   </label>
                   )}
@@ -1362,7 +1380,9 @@ function StudyCard({
                     <input
                       type="checkbox"
                       checked={Boolean(spec.hand.sameProp)}
-                      onChange={(e) => setSpec({ hand: { ...spec.hand, sameProp: e.target.checked || undefined, ...(e.target.checked ? { matchTypes: undefined } : {}) } })}
+                      disabled={!spec.hand.sameProp && !!hb({ sameProp: true })}
+                      title={!spec.hand.sameProp ? hb({ sameProp: true }) ?? undefined : undefined}
+                      onChange={(e) => setSpec({ hand: { ...spec.hand, sameProp: e.target.checked || undefined } })}
                     />
                     Same property in every set
                   </label>
@@ -1370,7 +1390,9 @@ function StudyCard({
                     <input
                       type="checkbox"
                       checked={spec.hand.matchTypes === 'same'}
-                      onChange={(e) => setSpec({ hand: { ...spec.hand, matchTypes: e.target.checked ? 'same' : undefined, ...(e.target.checked ? { sameProp: undefined } : {}) } })}
+                      disabled={spec.hand.matchTypes !== 'same' && !!hb({ matchTypes: 'same' })}
+                      title={spec.hand.matchTypes !== 'same' ? hb({ matchTypes: 'same' }) ?? undefined : undefined}
+                      onChange={(e) => setSpec({ hand: { ...spec.hand, matchTypes: e.target.checked ? 'same' : undefined } })}
                     />
                     Same properties in every set
                   </label>
@@ -1392,6 +1414,8 @@ function StudyCard({
                     <input
                       type="checkbox"
                       checked={spec.hand.distinctSets}
+                      disabled={!spec.hand.distinctSets && !!hb({ distinctSets: true })}
+                      title={!spec.hand.distinctSets ? hb({ distinctSets: true }) ?? undefined : undefined}
                       onChange={(e) => setSpec({ hand: { ...spec.hand, distinctSets: e.target.checked } })}
                     />
                     No repeated set
@@ -1400,6 +1424,8 @@ function StudyCard({
                     <input
                       type="checkbox"
                       checked={Boolean(spec.hand.noRepeats)}
+                      disabled={!spec.hand.noRepeats && !!hb({ noRepeats: true })}
+                      title={!spec.hand.noRepeats ? hb({ noRepeats: true }) ?? undefined : undefined}
                       onChange={(e) => setSpec({ hand: { ...spec.hand, noRepeats: e.target.checked || undefined } })}
                     />
                     No repeated tiles
@@ -1419,7 +1445,7 @@ function StudyCard({
                       value={spec.hand.repeatSets ?? 0}
                       onChange={(e) => setSpec({ hand: { ...spec.hand, repeatSets: Number(e.target.value) > 1 ? Number(e.target.value) : undefined } })}
                     >
-                      {[0, 2, 3, 4, 5, 6].map((i) => <option key={i} value={i}>{i === 0 ? 'off' : `at least ${i}`}</option>)}
+                      {[0, 2, 3, 4, 5, 6].map((i) => <option key={i} value={i} disabled={i !== (spec.hand.repeatSets ?? 0) && !!hb({ repeatSets: i > 1 ? i : undefined })} title={hb({ repeatSets: i > 1 ? i : undefined }) ?? undefined}>{i === 0 ? 'off' : `at least ${i}`}</option>)}
                     </select>
                   </label>
                   <label className="inline-flex items-center gap-1 cursor-pointer" title="At least this many sets are each a single value of one property (all red, all blue, all yellow...), every one a different value. Other properties don't matter.">
@@ -1432,7 +1458,7 @@ function StudyCard({
                         setSpec({ hand: { ...spec.hand, rainbow: min > 0 ? { prop: spec.hand.rainbow?.prop ?? 'any', min } : undefined } });
                       }}
                     >
-                      {[0, 1, 2, 3, 4].map((i) => <option key={i} value={i}>{i === 0 ? 'off' : `at least ${i}`}</option>)}
+                      {[0, 1, 2, 3, 4].map((i) => <option key={i} value={i} disabled={i !== (spec.hand.rainbow?.min ?? 0) && !!hb({ rainbow: i > 0 ? { prop: spec.hand.rainbow?.prop ?? 'any', min: i } : undefined })} title={hb({ rainbow: i > 0 ? { prop: spec.hand.rainbow?.prop ?? 'any', min: i } : undefined }) ?? undefined}>{i === 0 ? 'off' : `at least ${i}`}</option>)}
                     </select>
                     {spec.hand.rainbow && (
                       <select
@@ -1919,9 +1945,9 @@ export function ConstructorPanel({
           <ArrowUpDown className="w-3.5 h-3.5" /> Sort by probability
         </button>
         {recalc ? (
-          <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs border border-amber-400/40 bg-amber-400/10 text-amber-200">
-            Recalculating {Math.min(recalc.i + 1, recalc.ids.length)} of {recalc.ids.length}: {recalcName}
-          </span>
+          <button type="button" onClick={() => setRecalc(null)} title="Click to stop the whole Recalculate all queue" className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs border border-red-500 bg-red-600/20 text-red-100 hover:bg-red-600/35">
+            Recalculating {Math.min(recalc.i + 1, recalc.ids.length)} of {recalc.ids.length}: {recalcName} · click to cancel
+          </button>
         ) : (
           <button type="button" disabled={shown.length === 0} onClick={() => { resetExampleBalance(); setRecalc({ ids: byWorkSize(shown, deck), i: 0 }); }} title="Recalculate every type here one after another, ignoring the saved results" className="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/10 disabled:opacity-40">
             Recalculate all
@@ -1984,6 +2010,8 @@ export function ConstructorPanel({
           rangeValue={rangeValues.get(s.id) ?? null}
           cancelSignal={cancelSig}
           onBusy={onBusy}
+          queued={!!recalc && recalc.ids.indexOf(s.id) > recalc.i}
+          onCancelQueued={(id) => setRecalc((r) => { if (!r) return r; const at = r.ids.indexOf(id); if (at <= r.i) return r; const ids = r.ids.filter((x) => x !== id); return ids.length <= r.i ? null : { ids, i: r.i }; })}
           onStartExample={onStartExample}
           deck={deck}
           allDiff={allDiff}

@@ -1,0 +1,50 @@
+import { slotSize, type ConstructorSpec, type SlotRule } from '../../../shared/mauveProbability.ts';
+
+/**
+ * Settings of a hand type that can never all be true together. Used two ways: the editor greys out an option that would create one of
+ * these (with the reason on hover), and a saved type that already has one shows a warning (nothing is changed for it).
+ * Only combinations that are impossible are listed; a rare combination is never a conflict.
+ */
+export interface HandConflict {
+  id: string;
+  /** The settings that clash, in plain words. */
+  text: string;
+}
+
+const groupSlots = (spec: ConstructorSpec): SlotRule[] => {
+  const n = Math.max(0, Math.round(spec.numSets));
+  return spec.uniform ? Array.from({ length: n }, () => spec.slots[0]).filter(Boolean) : spec.slots.slice(0, n);
+};
+
+export function handConflicts(spec: ConstructorSpec): HandConflict[] {
+  const out: HandConflict[] = [];
+  const h = spec.hand;
+  if (!h) return out;
+  const sl = groupSlots(spec);
+  const sets = sl.filter((x) => slotSize(x) >= 3);
+  const only3 = sets.filter((x) => slotSize(x) === 3);
+  const noSpecials = sl.length > 0 && sl.every((x) => x.specials === 'exclude');
+  const add = (id: string, text: string) => out.push({ id, text });
+  if (sl.length < 2) return out; // the whole-hand conditions only exist for hands of several groups
+  if (h.pureMin > h.pureMax) add('pure-minmax', `Triples: the minimum (${h.pureMin}) is above the maximum (${h.pureMax}).`);
+  if (h.pureMin > sets.length) add('pure-min-sets', `Triples: at least ${h.pureMin}, but the hand has only ${sets.length} sets of 3 or more tiles.`);
+  if (h.specialTriplesMin > sets.length) add('sptrip-sets', `Special triples: at least ${h.specialTriplesMin}, but the hand has only ${sets.length} sets of 3 or more tiles.`);
+  if (noSpecials && h.allSpecials) add('nospecials-allspecials', 'Specials Not Allowed together with "the hand holds every special".');
+  if (noSpecials && h.specialTriplesMin > 0) add('nospecials-sptrip', 'Specials Not Allowed together with "Special triples: at least ' + h.specialTriplesMin + '".');
+  if (h.noRepeats && h.pureMin > 0) add('norepeat-pure', '"No repeated tiles" together with "Triples: at least ' + h.pureMin + '" (a triple is 3 identical tiles).');
+  if (h.noRepeats && only3.length > 0 && only3.every((x) => x.kinds.length === 1 && x.kinds[0] === 'pure_triple')) add('norepeat-tripleonly', '"No repeated tiles" together with sets that can only be Triples (3 identical tiles).');
+  if (h.noRepeats && (h.repeatSets ?? 0) > 1) add('norepeat-repeatsets', '"No repeated tiles" together with "Repeated sets: at least ' + h.repeatSets + '".');
+  if (h.distinctSets && (h.repeatSets ?? 0) > 1) add('distinct-repeatsets', '"No repeated set" together with "Repeated sets: at least ' + h.repeatSets + '".');
+  if ((h.repeatSets ?? 0) > sets.length) add('repeatsets-sets', `Repeated sets: at least ${h.repeatSets}, but the hand has only ${sets.length} sets of 3 or more tiles.`);
+  if (h.sameProp && h.matchTypes) add('sameprop-matchtypes', '"Same property in every set" together with "Same properties in every set".');
+  if (h.rainbow && h.rainbow.min > only3.length) add('rainbow-sets', `Single-value sets: at least ${h.rainbow.min}, but the hand has only ${only3.length} sets of 3 tiles.`);
+  if (only3.some((x) => x.kinds.length === 0)) add('no-kind', 'A set of 3 has no set kind ticked, so nothing can match it.');
+  return out;
+}
+
+/** Conflicts the changed spec has that the current one does not (what an option would newly break), or null. */
+export function newConflict(cur: ConstructorSpec, next: ConstructorSpec): string | null {
+  const had = new Set(handConflicts(cur).map((c) => c.id));
+  const c = handConflicts(next).find((x) => !had.has(x.id));
+  return c ? c.text : null;
+}
