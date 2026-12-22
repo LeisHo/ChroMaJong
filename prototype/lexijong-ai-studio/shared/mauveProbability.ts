@@ -28,6 +28,18 @@ function normHand<T extends { slots: SlotRule[]; hand?: HandRule }>(r: T): T {
   return { ...r, hand: { ...r.hand, specialsFree: false } };
 }
 
+/**
+ * A quad (4 identical tiles) always stands in for its triple in a hand type of several groups: there is no switch for it any more.
+ * The counting reads the (hidden) quadsAsTriples flag, so it is switched on here wherever a group of 3 exists. Hand types that never take a
+ * triple (Nico's pairs, Quads) are returned unchanged, so their saved results keep their key.
+ */
+export function quadsOn<T extends { numSets: number; uniform: boolean; slots: SlotRule[]; hand: HandRule }>(r: T): T {
+  if (r.hand.quadsAsTriples || r.numSets <= 1) return r;
+  const used = r.uniform ? [r.slots[0]] : r.slots.slice(0, r.numSets);
+  if (!used.some((sl) => sl && slotSize(sl) === 3)) return r;
+  return { ...r, hand: { ...r.hand, quadsAsTriples: true } };
+}
+
 let LAST_SCORING_REF: DeckScoring | null = null;
 
 /** Switch the engine to another deck (and its scoring). Cheap when nothing changed. */
@@ -330,6 +342,13 @@ export interface HandRule {
   allSpecials?: 'any' | 'notPair';
   /** No tile appears twice anywhere in the hand, except the two identical tiles of a pair (the pair's tile still can't appear elsewhere). */
   noRepeats?: boolean;
+  /**
+   * "Pairs count" (hand types, Whole hand section). Absent = the rules as they were before this option existed (the pair counts in the property / family / specials /
+   * no-repeat / different-groups conditions and is ignored by the same-property, match-value, repeat and rainbow conditions).
+   * true: the pair must also satisfy every whole-hand condition (the match-value conditions include the pair's tile too).
+   * false: the pair is ignored by every whole-hand condition (as if the hand were only its sets).
+   */
+  pairsCount?: boolean;
   /** A quad (4 identical tiles) counts as a Triple: a hand of quads and triples still counts as all triples. */
   quadsAsTriples?: boolean;
 }
@@ -1055,6 +1074,7 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolea
   if (a.pureMin < b.pureMin || a.pureMax > b.pureMax || a.specialTriplesMin < b.specialTriplesMin) return false;
   if (b.distinctSets && !a.distinctSets) return false;
   if (b.noRepeats && !a.noRepeats) return false;
+  if (a.pairsCount !== b.pairsCount) return false; // different pair handling: no replacing either way
   // Specials: a type that keeps specials out of its sets and doesn't wave them through is stricter than one that does.
   // Specials, strictest first: not allowed at all (every group leaves them out) < "Specials too" (they must fit the rules like any tile)
   // < "+ Specials" (they are free extras and ignored). A stricter type replaces a looser one; none of them stack.
@@ -1351,6 +1371,7 @@ function matchLevelProblem(h: HandRule, groups: GroupType[]): string | null {
       sets.forEach((g, i) => {
         if (ms[i].includes(p)) vals.add(String(propVal(TYPES[g.tiles[0]], p)));
       });
+      if (vals.size > 0 && h.pairsCount === true) for (const g of groups) if (g.size === 2) vals.add(String(propVal(TYPES[g.tiles[0]], p)));
       const n = vals.size;
       if (n === 0) continue;
       const ok = h.matchValues === 'one' ? n === 1 : h.matchValues === 'two' ? n === 2 : h.matchValues === 'max_two' ? n <= 2 : n >= 3;
@@ -1360,9 +1381,16 @@ function matchLevelProblem(h: HandRule, groups: GroupType[]): string | null {
   return null;
 }
 
-function handOk(vIn: number[], groups: GroupType[], spec: ConstructorSpec): boolean {
+function handOk(vIn: number[], groupsIn: GroupType[], spec: ConstructorSpec): boolean {
   const h = spec.hand;
   let v = vIn;
+  let groups = groupsIn;
+  if (h.pairsCount === false && groups.some((g) => g.size === 2)) {
+    // "Pairs count" off: the pair is left out of every whole-hand condition.
+    v = [...vIn];
+    for (const g of groups) if (g.size === 2) for (const t of g.tiles) v[t]--;
+    groups = groups.filter((g) => g.size !== 2);
+  }
   if (h.specialsFree) {
     v = [...vIn];
     for (const g of groups) if (isSpecialTriple(g)) for (const t of g.tiles) v[t]--;
@@ -1443,7 +1471,7 @@ export function runConstructor(
   onProgress?: (f: number) => void,
   opts: { maxExamples?: number; allDiff?: boolean; dealSize?: number; balance?: Record<string, number>; studyId?: string } = {}
 ): ConstructorResult {
-  const spec = normHand(specIn);
+  const spec = quadsOn(normHand(specIn));
   const TY = TYPES;
   const NT = TY.length;
   const maxExamples = opts.maxExamples ?? 8;
@@ -1474,8 +1502,7 @@ export function runConstructor(
     !spec.hand.matchValues &&
     !(spec.hand.repeatSets && spec.hand.repeatSets > 1) &&
     !spec.hand.family &&
-    !spec.hand.allSpecials &&
-    !spec.hand.quadsAsTriples;
+    !spec.hand.allSpecials;
   let curLists = lists;
   const listFor = (depth: number) => (spec.uniform ? curLists[0] : curLists[depth]);
   const maxMult = Math.max(1, ...caps);
@@ -1708,7 +1735,8 @@ export function runConstructor(
   // Whole-hand "one value / two values" conditions can only get harder as groups are added (a hand never loses a value),
   // so a half-built hand that already has too many values of enough properties can't finish as a qualifying hand: skip all its completions.
   const pruneProps: Array<{ p: PropName; max: number }> = [];
-  if (!handRuleIsDefault) {
+  // (not with "Pairs count" off: these shortcuts look at every tile of the half-built hand, the pair included)
+  if (!handRuleIsDefault && spec.hand.pairsCount !== false) {
     for (const p of PROPS) {
       const mode = spec.hand.props[p] ?? 'any';
       if (mode === 'single') pruneProps.push({ p, max: 1 });
@@ -1779,7 +1807,7 @@ export function runConstructor(
   const sizeOf = (mode: HandPropMode, n: number): number[] => (mode === 'single' ? [1] : mode === 'two' ? [2] : n >= 2 ? [1, 2] : [1]);
   const variants: Array<{ p: PropName; S: Set<string> }> = [];
   const everyLimited = PROPS.every((p) => (spec.hand.props[p] ?? 'any') === 'any' || lim.includes(p));
-  if (!handRuleIsDefault && lim.length > 0 && everyLimited && (spec.hand.propsOr || spec.hand.propsMin !== undefined)) {
+  if (!handRuleIsDefault && spec.hand.pairsCount !== false && lim.length > 0 && everyLimited && (spec.hand.propsOr || spec.hand.propsMin !== undefined)) {
     for (const p of lim) {
       const mode = spec.hand.props[p] as HandPropMode;
       const vals = [...new Set(TY.filter((t) => !t.special && tileHas(t, p)).map((t) => propVal(t, p)))];
@@ -1995,6 +2023,7 @@ export function estimateByDeals(
   seed = 12345,
   limits: { maxMs?: number; onProgress?: (f: number) => void } = {}
 ): { p: number; se: number; hits: number; samples: number } | null {
+  spec = quadsOn(spec);
   const NT = TYPES.length;
   const m = spec.uniform ? spec.numSets : Math.min(spec.numSets, spec.slots.length);
   if (specTileCount(spec) !== dealSize || m <= 0) return null;
@@ -2017,7 +2046,7 @@ export function estimateByDeals(
   };
   // Cheap pre-check of the whole-hand conditions (specials are ignored when they are free, since their triples will be left out).
   const pre = (): boolean => {
-    if (conds.length === 0) return true;
+    if (conds.length === 0 || h.pairsCount === false) return true;
     let passed = 0;
     for (const p of conds) {
       const mode = h.props[p] ?? 'any';
@@ -2108,7 +2137,7 @@ function slotMismatch(g: GroupType, slot: SlotRule): string {
  * `studyId` is the hand type's id, used to see whether another type is paid instead.
  */
 export function explainHandMismatch(specIn: ConstructorSpec, groupsIn: string[][], studyId: string): string | null {
-  const spec = normHand(specIn);
+  const spec = quadsOn(normHand(specIn));
   const groups = groupsIn.filter((g) => g.length > 0);
   if (groups.some((g) => g.some((k) => TYPE_INDEX[k] === undefined))) return 'The hand holds a tile that is not in this deck.';
   const gts = groups.map((g) => kindedGroup(g.map((k) => TYPE_INDEX[k])));
@@ -2146,8 +2175,9 @@ export function explainHandMismatch(specIn: ConstructorSpec, groupsIn: string[][
   }
   // Whole-hand conditions.
   const h = spec.hand;
+  const wg = h.pairsCount === false ? gts.filter((g) => g.size !== 2) : gts; // "Pairs count" off: the pair is left out of every whole-hand condition
   const v = new Array<number>(TYPES.length).fill(0);
-  for (const g of gts) if (!(free && isSpecialTriple(g))) for (const t of g.tiles) v[t]++;
+  for (const g of wg) if (!(free && isSpecialTriple(g))) for (const t of g.tiles) v[t]++;
   const notes: string[] = [];
   const conds = PROPS.filter((p) => (h.props[p] ?? 'any') !== 'any');
   let passed = 0;
@@ -2167,7 +2197,7 @@ export function explainHandMismatch(specIn: ConstructorSpec, groupsIn: string[][
   }
   let pure = 0;
   const spKinds = new Set<number>();
-  for (const g of gts) {
+  for (const g of wg) {
     const quadTriple = qt && g.size === 4 && g.tiles.every((t) => t === g.tiles[0]);
     if (g.kind === 'pure_triple' || quadTriple) {
       if (TYPES[g.tiles[0]].special && (g.anySpecial || quadTriple)) spKinds.add(g.tiles[0]);
@@ -2177,28 +2207,28 @@ export function explainHandMismatch(specIn: ConstructorSpec, groupsIn: string[][
   if (pure < h.pureMin) return `Needs at least ${h.pureMin} triples; the hand has ${pure}.`;
   if (pure > h.pureMax) return `Needs at most ${h.pureMax} triples; the hand has ${pure}.`;
   if (spKinds.size < h.specialTriplesMin) return `Needs at least ${h.specialTriplesMin} special triples; the hand has ${spKinds.size}.`;
-  if (h.distinctSets && new Set(gts.map((g) => g.key)).size !== gts.length) return 'No group may repeat; two groups are the same.';
+  if (h.distinctSets && new Set(wg.map((g) => g.key)).size !== wg.length) return 'No group may repeat; two groups are the same.';
   if (h.noRepeats) {
     const seenT = new Set<number>();
-    for (const g of gts) for (const t of g.size === 2 ? g.tiles.slice(0, 1) : g.tiles) {
+    for (const g of wg) for (const t of g.size === 2 ? g.tiles.slice(0, 1) : g.tiles) {
       if (seenT.has(t)) return 'No tile may repeat (a pair is allowed, but its tile can not appear anywhere else).';
       seenT.add(t);
     }
   }
   if (h.sameProp) {
-    const sets = gts.filter((g) => g.size >= 3 && !(h.specialsFree && isSpecialTriple(g)));
+    const sets = wg.filter((g) => g.size >= 3 && !(h.specialsFree && isSpecialTriple(g)));
     if (sets.length > 0 && !PROPS.some((p) => sets.every((g) => groupSameOn(g, p)))) return 'The sets do not all match on the same property.';
   }
   {
-    const why = matchLevelProblem(h, gts);
+    const why = matchLevelProblem(h, wg);
     if (why) return why;
   }
   if (h.allSpecials) {
     const have = new Set<number>();
-    for (const g of gts) for (const t of g.tiles) if (TYPES[t].special) have.add(t);
+    for (const g of wg) for (const t of g.tiles) if (TYPES[t].special) have.add(t);
     const miss = TYPES.map((t, i) => i).filter((i) => TYPES[i].special && !have.has(i));
     if (miss.length) return `Needs every special in the hand; missing ${miss.length}.`;
-    if (h.allSpecials === 'notPair' && gts.some((g) => g.size === 2 && g.tiles.some((t) => TYPES[t].special))) return 'A special is the pair; this type wants none as the pair.';
+    if (h.allSpecials === 'notPair' && wg.some((g) => g.size === 2 && g.tiles.some((t) => TYPES[t].special))) return 'A special is the pair; this type wants none as the pair.';
   }
   if (h.family) {
     for (let i = 0; i < TYPES.length; i++) if (v[i] > 0 && !tileInFamily(i, h.family)) return `Not every shape is ${h.family === 'curved' ? 'a curve' : 'straight lines'}.`;

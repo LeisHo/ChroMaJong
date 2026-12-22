@@ -14,6 +14,7 @@ import {
   copiesOf,
   generateGroups,
   makeGroup,
+  quadsOn,
   scoreTileGroups,
   slotSize,
   tileInFamily,
@@ -84,7 +85,8 @@ const tileVal = (ti: number, p: string): string | undefined => {
   return t.props[p];
 };
 
-export function buildExamples(spec: ConstructorSpec, deck: DeckSpec, opts: BuildOptions): BuildResult {
+export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: BuildOptions): BuildResult {
+  const spec = quadsOn(specIn);
   const t0 = Date.now();
   const maxMs = opts.maxMs ?? 2500;
   const rand = rng(opts.seed ?? 12345);

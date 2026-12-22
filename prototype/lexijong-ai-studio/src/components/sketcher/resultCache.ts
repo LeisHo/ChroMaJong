@@ -1,4 +1,4 @@
-import type { ConstructorResult, ConstructorSpec, DeckSpec } from '../../../shared/mauveProbability.ts';
+import { quadsOn, type ConstructorResult, type ConstructorSpec, type DeckSpec } from '../../../shared/mauveProbability.ts';
 import type { DeckConfig } from '../../../shared/deckConfig.ts';
 import type { DeckScoring } from '../../../shared/deckScoring.ts';
 
@@ -17,7 +17,7 @@ export function calcKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean,
   const { customHandRules: _h, claimRules: _c, customSetRules, noSpecials: _n, ...rest } = scoring;
   // Typed point values are not part of the key (they only move the points table, see pointsSig).
   const setRules = (customSetRules ?? []).filter((r) => r.makesSet).map((r) => ({ slot: r.slot, makesSet: true }));
-  return JSON.stringify({ spec, deck, allDiff, dealSize, config, scoring: { ...rest, customSetRules: setRules } });
+  return JSON.stringify({ spec: quadsOn(spec), deck, allDiff, dealSize, config, scoring: { ...rest, customSetRules: setRules } });
 }
 
 /**

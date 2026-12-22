@@ -63,6 +63,12 @@ export function resetExampleBalance(): void {
   for (const k of Object.keys(exampleTally)) delete exampleTally[k];
 }
 /** Set kinds for the active deck: Triple, then sets sharing N-1 ... 0 properties. */
+/** The "Pairs Count" box as shown: its own value once it has been clicked, otherwise how the type already treated the pair (checked when the pair counts in a whole-hand rule it has). */
+function pairsCountShown(h: HandRule): boolean {
+  if (h.pairsCount !== undefined) return h.pairsCount;
+  return PROPS.some((p) => (h.props[p] ?? 'any') !== 'any') || Boolean(h.family) || Boolean(h.allSpecials) || Boolean(h.noRepeats) || h.distinctSets;
+}
+
 function kindOptions(): Array<{ kind: MauveSetKind; label: string }> {
   const P = PROPS.length;
   return [
@@ -1264,10 +1270,7 @@ function StudyCard({
                   <input type="checkbox" checked={Boolean(spec.hand.specialsFree)} onChange={(e) => setSpec({ hand: { ...spec.hand, specialsFree: e.target.checked } })} />
                   Specials don't count
                 </label>
-                <label className="flex items-center gap-1.5 text-[11px] text-[#DCEBE2]" title="Scoring always counts a quad (4 identical tiles) as a triple. This box makes the odds count hands that hold quads too (slower to calculate)">
-                  <input type="checkbox" checked={Boolean(spec.hand.quadsAsTriples)} onChange={(e) => setSpec({ hand: { ...spec.hand, quadsAsTriples: e.target.checked || undefined } })} />
-                  Count quads in the odds
-                </label>
+                
                 <label className="flex items-center gap-1.5 text-[11px] text-[#DCEBE2]" title="The hand holds every special tile (Clover, Moon, Sun...) in a group of any size: pair, triple or quad. Optionally never as the pair.">
                   Specials in the hand
                   <select
@@ -1343,6 +1346,14 @@ function StudyCard({
                       onChange={(e) => setSpec({ hand: { ...spec.hand, noRepeats: e.target.checked || undefined } })}
                     />
                     No repeated tiles
+                  </label>
+                  <label className="inline-flex items-center gap-1 cursor-pointer" title="On: the pair (2 identical tiles) must also satisfy the whole-hand rules (properties, shapes, specials, no repeats, matched values) for the hand to qualify. Off: the pair is ignored by the whole-hand rules. Existing hand types start with the setting that matches how they already worked.">
+                    <input
+                      type="checkbox"
+                      checked={pairsCountShown(spec.hand)}
+                      onChange={(e) => setSpec({ hand: { ...spec.hand, pairsCount: e.target.checked } })}
+                    />
+                    Pairs Count
                   </label>
                   <label className="inline-flex items-center gap-1 cursor-pointer" title="At least this many sets in the hand are exactly the same (same tiles)">
                     Repeated sets
@@ -1462,6 +1473,7 @@ function StudyCard({
                 {spec.hand.specialTriplesMin > 0 && <div>Special triples: at least {spec.hand.specialTriplesMin}</div>}
                 {spec.hand.distinctSets && <div>No set repeated</div>}
                 {spec.hand.noRepeats && <div>No tile repeated (a pair is allowed)</div>}
+                {spec.hand.pairsCount !== undefined && <div>{spec.hand.pairsCount ? 'The pair must also meet these rules' : 'The pair is ignored by these rules'}</div>}
                 {spec.hand.sameProp && <div>Every set matches on the same property</div>}
                 {spec.hand.matchTypes && <div>The same properties match in every set</div>}
                 {spec.hand.matchValues && <div>Values of the matched properties: {({ one: '1 value', two: '2 values', max_two: '1 or 2 values', diff: 'different (3)' } as const)[spec.hand.matchValues]}</div>}
@@ -1469,7 +1481,7 @@ function StudyCard({
                 {spec.hand.rainbow && <div>At least {spec.hand.rainbow.min} sets each one value of {spec.hand.rainbow.prop === 'any' ? 'a property' : spec.hand.rainbow.prop}, all different values</div>}
                 {spec.hand.family && <div>Only {spec.hand.family === 'straight' ? 'straight lines' : 'curves'}: every shape in the hand</div>}
                 {spec.hand.specialsFree && <div>Specials may replace any group and are ignored</div>}
-                {spec.hand.quadsAsTriples && <div>Quads count as Triples</div>}
+                
                 {spec.hand.allSpecials && <div>Contains every special{spec.hand.allSpecials === 'notPair' ? ', none as the pair' : ', any group size'}</div>}
               </div>
             ) : null}
