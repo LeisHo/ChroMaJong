@@ -95,7 +95,7 @@ export function useStudyResults(deck: DeckGameDef | null): Record<string, Constr
 
 // Set displays ('sm') all share one tile size and hand displays ('dict') another (tileFit.ts keeps each kind equal when panels shrink).
 const groupBox = (g: string[], gi: number, size: 'dict' | 'sm') => (
-  <div key={gi} {...(size === 'sm' ? { 'data-tgroupset': '', 'data-tfit': 'set' } : { 'data-tgroupb': '', 'data-tfit': 'hand' })} style={{ columnGap: size === 'sm' ? 'max(2px, calc(var(--set-tg, 6px) * var(--pd-sp, 1)))' : 'var(--hand-tg, 2px)' }} className={`flex p-0.5 rounded-md bg-[#12392A] border border-white/10`}>
+  <div key={gi} {...(size === 'sm' ? { 'data-tgroupset': '', 'data-tfit': 'set' } : { 'data-tgroupb': '', 'data-tfit': 'hand' })} data-g={size === 'sm' ? 'stp' : 'ht'} className={`flex p-0.5 rounded-md bg-[#12392A] border border-white/10`}>
     {g.map((k, ti) => (
       <SketchTile key={ti} tile={TILE_META[k]} size={size} />
     ))}
@@ -216,7 +216,7 @@ function HandExample({ res, manual, study, deck }: { res?: ConstructorResult; ma
   void maxNat; void avail; void natH;
   return (
     <div ref={boxRef} className="w-full flex justify-center">
-      <div ref={rowRef} data-tfit-row="hand" style={{ transform: `scale(${zoom})`, transformOrigin: 'center top', columnGap: 'var(--hand-sg, 4px)' }} className={`flex flex-nowrap w-max self-start ${list.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={list.length > 1 ? 'Click for another example' : undefined}>
+      <div ref={rowRef} data-tfit-row="hand" style={{ transform: `scale(${zoom})`, transformOrigin: 'center top' }} data-g="hs" className={`flex flex-nowrap w-max self-start ${list.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={list.length > 1 ? 'Click for another example' : undefined}>
         {cur.map((g, gi) => groupBox(g, gi, 'dict'))}
       </div>
     </div>
@@ -578,10 +578,10 @@ export function ExampleHand({ deck, results, breakdown = true, plainLabels = fal
       </p>
       </Blk>
       <Blk id="deck.hand" home="deck" before="deck.handtypes-h" off={!blk}>
-      <div style={{ columnGap: 'calc(var(--hand-sg, 4px) * 2)' }} className={`flex flex-wrap justify-center items-start gap-y-2 ${hands.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={hands.length > 1 ? 'Click for another example hand' : undefined}>
+      <div data-g="hs2" className={`flex flex-wrap justify-center items-start gap-y-2 ${hands.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={hands.length > 1 ? 'Click for another example hand' : undefined}>
         {groups.map((g, gi) => (
           <div key={gi} className="flex flex-col items-center">
-            <div data-tgroupb data-tfit="hand" className="flex" style={{ columnGap: 'calc(var(--hand-tg, 2px) * 2)' }}>
+            <div data-tgroupb data-tfit="hand" data-g="ht2" className="flex">
               {g.map((k, ti) => (
                 <SketchTile key={ti} tile={TILE_META[k]} size="dict" />
               ))}

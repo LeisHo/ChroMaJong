@@ -91,7 +91,10 @@ function signature(scope: HTMLElement): string {
   const content = (scope.textContent ?? '').length + scope.querySelectorAll('svg').length * 7;
   return `${epoch}|${scope.clientWidth}|${scope.clientHeight}|${rooms}|${content}|${sl}`;
 }
+/** True while a dev panel slider is held: the fit waits (the drag only changes cheap rules) and runs once on release. */
+let held = false;
 export function solveFit(scope: HTMLElement): void {
+  if (held) return;
   lastAt.set(scope, performance.now());
   // The solver takes many layout passes of a big panel: it only runs when something it depends on changed.
   const sig0 = signature(scope);
@@ -162,6 +165,7 @@ let later = 0;
 let lastCost = 0;
 function run() {
   raf = 0;
+  if (held) return;
   // While a panel is held the fitting (many layout passes of big panels) runs about four times a second, and once more on the drop.
   const now = performance.now();
   if (document.documentElement.classList.contains('chroma-dragging') && now - lastRun < 250) {
@@ -189,6 +193,21 @@ const schedule = () => {
 export function initTileFit(): void {
   if (typeof window === 'undefined') return;
   window.addEventListener('resize', schedule);
+  const isRange = (e: Event) => {
+    const t = (e.composedPath?.()[0] ?? e.target) as HTMLElement | null;
+    return t instanceof HTMLInputElement && t.type === 'range';
+  };
+  document.addEventListener('pointerdown', (e) => {
+    if (isRange(e)) held = true;
+  }, true);
+  const release = () => {
+    if (!held) return;
+    held = false;
+    refitAll();
+  };
+  window.addEventListener('pointerup', release, true);
+  window.addEventListener('pointercancel', release, true);
+  window.addEventListener('blur', release);
   window.addEventListener('chroma:refit', refitAll);
   void document.fonts?.ready.then(refitAll);
   const ro = new ResizeObserver(schedule);

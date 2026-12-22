@@ -75,7 +75,7 @@ function SetKind({ name, text, groups: raw }: { name: string; text: string; grou
   return (
     <div className={`flex flex-col items-center gap-1 ${groups.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={groups.length > 1 ? 'Click for another example' : undefined}>
       {g ? (
-        <div data-tgroupb className="flex" style={{ columnGap: 'var(--set-tg, 6px)' }}>
+        <div data-tgroupb data-g="st" className="flex">
           {g.map((k, i) => (
             <SketchTile key={i} tile={TILE_META[k]} size="sm" />
           ))}
@@ -536,16 +536,16 @@ export function FullDeckBlocks({ deck }: { deck: DeckGameDef | null }) {
       {/* Unseen copies of the displays, only to learn how wide they want to be. They sit in a zero-size clip so they never count as content of the panel. */}
       <div aria-hidden className="absolute left-0 top-0 w-0 h-0 overflow-hidden invisible pointer-events-none">
        <div data-tileplace="fullDeck">
-        <div ref={probeRef} data-fdprobe="std" className="flex flex-nowrap w-max" style={{ columnGap: 'var(--fd-sg, 12px)' }}>
+        <div ref={probeRef} data-fdprobe="std" data-g="fs" className="flex flex-nowrap w-max">
           {data.mats.map((m, mi) => (
             <div key={mi} className="space-y-1.5">
               {m.map((row, i) => (
-                <div key={i} className="flex flex-nowrap" style={{ columnGap: 'var(--fd-tg, 6px)' }}>{row.map((t) => cell(t, data.copies))}</div>
+                <div key={i} data-g="ft" className="flex flex-nowrap">{row.map((t) => cell(t, data.copies))}</div>
               ))}
             </div>
           ))}
         </div>
-        <div ref={spProbeRef} data-fdprobe="sp" className="flex flex-nowrap w-max" style={{ columnGap: 'var(--fd-tg, 6px)' }}>
+        <div ref={spProbeRef} data-fdprobe="sp" data-g="ft" className="flex flex-nowrap w-max">
           {data.specials.map((t) => cell(t, data.spCopies))}
         </div>
        </div>
@@ -556,11 +556,11 @@ export function FullDeckBlocks({ deck }: { deck: DeckGameDef | null }) {
       <Blk id="fulldeck.std" home="fulldeck" auto={auto('fulldeck.std')}>
         <div data-tileplace="fullDeck" className="pt-1">
           {wide ? (
-            <div className="flex flex-nowrap" style={{ columnGap: 'var(--fd-sg, 12px)' }}>
+            <div data-g="fs" className="flex flex-nowrap">
               {data.mats.map((m0, mi) => (
                 <div key={mi} className="space-y-1.5">
                   {turn(m0).map((row, i) => (
-                    <div key={i} className="flex flex-nowrap" style={{ columnGap: 'var(--fd-tg, 6px)' }}>{row.map((t) => cell(t, data.copies))}</div>
+                    <div key={i} data-g="ft" className="flex flex-nowrap">{row.map((t) => cell(t, data.copies))}</div>
                   ))}
                 </div>
               ))}
@@ -568,7 +568,7 @@ export function FullDeckBlocks({ deck }: { deck: DeckGameDef | null }) {
           ) : (
             <div className="space-y-2">
               {data.rows.map((row, i) => (
-                <div key={i} className="flex flex-wrap" style={{ gap: 'var(--fd-tg, 6px)' }}>{row.map((t) => cell(t, data.copies))}</div>
+                <div key={i} data-g="ftg" className="flex flex-wrap">{row.map((t) => cell(t, data.copies))}</div>
               ))}
             </div>
           )}
@@ -581,7 +581,7 @@ export function FullDeckBlocks({ deck }: { deck: DeckGameDef | null }) {
           </Blk>
           <Blk id="fulldeck.sp" home="fulldeck" auto={auto('fulldeck.sp')}>
             <div data-tileplace="fullDeck" className="pt-1">
-              <div className="flex flex-wrap" style={{ gap: 'var(--fd-tg, 6px)' }}>{data.specials.map((t) => cell(t, data.spCopies))}</div>
+              <div data-g="ftg" className="flex flex-wrap">{data.specials.map((t) => cell(t, data.spCopies))}</div>
             </div>
           </Blk>
         </>

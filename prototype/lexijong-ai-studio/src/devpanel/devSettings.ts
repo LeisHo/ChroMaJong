@@ -488,13 +488,25 @@ export function applyUiOverrides(): void {
   }
   // Tile and set spacing of the tile displays (dev panel UI > Sizes): custom properties the displays read, with today's values as their fallbacks.
   const sp = (id: string): string | null => (vals[id] !== undefined && vals[id] !== '' && Number.isFinite(Number(vals[id])) ? `${Number(vals[id])}px` : null);
-  const vars = (sel: string, list: Array<[string, string]>) => {
-    const d = list.map(([id, v]) => (sp(id) ? `${v}:${sp(id)}` : '')).filter(Boolean).join(';');
-    if (d) css.push(`${sel}{${d}}`);
+  // Gaps are plain rules on [data-g] elements (not inherited custom properties): changing one restyles only those elements, so a slider drag does not restyle every tile.
+  const gapRules = (scope: string[] | null, tg: number, sg: number, st: number) => {
+    const rules: Array<[string, string, string]> = [
+      ['ht', 'column-gap', `${tg}px`], ['ht2', 'column-gap', `${tg * 2}px`], ['hs', 'column-gap', `${sg}px`], ['hs2', 'column-gap', `${sg * 2}px`],
+      ['st', 'column-gap', `${st}px`], ['stp', 'column-gap', `max(2px, calc(${st}px * var(--pd-sp, 1)))`],
+    ];
+    for (const [k, prop, v] of rules) css.push(`${scope ? scope.map((x) => `${x} [data-g="${k}"]`).join(',') : `[data-g="${k}"]`}{${prop}:${v}}`);
   };
-  vars('[data-block-host="deck"],[data-tileplace="deckPanel"]', [['sliderUiHandTileGap', '--hand-tg'], ['sliderUiHandSetGap', '--hand-sg'], ['sliderUiSetTileGap', '--set-tg']]);
-  vars('[data-tileplace="howTo"]', [['sliderUiHowHandTileGap', '--hand-tg'], ['sliderUiHowHandSetGap', '--hand-sg'], ['sliderUiHowSetTileGap', '--set-tg']]);
-  vars('[data-block-host="fulldeck"]', [['sliderUiFullTileGap', '--fd-tg'], ['sliderUiFullSetGap', '--fd-sg']]);
+  const num = (id: string, d: number) => (sp(id) ? Number(vals[id]) : d);
+  gapRules(null, 2, 4, 6);
+  css.push('[data-g="ft"]{column-gap:6px}[data-g="ftg"]{gap:6px}[data-g="fs"]{column-gap:12px}');
+  gapRules(['[data-block-host="deck"]', '[data-tileplace="deckPanel"]'], num('sliderUiHandTileGap', 2), num('sliderUiHandSetGap', 4), num('sliderUiSetTileGap', 6));
+  gapRules(['[data-tileplace="howTo"]'], num('sliderUiHowHandTileGap', 2), num('sliderUiHowHandSetGap', 4), num('sliderUiHowSetTileGap', 6));
+  {
+    const ft = num('sliderUiFullTileGap', 6);
+    const fs = num('sliderUiFullSetGap', 12);
+    const h = '[data-block-host="fulldeck"]';
+    css.push(`${h} [data-g="ft"]{column-gap:${ft}px}${h} [data-g="ftg"]{gap:${ft}px}${h} [data-g="fs"]{column-gap:${fs}px}`);
+  }
   const sk = Number(vals.sliderUiSketchWidth);
   if (Number.isFinite(sk) && sk > 0 && sk !== 1400) css.push(`[data-sketcher-main]{max-width:${sk}px}`);
   const round = Number(vals.sliderUiRadius);
