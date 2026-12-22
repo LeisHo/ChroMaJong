@@ -2049,6 +2049,7 @@
             const sections = Array.from(tabEl.querySelectorAll(':scope > .dev-section'));
             result[tabId] = sections.map(sec => captureSection(sec));
         });
+        try { if (window.chromaDevPanelHooks && window.chromaDevPanelHooks.orderMark) Object.assign(result, window.chromaDevPanelHooks.orderMark); } catch (e) { /* ignore */ }
         return result;
     }
     function applySectionOrder(order) {
@@ -2165,6 +2166,7 @@
             });
             appendUntouchedChildren(tabEl, touchedTopLevel);
         });
+        try { if (window.chromaDevPanelHooks && window.chromaDevPanelHooks.afterOrder) window.chromaDevPanelHooks.afterOrder(order); } catch (e) { /* ignore */ }
     }
 
     // ================================================================

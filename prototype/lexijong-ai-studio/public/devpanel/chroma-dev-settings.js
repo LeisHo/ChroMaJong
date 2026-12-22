@@ -82,10 +82,15 @@
     var PREFIX = { slider: 'sliderGs', select: 'selectGs', checkbox: 'chkGs' };
 
     // Decks saved in the Set Sketcher (this browser): the "Main deck" setting picks the one the main game uses for everyone.
+    // The default main deck is the one that was called Pair copy (now renamed, e.g. Cantonese): found by its id, or by the old name.
+    var DEFAULT_DECK_ID = 'deck_a0y4kyxufza';
+    function isDefaultDeck(x) { return x.id === DEFAULT_DECK_ID || String(x.name).trim().toLowerCase() === 'pair copy'; }
     function deckOptions() {
         var opts = [{ value: '', text: 'Pair copy (default)' }];
         try {
             var st = JSON.parse(localStorage.getItem('mauvejaune.sketcher.variants.v1') || '{}');
+            var dd = (st.variants || []).filter(isDefaultDeck)[0];
+            if (dd) opts[0].text = dd.name + ' (default)';
             (st.variants || []).forEach(function (v) { opts.push({ value: v.id, text: v.name }); });
         } catch (e) { /* ignore */ }
         return opts;
@@ -100,7 +105,7 @@
             var sel = document.getElementById('selectGsMainDeck');
             var id = sel ? sel.value : '';
             var v = (id && list.filter(function (x) { return x.id === id; })[0]) ||
-                list.filter(function (x) { return String(x.name).trim().toLowerCase() === 'pair copy'; })[0];
+                list.filter(isDefaultDeck)[0];
             if (!v) return null;
             var ex = null;
             try { ex = window.chromaMainDeckExamples ? window.chromaMainDeckExamples() : null; } catch (e) { /* none */ }
@@ -563,6 +568,19 @@
         });
     }
 
+    // Where each Sizes slider belongs. Saved panel layouts from before the regroup would put them back in the old place:
+    // the first time such a layout is applied they are moved here, and a Save marks the layout as done (chromaSizesV).
+    var SIZES_CONTENT = {}, SIZES_GROUP_OF = null, SIZES_V = 2;
+    window.chromaDevPanelHooks = {
+        orderMark: { chromaSizesV: SIZES_V },
+        afterOrder: function (order) {
+            if (!order || order.chromaSizesV === SIZES_V || !SIZES_GROUP_OF) return;
+            Object.keys(SIZES_GROUP_OF).forEach(function (id) {
+                var el = document.getElementById(id), row = el && el.closest('.dev-row'), to = SIZES_CONTENT[SIZES_GROUP_OF[id]];
+                if (row && to && row.parentNode !== to) to.appendChild(row);
+            });
+        },
+    };
     function buildUi() {
         // The built-in "UI" group is the dev panel's own and stays as the template has it. The app's own look
         // (colors, sizes, text types) is a separate group of its own.
@@ -580,8 +598,30 @@
             { id: 'colorUiMuted', type: 'color', label: 'Text, muted:', value: '#8DB8A2' },
             { id: 'colorUiDanger', type: 'color', label: 'Buttons / danger (red):', value: '#C82828' },
         ], addSubgroup(uiContent, 'Colors'), 'UI_COLORS');
+        // Grouped by the part of the app they change (Leis, 12-22). Setting keys, values and defaults are unchanged.
+        var sizesContent = addSubgroup(uiContent, 'Sizes');
+        SIZES_CONTENT = {};
+        SIZES_GROUP_OF = SIZES_GROUP_OF || {};
         addControls([
             { id: 'sliderUiScale', type: 'slider', label: 'UI size (%):', value: 100, min: 60, max: 160, step: 1 },
+            { id: 'sliderUiRadius', type: 'slider', label: 'Corner roundness (%):', value: 100, min: 0, max: 250, step: 5 },
+        ], SIZES_CONTENT['General'] = addSubgroup(sizesContent, 'General'), 'UI_SIZES_0');
+        ['sliderUiScale', 'sliderUiRadius'].forEach(function (i) { SIZES_GROUP_OF[i] = 'General'; });
+        addControls([
+            { id: 'sliderUiTileDeckPanelB', type: 'slider', label: 'Hand displays (hand types and the example hand) (%):', value: 173, min: 40, max: 250, step: 1 },
+            { id: 'sliderUiTileDeckSets', type: 'slider', label: 'Set displays (%):', value: 173, min: 40, max: 250, step: 1 },
+        ], SIZES_CONTENT['Draw, discard, build sets'] = addSubgroup(sizesContent, 'Draw, discard, build sets'), 'UI_SIZES_1');
+        ['sliderUiTileDeckPanelB', 'sliderUiTileDeckSets'].forEach(function (i) { SIZES_GROUP_OF[i] = 'Draw, discard, build sets'; });
+        addControls([
+            { id: 'sliderUiTileFullDeck', type: 'slider', label: 'Full deck tiles (%):', value: 100, min: 40, max: 250, step: 1 },
+        ], SIZES_CONTENT['Full deck panel'] = addSubgroup(sizesContent, 'Full deck panel'), 'UI_SIZES_2');
+        ['sliderUiTileFullDeck'].forEach(function (i) { SIZES_GROUP_OF[i] = 'Full deck panel'; });
+        addControls([
+            { id: 'sliderUiTileHowTo', type: 'slider', label: 'How to play tiles (%):', value: 100, min: 40, max: 250, step: 1 },
+            { id: 'sliderUiTileHowToB', type: 'slider', label: 'How to play tiles (B) (%):', value: 100, min: 40, max: 250, step: 1 },
+        ], SIZES_CONTENT['How to play'] = addSubgroup(sizesContent, 'How to play'), 'UI_SIZES_3');
+        ['sliderUiTileHowTo', 'sliderUiTileHowToB'].forEach(function (i) { SIZES_GROUP_OF[i] = 'How to play'; });
+        addControls([
             { id: 'sliderUiTileScale', type: 'slider', label: 'Table tile size (%):', value: 100, min: 60, max: 160, step: 1 },
             { id: 'sliderUiTileOppHand', type: 'slider', label: 'Opponent hand tiles size (%):', value: 100, min: 40, max: 250, step: 1 },
             { id: 'sliderUiTileOppExposed', type: 'slider', label: 'Opponent exposed sets size (%):', value: 100, min: 40, max: 250, step: 1 },
@@ -590,16 +630,17 @@
             { id: 'sliderUiTileDiscard', type: 'slider', label: 'Discarded tiles size (%):', value: 100, min: 40, max: 250, step: 1 },
             { id: 'sliderUiTileLatest', type: 'slider', label: 'Most recent discard size (%):', value: 100, min: 40, max: 250, step: 1 },
             { id: 'sliderUiTileDrawn', type: 'slider', label: 'Drawn tile size (%):', value: 100, min: 40, max: 250, step: 1 },
-            { id: 'sliderUiRadius', type: 'slider', label: 'Corner roundness (%):', value: 100, min: 0, max: 250, step: 5 },
-            { id: 'sliderUiTileDeckPanelB', type: 'slider', label: 'Draw, discard, build sets: hand displays (hand types and the example hand) (%):', value: 173, min: 40, max: 250, step: 1 },
-            { id: 'sliderUiTileDeckSets', type: 'slider', label: 'Draw, discard, build sets: set displays (%):', value: 173, min: 40, max: 250, step: 1 },
-            { id: 'sliderUiTileHowTo', type: 'slider', label: 'How to play tiles (%):', value: 100, min: 40, max: 250, step: 1 },
+        ], SIZES_CONTENT['Game table'] = addSubgroup(sizesContent, 'Game table'), 'UI_SIZES_4');
+        ['sliderUiTileScale', 'sliderUiTileOppHand', 'sliderUiTileOppExposed', 'sliderUiTilePlayerHand', 'sliderUiTilePlayerExposed', 'sliderUiTileDiscard', 'sliderUiTileLatest', 'sliderUiTileDrawn'].forEach(function (i) { SIZES_GROUP_OF[i] = 'Game table'; });
+        addControls([
             { id: 'sliderUiSketchWidth', type: 'slider', label: 'Set sketcher: width of all section panels (px):', value: 1400, min: 600, max: 3000, step: 10 },
-            { id: 'sliderUiTileFullDeck', type: 'slider', label: 'Full deck tiles (%):', value: 100, min: 40, max: 250, step: 1 },
-            { id: 'sliderUiTileHowToB', type: 'slider', label: 'How to play tiles (B) (%):', value: 100, min: 40, max: 250, step: 1 },
+        ], SIZES_CONTENT['Set sketcher'] = addSubgroup(sizesContent, 'Set sketcher'), 'UI_SIZES_5');
+        ['sliderUiSketchWidth'].forEach(function (i) { SIZES_GROUP_OF[i] = 'Set sketcher'; });
+        addControls([
             { id: 'sliderUiPanelGap', type: 'slider', label: 'Panel gap (px):', value: 20, min: 0, max: 80, step: 1 },
             { id: 'sliderUiPanelSnap', type: 'slider', label: 'Panel grid snap (px, 0 = off):', value: 10, min: 0, max: 100, step: 1 },
-        ], addSubgroup(uiContent, 'Sizes'), 'UI_SIZES');
+        ], SIZES_CONTENT['Panel layout'] = addSubgroup(sizesContent, 'Panel layout'), 'UI_SIZES_6');
+        ['sliderUiPanelGap', 'sliderUiPanelSnap'].forEach(function (i) { SIZES_GROUP_OF[i] = 'Panel layout'; });
         addControls([
             { id: 'chkUiShowChroma', type: 'checkbox', label: 'Show ChroMaJong tab:', value: true },
             { id: 'chkUiShowLexi', type: 'checkbox', label: 'Show LexiJong tab:', value: false },
