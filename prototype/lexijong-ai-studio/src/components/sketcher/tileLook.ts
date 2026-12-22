@@ -61,6 +61,10 @@ export interface BorderLook {
 export interface TileLook {
   /** Color of the 3D edge (the thickness shown at the bottom and right of every tile). One setting for all tiles. Blank = the usual tan. */
   edgeColor?: string;
+  /** Thickness of the 3D edge in px (bottom and right together). Blank = 3. */
+  edgeDepth?: number;
+  /** Direction of the 3D edge in degrees: 90 = straight down, 45 = down and right (default), 0 = right, 135 = down and left. */
+  edgeAngle?: number;
   /** Base colors by color value. A key starting with "sp:" is for special tiles of that color only. */
   colors: Record<string, string>;
   /** Border by fill ("filled", "outlined", "hatched"; special tiles: "sp:" + fill, or "sp:none" without a fill). */
@@ -113,7 +117,7 @@ function read(): TileLook {
     const raw = localStorage.getItem(KEY);
     if (!raw) return EMPTY;
     const p = JSON.parse(raw) as Partial<TileLook>;
-    return { edgeColor: p.edgeColor, colors: p.colors ?? {}, shade3d: p.shade3d, rot3d: p.rot3d, borders: p.borders, borderMul: p.borderMul, borderColor: p.borderColor, shapes: p.shapes ?? {}, fills: p.fills ?? {} };
+    return { edgeColor: p.edgeColor, edgeDepth: p.edgeDepth, edgeAngle: p.edgeAngle, colors: p.colors ?? {}, shade3d: p.shade3d, rot3d: p.rot3d, borders: p.borders, borderMul: p.borderMul, borderColor: p.borderColor, shapes: p.shapes ?? {}, fills: p.fills ?? {} };
   } catch {
     return EMPTY;
   }
@@ -123,8 +127,33 @@ let current: TileLook = EMPTY;
 /** The 3D edge color reaches every tile through one CSS variable (see .mahjong-tile-face in index.css). */
 function applyEdgeColor(look: TileLook): void {
   if (typeof document === 'undefined') return;
-  if (look.edgeColor) document.documentElement.style.setProperty('--tile-edge', look.edgeColor);
-  else document.documentElement.style.removeProperty('--tile-edge');
+  const st = document.documentElement.style;
+  if (look.edgeColor === undefined && look.edgeDepth === undefined && look.edgeAngle === undefined) {
+    ['--tile-sh-face', '--tile-sh-selected', '--tile-sh-locked', '--tile-mr', '--tile-ml'].forEach((k) => st.removeProperty(k));
+    return;
+  }
+  const depth = Math.max(0, look.edgeDepth ?? 3);
+  const a = ((look.edgeAngle ?? 45) * Math.PI) / 180;
+  // depth is the length along each axis at 45 degrees, so the default (3 px down and 3 px right) is today's look.
+  const dx = Math.round(depth * Math.SQRT2 * Math.cos(a) * 100) / 100;
+  const dy = Math.round(depth * Math.SQRT2 * Math.sin(a) * 100) / 100;
+  /** The edge: layers stepped along the direction (so rounded corners join cleanly), then a dark line a little farther out. */
+  const stack = (edge: string, line: string, extra: number): string => {
+    const reach = Math.max(Math.abs(dx), Math.abs(dy));
+    const n = Math.max(1, Math.ceil(reach));
+    const out: string[] = [];
+    for (let i = 1; i <= n; i++) out.push(`${(dx * i) / n}px ${(dy * i) / n}px 0 ${edge}`);
+    const k = reach > 0 ? (reach + extra) / reach : 1;
+    for (let i = 1; i <= n; i++) out.push(`${(dx * i * k) / n}px ${(dy * i * k) / n}px 0 ${line}`);
+    if (reach === 0) out.push(`0 ${extra}px 0 ${line}`);
+    return out.join(', ');
+  };
+  const edge = look.edgeColor ?? '#cfc1a8';
+  st.setProperty('--tile-sh-face', `${stack(edge, '#1f5f4b', 1)}, 0 ${Math.max(0, dy) + 3}px 10px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.9)`);
+  st.setProperty('--tile-sh-selected', `${stack('#d9a74a', '#9d6b16', 2)}, 0 10px 18px rgba(230,167,53,.32), inset 0 1px 0 rgba(255,255,255,.95)`);
+  st.setProperty('--tile-sh-locked', `${stack('#b8dac8', '#1a5c45', 1)}, 0 3px 6px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.9)`);
+  st.setProperty('--tile-mr', `${Math.max(0, dx) + 1}px`);
+  st.setProperty('--tile-ml', `${Math.max(0, -dx) + 1}px`);
 }
 
 /** Called with every edit, so the active tile style can keep its look. */
@@ -264,6 +293,12 @@ export function setFillLook(key: string, patch: FillLook): void {
 export function setEdgeColor(hex: string | undefined): void {
   commit({ ...current, edgeColor: hex });
 }
+export function setEdgeAngle(deg: number | undefined): void {
+  commit({ ...current, edgeAngle: deg });
+}
+export function setEdgeDepth(px: number | undefined): void {
+  commit({ ...current, edgeDepth: px });
+}
 export function resetTileLook(): void {
   commit(EMPTY);
 }
@@ -280,6 +315,8 @@ export const isDefaultLook = (l: TileLook): boolean =>
   Object.keys(l.borders ?? {}).length === 0 &&
   l.borderMul === undefined &&
   l.edgeColor === undefined &&
+  l.edgeDepth === undefined &&
+  l.edgeAngle === undefined &&
   l.borderColor === undefined &&
   Object.keys(l.shapes).length === 0 &&
   Object.keys(l.fills).length === 0;

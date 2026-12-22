@@ -24,47 +24,35 @@
     radial-gradient(ellipse at 50% 42%, rgba(20, 92, 69, 0.72) 0%, rgba(10, 48, 37, 0.92) 58%, rgba(6, 28, 22, 1) 100%);
 }
 
+/* 3D tile edge (global, Tile look): color, depth and angle. tileLook.ts builds the shadows and sets --tile-sh-face / -selected / -locked and the margins
+   --tile-mr / --tile-ml (they keep the edge clear of the next tile). The values below are the defaults used before that runs: depth 3, angle 45 (bottom and right).
+   Shape-only tiles (top row of Tile info) keep no edge (.tile-shapeonly below). */
+.mahjong-tile-face, .mahjong-tile-face-selected, .mahjong-tile-face-locked {
+  margin-right: var(--tile-mr, 4px);
+  margin-left: var(--tile-ml, 0px);
+}
 .mahjong-tile-face {
   background: linear-gradient(180deg, #fffdf8 0%, #f5efe2 100%);
-  box-shadow:
-    0 3px 0 var(--tile-edge, #cfc1a8),
-    0 4px 0 #1f5f4b,
-    0 6px 10px rgba(0, 0, 0, 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
-}
-
-/* Tile displays (startup deck panel, How to play, Tile info): a full tile is seen slightly from the lower right, so it shows its right edge too,
-   the same extrusion as the bottom edge with a clean corner where they meet. Static CSS; the 4px margin keeps the edge clear of the next tile.
-   Shape-only tiles (the top row of Tile info) keep no edge (.tile-shapeonly below). The game table is not changed. */
-[data-tileplace] .mahjong-tile-face, [data-block-host="deck"] .mahjong-tile-face {
-  margin-right: 4px;
-  box-shadow:
-    0 3px 0 var(--tile-edge, #cfc1a8),
-    3px 0 0 var(--tile-edge, #cfc1a8),
-    3px 3px 0 var(--tile-edge, #cfc1a8),
-    0 4px 0 #1f5f4b,
-    4px 0 0 #1f5f4b,
-    4px 4px 0 #1f5f4b,
-    0 6px 10px rgba(0, 0, 0, 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  box-shadow: var(--tile-sh-face,
+    0 3px 0 #cfc1a8, 3px 0 0 #cfc1a8, 3px 3px 0 #cfc1a8,
+    0 4px 0 #1f5f4b, 4px 0 0 #1f5f4b, 4px 4px 0 #1f5f4b,
+    0 6px 10px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.9));
 }
 
 .mahjong-tile-face-selected {
   background: linear-gradient(180deg, #fff9eb 0%, #fef0cb 100%);
-  box-shadow:
-    0 3px 0 #d9a74a,
-    0 5px 0 #9d6b16,
-    0 10px 18px rgba(230, 167, 53, 0.32),
-    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  box-shadow: var(--tile-sh-selected,
+    0 3px 0 #d9a74a, 3px 0 0 #d9a74a, 3px 3px 0 #d9a74a,
+    0 5px 0 #9d6b16, 5px 0 0 #9d6b16, 5px 5px 0 #9d6b16,
+    0 10px 18px rgba(230, 167, 53, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.95));
 }
 
 .mahjong-tile-face-locked {
   background: linear-gradient(180deg, #f3fbf7 0%, #e1f3ea 100%);
-  box-shadow:
-    0 2px 0 #b8dac8,
-    0 3px 0 #1a5c45,
-    0 3px 6px rgba(0, 0, 0, 0.25),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  box-shadow: var(--tile-sh-locked,
+    0 3px 0 #b8dac8, 3px 0 0 #b8dac8, 3px 3px 0 #b8dac8,
+    0 4px 0 #1a5c45, 4px 0 0 #1a5c45, 4px 4px 0 #1a5c45,
+    0 3px 6px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.9));
 }
 
 .mahjong-tile-back {
@@ -202,7 +190,7 @@ body.tile-picking { cursor: crosshair; }
 
 
 /* Tile Deck (How to play): a shape shown as a white outline on a transparent tile. */
-.tile-shapeonly .mahjong-tile-face { margin-right: 0 !important; background: transparent !important; background-image: none !important; box-shadow: none !important; border-color: #fff !important; }
+.tile-shapeonly .mahjong-tile-face { margin-right: 0 !important; margin-left: 0 !important; background: transparent !important; background-image: none !important; box-shadow: none !important; border-color: #fff !important; }
 
 /* Startup panels whose height was dragged by hand (PanelGrid): fill the dragged height; the inner spacing scales with --pg-sq. */
 [data-pgfixed] > div > [data-panel-id] { height: 100%; box-sizing: border-box; }
