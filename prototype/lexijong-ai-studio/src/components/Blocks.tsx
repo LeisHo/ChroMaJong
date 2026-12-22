@@ -81,6 +81,8 @@ const panelOf = (all: Record<string, string[]>, inst: string): string | null => 
 
 // ---- editing state: selection and clipboard ----
 let selected: string | null = null;
+let dragging = '';
+const layoutNow = () => getBlockLayout();
 let clip: string | null = null;
 const selSubs = new Set<() => void>();
 const setSelected = (s: string | null) => {
@@ -108,15 +110,39 @@ function useEditing(): boolean {
 function materialize(): { layout: BlockLayout; all: Record<string, string[]> } {
   const cur = getBlockLayout();
   const all = effectiveAll(cur);
-  return { layout: { panels: all, hidden: [...(cur?.hidden ?? [])], clones: { ...(cur?.clones ?? {}) }, sizes: { ...(cur?.sizes ?? {}) } }, all };
+  return { layout: { panels: all, hidden: [...(cur?.hidden ?? [])], clones: { ...(cur?.clones ?? {}) }, sizes: { ...(cur?.sizes ?? {}) }, rows: 1 }, all };
 }
-function moveTo(inst: string, panel: string, index: number) {
+/** Moves a box. join = it sits beside the box before it (in that box's row, taking at most `c` columns); else it starts a row of its own. */
+function moveTo(inst: string, panel: string, index: number, join = false, c?: number) {
   const { layout, all } = materialize();
+  const sizes = { ...layout.sizes };
+  // The box after the one that leaves must not be pulled into the row above: it takes the leaving box's place as the start of its row.
+  const old = panelOf(all, inst);
+  if (old) {
+    const l = all[old];
+    const next = l[l.indexOf(inst) + 1];
+    if (next && !sizes[inst]?.j && sizes[next]?.j) {
+      const e = { ...sizes[next] };
+      delete e.j;
+      if (e.c === undefined && e.h === undefined) delete sizes[next];
+      else sizes[next] = e;
+    }
+  }
   const panels: Record<string, string[]> = {};
   for (const [p, l] of Object.entries(all)) panels[p] = l.filter((x) => x !== inst);
   const target = (panels[panel] ??= []);
   target.splice(Math.max(0, Math.min(index, target.length)), 0, inst);
-  setBlockLayout({ ...layout, panels });
+  const cur = { ...(sizes[inst] ?? {}) };
+  if (join) cur.j = true;
+  else delete cur.j;
+  if (c !== undefined) {
+    if (c >= COLS) delete cur.c;
+    else cur.c = c;
+  }
+  if (cur.c === undefined && cur.h === undefined && !cur.j) delete sizes[inst];
+  else sizes[inst] = cur;
+  // A box that was the start of its row and gets a joined box after it is fine; one that now sits before a joined box without being joined itself starts that row.
+  setBlockLayout({ ...layout, panels, sizes });
 }
 const COLS = 12;
 const GAPX = 'calc(var(--spacing) * 4)';
@@ -134,19 +160,21 @@ function setSize(inst: string, patch: { c?: number; h?: number | null }) {
     else cur.h = patch.h;
   }
   const sizes = { ...layout.sizes };
-  if (cur.c === undefined && cur.h === undefined) delete sizes[inst];
+  if (cur.c === undefined && cur.h === undefined && !cur.j) delete sizes[inst];
   else sizes[inst] = cur;
   setBlockLayout({ ...layout, sizes });
 }
 /** Sets the width (in columns) of several boxes at once, and optionally the order of some of them within a panel (they keep the places they hold). One undo step. */
-export function setBlockSizes(cols: Record<string, number>, order?: { panel: string; ids: string[] }) {
+export function setBlockSizes(cols: Record<string, number>, order?: { panel: string; ids: string[] }, joined: string[] = []) {
   const { layout, all } = materialize();
   const sizes = { ...layout.sizes };
   for (const [inst, c] of Object.entries(cols)) {
     const cur = { ...(sizes[inst] ?? {}) };
     if (c >= COLS) delete cur.c;
     else cur.c = c;
-    if (cur.c === undefined && cur.h === undefined) delete sizes[inst];
+    if (joined.includes(inst)) cur.j = true;
+    else delete cur.j;
+    if (cur.c === undefined && cur.h === undefined && !cur.j) delete sizes[inst];
     else sizes[inst] = cur;
   }
   let panels = all;
@@ -176,8 +204,16 @@ export function deleteBlock(inst: string) {
   if (inst.includes('#')) delete clones[inst];
   else if (!hidden.includes(inst)) hidden.push(inst);
   const sizes = { ...layout.sizes };
+  const pl = panelOf(all, inst);
+  const nx = pl ? all[pl][all[pl].indexOf(inst) + 1] : undefined;
+  if (nx && !sizes[inst]?.j && sizes[nx]?.j) {
+    const e = { ...sizes[nx] };
+    delete e.j;
+    if (e.c === undefined && e.h === undefined) delete sizes[nx];
+    else sizes[nx] = e;
+  }
   delete sizes[inst];
-  setBlockLayout({ panels, hidden, clones, sizes });
+  setBlockLayout({ panels, hidden, clones, sizes, rows: 1 });
   if (selected === inst) setSelected(null);
 }
 export function copyBlock(inst: string | null) {
@@ -231,37 +267,58 @@ export function BlockHost({ panel, className = '' }: { panel: string; className?
     };
   }, [panel]);
   const sortedEls = () => Array.from(ref.current?.querySelectorAll<HTMLElement>(':scope > [data-block-id]') ?? []).sort((a, b) => Number(a.style.order) - Number(b.style.order));
-  // Where a drop lands in the flow: after every box that is above the pointer, or on the pointer's row and to its left.
-  const indexAt = (x: number, y: number): number => {
+  // Where a drop lands: beside the box it is dropped on the right half of (if its row has room), else on a row of its own right under that row, or
+  // above the row it is dropped on the left half of. Never into the middle of a row, so a box can always be put under another.
+  const dropAt = (x: number, y: number, inst: string): { index: number; join: boolean; c?: number } => {
+    const els = sortedEls().filter((el) => el.dataset.blockId !== inst);
     let i = 0;
-    for (const el of sortedEls()) {
+    for (const el of els) {
       const r = el.getBoundingClientRect();
       if (y > r.bottom || (y >= r.top && x > r.left + r.width / 2)) i++;
     }
-    return i;
-  };
-  // The drop marker: a bar at the edge the box would land against (a vertical bar beside boxes that share a row).
-  const markBox = (i: number): { left: number; top: number; width: number; height: number } => {
-    const els = sortedEls();
-    const host = ref.current!.getBoundingClientRect();
-    if (!els.length) return { left: 0, top: 0, width: host.width, height: 4 };
-    if (i >= els.length) {
-      const r = els[els.length - 1].getBoundingClientRect();
-      return r.width < host.width * 0.9 && host.right - r.right > 40 ? { left: r.right - host.left + 2, top: r.top - host.top, width: 4, height: r.height } : { left: 0, top: r.bottom - host.top + 2, width: host.width, height: 4 };
+    const prev = els[i - 1];
+    if (prev) {
+      const r = prev.getBoundingClientRect();
+      if (y >= r.top && y <= r.bottom && x > r.left + r.width / 2) {
+        const [rs, re] = rowRange(els, i - 1);
+        let used = 0;
+        for (let k = rs; k <= re; k++) used += Number(els[k].dataset.cols) || COLS;
+        const mine = layoutNow()?.sizes?.[inst]?.c ?? COLS;
+        const room = COLS - used;
+        if (room >= 2) return { index: re + 1, join: true, c: Math.min(mine, room) };
+        return { index: re + 1, join: false };
+      }
     }
-    const r = els[i].getBoundingClientRect();
-    return r.width < host.width * 0.9 ? { left: r.left - host.left - 4, top: r.top - host.top, width: 4, height: r.height } : { left: 0, top: r.top - host.top - 4, width: host.width, height: 4 };
+    // Left half of a box that sits inside a row: the new row goes above that row.
+    const next = els[i];
+    if (next) {
+      const [rs] = rowRange(els, i);
+      return { index: rs, join: false };
+    }
+    return { index: els.length, join: false };
   };
   return (
     <div
       ref={ref}
       data-block-host={panel}
-      style={{ gap: GAPX }}
+      style={{ columnGap: GAPX, marginBottom: `calc(-1 * ${GAPX})` }}
       className={`relative flex flex-row flex-wrap items-start content-start ${editing ? 'min-h-[2.5rem] outline outline-1 outline-dashed outline-[#C48A3F]/60 rounded-md' : ''} ${className}`}
       onDragOver={(e) => {
         if (!editing) return;
         e.preventDefault();
-        setMark(markBox(indexAt(e.clientX, e.clientY)));
+        const d = dropAt(e.clientX, e.clientY, dragging);
+        const host = ref.current!.getBoundingClientRect();
+        const a = sortedEls().filter((el) => el.dataset.blockId !== dragging);
+        if (d.join && a[d.index - 1]) {
+          const r = a[d.index - 1].getBoundingClientRect();
+          setMark({ left: r.right - host.left + 2, top: r.top - host.top, width: 4, height: r.height });
+        } else if (d.index >= a.length) {
+          const bottom = a.length ? Math.max(...a.map((el) => el.getBoundingClientRect().bottom)) : host.top;
+          setMark({ left: 0, top: bottom - host.top + 2, width: host.width, height: 4 });
+        } else {
+          const r = a[d.index].getBoundingClientRect();
+          setMark({ left: 0, top: r.top - host.top - 4, width: host.width, height: 4 });
+        }
       }}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMark(null);
@@ -271,9 +328,9 @@ export function BlockHost({ panel, className = '' }: { panel: string; className?
         e.preventDefault();
         e.stopPropagation();
         const inst = e.dataTransfer.getData('text/plain');
-        const idx = indexAt(e.clientX, e.clientY);
+        const d = dropAt(e.clientX, e.clientY, inst);
         setMark(null);
-        if (inst && inst.length < 200) moveTo(inst, panel, idx);
+        if (inst && inst.length < 200) moveTo(inst, panel, d.index, d.join, d.c);
       }}
       onClick={(e) => {
         if (editing && e.target === e.currentTarget) setSelected(null);
@@ -284,16 +341,28 @@ export function BlockHost({ panel, className = '' }: { panel: string; className?
   );
 }
 
-function Wrap({ inst, order, autoC, children }: { inst: string; order: number; autoC?: number; children: ReactNode }) {
+/** The first and last index (in order) of the row that holds box i: a row starts at a box that is not joined and takes the joined boxes after it. */
+function rowRange(els: HTMLElement[], i: number): [number, number] {
+  let a = Math.max(0, i);
+  while (a > 0 && els[a]?.dataset.join) a--;
+  let b = Math.max(0, i);
+  while (b + 1 < els.length && els[b + 1].dataset.join) b++;
+  return [a, b];
+}
+
+function Wrap({ inst, order, autoC, autoJoin, children }: { inst: string; order: number; autoC?: number; autoJoin?: boolean; children: ReactNode }) {
   const editing = useEditing();
   const sel = useSelected() === inst;
   const layout = useBlockLayout();
   const ref = useRef<HTMLDivElement>(null);
   const size = layout?.sizes?.[inst];
   const cols = autoC ?? size?.c ?? COLS;
+  const joined = autoJoin ?? !!size?.j;
   // Unsized boxes take the whole row; sized ones are a number of the row's 12 columns wide, so they always line up.
-  const style: React.CSSProperties = { order, width: cols >= COLS ? '100%' : colWidth(cols), maxWidth: '100%', minWidth: 0, ...(size?.h ? { minHeight: size.h } : {}) };
-  if (!editing) return <div ref={ref} data-block-id={inst} style={style}>{children}</div>;
+  const style: React.CSSProperties = { order: order * 2, width: cols >= COLS ? '100%' : colWidth(cols), maxWidth: '100%', minWidth: 0, marginBottom: GAPX, ...(size?.h ? { minHeight: size.h } : {}) };
+  // A box that is not joined to the one before it starts a new row: a full-width zero-height spacer before it forces the break (rows are spaced by each box's bottom margin, so the spacer adds no gap).
+  const spacer = joined ? null : <div aria-hidden style={{ order: order * 2 - 1, flexBasis: '100%', height: 0 }} />;
+  if (!editing) return <>{spacer}<div ref={ref} data-block-id={inst} data-cols={cols} data-join={joined ? '1' : undefined} style={style}>{children}</div></>;
   const drag = (kind: 'w' | 'h') => (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
@@ -309,7 +378,13 @@ function Wrap({ inst, order, autoC, children }: { inst: string; order: number; a
         const hr = host.getBoundingClientRect();
         const g = parseFloat(getComputedStyle(host).columnGap) || 0;
         const u = (hr.width + g) / COLS;
-        setSize(inst, { c: Math.max(1, Math.min(COLS, Math.round((ev.clientX - r.left + g) / u))) });
+        // Never wider than the room left in its row.
+        const els = Array.from(host.querySelectorAll<HTMLElement>(':scope > [data-block-id]')).sort((a, b) => Number(a.style.order) - Number(b.style.order));
+        const me = els.indexOf(el);
+        const [rs, re] = rowRange(els, me);
+        let others = 0;
+        for (let i = rs; i <= re; i++) if (i !== me) others += Number(els[i].dataset.cols) || COLS;
+        setSize(inst, { c: Math.max(1, Math.min(COLS - others, Math.round((ev.clientX - r.left + g) / u))) });
       } else setSize(inst, { h: Math.max(24, Math.round((ev.clientY - r.top) / 8) * 8) });
     };
     const up = () => {
@@ -322,13 +397,16 @@ function Wrap({ inst, order, autoC, children }: { inst: string; order: number; a
     target.addEventListener('pointercancel', up);
   };
   return (
-    <div ref={ref} data-block-id={inst} style={style} className={`relative rounded-md ${sel ? 'outline outline-2 outline-[#C82828]' : 'outline outline-1 outline-dashed outline-[#F5F0E1]/30 hover:outline-[#C48A3F]'}`}>
+    <>
+    {spacer}
+    <div ref={ref} data-block-id={inst} data-cols={cols} data-join={joined ? '1' : undefined} style={style} className={`relative rounded-md ${sel ? 'outline outline-2 outline-[#C82828]' : 'outline outline-1 outline-dashed outline-[#F5F0E1]/30 hover:outline-[#C48A3F]'}`}>
       {children}
       <div
         data-no-apptext
         draggable
         onDragStart={(e) => {
           e.dataTransfer.setData('text/plain', inst);
+          dragging = inst;
           e.dataTransfer.effectAllowed = 'move';
           if (ref.current) e.dataTransfer.setDragImage(ref.current, 10, 10);
           setSelected(inst);
@@ -353,11 +431,12 @@ function Wrap({ inst, order, autoC, children }: { inst: string; order: number; a
         </div>
       )}
     </div>
+    </>
   );
 }
 
 /** One movable object. `home` = the panel it starts in. `off` draws it inline (for places outside the startup panels). */
-export function Blk({ id, home, off, auto, before, children }: { id: string; home: string; off?: boolean; before?: string; auto?: { group: string[]; c: number; rank: number } | null; children: ReactNode }) {
+export function Blk({ id, home, off, auto, before, children }: { id: string; home: string; off?: boolean; before?: string; auto?: { group: string[]; c: number; rank: number; join?: boolean } | null; children: ReactNode }) {
   useSyncExternalStore(subscribe, getVersion, getVersion);
   const layout = useBlockLayout();
   if (!off) register(id, home, before);
@@ -387,7 +466,7 @@ export function Blk({ id, home, off, auto, before, children }: { id: string; hom
       const slots = auto_.group.map((g) => all[panel].indexOf(g)).filter((i) => i >= 0).sort((x, y) => x - y);
       ord = slots[auto_.rank] ?? ord;
     }
-    out.push(createPortal(<Wrap inst={inst} order={ord} autoC={auto_?.c}>{children}</Wrap>, target, inst));
+    out.push(createPortal(<Wrap inst={inst} order={ord} autoC={auto_?.c} autoJoin={auto_ ? !!auto_.join : undefined}>{children}</Wrap>, target, inst));
   }
   return <>{out}</>;
 }

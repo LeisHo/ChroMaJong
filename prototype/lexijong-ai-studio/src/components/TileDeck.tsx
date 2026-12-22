@@ -510,11 +510,11 @@ export function FullDeckBlocks({ deck }: { deck: DeckGameDef | null }) {
   const split = !none && hasSp && n !== undefined && cs[1] === n && cs[2] === 12 - n && cs[3] === 12 - n ? n : null;
   const hand = !ordOk || (!none && split === null);
   const cStd = split ?? 12 - cSp;
-  const auto = (id: string): { group: string[]; c: number; rank: number } | null => {
+  const auto = (id: string): { group: string[]; c: number; rank: number; join?: boolean } | null => {
     if (hand) return null;
     if (wide || !hasSp) return { group, c: 12, rank: group.indexOf(id) };
     const side = ['fulldeck.stdh', 'fulldeck.spth', 'fulldeck.std', 'fulldeck.sp'];
-    return { group: side, c: id === 'fulldeck.stdh' || id === 'fulldeck.std' ? cStd : 12 - cStd, rank: side.indexOf(id) };
+    return { group: side, c: id === 'fulldeck.stdh' || id === 'fulldeck.std' ? cStd : 12 - cStd, rank: side.indexOf(id), join: id === 'fulldeck.spth' || id === 'fulldeck.sp' };
   };
   const head = 'text-xs font-bold uppercase tracking-wide text-[#BCD6C6]';
   return (
@@ -584,7 +584,7 @@ export function FullDeckBlocks({ deck }: { deck: DeckGameDef | null }) {
               const g = parseFloat(getComputedStyle(host).columnGap) || 16;
               const u = (hr.width + g) / 12;
               const n = Math.max(2, Math.min(10, Math.round((ev.clientX - hr.left + g / 2) / u)));
-              setBlockSizes({ 'fulldeck.stdh': n, 'fulldeck.std': n, 'fulldeck.spth': 12 - n, 'fulldeck.sp': 12 - n }, { panel: 'fulldeck', ids: ['fulldeck.stdh', 'fulldeck.spth', 'fulldeck.std', 'fulldeck.sp'] });
+              setBlockSizes({ 'fulldeck.stdh': n, 'fulldeck.std': n, 'fulldeck.spth': 12 - n, 'fulldeck.sp': 12 - n }, { panel: 'fulldeck', ids: ['fulldeck.stdh', 'fulldeck.spth', 'fulldeck.std', 'fulldeck.sp'] }, ['fulldeck.spth', 'fulldeck.sp']);
             };
             const up = () => {
               t.removeEventListener('pointermove', move);
