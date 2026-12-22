@@ -88,8 +88,8 @@ const LAST_PREFIX = 'last|';
 const GEN_PREFIX = 'genex|';
 const pointerTarget = (e: Entry | undefined): string | null => {
   try {
-    const v = e && (JSON.parse(e.r) as { ptr?: string });
-    return v && typeof v.ptr === 'string' ? v.ptr : null;
+    const v = e && (JSON.parse(e.r) as { ptr?: string; results?: string });
+    return v && typeof v.ptr === 'string' ? v.ptr : v && typeof v.results === 'string' ? v.results : null;
   } catch {
     return null;
   }
@@ -104,7 +104,7 @@ function trimEntries(all: Record<string, Entry>, force?: string): Record<string,
     if (t) {
       must.add(key);
       must.add(t);
-    }
+    } else if (e && typeof e.r === 'string' && e.r.startsWith('{"examplesOnly":true')) must.add(key); // generated examples (small, one per type) are never trimmed
   }
   if (force) must.add(force);
   const keys = Object.keys(all).filter((k) => typeof all[k]?.r === 'string').sort((a, b) => (all[b].t ?? 0) - (all[a].t ?? 0));
@@ -176,12 +176,43 @@ export function getGenExamples(studyId: string): string[][][] {
 export function putGenExamples(studyId: string, examples: string[][][]): void {
   writeEntry(hash(GEN_PREFIX + studyId), { examplesOnly: true, examples });
 }
-/** Old examples re-written for a changed deck: for each, the candidate versions (best first). */
-export function getCarried(studyId: string): string[][][][] {
-  return readEntry<{ carried?: string[][][][] }>(hash('carry|' + studyId))?.carried ?? [];
+/**
+ * Generated examples were first saved per calculation (hash of "genex|" + the calculation input). Bring them into the type's own
+ * store (union, nothing removed; the old entry stays where it is).
+ */
+export function adoptLegacyGen(studyId: string, specJson: string): void {
+  try {
+    const legacy = readEntry<{ examples?: string[][][] }>(hash(GEN_PREFIX + specJson))?.examples ?? [];
+    if (legacy.length === 0) return;
+    const have = getGenExamples(studyId);
+    const sig = (ex: string[][]) => ex.map((g) => [...g].sort().join('.')).sort().join('|');
+    const seen = new Set(have.map(sig));
+    const add = legacy.filter((x) => !seen.has(sig(x)));
+    if (add.length) putGenExamples(studyId, [...have, ...add].slice(0, 50));
+  } catch {
+    // optional
+  }
 }
-export function putCarried(studyId: string, carried: string[][][][]): void {
-  writeEntry(hash('carry|' + studyId), { examplesOnly: true, carried });
+
+/**
+ * Old examples carried over to a changed deck. Only a note is stored: the deck they were made for (`from`), which saved result holds
+ * them (`results`, kept from trimming) and the generated ones. The tiles are re-written for the current deck when shown.
+ */
+export interface CarryNote {
+  from: unknown;
+  results?: string;
+  gen?: string[][][];
+}
+export function getCarried(studyId: string): (CarryNote & { examplesOnly?: boolean }) | null {
+  return readEntry<CarryNote>(hash('carry|' + studyId));
+}
+export function putCarried(studyId: string, note: CarryNote): void {
+  writeEntry(hash('carry|' + studyId), { examplesOnly: true, ...note });
+}
+/** The examples of a saved result by its cache key (as getLastResult names it). */
+export function getResultExamples(resultKey: string | undefined): string[][][] {
+  if (!resultKey) return [];
+  return readEntry<{ examples?: string[][][] }>(resultKey)?.examples ?? [];
 }
 /** The examples a type holds apart from its results: the last result's, the generated ones (used when the deck changes). */
 export function getStudyExamples(studyId: string): string[][][] {

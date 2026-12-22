@@ -46,6 +46,7 @@ import { SketchTile as MauveTileView } from './SketchTile.tsx';
 import { ConstructorPanel } from './ConstructorPanel.tsx';
 import { GameRulesNotes } from './GameRulesText.tsx';
 import { AddTilesPanel } from './AddTilesPanel.tsx';
+import { carryExamplesToDeck } from './carryExamples.ts';
 import { TileLookPanel } from './TileLookPanel.tsx';
 import { RulesPanel } from './RulesPanel.tsx';
 import { ScoreBench } from './ScoreBench.tsx';
@@ -1083,9 +1084,11 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
     applyConfigHere(cfg);
   };
   const applyConfigHere = (cfg: DeckConfig) => {
+    carryExamplesToDeck(currentWorkspace(), config, cfg);
     applyWorkspace({ ...migrateWorkspace(currentWorkspace(), config, cfg), display: undefined });
   };
   const applyConfigAsNewDeck = (cfg: DeckConfig) => {
+    carryExamplesToDeck(currentWorkspace(), config, cfg);
     const migrated = { ...migrateWorkspace(currentWorkspace(), config, cfg), display: undefined };
     addVariant(migrated, uniqueName(`${activeVariant?.name ?? 'Deck'} (changed)`));
   };

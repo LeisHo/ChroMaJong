@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { TileGroupBuilder } from './TileGroupBuilder.tsx';
 import { CopyHandButton, CopyExampleButton, CopyAllExamplesButton, type buildHandReport } from './CopyHandButton.tsx';
 import { ArrowUpDown, ChevronDown, Copy, Minus, Play, Plus } from 'lucide-react';
-import { TILE_META as TILE_META_BY_KEY, PROP_NAME, COLOR_HEX, type DeckConfig } from '../../../shared/deckConfig.ts';
+import { TILE_META as TILE_META_BY_KEY, PROP_NAME, COLOR_HEX, buildTypes, type DeckConfig } from '../../../shared/deckConfig.ts';
 import type { DeckScoring } from '../../../shared/deckScoring.ts';
 import {
   defaultPropRule,
@@ -49,7 +49,8 @@ import { SketchTile as MauveTileView } from './SketchTile.tsx';
 
 type MauveSetKind = string;
 const pr = (rule: SlotRule, p: PropName): PropRule => rule.props[p] ?? defaultPropRule();
-import { calcKey, getCachedResult, getGenExamples, getLastResult, pointsSig, putCachedResult, putGenExamples, setLastResult } from './resultCache.ts';
+import { adoptLegacyGen, calcKey, getCachedResult, getCarried, getGenExamples, getLastResult, pointsSig, putCachedResult, putGenExamples, setLastResult } from './resultCache.ts';
+import { carriedCandidates } from './carryExamples.ts';
 import { makeUid, type ConstructorStudy, type StudyKind } from './sketcherStore.ts';
 
 const PROP_LABEL = PROP_NAME;
@@ -531,6 +532,20 @@ function StudyCard({
   /** Examples made by Generate examples (no odds), per calculation input. */
   const [genEx, setGenEx] = useState<string[][][]>([]);
   const [genState, setGenState] = useState<{ busy: boolean; msg?: string }>({ busy: false });
+  // Old examples carried over to a changed deck (each with candidate tiles): the first candidate the real scorer pays under this type is used.
+  const [carryTick, setCarryTick] = useState(0);
+  const carriedEx = useMemo(() => {
+    const fit: string[][][] = [];
+    const misfit: string[][][] = [];
+    for (const cands of carriedCandidates(study.id, config)) {
+      const good = cands.find((c) => exampleFits(c, deck, study, allDiff));
+      if (good) fit.push(good);
+      else if (cands[0]) misfit.push(cands[0]);
+    }
+    return { fit, misfit };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [study.id, study.spec, study.points, study.off, deck, scoring, carryTick]);
+  useEffect(() => setCarryTick((t) => t + 1), [config]); // eslint-disable-line react-hooks/exhaustive-deps
   const workerRef = useRef<Worker | null>(null);
   const jobRef = useRef(0);
   const recalcRef = useRef(false);
@@ -568,7 +583,7 @@ function StudyCard({
     // Recalculating keeps the type's earlier examples (also those found for other tiles or rules) and looks for more, up to MAX_EXAMPLES in all.
     // Earlier examples that still fit come first; the ones that no longer fit are kept after them (marked, not counted) while there is room.
     const earlier = getCachedResult(specJson)?.result ?? (run.result as ConstructorResult | undefined) ?? getLastResult(study.id)?.result;
-    const genPrev = getGenExamples(specJson);
+    const genPrev = [...getGenExamples(study.id), ...carriedEx.fit, ...carriedEx.misfit];
     const fitsNow = (ex: string[][]): boolean => exampleFits(ex, deck, study, allDiff);
     const prevAllEx: string[][][] = [...(((earlier?.examples as string[][][] | undefined) ?? [])), ...genPrev];
     const prevEx: string[][][] = [...prevAllEx.filter(fitsNow), ...prevAllEx.filter((e) => !fitsNow(e))].slice(0, MAX_EXAMPLES);
@@ -625,7 +640,7 @@ function StudyCard({
     const jobId = ++jobRef.current;
     setGenState({ busy: true });
     const own = getCachedResult(specJson)?.result ?? (run.result as ConstructorResult | undefined);
-    const haveAll: string[][][] = [...((own?.examples as string[][][] | undefined) ?? []), ...genEx];
+    const haveAll: string[][][] = [...((own?.examples as string[][][] | undefined) ?? []), ...genEx, ...carriedEx.fit];
     const have = haveAll.filter((e) => exampleFits(e, deck, study, allDiff));
     const room = Math.max(0, MAX_EXAMPLES - have.length);
     // Room is made by passing over the ones that no longer fit; with 50 that fit already, nothing new is added.
@@ -656,7 +671,7 @@ function StudyCard({
           setExCycle(Math.min(have.length, Math.max(0, merged.length - 1)) + 1);
         } else {
           const next = [...genEx.filter((x) => exampleFits(x, deck, study, allDiff)), ...fresh].slice(0, MAX_EXAMPLES);
-          putGenExamples(specJson, next);
+          putGenExamples(study.id, next);
           setGenEx(next);
           setExCycle(Math.min(genEx.length, Math.max(0, next.length - 1)) + 1);
         }
@@ -674,7 +689,8 @@ function StudyCard({
 
   useEffect(() => {
     const hit = getCachedResult(specJson);
-    setGenEx(getGenExamples(specJson));
+    adoptLegacyGen(study.id, specJson);
+    setGenEx(getGenExamples(study.id));
     if (hit) {
       setRun({ status: 'done', progress: 1, result: hit.result, specJson, resultSig: hit.sig });
       setLastResult(study.id, specJson);
@@ -779,16 +795,34 @@ function StudyCard({
   );
   const m = spec.uniform ? spec.numSets : Math.min(spec.numSets, spec.slots.length);
   // What the collapsed card shows: the result (even an out-of-date one), or just generated examples when nothing was calculated.
-  const genFit = genEx.filter((e) => exampleFits(e, deck, study, allDiff));
+  const genFit = [...genEx.filter((e) => exampleFits(e, deck, study, allDiff)), ...carriedEx.fit].filter((e, i, a) => a.findIndex((x) => JSON.stringify(x) === JSON.stringify(e)) === i);
   const cRes = res && !stale && res.diverseExample ? res : genFit.length ? ({ examples: genFit, diverseExample: genFit[0] } as unknown as typeof res) : res && !stale ? res : undefined;
+  // Generated / carried-over examples that do not fit the current deck or rules: kept, shown dimmed.
+  const genMisfit = [...genEx.filter((e) => !exampleFits(e, deck, study, allDiff)), ...carriedEx.misfit];
   /** A row of example hands (tiles that left the deck show as a small label, so an old example never breaks the page). */
+  // Tiles of earlier decks (a property added or removed since): drawn from the old properties with today's look settings.
+  const oldTiles = useMemo(() => {
+    const m: Record<string, (typeof TILE_META_BY_KEY)[string]> = {};
+    const cfgs: DeckConfig[] = [];
+    const from = getCarried(study.id)?.from as DeckConfig | undefined;
+    if (from?.props) cfgs.push(from);
+    for (const p of config.props) cfgs.push({ ...config, props: config.props.filter((x) => x !== p) } as DeckConfig);
+    try {
+      for (const c of cfgs) for (const t of buildTypes(c)) if (!(t.key in m)) m[t.key] = t;
+    } catch {
+      /* a configuration that cannot be built draws nothing */
+    }
+    return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [study.id, config, carryTick]);
+  const tileFor = (k: string) => TILE_META_BY_KEY[k] ?? oldTiles[k];
   const exRow = (list: string[][][], dim = false) => (
     <div className={`flex flex-wrap gap-2 ${dim ? 'opacity-50' : ''}`}>
       {list.map((ex, i) => (
         <div key={i} className="flex gap-1 p-1 rounded-lg bg-[#0C2A1D] border border-white/8 items-center">
           {ex.map((set, si) => (
             <div key={si} className="flex gap-0.5 pr-1 border-r last:border-r-0 border-white/10">
-              {set.map((k, ti) => (TILE_META_BY_KEY[k] ? <MauveTileView key={ti} tile={TILE_META_BY_KEY[k]} size="dict" /> : <span key={ti} title="This tile is no longer in the deck" className="px-1 text-[9px] font-mono text-amber-200 border border-amber-400/40 rounded">{k}</span>))}
+              {set.map((k, ti) => (tileFor(k) ? <MauveTileView key={ti} tile={tileFor(k)} size="dict" /> : <span key={ti} title="This tile is no longer in the deck" className="px-1 text-[9px] font-mono text-amber-200 border border-amber-400/40 rounded">{k}</span>))}
             </div>
           ))}
         </div>
@@ -1457,7 +1491,16 @@ function StudyCard({
                 </>
               ) : (
                 run.status !== 'running' && (
-                  <div className="text-xs text-[#8DB8A2]">
+                  <div className="text-xs text-[#8DB8A2] space-y-2">
+                    {(() => {
+                      const mis = [...(((res as { misfit?: string[][][] } | undefined)?.misfit ?? []) as string[][][]), ...genMisfit].filter((e, i, arr) => arr.findIndex((x) => JSON.stringify(x) === JSON.stringify(e)) === i);
+                      return mis.length > 0 ? (
+                        <div className="space-y-1">
+                          <div className="text-[10px] uppercase tracking-wide">Earlier examples ({mis.length}) · kept, not counted until they fit again</div>
+                          {exRow(mis.slice(0, 6), true)}
+                        </div>
+                      ) : null;
+                    })()}
                     {res && !stale && res.combos === 0
                       ? `Impossible: ${explainImpossible(spec, deck, dealSize)}`
                       : res && !stale && res.paidInstead?.length
@@ -1572,10 +1615,16 @@ function StudyCard({
             {outdated && (
               <div className="text-[11px] text-amber-300">Out of date: the tiles or rules changed after this was calculated. Showing the last odds and examples; press Recalculate to update them.</div>
             )}
-            {!(res && !stale && fo) && genFit.length > 0 && (
+            {(!(res && !stale && fo) || outdated) && genFit.length > 0 && (
               <div className="space-y-1">
-                <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Generated examples ({genFit.length}) · odds not calculated yet</div>
+                <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Generated and carried-over examples ({genFit.length}){outdated || !res ? ' · not part of the odds' : ''}</div>
                 {exRow(genFit)}
+              </div>
+            )}
+            {(!(res && !stale && fo) || outdated) && genMisfit.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">No longer fitting ({genMisfit.length}) · kept, not counted</div>
+                {exRow(genMisfit, true)}
               </div>
             )}
             {res && !stale && fo && (
@@ -1667,7 +1716,7 @@ function StudyCard({
                     </div>
                   </div>
                 )}
-                {(res.misfit?.length ?? 0) > 0 && (
+                {((res.misfit?.length ?? 0) > 0) && (
                   <div className="space-y-1">
                     <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">No longer fitting ({res.misfit!.length}) · kept, not counted</div>
                     {exRow(res.misfit as string[][][], true)}
