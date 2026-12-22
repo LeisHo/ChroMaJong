@@ -445,12 +445,19 @@ export function startSync(): void {
 }
 
 /** Upload a few seconds after the latest change (whatever state sync is in, except a conflict that waits for a choice). */
+let firstPending = 0;
 function scheduleSync(): void {
   if (state.kind === 'conflict') return;
   clearTimeout(timer);
+  // Quick changes are combined, but never held for more than 6 s: a long Recalculate all uploads each finished result within seconds
+  // (one upload at a time), so a crash loses at most the type being worked on.
+  const now = Date.now();
+  if (!firstPending) firstPending = now;
+  const wait = Math.max(0, Math.min(4000, firstPending + 6000 - now));
   timer = setTimeout(() => {
+    firstPending = 0;
     if (state.kind === 'ok') void pushNow();
     else if (state.kind !== 'checking') void initSync();
     // while still checking, initSync itself uploads whatever is dirty when it finishes
-  }, 4000);
+  }, wait);
 }

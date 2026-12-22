@@ -5,7 +5,7 @@ import { legacyTileLook, loadTileLook, setLookPersist, type TileLook } from './t
 /**
  * Named tile styles. A style is how outline and hatch tiles are drawn (A or B) plus the tile look (sizes, spacing,
  * outline, hatch, colors, border) from the Tile look panel. Picking one switches both; editing the look saves into the
- * style that is picked. A and B are built in and cannot be deleted.
+ * style that is picked. Style B is built in and cannot be deleted (Style A was removed).
  */
 export interface TileStyleDef {
   id: string;
@@ -28,25 +28,20 @@ function init(): State {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const p = JSON.parse(raw) as State;
-      if (Array.isArray(p.styles) && p.styles.length > 0) return { styles: p.styles, activeId: p.styles.some((x) => x.id === p.activeId) ? p.activeId : p.styles[0].id };
+      if (Array.isArray(p.styles) && p.styles.length > 0) {
+        // Style A is gone: its entry is dropped (it only held the plain defaults) and every style draws as B.
+        const kept = p.styles.filter((x) => x.id !== 'a').map((x) => ({ ...x, base: 'b' as const }));
+        const styles = kept.length ? kept : [{ id: 'b', name: 'Style B', base: 'b' as const, look: EMPTY_LOOK, builtin: true }];
+        return { styles, activeId: styles.some((x) => x.id === p.activeId) ? p.activeId : styles[0].id };
+      }
     }
   } catch {
     /* fall through */
   }
-  const now = (() => {
-    try {
-      return localStorage.getItem('chromajong.tileStyle') === 'b' ? 'b' : 'a';
-    } catch {
-      return 'a';
-    }
-  })() as 'a' | 'b';
   const legacy = legacyTileLook();
   return {
-    styles: [
-      { id: 'a', name: 'Style A', base: 'a', look: now === 'a' ? legacy : EMPTY_LOOK, builtin: true },
-      { id: 'b', name: 'Style B', base: 'b', look: now === 'b' ? legacy : EMPTY_LOOK, builtin: true },
-    ],
-    activeId: now,
+    styles: [{ id: 'b', name: 'Style B', base: 'b', look: legacy, builtin: true }],
+    activeId: 'b',
   };
 }
 
@@ -78,7 +73,7 @@ export function activateTileStyle(id: string): void {
 export function addTileStyle(name: string): void {
   const cur = activeStyle();
   const id = `s${Date.now().toString(36)}`;
-  const st: TileStyleDef = { id, name: name.trim() || 'New style', base: cur?.base ?? 'a', look: cur?.look ?? EMPTY_LOOK };
+  const st: TileStyleDef = { id, name: name.trim() || 'New style', base: 'b', look: cur?.look ?? EMPTY_LOOK };
   state = { ...state, styles: [...state.styles, st] };
   activateTileStyle(id);
 }
@@ -94,9 +89,9 @@ export function deleteTileStyle(id: string): void {
 export function renameTileStyle(id: string, name: string): void {
   set({ ...state, styles: state.styles.map((x) => (x.id === id ? { ...x, name } : x)) });
 }
-export function setTileStyleBase(id: string, base: 'a' | 'b'): void {
-  set({ ...state, styles: state.styles.map((x) => (x.id === id ? { ...x, base } : x)) });
-  if (id === state.activeId) setTileStyle(base);
+export function setTileStyleBase(id: string, _base: 'a' | 'b'): void {
+  set({ ...state, styles: state.styles.map((x) => (x.id === id ? { ...x, base: 'b' as const } : x)) });
+  if (id === state.activeId) setTileStyle('b');
 }
 
 // Edits of the tile look go into the picked style.
@@ -105,6 +100,7 @@ setLookPersist((look) => {
 });
 // Start with the saved style in place.
 if (typeof window !== 'undefined') {
+  save(); // writes the cleaned list (Style A gone, everything B); a no-op when nothing changed
   const a = activeStyle();
   if (a) {
     setTileStyle(a.base);

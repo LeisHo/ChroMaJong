@@ -1,23 +1,28 @@
 import { useSyncExternalStore } from 'react';
 
-/** Visual-only choice for how outline and hatch tiles are drawn: 'a' = classic, 'b' = filled-background outline and concentric rings. */
+/**
+ * How outline and hatch tiles are drawn. Style A (classic) was removed on 2026-12-22 (Leis): everything draws as B, whatever an old
+ * save says. The type still lists 'a' so old saved values read without errors; they are treated as 'b'.
+ */
 export type TileStyle = 'a' | 'b';
 const KEY = 'chromajong.tileStyle';
 const listeners = new Set<() => void>();
 
 function read(): TileStyle {
   try {
-    return localStorage.getItem(KEY) === 'b' ? 'b' : 'a';
+    if (localStorage.getItem(KEY) !== 'b') localStorage.setItem(KEY, 'b'); // an old A is saved as B (synced)
   } catch {
-    return 'a';
+    /* ignore */
   }
+  return 'b';
 }
-let current: TileStyle = typeof window === 'undefined' ? 'a' : read();
+let current: TileStyle = 'b';
+if (typeof window !== 'undefined') current = read();
 
-export function setTileStyle(s: TileStyle): void {
-  current = s;
+export function setTileStyle(_s: TileStyle): void {
+  current = 'b';
   try {
-    localStorage.setItem(KEY, s);
+    if (localStorage.getItem(KEY) !== 'b') localStorage.setItem(KEY, 'b');
   } catch {
     /* ignore */
   }
@@ -31,21 +36,6 @@ export function useTileStyle(): TileStyle {
       return () => listeners.delete(l);
     },
     () => current,
-    () => 'a'
-  );
-}
-
-/** Small corner button that flips the outline / hatch rendering. */
-export function TileStyleToggle() {
-  const style = useTileStyle();
-  return (
-    <button
-      type="button"
-      onClick={() => setTileStyle(style === 'a' ? 'b' : 'a')}
-      title="Switch how outline and hatch tiles are drawn"
-      className="fixed bottom-2 right-2 z-[60] px-2 py-1 rounded-md bg-black/40 hover:bg-black/60 text-[10px] font-semibold tracking-wide text-[#F5F0E1]/80 backdrop-blur-sm"
-    >
-      Tile style {style.toUpperCase()}
-    </button>
+    () => 'b'
   );
 }

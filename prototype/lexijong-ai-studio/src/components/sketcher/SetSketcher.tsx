@@ -42,6 +42,7 @@ import type { SlotRule } from '../../../shared/mauveProbability.ts';
 import type { ClaimRule, CustomSetRule, CustomHandRule } from '../../../shared/deckScoring.ts';
 import { SketchTile as MauveTileView } from './SketchTile.tsx';
 import { followTilePick, useLookedKey } from './tilePicker.ts';
+import { useDevValues } from '../../devpanel/devSettings.ts';
 import { buildDeckFile, readDeckFile, importDeckEntries } from './deckFile.ts';
 import { ConstructorPanel } from './ConstructorPanel.tsx';
 import { GameRulesNotes } from './GameRulesText.tsx';
@@ -555,6 +556,10 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   const [collapsedTiles, setCollapsedTiles] = useState(true);
   /** Standard / Special tile groups in "All tiles" can each be folded away (browser-only view setting). */
   const lookedKey = useLookedKey();
+  // One size for the example tiles of Sets, Hands, Set types and Hand types (dev panel: sliderUiSketchTiles, % of the Set types size).
+  const devVals = useDevValues();
+  const skTile = Number(devVals.sliderUiSketchTiles);
+  const skTileZoom = Number.isFinite(skTile) && skTile > 0 ? skTile / 100 : 1;
   const [tileGroups, setTileGroups] = useState<{ std: boolean; special: boolean }>(() => {
     try { const v = JSON.parse(localStorage.getItem('cmj.ui.tilegroups') || 'null'); if (v && typeof v === 'object') return { std: !!v.std, special: !!v.special }; } catch { /* default */ }
     return { std: false, special: false };
@@ -1286,7 +1291,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
       </header>
 
       <div className="flex items-start">
-      <main data-sketcher-main className="max-w-[1400px] mx-auto px-4 pt-4 space-y-6 min-w-0 flex-1">
+      <main data-sketcher-main className="max-w-[1400px] mx-auto px-4 pt-4 space-y-6 min-w-0 flex-1" style={{ ['--sk-tile' as string]: skTileZoom }}>
         {/* Sets / Hands mode */}
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-xs text-[#8DB8A2]">Studying</span>
@@ -1725,11 +1730,11 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
 
                   {rowCollapsed && (
                     <div className="text-[11px] font-mono tabular-nums text-[#D0E4D8] flex flex-wrap items-center gap-x-4 gap-y-1">
-                      <div className="flex items-center gap-2 flex-wrap">
+                      <div className="flex items-center gap-2 flex-wrap" style={{ zoom: 'var(--sk-tile, 1)' }}>
                         {groupsT.map((g, gi) => (
-                          <div key={gi} className="flex gap-0.5">
+                          <div key={gi} className="flex gap-0.5 p-1 rounded-lg bg-[#12392A] border border-white/10">
                             {g.map((t) => (
-                              <MauveTileView key={t.uid} tile={TILE_META_BY_KEY[t.key]} size="dict" />
+                              <MauveTileView key={t.uid} tile={TILE_META_BY_KEY[t.key]} size="md" />
                             ))}
                           </div>
                         ))}

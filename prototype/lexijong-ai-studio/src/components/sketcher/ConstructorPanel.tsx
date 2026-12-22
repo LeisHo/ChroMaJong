@@ -1396,6 +1396,7 @@ function StudyCard({
                       <div className="flex flex-wrap items-start gap-3">
                         <div
                           className={`flex flex-wrap gap-2 ${n > 1 ? 'cursor-pointer' : ''}`}
+                          style={{ zoom: 'var(--sk-tile, 1)' }}
                           onClick={() => setExCycle((c) => c + 1)}
                           title={n > 1 ? 'Click to show another example' : undefined}
                         >

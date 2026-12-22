@@ -31,21 +31,13 @@ export function TileStylePanel() {
                 </option>
               ))}
             </select>
-            <button type="button" disabled={Boolean(active.builtin)} onClick={() => deleteTileStyle(active.id)} title={active.builtin ? 'Style A and B are built in' : 'Delete this style'} aria-label="Delete this style" className="p-1.5 rounded-lg border border-white/15 hover:bg-red-500/20 text-red-300 disabled:opacity-30 disabled:hover:bg-transparent">
+            <button type="button" disabled={Boolean(active.builtin)} onClick={() => deleteTileStyle(active.id)} title={active.builtin ? 'Style B is built in' : 'Delete this style'} aria-label="Delete this style" className="p-1.5 rounded-lg border border-white/15 hover:bg-red-500/20 text-red-300 disabled:opacity-30 disabled:hover:bg-transparent">
               <Trash2 className="w-3.5 h-3.5" />
             </button>
           </div>
           {!active.builtin && (
             <input value={active.name} onChange={(e) => renameTileStyle(active.id, e.target.value)} aria-label="Style name" className="w-full bg-[#12392A] border border-white/15 rounded-lg px-2 py-1.5" />
           )}
-          <div className="flex items-center gap-2">
-            <span className="text-[#8DB8A2]">Fill and hatch drawn as</span>
-            {(['a', 'b'] as const).map((b) => (
-              <button key={b} type="button" aria-pressed={active.base === b} onClick={() => setTileStyleBase(active.id, b)} className={`px-2.5 py-1 rounded-lg border ${active.base === b ? 'border-[#C48A3F] bg-[#C48A3F]/20' : 'border-white/15 hover:border-white/30'}`}>
-                {b.toUpperCase()}
-              </button>
-            ))}
-          </div>
           <div className="flex items-center gap-1.5">
             <input value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} placeholder="New style name" aria-label="New style name" className="flex-1 bg-[#12392A] border border-white/15 rounded-lg px-2 py-1.5" />
             <button type="button" onClick={add} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#C82828] font-bold">

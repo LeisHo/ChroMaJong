@@ -634,8 +634,9 @@
         ['sliderUiTileScale', 'sliderUiTileOppHand', 'sliderUiTileOppExposed', 'sliderUiTilePlayerHand', 'sliderUiTilePlayerExposed', 'sliderUiTileDiscard', 'sliderUiTileLatest', 'sliderUiTileDrawn'].forEach(function (i) { SIZES_GROUP_OF[i] = 'Game table'; });
         addControls([
             { id: 'sliderUiSketchWidth', type: 'slider', label: 'Set sketcher: width of all section panels (px):', value: 1400, min: 600, max: 3000, step: 10 },
+            { id: 'sliderUiSketchTiles', type: 'slider', label: 'Set Sketcher example tiles (%):', value: 100, min: 40, max: 250, step: 1 },
         ], SIZES_CONTENT['Set sketcher'] = addSubgroup(sizesContent, 'Set sketcher'), 'UI_SIZES_5');
-        ['sliderUiSketchWidth'].forEach(function (i) { SIZES_GROUP_OF[i] = 'Set sketcher'; });
+        ['sliderUiSketchWidth', 'sliderUiSketchTiles'].forEach(function (i) { SIZES_GROUP_OF[i] = 'Set sketcher'; });
         addControls([
             { id: 'sliderUiPanelGap', type: 'slider', label: 'Panel gap (px):', value: 20, min: 0, max: 80, step: 1 },
             { id: 'sliderUiPanelSnap', type: 'slider', label: 'Panel grid snap (px, 0 = off):', value: 10, min: 0, max: 100, step: 1 },
