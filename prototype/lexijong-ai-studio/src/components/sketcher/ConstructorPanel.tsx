@@ -124,81 +124,6 @@ function slot(patch: Partial<SlotRule> & { props?: Partial<SlotRule['props']> } 
 
 const kindOfSpec = (spec: ConstructorSpec): StudyKind => (spec.numSets > 1 ? 'hand' : 'set');
 
-const PRESETS: Array<{ name: string; spec: () => ConstructorSpec }> = [
-  {
-    name: 'One set sharing exactly one property',
-    spec: () => ({ numSets: 1, uniform: true, slots: [slot({ kinds: ['set_1same'] })], hand: defaultHandRule() }),
-  },
-  {
-    name: 'One set, all tiles red',
-    spec: () => ({
-      numSets: 1,
-      uniform: true,
-      slots: [slot({ props: { color: { rel: 'same', values: ['red'] } } as SlotRule['props'] })],
-      hand: defaultHandRule(),
-    }),
-  },
-  {
-    name: 'One set, all 3 properties different',
-    spec: () => ({ numSets: 1, uniform: true, slots: [slot({ kinds: ['set_0same'] })], hand: defaultHandRule() }),
-  },
-  {
-    name: 'Full hand, every set a Triple',
-    spec: () => ({ numSets: 4, uniform: true, slots: [slot({ kinds: ['pure_triple'] })], hand: defaultHandRule() }),
-  },
-  {
-    name: 'Full hand, every set 1-match',
-    spec: () => ({ numSets: 4, uniform: true, slots: [slot({ kinds: ['set_1same'] })], hand: defaultHandRule() }),
-  },
-  {
-    name: 'Full hand, single color',
-    spec: () => ({
-      numSets: 4,
-      uniform: true,
-      slots: [slot()],
-      hand: { ...defaultHandRule(), props: { color: 'single', count: 'any', shape: 'any' } },
-    }),
-  },
-  {
-    name: 'All 3 special triples + 1 set',
-    spec: () => ({
-      numSets: 4,
-      uniform: false,
-      slots: [
-        slot({ kinds: ['pure_triple'], specials: 'only', props: { shape: { rel: 'any', values: ['clover'] } } as SlotRule['props'] }),
-        slot({ kinds: ['pure_triple'], specials: 'only', props: { shape: { rel: 'any', values: ['moon'] } } as SlotRule['props'] }),
-        slot({ kinds: ['pure_triple'], specials: 'only', props: { shape: { rel: 'any', values: ['sun'] } } as SlotRule['props'] }),
-        slot(),
-      ],
-      hand: defaultHandRule(),
-    }),
-  },
-  {
-    name: 'Any complete 12-tile hand (slow)',
-    spec: () => ({ numSets: 4, uniform: true, slots: [slot()], hand: defaultHandRule() }),
-  },
-  {
-    name: 'A matching pair (2 identical tiles)',
-    spec: () => ({ numSets: 1, uniform: true, slots: [slot({ size: 2, sharedCounts: [3] })], hand: defaultHandRule() }),
-  },
-  {
-    name: 'A pair sharing 2 properties',
-    spec: () => ({ numSets: 1, uniform: true, slots: [slot({ size: 2, sharedCounts: [2] })], hand: defaultHandRule() }),
-  },
-  {
-    name: '13 tiles: any 4 sets + 1 single tile (slow)',
-    spec: () => ({ numSets: 5, uniform: false, slots: [slot(), slot(), slot(), slot(), slot({ size: 1 })], hand: defaultHandRule() }),
-  },
-  {
-    name: '14 tiles: 3 Triples + 1 set + a matching pair (slow)',
-    spec: () => ({
-      numSets: 5,
-      uniform: false,
-      slots: [slot({ kinds: ['pure_triple'] }), slot({ kinds: ['pure_triple'] }), slot({ kinds: ['pure_triple'] }), slot(), slot({ size: 2, sharedCounts: [3] })],
-      hand: defaultHandRule(),
-    }),
-  },
-];
 
 // ---------------------------------------------------------------------------
 // Visual summary
@@ -1842,10 +1767,8 @@ export function ConstructorPanel({
   studies: ConstructorStudy[];
   onChange: (s: ConstructorStudy[]) => void;
 }) {
-  const [presetIdx, setPresetIdx] = useState(0);
   const kind: StudyKind = mode === 'sets' ? 'set' : 'hand';
   const shown = studies.filter((s) => (s.kind ?? kindOfSpec(s.spec)) === kind);
-  const presets = PRESETS.map((p, i) => ({ ...p, i })).filter((p) => kindOfSpec(p.spec()) === kind);
   const add = (name: string, spec: ConstructorSpec) =>
     {
       const id = makeUid('c');
@@ -2000,27 +1923,6 @@ export function ConstructorPanel({
         </button>
         <button type="button" onClick={() => setCollapseSignal((c) => ({ n: c.n + 1, open: true }))} className="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/10">
           Expand all
-        </button>
-        <select
-          value={presets.some((p) => p.i === presetIdx) ? presetIdx : presets[0]?.i ?? 0}
-          onChange={(e) => setPresetIdx(Number(e.target.value))}
-          className="bg-[#12392A] border border-white/15 rounded-lg px-2 py-1.5 text-xs max-w-[320px]"
-        >
-          {presets.map((p) => (
-            <option key={p.name} value={p.i}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          onClick={() => {
-            const pi = presets.some((p) => p.i === presetIdx) ? presetIdx : presets[0]?.i;
-            if (pi !== undefined) add(PRESETS[pi].name, PRESETS[pi].spec());
-          }}
-          className="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:border-white/30"
-        >
-          Add preset
         </button>
           </>
         )}

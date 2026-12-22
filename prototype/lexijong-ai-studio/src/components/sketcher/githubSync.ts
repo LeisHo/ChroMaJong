@@ -369,6 +369,25 @@ export function pullRemote(b: SavesBundle): void {
   window.location.reload();
 }
 
+/** Resolves true once the first check with GitHub has finished without an error (the saves in this browser are then GitHub's), false if it could not be done in time. */
+export function whenSyncSettled(timeoutMs = 20000): Promise<boolean> {
+  const good = () => state.kind === 'ok' && !state.error;
+  if (state.kind !== 'checking') return Promise.resolve(good());
+  return new Promise((resolve) => {
+    const done = () => {
+      if (state.kind === 'checking') return;
+      listeners.delete(done);
+      clearTimeout(t);
+      resolve(good());
+    };
+    const t = setTimeout(() => {
+      listeners.delete(done);
+      resolve(false);
+    }, timeoutMs);
+    listeners.add(done);
+  });
+}
+
 export async function initSync(): Promise<void> {
   set({ kind: 'checking' });
   const r = await call('GET');

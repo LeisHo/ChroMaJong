@@ -58,8 +58,11 @@ export function selectedMainDeck(): DeckGameDef | null {
 
 /**
  * The main game's deck, the same for every player: the one chosen in the dev panel (Game Setup > Rules > Main deck), else the
- * deck named "Pair copy". Decks this browser has win; otherwise the copy saved with the dev panel settings on GitHub is used.
+ * deck with id deck_a0y4kyxufza (named "Pair copy" at first, now "Cantonese"). Decks this browser has win; otherwise the copy saved with the dev panel settings on GitHub is used.
  */
+/** The deck the main game uses when none is chosen in the dev panel (was "Pair copy", now "Cantonese"). */
+export const DEFAULT_MAIN_DECK_ID = 'deck_a0y4kyxufza';
+
 export function resolveMainDeck(decks: DeckGameDef[], devVals: Record<string, string | number | boolean>): DeckGameDef | null {
   const id = devVals.selectGsMainDeck;
   if (typeof id === 'string' && id) {
@@ -69,7 +72,8 @@ export function resolveMainDeck(decks: DeckGameDef[], devVals: Record<string, st
   const remote = getRemoteMainDeck();
   const wanted = typeof id === 'string' && id ? remote : null;
   if (wanted && wanted.id === id) return deckFromVariant(wanted);
-  const pair = decks.find((d) => d.name.trim().toLowerCase() === 'pair copy');
+  // The default is found by its id (the deck was renamed Cantonese); the old name is only a last resort.
+  const pair = decks.find((d) => d.id === DEFAULT_MAIN_DECK_ID) ?? decks.find((d) => d.name.trim().toLowerCase() === 'pair copy');
   if (pair && !(typeof id === 'string' && id)) return pair;
   if (remote) return deckFromVariant(remote);
   return pair ?? null;

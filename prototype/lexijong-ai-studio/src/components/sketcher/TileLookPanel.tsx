@@ -30,7 +30,7 @@ import { Solid3dView } from './Solid3dView.tsx';
 import { DEFAULT_ROT3, type Rot3 } from './solid3d.ts';
 import { useTileStyles } from './tileStyles.ts';
 import { useTileStyle } from '../../utils/tileStyle.tsx';
-import { startTilePick, stopTilePick, useTilePicking, type PickedTile } from './tilePicker.ts';
+import { setLookFollow, startTilePick, stopTilePick, useTilePicking, type PickedTile } from './tilePicker.ts';
 
 const REGULAR = BASE_VALUES.shape;
 const SYMBOLS = SPECIAL_SYMBOLS.filter((s) => !REGULAR.includes(s.id));
@@ -144,6 +144,25 @@ export function TileLookPanel() {
     saveShownPreviews([...saved.shown, id]);
     setPreviewName('');
   };
+  // While open, a click on a tile in All tiles makes this panel edit that tile's type.
+  useEffect(() => {
+    if (!open) return;
+    setLookFollow((t) => {
+      const sp = t.special;
+      setAsSpecial(Boolean(sp));
+      setColor(t.color);
+      if (sp) {
+        setShape(sp);
+        setCount(1);
+        setFill(t.fillWild ? 'none' : t.specialFill ?? 'none');
+      } else {
+        setShape(t.shape);
+        setCount(Math.min(3, Math.max(1, Number(t.props?.count ?? t.count) || 1)));
+        setFill(t.props?.fill ?? t.fill ?? 'filled');
+      }
+    });
+    return () => setLookFollow(null);
+  }, [open]);
   const picking = useTilePicking();
   const [pickLabel, setPickLabel] = useState('');
   /** Wait for a click on a deck tile, then copy one setting from it. */

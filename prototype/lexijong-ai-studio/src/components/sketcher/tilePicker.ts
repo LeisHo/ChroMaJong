@@ -44,3 +44,34 @@ export function useTilePicking(): boolean {
     () => false
   );
 }
+
+/**
+ * While the tile look panel is open it follows the tile clicked in "All tiles": the panel switches to that tile's type
+ * (color, shape, count, fill or special) so it can be edited at once.
+ */
+let follow: ((t: ModelTile) => void) | null = null;
+let looked: string | null = null;
+export function setLookFollow(h: ((t: ModelTile) => void) | null): void {
+  follow = h;
+  if (!h) looked = null;
+  listeners.forEach((l) => l());
+}
+/** A tile in All tiles was clicked: hands it to the open tile look panel. Returns true when the panel took it. */
+export function followTilePick(tile: ModelTile): boolean {
+  if (!follow) return false;
+  looked = tile.key;
+  follow(tile);
+  listeners.forEach((l) => l());
+  return true;
+}
+/** Key of the tile the tile look panel is showing (null while the panel is closed or nothing was picked). */
+export function useLookedKey(): string | null {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => (follow ? looked : null),
+    () => null
+  );
+}

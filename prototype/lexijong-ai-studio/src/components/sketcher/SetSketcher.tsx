@@ -7,13 +7,11 @@ import {
   ArrowUpDown,
   Copy as CopyIcon,
   Download,
-  FolderOpen,
   GripVertical,
   LayoutGrid,
   Minus,
   Play,
   Plus,
-  Save,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -43,6 +41,8 @@ import type { MauveSetKind, TileTypeKey } from '../../../shared/mauveTypes.ts';
 import type { SlotRule } from '../../../shared/mauveProbability.ts';
 import type { ClaimRule, CustomSetRule, CustomHandRule } from '../../../shared/deckScoring.ts';
 import { SketchTile as MauveTileView } from './SketchTile.tsx';
+import { followTilePick, useLookedKey } from './tilePicker.ts';
+import { buildDeckFile, readDeckFile, importDeckEntries } from './deckFile.ts';
 import { ConstructorPanel } from './ConstructorPanel.tsx';
 import { GameRulesNotes } from './GameRulesText.tsx';
 import { AddTilesPanel } from './AddTilesPanel.tsx';
@@ -54,22 +54,17 @@ import { RankHands } from './RankHands.tsx';
 import { PlayTest } from './PlayTest.tsx';
 import { PlayGame, whyNotPlayable } from './PlayGame.tsx';
 import { AllSavesButtons } from './AllSavesButtons.tsx';
-import { pushNow } from './githubSync.ts';
 import { clearExploreCache, exploreHand, isJackpotKeys } from './handExplorer.ts';
 import { CopyHandButton, CopyExampleButton } from './CopyHandButton.tsx';
 import { analyzeChange, migrateWorkspace, normalizeSpec, scoringWithProps } from './deckMigrate.ts';
 import {
   downloadJson,
-  loadStudies,
   loadVariantStore,
   makeUid,
-  parseImport,
-  saveStudies,
   saveVariantStore,
   type ConstructorStudy,
   type DeckVariant,
   type PlacedTile,
-  type SavedStudy,
   type StudyKind,
   type StudyRow,
   type Workspace,
@@ -559,6 +554,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   const [collapsedBench, setCollapsedBench] = useState(true);
   const [collapsedTiles, setCollapsedTiles] = useState(true);
   /** Standard / Special tile groups in "All tiles" can each be folded away (browser-only view setting). */
+  const lookedKey = useLookedKey();
   const [tileGroups, setTileGroups] = useState<{ std: boolean; special: boolean }>(() => {
     try { const v = JSON.parse(localStorage.getItem('cmj.ui.tilegroups') || 'null'); if (v && typeof v === 'object') return { std: !!v.std, special: !!v.special }; } catch { /* default */ }
     return { std: false, special: false };
@@ -571,7 +567,6 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   const [matrix, setMatrix] = useState<{ on: boolean; x: PropName; y: PropName }>(
     () => (initial.matrix as { on: boolean; x: PropName; y: PropName } | undefined) ?? { on: false, x: 'count', y: 'color' }
   );
-  const [showStudies, setShowStudies] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [mode, setMode] = useState<'sets' | 'hands'>(initial.mode ?? 'hands');
   const [explore, setExplore] = useState<{ rowId: string; view: 'sets' | 'arr'; i: number } | null>(null);
@@ -660,8 +655,6 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   const [activeRowId, setActiveRowId] = useState<string | null>(initial.rows[0]?.id ?? null);
   /** The example whose tile picker (opened by Add example or a click on an empty slot) is open. */
   const [pickerRowId, setPickerRowId] = useState<string | null>(null);
-  const [studies, setStudies] = useState<SavedStudy[]>(() => loadStudies());
-  const [studyName, setStudyName] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
   const [rowDrag, setRowDrag] = useState<{ id: string; over: number | null } | null>(null);
@@ -1092,44 +1085,28 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
     const migrated = { ...migrateWorkspace(currentWorkspace(), config, cfg), display: undefined };
     addVariant(migrated, uniqueName(`${activeVariant?.name ?? 'Deck'} (changed)`));
   };
-  const saveStudy = () => {
-    const name = studyName.trim() || `Study ${new Date().toLocaleString()}`;
-    const existing = studies.find((s) => s.name === name);
-    const entry: SavedStudy = { id: existing?.id ?? makeUid('study'), name, savedAt: new Date().toISOString(), workspace: currentWorkspace() };
-    const next = existing ? studies.map((s) => (s.id === existing.id ? entry : s)) : [entry, ...studies];
-    setStudies(next);
-    saveStudies(next);
-    setStudyName(name);
-    setNotice(existing ? `Updated "${name}", saving to GitHub...` : `Saved "${name}", saving to GitHub...`);
-    // Always upload to GitHub on Save study (dev mode or not), including the calculated results.
-    void pushNow().then((ok) => setNotice(ok ? `${existing ? 'Updated' : 'Saved'} "${name}" and uploaded to GitHub` : `${existing ? 'Updated' : 'Saved'} "${name}" here, but the GitHub upload failed (see the Saves button, bottom left)`));
+  /** Export: the open deck as one file (rules, points, tiles, every calculation and a readable dictionary of examples). */
+  const exportDeck = () => {
+    const name = activeVariant?.name ?? 'Deck';
+    downloadJson(`chromajong-deck-${name.replace(/[^a-z0-9-_]+/gi, '_')}.json`, buildDeckFile({ name, workspace: currentWorkspace(), config, scoring, deck, allDiff, dealSize }));
+    setNotice(`Exported "${name}" with its calculations and examples`);
   };
-  const deleteStudy = (id: string) => {
-    const next = studies.filter((s) => s.id !== id);
-    setStudies(next);
-    saveStudies(next);
-  };
+  /** Import: a deck file becomes a new deck (never replaces one) with its odds and examples in place. A saves file loads all saves. */
   const importFile = async (file: File) => {
     try {
       const text = await file.text();
-      try {
-        // A file made by "Export all saves": load everything from it.
-        const n = applySaves(parseBundle(text));
-        setNotice(`Imported ${n} saves, reloading...`);
-        setTimeout(() => window.location.reload(), 600);
-        return;
-      } catch {
-        /* not a saves bundle: read it as studies */
-      }
-      const list = parseImport(text);
-      if (list.length === 0) {
-        setNotice('No studies found in that file');
+      const dk = readDeckFile(text);
+      if (dk) {
+        const nm = uniqueName(dk.name);
+        const n = importDeckEntries(dk.results);
+        addVariant(dk.workspace, nm);
+        setNotice(`Imported "${nm}" as a new deck with ${n} saved results. Nothing else changed.`);
         return;
       }
-      const next = [...list, ...studies];
-      setStudies(next);
-      saveStudies(next);
-      setNotice(`Imported ${list.length} ${list.length === 1 ? 'study' : 'studies'}`);
+      // A file made by "Export all saves": load everything from it.
+      const n = applySaves(parseBundle(text));
+      setNotice(`Imported ${n} saves, reloading...`);
+      setTimeout(() => window.location.reload(), 600);
     } catch {
       setNotice('Could not read that file');
     }
@@ -1158,11 +1135,12 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
           <div
             key={t.uid}
             onPointerDown={(e) => startDrag(e, { from: 'display', uid: t.uid, key: t.key })}
+            onClick={() => { followTilePick(TILE_META_BY_KEY[t.key]); }}
             onContextMenu={(e) => {
               e.preventDefault();
               setCtx({ key: t.key, x: Math.min(e.clientX, window.innerWidth - 230), y: Math.min(e.clientY, window.innerHeight - 190) });
             }}
-            className={`${inMatrix ? '' : 'absolute'} cursor-grab active:cursor-grabbing select-none rounded-lg ${edited ? 'ring-2 ring-[#C48A3F]/80' : ''}`}
+            className={`${inMatrix ? '' : 'absolute'} cursor-grab active:cursor-grabbing select-none rounded-lg ${lookedKey === t.key ? 'ring-2 ring-white' : edited ? 'ring-2 ring-[#C48A3F]/80' : ''}`}
             style={{
               ...(inMatrix ? { position: 'relative' as const } : { left: t.x, top: t.y - yOff }),
               width: CELL_W,
@@ -1243,8 +1221,8 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
             )}
           </span>
           <div className="ml-auto flex flex-wrap items-center gap-2 text-xs">
-            <label className="inline-flex items-center gap-1.5">
-              Deal
+            <label className="inline-flex items-center gap-1.5" data-no-apptext>
+              Hand size
               <input
                 type="number"
                 min={1}
@@ -1285,19 +1263,11 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
             <Play className="w-3.5 h-3.5" /> Play this deck
           </button>
           <span className="mx-2 h-5 border-l border-white/15" />
-          <input value={studyName} onChange={(e) => setStudyName(e.target.value)} placeholder="Study name" aria-label="Study name" className="bg-[#12392A] border border-white/15 rounded-lg px-2 py-1.5 w-44" />
-          <button type="button" onClick={saveStudy} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#C82828] text-[#F5F0E1] font-bold">
-            <Save className="w-3.5 h-3.5" /> Save study
-          </button>
-          <button
-            type="button"
-            onClick={() => downloadJson(`mauve-study-${(studyName || 'current').replace(/[^a-z0-9-_]+/gi, '_')}.json`, { name: studyName || 'Current study', savedAt: new Date().toISOString(), workspace: currentWorkspace() })}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/15 hover:border-white/30"
-          >
-            <Download className="w-3.5 h-3.5" /> Export
+          <button type="button" onClick={exportDeck} title="Save this deck as one file: tiles, rules, points, all calculations and examples" className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/15 hover:border-white/30">
+            <Download className="w-3.5 h-3.5" /> Export deck
           </button>
           <button type="button" onClick={() => fileRef.current?.click()} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/15 hover:border-white/30">
-            <Upload className="w-3.5 h-3.5" /> Import
+            <Upload className="w-3.5 h-3.5" /> Import deck
           </button>
           <input
             ref={fileRef}
@@ -1310,41 +1280,9 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
               e.target.value = '';
             }}
           />
-          <button type="button" onClick={() => setShowStudies((o) => !o)} aria-expanded={showStudies} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/15 hover:border-white/30">
-            <FolderOpen className="w-3.5 h-3.5" /> Saved ({studies.length})
-          </button>
           <AllSavesButtons />
           {notice && <span className="text-emerald-300">{notice}</span>}
         </div>
-        {showStudies && studies.length > 0 && (
-          <div className="max-w-[1400px] mx-auto px-4 pb-3 grid sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
-            {studies.map((s) => (
-              <div key={s.id} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#12392A] text-xs">
-                <FolderOpen className="w-3.5 h-3.5 text-[#8DB8A2] shrink-0" />
-                <span className="truncate font-medium">{s.name}</span>
-                <span className="text-[10px] text-[#5F8F77] shrink-0">
-                  {s.workspace.rows.length}r · {s.workspace.constructors?.length ?? 0}c
-                </span>
-                <div className="ml-auto flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      applyWorkspace(s.workspace);
-                      setStudyName(s.name);
-                      setNotice(`Loaded "${s.name}"`);
-                    }}
-                    className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20"
-                  >
-                    Load
-                  </button>
-                  <button type="button" title="Delete saved study" onClick={() => deleteStudy(s.id)} className="p-1 rounded hover:bg-red-500/20 text-red-300">
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
       </header>
 
       <div className="flex items-start">
@@ -1720,6 +1658,16 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                       className="bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-sm font-medium px-1 py-0.5 w-44"
                       aria-label="Row name"
                     />
+                    <input
+                      value={row.description ?? ''}
+                      onChange={(e) => { const v = e.target.value; setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, description: v || undefined } : r))); }}
+                      onClick={(e) => e.stopPropagation()}
+                      onFocus={() => setActiveRowId(row.id)}
+                      placeholder="Public description (optional)"
+                      title="Public description: the text players see with this set or hand"
+                      className="bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-[11px] text-[#D0E4D8] px-1 py-0.5 flex-[1_1_220px] min-w-[160px] max-w-[420px]"
+                      aria-label="Public description"
+                    />
                     {!rowCollapsed && <span className="inline-flex items-center gap-1 text-[11px] text-[#BCD6C6]" onClick={(e) => e.stopPropagation()}>
                       {kind === 'set' ? 'Set size' : 'Hand size'}
                       <button type="button" title="One fewer tile" onClick={() => setRowSize(row, target - 1)} className="w-6 h-6 rounded-md bg-white/10 hover:bg-white/20 inline-flex items-center justify-center">
@@ -1810,17 +1758,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                   )}
                   {!rowCollapsed && (
                     <>
-                  <div className="grid sm:grid-cols-2 gap-2 text-[11px] text-[#8DB8A2]" onClick={(e) => e.stopPropagation()}>
-                    <label className="block" title="Public description: the text to use when building displays for players">
-                      Public description
-                      <input
-                        value={row.description ?? ''}
-                        onChange={(e) => { const v = e.target.value; setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, description: v || undefined } : r))); }}
-                        placeholder="Public description (optional)"
-                        aria-label="Public description"
-                        className="mt-0.5 w-full bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-[12px] text-[#D0E4D8] px-1 py-0.5"
-                      />
-                    </label>
+                  <div className="grid gap-2 text-[11px] text-[#8DB8A2]" onClick={(e) => e.stopPropagation()}>
                     <label className="block" title="Private: only in the sketcher, never shown to players or saved with the main deck. Describe what you want this to be.">
                       User's description
                       <textarea

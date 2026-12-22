@@ -1,5 +1,6 @@
 import { PAIR_COPY_DECK } from './restorePairCopyDeck.ts';
 import { RESULTS_KEY } from './resultCache.ts';
+import { whenSyncSettled } from './githubSync.ts';
 
 /**
  * One-time restore (2026-12-21): the deck "Pair copy", exactly as saved at 10:47 PM EST, goes back into the deck list, and any of its
@@ -10,8 +11,36 @@ import { RESULTS_KEY } from './resultCache.ts';
 const DECK_FLAG = 'chromajong.seeded.restore.paircopy.20261221';
 const RESULTS_FLAG = 'chromajong.seeded.restore.paircopy.results.20261221';
 const VARIANTS_KEY = 'mauvejaune.sketcher.variants.v1';
+const STUDIES_KEY = 'mauvejaune.sketcher.studies.v1';
+const STUDIES_FLAG = 'chromajong.seeded.studies.cleared.20261222';
+
+/**
+ * One-time (2026-12-22, Leis): the Save study feature is gone, a deck is the save. The old saved studies (53, backed up in project files
+ * as saves/old-studies-backup-2026-12-22.json) are cleared as a normal synced change, so no other browser can bring them back.
+ * Decks, results, looks and settings are not touched.
+ */
+function clearOldStudies(): void {
+  try {
+    if (localStorage.getItem(STUDIES_FLAG)) return;
+    if (localStorage.getItem(STUDIES_KEY) !== null && localStorage.getItem(STUDIES_KEY) !== '[]') localStorage.setItem(STUDIES_KEY, '[]');
+    localStorage.setItem(STUDIES_FLAG, '1');
+  } catch {
+    /* next start */
+  }
+}
 
 export function restorePairCopyDeck(): void {
+  void (async () => {
+    // Wait for the first check with GitHub: the saves (this restore's flags included) may only arrive with it. If it fails, try next start.
+    if (localStorage.getItem(DECK_FLAG) && localStorage.getItem(RESULTS_FLAG) && localStorage.getItem(STUDIES_FLAG)) return;
+    if (!(await whenSyncSettled())) return;
+    clearOldStudies();
+    restorePairCopyDeckNow();
+    void restorePairCopyResults();
+  })();
+}
+
+function restorePairCopyDeckNow(): void {
   try {
     if (localStorage.getItem(DECK_FLAG)) return;
     const raw = localStorage.getItem(VARIANTS_KEY);

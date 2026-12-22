@@ -28,7 +28,7 @@ export function calcKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean,
  */
 export const RESULTS_KEY = 'mauvejaune.sketcher.results.v4';
 const KEY = RESULTS_KEY;
-const MAX_ENTRIES = 150;
+const MAX_ENTRIES = 300;
 const MAX_CHARS = 2_000_000;
 
 interface Entry {
@@ -266,4 +266,39 @@ export function mergeResultCaches(a: string | null | undefined, b: string | null
     else all[k] = (e?.t ?? 0) > (all[k].t ?? 0) ? joinExamples(e, all[k]) : joinExamples(all[k], e);
   }
   return JSON.stringify(trimEntries(all));
+}
+
+/**
+ * The saved entries that belong to a deck's types, for a deck file: each type's result for the current calculation, its last
+ * result (with the pointer), its generated examples and any carry note with the result it names.
+ */
+export function exportDeckEntries(types: Array<{ id: string; specJson: string }>): Record<string, Entry> {
+  const all = load();
+  const out: Record<string, Entry> = {};
+  const take = (k: string | null | undefined) => {
+    if (k && all[k]) out[k] = all[k];
+  };
+  for (const t of types) {
+    take(hash(t.specJson));
+    const pk = hash(LAST_PREFIX + t.id);
+    take(pk);
+    take(pointerTarget(all[pk]));
+    take(hash(GEN_PREFIX + t.id));
+    const ck = hash('carry|' + t.id);
+    take(ck);
+    take(pointerTarget(all[ck]));
+  }
+  return out;
+}
+/** Adds a deck file's entries to this browser's saved results: nothing is replaced by an older copy and nothing is pushed out. */
+export function importDeckEntries(entries: Record<string, Entry>): number {
+  const now = Date.now();
+  const fresh: Record<string, Entry> = {};
+  const have = load();
+  for (const [k, e] of Object.entries(entries)) {
+    if (!e || typeof e.r !== 'string') continue;
+    fresh[k] = have[k] ? e : { ...e, t: now }; // new here: counts as just made, so it is not the next one trimmed
+  }
+  localStorage.setItem(KEY, mergeResultCaches(localStorage.getItem(KEY), JSON.stringify(fresh)));
+  return Object.keys(fresh).length;
 }
