@@ -2,6 +2,7 @@ import { Children, cloneElement, isValidElement, useEffect, useLayoutEffect, use
 import { Plus, X } from 'lucide-react';
 import { useDevValues } from '../devpanel/devSettings.ts';
 import { BlockHost } from './Blocks.tsx';
+import { solveFit, stillOver } from '../devpanel/tileFit.ts';
 import { setPanelLayout, usePanelLayout, usePanelLayoutSettled, type PanelLayout, type PanelRect } from '../devpanel/panelLayout.ts';
 
 const GAP_DEFAULT = 20; // spacing between panels (dev panel App Look > Sizes > Panel gap): panels snap to this distance
@@ -307,30 +308,9 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
       const id = wrap.dataset.panelId as string;
       const panel = wrap.querySelector<HTMLElement>(':scope > div > [data-panel-id]');
       if (!panel) return;
-      // Content wider than the panel: the tile displays scale down (--pg-fit, used by their zoom) until it fits; only if they cannot
-      // shrink enough does the panel get a minimum width.
-      const over = () => panel.scrollWidth > panel.clientWidth + 4;
-      const curFit = parseFloat(wrap.style.getPropertyValue('--pg-fit')) || 1;
-      let fit = 1;
-      wrap.style.setProperty('--pg-fit', '1');
-      if (over()) {
-        wrap.style.setProperty('--pg-fit', String(FIT_MIN));
-        if (over()) fit = FIT_MIN;
-        else {
-          let lo = FIT_MIN;
-          let hi = 1;
-          fit = lo;
-          for (let i = 0; i < 7; i++) {
-            const mid = (lo + hi) / 2;
-            wrap.style.setProperty('--pg-fit', String(mid));
-            if (!over()) {
-              fit = mid;
-              lo = mid;
-            } else hi = mid;
-          }
-        }
-      }
-      wrap.style.setProperty('--pg-fit', String(Math.abs(fit - curFit) < 0.01 ? curFit : fit));
+      // Content wider than the panel: the tile displays scale down first (tileFit.ts); only if they cannot shrink enough does the panel get a minimum width.
+      solveFit(wrap);
+      const over = () => stillOver(wrap);
       if (over()) need[id] = { h: 0, w: Math.min(Math.ceil(boxRef.current ? boxRef.current.clientWidth : 4000), Math.ceil(wrap.getBoundingClientRect().width + (panel.scrollWidth - panel.clientWidth))) };
       // Only a panel whose height was dragged squeezes; a panel that just sits on the grid follows its content at full spacing.
       if (wrap.dataset.pgfixed !== 'h') {

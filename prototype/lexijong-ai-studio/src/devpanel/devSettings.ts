@@ -467,15 +467,17 @@ export function applyUiOverrides(): void {
     const r = Number(vals['sliderUiTile' + k]);
     if (Number.isFinite(r) && r > 0 && r !== 100) css.push(`[data-trole="${role}"]{zoom:${((baseTile * r) / 10000).toFixed(4)}}`);
   }
-  for (const [id, place, attr] of [['sliderUiTileDeckPanel', 'deckPanel', 'tgroup'], ['sliderUiTileDeckPanelB', 'deckPanel', 'tgroupb'], ['sliderUiTileHowTo', 'howTo', 'tgroup'], ['sliderUiTileHowToB', 'howTo', 'tgroupb'], ['sliderUiTileFullDeck', 'fullDeck', 'tgroup']]) {
-    const r = Number.isFinite(Number(vals[id])) && Number(vals[id]) > 0 ? Number(vals[id]) : 100;
+  for (const [id, place, attr] of [['sliderUiTileDeckPanel', 'deckPanel', 'tgroup'], ['sliderUiTileDeckPanelB', 'deckPanel', 'tgroupb'], ['sliderUiTileDeckSets', 'deckPanel', 'tgroupset'], ['sliderUiTileHowTo', 'howTo', 'tgroup'], ['sliderUiTileHowToB', 'howTo', 'tgroupb'], ['sliderUiTileHowToB', 'howTo', 'tgroupset'], ['sliderUiTileFullDeck', 'fullDeck', 'tgroup']]) {
+    const own = Number.isFinite(Number(vals[id])) && Number(vals[id]) > 0 ? Number(vals[id]) : null;
+    // Set displays without a saved size of their own look like the hand displays did before they were split.
+    const r = own ?? (id === 'sliderUiTileDeckSets' && Number(vals.sliderUiTileDeckPanelB) > 0 ? Number(vals.sliderUiTileDeckPanelB) : 100);
     // The startup panel's tiles start at half size (100% on this slider = that half size).
     // B (example) tiles are the same size as the A tiles of their panel at 100%.
     const z = place === 'deckPanel' ? r / 200 : r / 100;
     // Objects of the startup panels are drawn through a portal into the panel's host, outside the data-tileplace element.
     const host = place === 'deckPanel' ? `,[data-block-host="deck"] [data-${attr}]` : '';
-    // --pg-fit (set by PanelGrid on a panel narrower than its tile displays) scales them down further, to 1 when there is room.
-    css.push(`[data-tileplace="${place}"] [data-${attr}]${host}{zoom:calc(${z.toFixed(4)} * var(--pg-fit, 1))}`);
+    // --fit-own (tileFit.ts: a panel narrower than its tile displays scales them down further, 1 when there is room).
+    css.push(`[data-tileplace="${place}"] [data-${attr}]${host}{zoom:calc(${z.toFixed(4)} * var(--fit-own, 1))}`);
   }
   const sk = Number(vals.sliderUiSketchWidth);
   if (Number.isFinite(sk) && sk > 0 && sk !== 1400) css.push(`[data-sketcher-main]{max-width:${sk}px}`);

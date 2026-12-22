@@ -92,8 +92,9 @@ export function useStudyResults(deck: DeckGameDef | null): Record<string, Constr
   return out;
 }
 
+// Set displays ('sm') all share one tile size and hand displays ('dict') another (tileFit.ts keeps each kind equal when panels shrink).
 const groupBox = (g: string[], gi: number, size: 'dict' | 'sm') => (
-  <div key={gi} data-tgroupb className={`flex ${size === 'sm' ? 'gap-1.5' : 'gap-0.5'} p-0.5 rounded-md bg-[#12392A] border border-white/10`}>
+  <div key={gi} {...(size === 'sm' ? { 'data-tgroupset': '', 'data-tfit': 'set' } : { 'data-tgroupb': '', 'data-tfit': 'hand' })} className={`flex ${size === 'sm' ? 'gap-1.5' : 'gap-0.5'} p-0.5 rounded-md bg-[#12392A] border border-white/10`}>
     {g.map((k, ti) => (
       <SketchTile key={ti} tile={TILE_META[k]} size={size} />
     ))}
@@ -201,7 +202,7 @@ function HandExample({ res, manual, study, deck }: { res?: ConstructorResult; ma
   const zoom = maxNat > 0 && avail > 0 ? Math.max(1, Math.min(3, avail / maxNat)) : 1;
   return (
     <div ref={boxRef} className="w-full flex justify-center" style={natH ? { height: natH * zoom } : undefined}>
-      <div ref={rowRef} style={{ transform: `scale(${zoom})`, transformOrigin: 'center top' }} className={`flex flex-nowrap w-max self-start gap-1 ${list.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={list.length > 1 ? 'Click for another example' : undefined}>
+      <div ref={rowRef} data-tfit-row="hand" style={{ transform: `scale(${zoom})`, transformOrigin: 'center top' }} className={`flex flex-nowrap w-max self-start gap-1 ${list.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={list.length > 1 ? 'Click for another example' : undefined}>
         {cur.map((g, gi) => groupBox(g, gi, 'dict'))}
       </div>
     </div>
@@ -566,7 +567,7 @@ export function ExampleHand({ deck, results, breakdown = true, plainLabels = fal
       <div className={`flex flex-wrap justify-center items-start gap-x-2 gap-y-2 ${hands.length > 1 ? 'cursor-pointer' : ''}`} onClick={() => setN((x) => x + 1)} title={hands.length > 1 ? 'Click for another example hand' : undefined}>
         {groups.map((g, gi) => (
           <div key={gi} className="flex flex-col items-center">
-            <div data-tgroup className="flex gap-1">
+            <div data-tgroupb data-tfit="hand" className="flex gap-1">
               {g.map((k, ti) => (
                 <SketchTile key={ti} tile={TILE_META[k]} size="dict" />
               ))}
@@ -638,12 +639,14 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
                   </div>
                 ));
               })}
-              {(S?.customSetRules ?? []).filter((r) => r.id.startsWith('row:') && r.points && (slotSize(r.slot) === 3 || slotSize(r.slot) === 4)).map((r) => (
-                <div key={r.id} className="space-y-2 pt-3">
-                  <Row name={r.name || 'Set'} upper />
-                  <WithPts pts={r.points} hideZero><SetExamples slot={r.slot} deck={deck} /></WithPts>
-                </div>
-              ))}
+              {(S?.customSetRules ?? []).filter((r) => r.id.startsWith('row:') && r.points && (slotSize(r.slot) === 3 || slotSize(r.slot) === 4)).map((r) =>
+                B(`deck.setrow.${r.id}`, (
+                  <div key={r.id} className="space-y-2 pt-3">
+                    <Row name={r.name || 'Set'} upper />
+                    <WithPts pts={r.points} hideZero><SetExamples slot={r.slot} deck={deck} /></WithPts>
+                  </div>
+                ))
+              )}
             </>
           ) : (
             <>
@@ -726,7 +729,7 @@ function HowToPlayInner({ onClose, deck }: { onClose: () => void; deck: DeckGame
   };
   return (
     <div data-howto-modal onMouseDown={(e) => { if (e.target === e.currentTarget && !editing) onClose(); }} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-      <div data-tileplace="howTo" style={frac ? { width: `${frac * 100}vw`, maxWidth: '100%' } : undefined} className={`relative w-full ${frac ? '' : 'max-w-2xl'} rounded-2xl bg-[#0C2A1D] border border-white/15 shadow-2xl ${editing ? 'overflow-visible outline outline-2 outline-dashed outline-[#C48A3F]' : 'overflow-hidden'}`}>
+      <div data-tileplace="howTo" data-fit-scope style={frac ? { width: `${frac * 100}vw`, maxWidth: '100%' } : undefined} className={`relative w-full ${frac ? '' : 'max-w-2xl'} rounded-2xl bg-[#0C2A1D] border border-white/15 shadow-2xl ${editing ? 'overflow-visible outline outline-2 outline-dashed outline-[#C48A3F]' : 'overflow-hidden'}`}>
         {editing && (
           <>
             <div data-no-apptext onPointerDown={startDrag} title="Drag to resize (stays centered)" className="absolute left-[-5px] top-3 bottom-3 w-2.5 rounded bg-[#C48A3F]/70 hover:bg-[#C48A3F] cursor-ew-resize z-10" />

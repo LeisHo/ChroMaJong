@@ -204,6 +204,8 @@ export function PropDisplays({ deck, gapX = 64 }: { deck: DeckGameDef | null; ga
     const row = rowRef.current;
     if (!row) return;
     const fit = () => {
+      // Scaled down as a whole (tileFit.ts): the gaps stay as they were when the scaling began.
+      if ((parseFloat(getComputedStyle(row).getPropertyValue('--pg-fit')) || 1) < 0.999) return;
       const kids = Array.from(row.querySelectorAll<HTMLElement>(':scope > [data-pb]'));
       if (kids.length < 2) return;
       const sum = kids.reduce((a, k) => a + k.offsetWidth, 0);
@@ -220,6 +222,8 @@ export function PropDisplays({ deck, gapX = 64 }: { deck: DeckGameDef | null; ga
     if (!box || !ex.length) return;
     const measure = () => {
       const r = box.getBoundingClientRect();
+      // The lines are drawn inside the (possibly scaled) box: its own pixels, not the screen's.
+      const k = box.offsetWidth > 0 ? r.width / box.offsetWidth : 1;
       const out: typeof links = [];
       ex.forEach((e, i) => {
         const src = box.querySelector<HTMLElement>(`[data-ex="${i}"]`);
@@ -230,11 +234,11 @@ export function PropDisplays({ deck, gapX = 64 }: { deck: DeckGameDef | null; ga
           const t = box.querySelector<HTMLElement>(`[data-pd="${key}"]`);
           if (!t) continue;
           const tr = t.getBoundingClientRect();
-          out.push({ x1: sr.left + sr.width / 2 - r.left, y1: sr.top - r.top - 3, x2: tr.left + tr.width / 2 - r.left, y2: tr.bottom - r.top + 3, c });
+          out.push({ x1: (sr.left + sr.width / 2 - r.left) / k, y1: (sr.top - r.top - 3) / k, x2: (tr.left + tr.width / 2 - r.left) / k, y2: (tr.bottom - r.top + 3) / k, c });
         }
       });
       setLinks(out);
-      setDim({ w: r.width, h: r.height });
+      setDim({ w: r.width / k, h: r.height / k });
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -290,7 +294,7 @@ export function PropDisplays({ deck, gapX = 64 }: { deck: DeckGameDef | null; ga
   return (
     <>
       <style>{`.howto-shapeonly .mahjong-tile-face { background: transparent !important; background-image: none !important; box-shadow: none !important; border: 2.55px solid #fff !important; border-radius: 7px !important; } .howto-shapeonly svg > rect:first-child { display: none; }`}</style>
-      <div ref={boxRef} className="relative">
+      <div ref={boxRef} data-fitbox className="relative">
         <div ref={rowRef} className="flex flex-nowrap items-start justify-center" style={{ columnGap: gx }}>
           {propBlocks.map((b) => (
             <div key={b.p} data-pb className="flex flex-col items-center space-y-1.5 shrink-0">

@@ -56,9 +56,17 @@ function effectiveAll(layout: BlockLayout | null): Record<string, string[]> {
     out[p].forEach((x) => placed.add(x));
   }
   const defaults = [...blocks.entries()].sort((a, b) => a[1].seq - b[1].seq);
+  // An object the saved layout does not know yet (a new one) goes right after the object that comes before it in page order, if that sits in the same panel; else at the end.
+  let before: string | null = null;
   for (const [id, b] of defaults) {
-    if (placed.has(id) || !valid(id)) continue;
-    (out[b.home] ??= []).push(id);
+    if (!valid(id)) continue;
+    if (!placed.has(id)) {
+      const list = (out[b.home] ??= []);
+      const at = before ? list.indexOf(before) : -1;
+      if (at >= 0) list.splice(at + 1, 0, id);
+      else list.push(id);
+    }
+    before = id;
   }
   for (const p of hosts.keys()) out[p] ??= [];
   return out;
@@ -243,47 +251,6 @@ export function BlockHost({ panel, className = '' }: { panel: string; className?
   );
 }
 
-const FIT_MIN_BLK = 0.3;
-/** A box narrower than its tile displays scales them down (--pg-fit, read by their zoom) until its content fits. */
-function useBoxFit(ref: React.RefObject<HTMLDivElement | null>, active: boolean) {
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    if (!active) {
-      el.style.removeProperty('--pg-fit');
-      return;
-    }
-    const over = () => el.scrollWidth > el.clientWidth + 4;
-    const solve = () => {
-      el.style.setProperty('--pg-fit', '1');
-      if (!over()) return;
-      el.style.setProperty('--pg-fit', String(FIT_MIN_BLK));
-      if (over()) return;
-      let lo = FIT_MIN_BLK;
-      let hi = 1;
-      let best = lo;
-      for (let i = 0; i < 7; i++) {
-        const mid = (lo + hi) / 2;
-        el.style.setProperty('--pg-fit', String(mid));
-        if (!over()) {
-          best = mid;
-          lo = mid;
-        } else hi = mid;
-      }
-      el.style.setProperty('--pg-fit', String(best));
-    };
-    solve();
-    let w = el.clientWidth;
-    const ro = new ResizeObserver(() => {
-      if (Math.abs(el.clientWidth - w) < 1) return;
-      w = el.clientWidth;
-      solve();
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  });
-}
-
 function Wrap({ inst, order, children }: { inst: string; order: number; children: ReactNode }) {
   const editing = useEditing();
   const sel = useSelected() === inst;
@@ -291,7 +258,6 @@ function Wrap({ inst, order, children }: { inst: string; order: number; children
   const ref = useRef<HTMLDivElement>(null);
   const size = layout?.sizes?.[inst];
   const cols = size?.c ?? COLS;
-  useBoxFit(ref, cols < COLS);
   // Unsized boxes take the whole row; sized ones are a number of the row's 12 columns wide, so they always line up.
   const style: React.CSSProperties = { order, width: cols >= COLS ? '100%' : colWidth(cols), maxWidth: '100%', minWidth: 0, ...(size?.h ? { minHeight: size.h } : {}) };
   if (!editing) return <div ref={ref} data-block-id={inst} style={style}>{children}</div>;
