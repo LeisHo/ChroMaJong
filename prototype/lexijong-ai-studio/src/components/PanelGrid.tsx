@@ -119,6 +119,22 @@ function resolvePx(rects: PanelRect[], heights: Record<string, number>, boxW: nu
       p.t = want;
       p.b = want + h;
     }
+    // A panel that rose beside another one is now closer to it sideways than the gap allows (it was below it when the sideways check ran):
+    // its facing side gives way, so the gap holds on load, after a refresh and when the window is resized.
+    for (const p of P) {
+      if (p.id === pin) continue;
+      for (const q of P) {
+        if (p === q || !(p.t < q.b && p.b > q.t)) continue;
+        if (p.l >= q.r && p.l - q.r < gap) {
+          p.l = q.r + gap;
+          if (p.r - p.l < minW) p.r = p.l + minW;
+        } else if (p.r <= q.l && q.l - p.r < gap) {
+          p.r = q.l - gap;
+          if (p.r - p.l < minW) p.l = p.r - minW;
+        }
+      }
+    }
+    clampSides();
   }
   return new Map(P.map((p) => [p.id, p]));
 }
