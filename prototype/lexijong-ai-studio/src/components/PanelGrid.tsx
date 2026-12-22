@@ -3,8 +3,10 @@ import { Plus, X } from 'lucide-react';
 import { useDevValues } from '../devpanel/devSettings.ts';
 import { BlockHost } from './Blocks.tsx';
 import { solveFit, stillOver } from '../devpanel/tileFit.ts';
+import { useGuides } from '../devpanel/panelGuides.ts';
 import { setPanelLayout, usePanelLayout, usePanelLayoutSettled, type PanelLayout, type PanelRect } from '../devpanel/panelLayout.ts';
 
+const EDGE_DEFAULT = 16; // space between the browser sides and the panels (dev panel Sizes > Panel layout > Panel edge padding)
 const GAP_DEFAULT = 20; // spacing between panels (dev panel App Look > Sizes > Panel gap): panels snap to this distance
 const SNAP = 12;
 const MIN_W = 0.1;
@@ -204,6 +206,10 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
   const GRID = Number.isFinite(gridRaw) && gridRaw >= 0 ? gridRaw : 10;
   // The gap is a hard minimum between panels, sideways and up and down; with a grid it rounds up to a whole number of grid cells.
   const gapEff = GRID > 0 ? gup(GAP, GRID) : GAP;
+  const edgeRaw = Number(dev.sliderUiPanelEdge);
+  const EDGE = Number.isFinite(edgeRaw) && edgeRaw >= 0 ? edgeRaw : EDGE_DEFAULT;
+  const guides = useGuides();
+  const [vw, setVw] = useState(() => (typeof document !== 'undefined' ? document.documentElement.clientWidth : 1440));
   const layout = usePanelLayout();
   const settled = usePanelLayoutSettled();
   const editing = enabled && dev.chkUiPanelEdit === true && typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode');
@@ -225,12 +231,21 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
   useEffect(() => {
     const on = () => {
       setWide(window.innerWidth >= 1024);
+      setVw(document.documentElement.clientWidth);
       if (boxRef.current) setBoxW(boxRef.current.clientWidth || 1200);
     };
     on();
     window.addEventListener('resize', on);
     return () => window.removeEventListener('resize', on);
   }, []);
+  // The panel area changes width with the edge padding, not only with the window.
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setBoxW((o) => (box.clientWidth && box.clientWidth !== o ? box.clientWidth : o)));
+    ro.observe(box);
+    return () => ro.disconnect();
+  });
 
   const kids = Children.toArray(children).filter(isValidElement) as ReactElement<{ 'data-panel-id'?: string }>[];
 
@@ -599,8 +614,37 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
       </>
     );
 
+  // Guides of Panel sizing mode, behind the panels: the snap grid, and the lines that bound each panel's gap.
+  const guideLayer = editing && (guides.grid || guides.gaps) && (
+    <svg data-no-apptext className="absolute left-0 top-0 pointer-events-none" width={boxW} height={height} style={{ zIndex: 0 }} aria-hidden>
+      {guides.grid && GRID >= 4 && (
+        <>
+          <defs>
+            <pattern id="pg-grid" width={GRID} height={GRID} patternUnits="userSpaceOnUse">
+              <path d={`M ${GRID} 0 L 0 0 0 ${GRID}`} fill="none" stroke="rgba(245,240,225,0.09)" strokeWidth="1" />
+            </pattern>
+          </defs>
+          <rect width={boxW} height={height} fill="url(#pg-grid)" />
+        </>
+      )}
+      {guides.gaps &&
+        effRects.map((r) => {
+          const l = r.x * boxW, rt = (r.x + r.w) * boxW, t = r.y, b = r.y + r.h;
+          const st = { stroke: 'rgba(92,225,230,0.75)', strokeWidth: 1, strokeDasharray: '5 4' } as const;
+          return (
+            <g key={r.id}>
+              {[l - gapEff, rt + gapEff].map((x, i) => <line key={'v' + i} x1={x} x2={x} y1={Math.max(0, t - gapEff - 30)} y2={b + gapEff + 30} {...st} />)}
+              {[t - gapEff, b + gapEff].map((y, i) => <line key={'h' + i} y1={y} y2={y} x1={Math.max(0, l - gapEff - 30)} x2={rt + gapEff + 30} {...st} />)}
+            </g>
+          );
+        })}
+    </svg>
+  );
+
   return (
+    <div style={{ width: vw, marginLeft: `calc(50% - ${vw / 2}px)`, paddingLeft: EDGE, paddingRight: EDGE, boxSizing: 'border-box' }}>
     <div ref={boxRef} className="w-full relative" style={{ height }}>
+      {guideLayer}
       {kids.map((k, i) => {
         const id = k.props['data-panel-id'];
         // A panel added after the layout was saved has no rect yet: it goes under the others until it is placed.
@@ -646,6 +690,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
           </button>
         </div>
       )}
+    </div>
     </div>
   );
 }

@@ -640,6 +640,7 @@
         addControls([
             { id: 'sliderUiPanelGap', type: 'slider', label: 'Panel gap (px):', value: 20, min: 0, max: 80, step: 1 },
             { id: 'sliderUiPanelSnap', type: 'slider', label: 'Panel grid snap (px, 0 = off):', value: 10, min: 0, max: 100, step: 1 },
+            { id: 'sliderUiPanelEdge', type: 'slider', label: 'Panel edge padding (px, panels only):', value: 16, min: 0, max: 80, step: 1 },
         ], SIZES_CONTENT['Panel layout'] = addSubgroup(sizesContent, 'Panel layout'), 'UI_SIZES_6');
         ['sliderUiPanelGap', 'sliderUiPanelSnap'].forEach(function (i) { SIZES_GROUP_OF[i] = 'Panel layout'; });
         addControls([

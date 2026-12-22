@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useDevValues } from '../devpanel/devSettings.ts';
+import { setGuide, useGuides } from '../devpanel/panelGuides.ts';
 import { AnnotationButton } from './DevAnnotations.tsx';
 
 /**
@@ -136,6 +137,7 @@ export function DevQuickButtons() {
     };
   }, [isDev]);
 
+  const guides = useGuides();
   if (!isDev) return null;
   const panelOn = dev.chkUiPanelEdit === true;
   const btn = (on: boolean) =>
@@ -155,6 +157,8 @@ export function DevQuickButtons() {
   const setSnap = (raw: string) => setSlider('sliderUiPanelSnap', raw, 100);
   const gapRaw = Number(dev.sliderUiPanelGap);
   const gap = Number.isFinite(gapRaw) ? gapRaw : 20;
+  const edgeRaw = Number(dev.sliderUiPanelEdge);
+  const edge = Number.isFinite(edgeRaw) ? edgeRaw : 16;
   const click = (id: string) => (document.getElementById(id) as HTMLElement | null)?.click();
   return (
     <div
@@ -195,6 +199,12 @@ export function DevQuickButtons() {
             />
             px
           </label>
+          <button type="button" className={btn(guides.grid)} onClick={() => setGuide('grid', !guides.grid)} title="Show the snap grid behind the panels (only while sizing panels)">
+            Grid: {guides.grid ? 'ON' : 'OFF'}
+          </button>
+          <button type="button" className={btn(guides.gaps)} onClick={() => setGuide('gaps', !guides.gaps)} title="Show the lines that mark the gap around every panel (only while sizing panels)">
+            Gaps: {guides.gaps ? 'ON' : 'OFF'}
+          </button>
           <label className="inline-flex items-center gap-1.5 rounded-full bg-[#F5F0E1] text-[#1C1C1C] border border-[#F5F0E1] px-3 py-1.5 text-xs font-semibold shadow-lg" title="Space between panels (px), sideways and up and down. Panels can never be closer than this. Saved with the dev panel Save.">
             Panel spacing
             <input
@@ -204,6 +214,19 @@ export function DevQuickButtons() {
               step={1}
               value={gap}
               onChange={(e) => setSlider('sliderUiPanelGap', e.target.value, 80)}
+              className="w-14 rounded-md border border-[#1C1C1C]/40 bg-white px-1.5 py-0.5 text-xs font-mono text-[#1C1C1C]"
+            />
+            px
+          </label>
+          <label className="inline-flex items-center gap-1.5 rounded-full bg-[#F5F0E1] text-[#1C1C1C] border border-[#F5F0E1] px-3 py-1.5 text-xs font-semibold shadow-lg" title="Space between the browser sides and the panels (px); the header text does not move">
+            Edge padding
+            <input
+              type="number"
+              min={0}
+              max={80}
+              step={1}
+              value={edge}
+              onChange={(e) => setSlider('sliderUiPanelEdge', e.target.value, 80)}
               className="w-14 rounded-md border border-[#1C1C1C]/40 bg-white px-1.5 py-0.5 text-xs font-mono text-[#1C1C1C]"
             />
             px
