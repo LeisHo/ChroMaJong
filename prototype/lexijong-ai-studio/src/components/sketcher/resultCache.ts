@@ -177,6 +177,88 @@ export function putGenExamples(studyId: string, examples: string[][][]): void {
   writeEntry(hash(GEN_PREFIX + studyId), { examplesOnly: true, examples });
 }
 /**
+ * The example archive: every example hand is stored once (under its own hash, whatever hand type it came from) with its own facts, so any
+ * hand type whose rules it fits can use it later. Archive entries live in this same results cache, as small "examplesOnly" entries that
+ * are never trimmed: every version of the app already keeps, merges and syncs such entries, so a tab on an older version cannot lose them.
+ */
+const ARCH_PREFIX = 'exarch|';
+const ARCH_HEAD = '{"examplesOnly":true,"arch":1';
+export const exampleSig = (ex: string[][]): string => ex.map((g) => [...g].sort().join('.')).sort().join('|');
+export interface ArchivedHand {
+  g: string[][];
+  f?: unknown;
+}
+/** Adds hands that are not in the archive yet (nothing is ever replaced or removed). Returns how many were new. */
+export function putArchive(items: ArchivedHand[]): number {
+  try {
+    const all = load();
+    const now = Date.now();
+    let n = 0;
+    for (const it of items) {
+      if (!it.g?.length) continue;
+      const k = hash(ARCH_PREFIX + exampleSig(it.g));
+      if (all[k]) continue;
+      all[k] = { t: now, r: JSON.stringify({ examplesOnly: true, arch: 1, g: it.g, ...(it.f !== undefined ? { f: it.f } : {}) }) };
+      n++;
+    }
+    if (n) localStorage.setItem(KEY, JSON.stringify(trimEntries(all)));
+    return n;
+  } catch {
+    return 0;
+  }
+}
+export function getArchive(): ArchivedHand[] {
+  const out: ArchivedHand[] = [];
+  const all = load();
+  for (const e of Object.values(all)) {
+    if (typeof e?.r !== 'string' || !e.r.startsWith(ARCH_HEAD)) continue;
+    try {
+      const v = JSON.parse(e.r) as ArchivedHand;
+      if (Array.isArray(v.g)) out.push(v);
+    } catch {
+      // skip
+    }
+  }
+  return out;
+}
+/** One-time move of every example found in the saved results / generated lists into the archive (they stay where they are too). */
+export function seedArchiveFromResults(facts: (g: string[][]) => unknown): number {
+  try {
+    const all = load();
+    const items: ArchivedHand[] = [];
+    for (const e of Object.values(all)) {
+      if (typeof e?.r !== 'string' || e.r.startsWith(ARCH_HEAD) || !e.r.includes('"examples"') && !e.r.includes('"gen"') && !e.r.includes('"manual"')) continue;
+      try {
+        const v = JSON.parse(e.r) as { examples?: unknown; gen?: unknown };
+        for (const list of [v.examples, v.gen]) {
+          if (!Array.isArray(list)) continue;
+          for (const ex of list) if (Array.isArray(ex) && ex.length && ex.every((g) => Array.isArray(g) && g.every((k) => typeof k === 'string'))) items.push({ g: ex as string[][] });
+        }
+      } catch {
+        // skip
+      }
+    }
+    for (const it of items) { try { it.f = facts(it.g); } catch { /* facts are optional */ } }
+    return putArchive(items);
+  } catch {
+    return 0;
+  }
+}
+/** Per hand type: which rules/deck its examples were made for, and whether they are out of date (some were dropped to the archive). */
+export interface ExampleState {
+  basis?: string;
+  stale?: boolean;
+  /** Generate examples ran for this basis: what was archived since is no longer a reason to show "out of date". */
+  done?: boolean;
+}
+export function getExampleState(studyId: string): ExampleState | null {
+  return readEntry<ExampleState>(hash('exstate|' + studyId));
+}
+export function putExampleState(studyId: string, st: ExampleState): void {
+  writeEntry(hash('exstate|' + studyId), { examplesOnly: true, ...st });
+}
+
+/**
  * Generated examples were first saved per calculation (hash of "genex|" + the calculation input). Bring them into the type's own
  * store (union, nothing removed; the old entry stays where it is).
  */

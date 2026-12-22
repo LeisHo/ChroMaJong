@@ -49,7 +49,8 @@ import { SketchTile as MauveTileView } from './SketchTile.tsx';
 
 type MauveSetKind = string;
 const pr = (rule: SlotRule, p: PropName): PropRule => rule.props[p] ?? defaultPropRule();
-import { adoptLegacyGen, calcKey, getCachedResult, getCarried, getGenExamples, getLastResult, pointsSig, putCachedResult, putGenExamples, setLastResult } from './resultCache.ts';
+import { adoptLegacyGen, calcKey, exampleSig, getArchive, getCachedResult, getCarried, getExampleState, getGenExamples, getLastResult, pointsSig, putArchive, putCachedResult, putExampleState, putGenExamples, seedArchiveFromResults, setLastResult } from './resultCache.ts';
+import { handFacts, textHash } from './exampleArchive.ts';
 import { carriedCandidates } from './carryExamples.ts';
 import { makeUid, type ConstructorStudy, type StudyKind } from './sketcherStore.ts';
 
@@ -102,6 +103,7 @@ const byWorkSize = (list: ConstructorStudy[], deck: DeckSpec): string[] =>
 /** The odds to use for a result: sampled when the exact count hit its limit and enough deals qualified. */
 /** Time budget of Generate examples (ms): its progress bar follows it. */
 const GEN_MS = 2500;
+const GEN_PER_CLICK = 8;
 
 const bestP = (r?: { p: number; truncated?: boolean; sampled?: { p: number; hits: number } }): number | undefined => (r ? (r.truncated && r.sampled && r.sampled.hits >= 20 ? r.sampled.p : r.p) : undefined);
 
@@ -431,7 +433,11 @@ function StudyCard({
   onRecalcDone,
   onStartExample,
   rangeValue,
+  cancelSignal = 0,
+  onBusy,
 }: {
+  cancelSignal?: number;
+  onBusy?: (id: string, busy: boolean) => void;
   rangeValue?: number | null;
   onStartExample?: (label: string, kind: StudyKind, size: number) => void;
   onApplyToAll?: (patch: Partial<ConstructorStudy>) => void;
@@ -470,6 +476,10 @@ function StudyCard({
   const [genState, setGenState] = useState<{ busy: boolean; msg?: string }>({ busy: false });
   /** Generate examples progress (0..1): the builder works for a fixed time budget, so the bar follows the clock. */
   const [genProgress, setGenProgress] = useState(0);
+  /** Some examples no longer fit (they went to the archive) and Generate examples has not refilled the list since. */
+  const [exStale, setExStale] = useState(false);
+  const genWorkerRef = useRef<Worker | null>(null);
+  const beforeRunRef = useRef<RunState | null>(null);
   useEffect(() => {
     if (!genState.busy) { setGenProgress(0); return; }
     const t0 = Date.now();
@@ -530,7 +540,10 @@ function StudyCard({
     const genPrev = [...getGenExamples(study.id), ...carriedEx.fit, ...carriedEx.misfit];
     const fitsNow = (ex: string[][]): boolean => exampleFits(ex, deck, study, allDiff);
     const prevAllEx: string[][][] = [...(((earlier?.examples as string[][][] | undefined) ?? [])), ...genPrev];
-    const prevEx: string[][][] = [...prevAllEx.filter(fitsNow), ...prevAllEx.filter((e) => !fitsNow(e))].slice(0, MAX_EXAMPLES);
+    // Examples that no longer fit leave this type's list for the shared archive (nothing is deleted; other types can use them).
+    const droppedNow = prevAllEx.filter((e) => !fitsNow(e));
+    if (droppedNow.length) putArchive(droppedNow.map((g) => ({ g, f: handFacts(g) })));
+    const prevEx: string[][][] = prevAllEx.filter(fitsNow).slice(0, MAX_EXAMPLES);
     const prevResult = prevEx.length ? (earlier ?? ({} as ConstructorResult)) : undefined;
     workerRef.current?.terminate();
     const w = new Worker(new URL('./constructorWorker.ts', import.meta.url), { type: 'module' });
@@ -538,6 +551,7 @@ function StudyCard({
     const jobId = ++jobRef.current;
     // Recalculating keeps the old result on screen (display and examples) while the new one is worked out.
     const shownBefore = getCachedResult(specJson)?.result ?? (run.result as ConstructorResult | undefined);
+    beforeRunRef.current = run;
     setRun({ status: 'running', progress: 0, specJson: shownBefore && run.specJson !== specJson ? run.specJson : specJson, ...(shownBefore ? { result: shownBefore, resultSig: getCachedResult(specJson)?.sig ?? run.resultSig } : {}) });
     w.onmessage = (e) => {
       if (e.data.jobId !== jobId) return;
@@ -582,25 +596,41 @@ function StudyCard({
   const generateExamples = () => {
     if (genState.busy) return;
     const w = new Worker(new URL('./constructorWorker.ts', import.meta.url), { type: 'module' });
+    genWorkerRef.current = w;
     const jobId = ++jobRef.current;
     setGenState({ busy: true });
     const own = getCachedResult(specJson)?.result ?? (run.result as ConstructorResult | undefined);
     const haveAll: string[][][] = [...((own?.examples as string[][][] | undefined) ?? []), ...genEx, ...carriedEx.fit];
     const have = haveAll.filter((e) => exampleFits(e, deck, study, allDiff));
-    const room = Math.max(0, MAX_EXAMPLES - have.length);
+    const space = Math.max(0, MAX_EXAMPLES - have.length);
+    /** One click adds at most this many (archive and newly built together). */
+    const room = Math.min(GEN_PER_CLICK, space);
     // Room is made by passing over the ones that no longer fit; with 50 that fit already, nothing new is added.
-    if (room === 0) {
+    if (space === 0) {
+      putExampleState(study.id, { basis: exBasis, stale: false, done: true });
+      setExStale(false);
       setGenState({ busy: false, msg: `Already ${have.length} examples that fit.` });
       w.terminate();
       return;
     }
-    w.onmessage = (e) => {
+    // Hands already in the archive (made for any hand type) that fit this type come first.
+    const haveSigs = new Set(haveAll.map(exampleSig));
+    const fromArchive: string[][][] = [];
+    const tA = Date.now();
+    const archAll = getArchive().map((a) => a.g).filter((g) => !haveSigs.has(exampleSig(g)));
+    for (let i = archAll.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [archAll[i], archAll[j]] = [archAll[j], archAll[i]]; }
+    for (const g of archAll) {
+      if (fromArchive.length >= room || Date.now() - tA > 1500) break;
+      if (exampleFits(g, deck, study, allDiff)) fromArchive.push(g);
+    }
+    const onGen = (e: { data: { jobId: number; generated?: { examples: string[][][]; ms: number; note?: string }; error?: string } }) => {
       if (e.data.jobId !== jobId) return;
       const out = e.data.generated as { examples: string[][][]; ms: number; note?: string } | undefined;
       if (out) {
         const sig = (ex: string[][]) => ex.map((g) => [...g].sort().join('.')).sort().join('|');
         const seen = new Set(haveAll.map(sig));
-        const fresh = out.examples.filter((x) => !seen.has(sig(x)));
+        const fresh = [...fromArchive, ...out.examples.filter((x) => !seen.has(sig(x)))];
+        putArchive(fresh.map((g) => ({ g, f: handFacts(g) })));
         const cached = getCachedResult(specJson);
         if (cached) {
           // A calculated type: the new examples join its result (odds untouched).
@@ -609,7 +639,6 @@ function StudyCard({
           const add = (x: string[][]) => { if (merged.length < MAX_EXAMPLES && !sg.has(sig(x))) { sg.add(sig(x)); merged.push(x); } };
           (cached.result.examples as string[][][]).filter((x) => exampleFits(x, deck, study, allDiff)).forEach(add);
           fresh.forEach(add);
-          (cached.result.examples as string[][][]).forEach(add);
           const next = { ...cached.result, examples: merged };
           putCachedResult(specJson, next, cached.sig);
           setRun((r) => (r.specJson === specJson ? { ...r, result: next } : r));
@@ -621,7 +650,9 @@ function StudyCard({
           setExCycle(Math.min(genEx.length, Math.max(0, next.length - 1)) + 1);
         }
         tallyExamples(exampleTally, fresh as never);
-        setGenState({ busy: false, msg: fresh.length ? `Added ${fresh.length} in ${(out.ms / 1000).toFixed(1)}s.` : out.note ?? 'No new examples found.' });
+        putExampleState(study.id, { basis: exBasis, stale: false, done: true });
+        setExStale(false);
+        setGenState({ busy: false, msg: fresh.length ? `Added ${fresh.length}${fresh.length < room ? ` (fewer than ${room} found)` : ''} in ${(out.ms / 1000).toFixed(1)}s.` : out.note ?? 'No new examples found.' });
         w.terminate();
       }
       if (e.data.error) {
@@ -629,7 +660,13 @@ function StudyCard({
         w.terminate();
       }
     };
-    w.postMessage({ jobId, gen: { want: room, existing: haveAll, name: study.name }, spec, deck, allDiff, dealSize, studyId: study.id, config, scoring });
+    w.onmessage = onGen as never;
+    if (fromArchive.length >= room) {
+      w.terminate();
+      onGen({ data: { jobId, generated: { examples: [], ms: Date.now() - tA } } });
+      return;
+    }
+    w.postMessage({ jobId, gen: { want: room - fromArchive.length, existing: [...haveAll, ...fromArchive], name: study.name }, spec, deck, allDiff, dealSize, studyId: study.id, config, scoring });
   };
 
   useEffect(() => {
@@ -744,6 +781,47 @@ function StudyCard({
   const cRes = res && !stale && res.diverseExample ? res : genFit.length ? ({ examples: genFit, diverseExample: genFit[0] } as unknown as typeof res) : res && !stale ? res : undefined;
   // Generated / carried-over examples that do not fit the current deck or rules: kept, shown dimmed.
   const genMisfit = [...genEx.filter((e) => !exampleFits(e, deck, study, allDiff)), ...carriedEx.misfit];
+  // The rules and deck the examples depend on (points amounts and other settings that cannot change which hands fit are left out).
+  const exBasis = useMemo(
+    () => textHash(JSON.stringify({ spec: study.spec, deck, allDiff, props: config.props, paid: Boolean(study.points) && !study.off })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [study.spec, deck, allDiff, config, study.points, study.off]
+  );
+  // Examples that no longer fit move to the shared archive (kept, never shown here). The examples are out of date only when some were
+  // dropped this way and Generate examples has not refilled the list for the current rules since.
+  const resMisfit = ((res as { misfit?: string[][][] } | undefined)?.misfit ?? []) as string[][][];
+  useEffect(() => {
+    if (kind !== 'hand') return;
+    const dropped = [...resMisfit, ...genMisfit];
+    if (dropped.length) putArchive(dropped.map((g) => ({ g, f: handFacts(g) })));
+    const st = getExampleState(study.id);
+    setExStale(dropped.length > 0 && !(st?.done && st.basis === exBasis));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [res, genMisfit.length, exBasis, genState.busy]);
+  /** Odds-or-examples missing: no hands to show for this type at all. */
+  const noExamples = kind === 'hand' && (res?.examples?.length ?? 0) === 0 && genFit.length === 0;
+  // Cancel: stops this card's calculation and example search; the earlier odds and examples stay as they were.
+  useEffect(() => {
+    if (cancelSignal === 0) return;
+    recalcRef.current = false;
+    if (workerRef.current && run.status === 'running') {
+      workerRef.current.terminate();
+      const hit = getCachedResult(specJson);
+      const b = beforeRunRef.current;
+      setRun(hit ? { status: 'done', progress: 1, result: hit.result, specJson, resultSig: hit.sig } : b && b.status !== 'running' ? b : { status: 'idle', progress: 0 });
+    }
+    if (genState.busy) {
+      genWorkerRef.current?.terminate();
+      jobRef.current++;
+      setGenState({ busy: false, msg: 'Cancelled.' });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cancelSignal]);
+  useEffect(() => {
+    onBusy?.(study.id, run.status === 'running' || genState.busy);
+    return () => onBusy?.(study.id, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run.status, genState.busy]);
   /** A row of example hands (tiles that left the deck show as a small label, so an old example never breaks the page). */
   // Tiles of earlier decks (a property added or removed since): drawn from the old properties with today's look settings.
   const oldTiles = useMemo(() => {
@@ -939,7 +1017,7 @@ function StudyCard({
         {res && !stale && fo && (
           <span className="text-xs font-mono tabular-nums text-[#C48A3F]">
             {fo.oneIn} <span className="text-[#8DB8A2]">({fo.pct})</span>
-            {outdated && <span className="ml-1 text-[10px] font-sans text-amber-300" title="Made for earlier tiles or rules. Press Recalculate to update.">out of date</span>}
+            {outdated && <span className="ml-1 text-[10px] font-sans text-red-300" title="Made for earlier tiles or rules. Press Recalculate to update.">odds out of date</span>}
           </span>
         )}
         <button type="button" title={study.off ? 'Off: not part of the deck. Click to switch on' : 'On: part of the deck. Click to switch off (keeps it, odds still work)'} onClick={() => onChange({ ...study, off: !study.off })} className={`px-2 py-1 rounded-lg text-[11px] border ${study.off ? 'border-white/10 text-[#8DB8A2]' : 'border-emerald-400/50 text-emerald-300'}`}>
@@ -950,7 +1028,7 @@ function StudyCard({
           disabled={run.status === 'running'}
           onClick={() => { resetExampleBalance(); start(true); }}
           title={outdated ? 'Out of date: the tiles or rules changed since this was calculated. The old odds and examples are kept until you recalculate.' : 'Calculate this type again from scratch, ignoring the saved result'}
-          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border disabled:opacity-40 ${outdated || stale ? 'border-amber-400 bg-amber-400/20 text-amber-200 font-semibold hover:bg-amber-400/30 ring-1 ring-amber-400/60' : 'border-white/10 hover:bg-white/10'}`}
+          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border disabled:opacity-40 ${outdated || stale ? 'border-red-500 bg-red-600/30 text-red-200 font-semibold hover:bg-red-600/45 ring-1 ring-red-500/70' : 'border-white/10 hover:bg-white/10'}`}
         >
           <Play className="w-3.5 h-3.5" /> Recalculate
         </button>
@@ -959,13 +1037,14 @@ function StudyCard({
             type="button"
             disabled={run.status === 'running' || genState.busy}
             onClick={generateExamples}
-            title="Build example hands straight from this type's rules. Quick: it does not count odds, and keeps every example you already have."
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border border-white/10 hover:bg-white/10 disabled:opacity-40"
+            title={exStale ? "Some of this type's examples no longer fit its rules (they are in the archive). Press to fill the list again." : noExamples ? 'No examples yet. Press to make some.' : "Build example hands straight from this type's rules (archived hands that fit come first). Quick: it does not count odds."}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border disabled:opacity-40 ${exStale || noExamples ? 'border-red-500 bg-red-600/30 text-red-200 font-semibold hover:bg-red-600/45 ring-1 ring-red-500/70' : 'border-white/10 hover:bg-white/10'}`}
           >
             <Plus className="w-3.5 h-3.5" /> {genState.busy ? 'Generating…' : 'Generate examples'}
           </button>
         )}
         {genState.msg && <span className="text-[11px] text-[#BCD6C6]">{genState.msg}</span>}
+        {exStale && <span className="text-[10px] font-sans text-red-300" title="Some examples no longer fit this type's rules or the deck. Press Generate examples.">examples out of date</span>}
         {open && startExampleBtn}
         <button type="button" onClick={onDuplicate} title="Duplicate" className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border border-white/10 hover:bg-white/10">
           <Copy className="w-3.5 h-3.5" /> Duplicate
@@ -1444,15 +1523,6 @@ function StudyCard({
               ) : (
                 run.status !== 'running' && (
                   <div className="text-xs text-[#8DB8A2] space-y-2">
-                    {(() => {
-                      const mis = [...(((res as { misfit?: string[][][] } | undefined)?.misfit ?? []) as string[][][]), ...genMisfit].filter((e, i, arr) => arr.findIndex((x) => JSON.stringify(x) === JSON.stringify(e)) === i);
-                      return mis.length > 0 ? (
-                        <div className="space-y-1">
-                          <div className="text-[10px] uppercase tracking-wide">Earlier examples ({mis.length}) · kept, not counted until they fit again</div>
-                          {exRow(mis.slice(0, 6), true)}
-                        </div>
-                      ) : null;
-                    })()}
                     {res && !stale && res.combos === 0
                       ? `Impossible: ${explainImpossible(spec, deck, dealSize)}`
                       : res && !stale && res.paidInstead?.length
@@ -1582,12 +1652,6 @@ function StudyCard({
                 {exRow(genFit)}
               </div>
             )}
-            {(!(res && !stale && fo) || outdated) && genMisfit.length > 0 && (
-              <div className="space-y-1">
-                <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">No longer fitting ({genMisfit.length}) · kept, not counted</div>
-                {exRow(genMisfit, true)}
-              </div>
-            )}
             {res && !stale && fo && (
               <div className="space-y-2">
                 <div className="text-sm">
@@ -1675,12 +1739,6 @@ function StudyCard({
                         </div>
                       ))}
                     </div>
-                  </div>
-                )}
-                {((res.misfit?.length ?? 0) > 0) && (
-                  <div className="space-y-1">
-                    <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">No longer fitting ({res.misfit!.length}) · kept, not counted</div>
-                    {exRow(res.misfit as string[][][], true)}
                   </div>
                 )}
                 {res.combos === 0 && <div className="text-xs text-[#8DB8A2]">Impossible: {explainImpossible(spec, deck, dealSize)}</div>}
@@ -1819,6 +1877,18 @@ export function ConstructorPanel({
   const uncalculated = shown.filter((x) => !getCachedResult(calcKey(x.spec, deck, allDiff, dealSize, config, scoring)));
   const recalcName = shown.find((x) => x.id === recalcCurrent)?.name ?? '';
   const [, bumpResults] = useState(0);
+  const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
+  const [cancelSig, setCancelSig] = useState(0);
+  const onBusy = (id: string, b: boolean) => setBusyIds((prev) => { if (prev.has(id) === b) return prev; const n = new Set(prev); if (b) n.add(id); else n.delete(id); return n; });
+  const cancelAll = () => { setRecalc(null); setCancelSig((n) => n + 1); };
+  // One-time: every example already saved goes into the example archive (they also stay where they are).
+  useEffect(() => {
+    try {
+      if (localStorage.getItem('chromajong.seeded.exarchive.v1')) return;
+      localStorage.setItem('chromajong.seeded.exarchive.v1', '1');
+      seedArchiveFromResults(handFacts);
+    } catch { /* optional */ }
+  }, []);
   useEffect(() => {
     const f = () => bumpResults((n) => n + 1);
     window.addEventListener('mauvejaune-results-changed', f);
@@ -1887,11 +1957,15 @@ export function ConstructorPanel({
         {recalc ? (
           <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs border border-amber-400/40 bg-amber-400/10 text-amber-200">
             Recalculating {Math.min(recalc.i + 1, recalc.ids.length)} of {recalc.ids.length}: {recalcName}
-            <button type="button" onClick={() => setRecalc(null)} className="underline hover:text-white">Cancel</button>
           </span>
         ) : (
           <button type="button" disabled={shown.length === 0} onClick={() => { resetExampleBalance(); setRecalc({ ids: byWorkSize(shown, deck), i: 0 }); }} title="Recalculate every type here one after another, ignoring the saved results" className="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/10 disabled:opacity-40">
             Recalculate all
+          </button>
+        )}
+        {(busyIds.size > 0 || recalc) && (
+          <button type="button" onClick={cancelAll} title="Stop every calculation and example search that is running, and the queue" className="px-3 py-1.5 rounded-lg text-xs border border-red-500 bg-red-600/30 text-red-100 font-semibold hover:bg-red-600/45">
+            Cancel
           </button>
         )}
         <CopyAllExamplesButton
@@ -1944,6 +2018,8 @@ export function ConstructorPanel({
           onRecalcDone={() => setRecalc((r) => (r && r.ids[r.i] === s.id ? (r.i + 1 >= r.ids.length ? null : { ...r, i: r.i + 1 }) : r))}
           study={s}
           rangeValue={rangeValues.get(s.id) ?? null}
+          cancelSignal={cancelSig}
+          onBusy={onBusy}
           onStartExample={onStartExample}
           deck={deck}
           allDiff={allDiff}
