@@ -190,7 +190,7 @@ export function decodeValue(stored: string, lib: TileLib): string {
  * calculation there would overwrite the results cache). So this version READS everything, but only WRITES what the first version could read.
  * Switch PACK_WRITE to true in a later push, once every open tab runs a version that reads packed text.
  */
-export const PACK_WRITE = false;
+export const PACK_WRITE = true;
 export const COMPACT_KEYS: Record<string, { blocks: boolean; packOnly?: boolean }> = {
   'mauvejaune.sketcher.studies.v1': { blocks: true },
   'mauvejaune.sketcher.workspace.v1': { blocks: true },
@@ -218,22 +218,59 @@ export function flushTileStorage(): void {
   syncLib();
   for (const [k, v] of [...pending]) {
     pending.delete(k);
-    const out = encodeValue(v, lib, index, COMPACT_KEYS[k].blocks, PACK_WRITE);
-    if (lib.length) saveLib();
+    let out = encodeValue(v, lib, index, COMPACT_KEYS[k].blocks, PACK_WRITE);
+    // The tile library must be stored before any value that points into it. With no room for it, the value stays plain text.
+    if (lib.length && !tryWrite(() => saveLib(), 0)) out = v;
+    if (!tryWrite(() => { rawSet!.call(localStorage, k, out); }, out.length)) {
+      console.warn('ChroMaJong saves: no room in this browser for', k);
+      continue;
+    }
+    decoded.set(k, { raw: out, plain: v });
+  }
+}
+
+/**
+ * Copies that are rebuilt from GitHub (or from the saves above) and can go without losing anything, cheapest to rebuild first. Their text is
+ * only a speed-up for the next start (no flash of the old layout); the real data is in GitHub and in the keys that are saved. The browser's
+ * "previous copy" backup is last: it only exists to undo a choice of GitHub's copy over this browser's.
+ */
+const REDUNDANT_KEYS = ['chromajong.synccache.devsettings', 'chromajong.synccache.maindeck', 'chromajong.layoutcache.v1', 'chromajong.syncbackup'];
+/** Frees room by dropping rebuildable copies (in order) until `need` characters are free or none is left. Returns the characters freed. */
+export function freeBrowserSpace(need = 0): number {
+  let freed = 0;
+  const get = rawGet ?? Storage.prototype.getItem;
+  for (const k of REDUNDANT_KEYS) {
+    const v = get.call(localStorage, k);
+    if (v === null) continue;
+    localStorage.removeItem(k);
+    freed += v.length + k.length;
+    if (need > 0 && freed >= need) break;
+  }
+  return freed;
+}
+/** Runs a write; when the browser is full, frees rebuildable copies and tries again. */
+function tryWrite(fn: () => void, need: number): boolean {
+  try {
+    fn();
+    return true;
+  } catch {
     try {
-      rawSet.call(localStorage, k, out);
-      decoded.set(k, { raw: out, plain: v });
+      freeBrowserSpace(need);
+      fn();
+      return true;
     } catch {
-      try {
-        // No room: the browser's old backup copy (it can be as big as the saves themselves) goes first, then the save is tried again.
-        rawGet!.call(localStorage, 'chromajong.syncbackup') !== null && localStorage.removeItem('chromajong.syncbackup');
-        rawSet.call(localStorage, k, out);
-        decoded.set(k, { raw: out, plain: v });
-      } catch {
-        console.warn('ChroMaJong saves: no room in this browser for', k);
-      }
+      return false;
     }
   }
+}
+/** Characters the whole site holds in this browser right now. */
+export function browserUsage(): number {
+  let n = 0;
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i)!;
+    n += k.length + (rawGet ? rawGet.call(localStorage, k) : localStorage.getItem(k))!.length;
+  }
+  return n;
 }
 
 /** Library as stored right now (re-read when another tab or an import changed it). */
@@ -297,6 +334,12 @@ export function installTileStorage(): void {
       if (document.visibilityState === 'hidden') flushTileStorage();
     });
   }
+  // The dev panel's scripts run in this page: they ask for room (and learn how full the browser is) through these.
+  if (typeof window !== 'undefined') {
+    (window as unknown as { chromaFreeSpace?: (n: number) => number }).chromaFreeSpace = freeBrowserSpace;
+  }
+  // Nearly full at start: drop the rebuildable copies first, so the repacking below (and every save) has room.
+  try { if (browserUsage() > 4_000_000) freeBrowserSpace(1_000_000); } catch { /* ignore */ }
   // Saves made before this existed are plain, or packed less: pack them once.
   try {
     for (const k of Object.keys(COMPACT_KEYS)) {

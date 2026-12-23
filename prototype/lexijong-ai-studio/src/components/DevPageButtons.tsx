@@ -30,7 +30,7 @@ function SaveButton({ style }: { style: React.CSSProperties }) {
       setSt({ ...s });
       if ((e as CustomEvent<{ what: string }>).detail.what !== 'save') return;
       window.clearTimeout(back);
-      if (s.save === 'saved') back = window.setTimeout(() => setSt((x) => ({ ...x, save: undefined })), 2500);
+      if (s.save === 'saved') back = window.setTimeout(() => setSt((x) => ({ ...x, save: undefined })), s.reason ? 9000 : 2500);
       else if (s.save === 'saving') back = window.setTimeout(() => setSt((x) => ({ ...x, save: 'failed', reason: 'no answer from GitHub yet' })), 45000);
     };
     window.addEventListener('chroma-settings-status', on);
@@ -45,7 +45,7 @@ function SaveButton({ style }: { style: React.CSSProperties }) {
   return (
     <button type="button" data-no-apptext disabled={off} title={title} aria-live="polite" onClick={() => (window as DevWindow).saveDevPanelSettings?.()}
       style={{ ...style, ...(failed ? { background: '#d63b3b', color: '#fff' } : st.save === 'saved' ? { background: '#3fbf6b', color: '#000' } : {}), ...(off ? { opacity: 0.5, cursor: 'default' } : {}) }}>
-      {st.save === 'saving' ? 'SAVING...' : st.save === 'saved' ? 'SAVED' : failed ? `NOT SAVED: ${st.reason || 'unknown error'}` : unread ? 'SAVE (SETTINGS NOT LOADED)' : 'SAVE'}
+      {st.save === 'saving' ? 'SAVING...' : st.save === 'saved' ? (st.reason ? 'SAVED (BROWSER FULL)' : 'SAVED') : failed ? `NOT SAVED: ${st.reason || 'unknown error'}` : unread ? 'SAVE (SETTINGS NOT LOADED)' : 'SAVE'}
     </button>
   );
 }

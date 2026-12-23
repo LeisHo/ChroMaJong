@@ -8156,9 +8156,17 @@
         }
         return reached;
     }
+    // A full browser must never block a save: the copy kept in this browser is written when it fits (after freeing copies that are rebuilt from
+    // GitHub), and GitHub always gets the save either way.
+    function chromaSetLocal(text) {
+        try { localStorage.setItem(DEV_PANEL_LOCALSTORAGE_KEY, text); window.chromaLocalFull = false; return true; } catch (e) { /* full: make room and try again */ }
+        try { if (window.chromaFreeSpace) window.chromaFreeSpace(text.length + 1000); localStorage.setItem(DEV_PANEL_LOCALSTORAGE_KEY, text); window.chromaLocalFull = false; return true; } catch (e2) { /* still full */ }
+        window.chromaLocalFull = true;
+        return false;
+    }
     async function chromaRemoteSave(payload) {
         payload.savedAt = new Date().toISOString();
-        localStorage.setItem(DEV_PANEL_LOCALSTORAGE_KEY, JSON.stringify(payload));
+        chromaSetLocal(JSON.stringify(payload));
         const secret = CHROMA_DEFAULT_SECRET;
         let why = 'no connection';
         chromaTell('save', 'saving');
@@ -8178,8 +8186,8 @@
                     why = (err && typeof err.error === 'string' && err.error) || 'the server answered ' + r.status;
                     continue;
                 }
-                chromaTell('save', 'saved');
-                flashDevHeaderSyncStatus(true, 'Saved to GitHub');
+                chromaTell('save', 'saved', window.chromaLocalFull ? 'browser storage is full: saved to GitHub only' : '');
+                flashDevHeaderSyncStatus(true, window.chromaLocalFull ? 'Saved to GitHub (this browser is full, so it kept no copy)' : 'Saved to GitHub');
                 return;
             } catch (e) { /* next endpoint */ }
         }
@@ -8195,7 +8203,7 @@
             // registered controls (devSaveCaptureExtra, above) so Save
             // captures it too, not just Undo/Redo.
             if (devSaveCaptureExtra) payload.extra = devSaveCaptureExtra();
-            localStorage.setItem(DEV_PANEL_LOCALSTORAGE_KEY, JSON.stringify(payload));
+            chromaSetLocal(JSON.stringify(payload));
             try { if (window.chromaDev && window.chromaDev.cacheSaved) window.chromaDev.cacheSaved(payload); } catch (e) { /* ignore */ }
             chromaRemoteSave(payload); // GitHub (see api/save-settings.js); localStorage above is the fallback
             // A real gap, found and fixed 2026-09-28: this function was
