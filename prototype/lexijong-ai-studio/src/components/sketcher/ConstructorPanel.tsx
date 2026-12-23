@@ -817,13 +817,23 @@ function StudyCard({
   const genMisfit = [...genEx.filter((e) => !exampleFits(e, deck, study, allDiff)), ...carriedEx.misfit];
   // The rules and deck the examples depend on (points amounts and other settings that cannot change which hands fit are left out).
   const exBasis = useMemo(
-    () => textHash(JSON.stringify({ spec: study.spec, deck, allDiff, props: config.props, paid: Boolean(study.points) && !study.off })),
+    () => textHash(JSON.stringify({ spec: study.spec, deck, allDiff, props: config.props })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [study.spec, deck, allDiff, config, study.points, study.off]
+    [study.spec, deck, allDiff, config]
   );
   // Examples that no longer fit move to the shared archive (kept, never shown here). The examples are out of date only when some were
   // dropped this way and Generate examples has not refilled the list for the current rules since.
   const resMisfit = ((res as { misfit?: string[][][] } | undefined)?.misfit ?? []) as string[][][];
+  // Typing or changing points (or switching the type on or off) never makes the examples "out of date": hands that stop being paid by this
+  // type go to the archive quietly. Only a change of the type's rules or the deck can ask for Generate examples. Declared before the effect below.
+  const prevPts = useRef({ points: study.points, off: study.off, basis: exBasis });
+  useEffect(() => {
+    const moved = prevPts.current.points !== study.points || prevPts.current.off !== study.off;
+    const sameRules = prevPts.current.basis === exBasis;
+    prevPts.current = { points: study.points, off: study.off, basis: exBasis };
+    if (moved && sameRules && !exStale) putExampleState(study.id, { basis: exBasis, stale: false, done: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [study.points, study.off, exBasis]);
   useEffect(() => {
     if (kind !== 'hand') return;
     const dropped = [...resMisfit, ...genMisfit];
@@ -831,7 +841,7 @@ function StudyCard({
     const st = getExampleState(study.id);
     setExStale(dropped.length > 0 && !(st?.done && st.basis === exBasis));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [res, genMisfit.length, exBasis, genState.busy]);
+  }, [res, genMisfit.length, exBasis, genState.busy, study.points, study.off]);
   /** Odds-or-examples missing: no hands to show for this type at all. */
   const noExamples = kind === 'hand' && (res?.examples?.length ?? 0) === 0 && genFit.length === 0;
   // Cancel: stops this card's calculation and example search; the earlier odds and examples stay as they were.
@@ -1021,6 +1031,17 @@ function StudyCard({
           <span className="inline-flex items-center gap-1 text-[11px] text-[#D0E4D8]" title="Where this hand type's odds sit among this deck's hand types: 1.00 = the least probable, 0.00 = the most probable (log scale of the odds). Blank until its odds are calculated.">
             Point Range Value
             <span className="font-mono text-[#F3EAC2] min-w-[2.2rem]">{rangeValue == null ? '' : rangeValue.toFixed(2)}</span>
+            {rangeValue != null && (() => {
+              // A suggestion only: whole points from 1 (Point Range 0) rising evenly to 10 (Point Range 1), or to the deck's max points when one is set.
+              // It never sets or changes any points and is not part of any saved result.
+              const top = (scoring.maxPoints ?? 0) > 0 ? (scoring.maxPoints as number) : 10;
+              const sug = Math.max(1, Math.round(1 + rangeValue * (top - 1)));
+              return (
+                <span className="text-[#BCD6C6]" title={`Suggested points: 1 at Point Range 0 up to ${top} at Point Range 1${(scoring.maxPoints ?? 0) > 0 ? " (the deck's max points)" : ''}. Only a suggestion: it never changes your points.`}>
+                  · suggested <span className="font-mono text-[#F3EAC2]">{sug}</span>
+                </span>
+              );
+            })()}
           </span>
         )}
         {kind === 'set' && slotSize(spec.slots[0]) >= 3 && (
