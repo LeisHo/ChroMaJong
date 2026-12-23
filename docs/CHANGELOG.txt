@@ -1254,3 +1254,6 @@ pushed yet when written.
 
 2026-12-23 9:54 AM EST - The end-of-round result now covers the finished hand, and the "Deal Round" button always stays visible; the discard order buttons stay on one line.
 - Files: src/components/MauveTableArena.tsx
+
+2026-12-23 10:21 AM EST - The end-of-round result also stays inside short windows, and the "By order / By player" buttons are no longer clipped.
+- Files: src/components/MauveTableArena.tsx, MauveDiscardPool.tsx

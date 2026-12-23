@@ -158,7 +158,7 @@ export function MauveDiscardPool({
             </div>
           </>
         )}
-        {toggle && <div className="absolute right-1 bottom-0 flex items-end" style={{ width: TOG_W - 6, height: spatial ? (oppRows >= 2 ? 2 : 1) * ch : size.h }}><div className="w-full">{toggle}</div></div>}
+        {toggle && <div className="absolute right-1 bottom-0 flex items-end justify-end" style={{ minWidth: TOG_W - 6, height: spatial ? (oppRows >= 2 ? 2 : 1) * ch : size.h }}><div className="w-max min-w-full">{toggle}</div></div>}
       </div>
     );
   }

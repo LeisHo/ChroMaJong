@@ -1012,7 +1012,7 @@ export function MauveTableArena({
           aria-pressed={discardView === v}
           onClick={() => setDiscardView(v)}
           title={v === 'order' ? 'Discards in the order they were thrown' : 'Discards grouped by who threw them'}
-          className={`py-1 px-2 whitespace-nowrap ${discardView === v ? 'bg-[#C48A3F] text-[#1C1C1C]' : 'bg-[#12392A] text-[#BCD6C6] hover:bg-[#1B5238]'}`}
+          className={`py-1 px-1 whitespace-nowrap ${discardView === v ? 'bg-[#C48A3F] text-[#1C1C1C]' : 'bg-[#12392A] text-[#BCD6C6] hover:bg-[#1B5238]'}`}
         >
           {v === 'order' ? 'By order' : 'By player'}
         </button>
@@ -1139,6 +1139,28 @@ export function MauveTableArena({
   // The newest tile stays at the right end, so sorting only covers the rest of the hand.
   const sortableHand = newTile ? viewer.concealedHand.slice(0, restLen) : viewer.concealedHand;
   // Default discard = the newest tile, unless the player picked another one.
+  // End-of-round result: it sits over the hand panel, but never below the bottom of the window (a tall layout or a bigger text size
+  // can push the hand panel past it), so the scoring and the Deal button always stay in view.
+  useLayoutEffect(() => {
+    if (state.phase !== 'ROUND_OVER') return;
+    const place = () => {
+      const ov = document.querySelector<HTMLElement>('[data-ro]');
+      const hand = ov?.closest<HTMLElement>('.mm-hand');
+      if (!ov || !hand) return;
+      const r = hand.getBoundingClientRect();
+      const top = Math.max(4, Math.min(r.top + 4, window.innerHeight - 212));
+      ov.style.position = 'fixed';
+      ov.style.inset = 'auto';
+      ov.style.left = `${Math.max(4, r.left + 4)}px`;
+      ov.style.top = `${top}px`;
+      ov.style.width = `${Math.min(r.width - 8, window.innerWidth - 8)}px`;
+      ov.style.height = `${Math.max(200, Math.min(r.height - 8, window.innerHeight - top - 6))}px`;
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [state.phase, state.roundNumber]);
+
   const effectiveSelectedId = selectedTileId ?? (isMyDiscardTurn ? newTile?.id ?? null : null);
 
   // Drawn tile check: if no discard keeps the hand winnable while keeping this tile, say so (it was still winnable before the draw).
