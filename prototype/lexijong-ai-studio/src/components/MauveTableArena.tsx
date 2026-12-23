@@ -175,7 +175,7 @@ const SORT_AXIS_META: Record<
 function HandTypesColumn({ items }: { items: Array<{ id: string; name: string; points: number; extraOnly: boolean }> }) {
   if (items.length === 0) return null;
   const row = (h: { id: string; name: string; points: number }) => (
-    <li key={h.id} className="flex items-baseline justify-between gap-2 break-inside-avoid text-[#F5F0E1] leading-[13px]">
+    <li key={h.id} className="flex items-baseline justify-between gap-2 break-inside-avoid text-[#F5F0E1] leading-[13px]" style={{ paddingBlock: 'calc(var(--typesgap, 0px) / 2)' }}>
       <span className="font-semibold min-w-0 break-words">{h.name}</span>
       <span className="font-mono tabular-nums text-[#C48A3F] whitespace-nowrap">{h.points} pts</span>
     </li>
@@ -795,12 +795,17 @@ export function MauveTableArena({
       const xh = Math.round(xw * 1.25);
       const expw = 3 * xw + 46;
       const typesW = colW(cols);
-      const bodyh2 = Math.min(avail, Math.max(listNeed(cols), rh + rackExtra + 70, 28 + fitRows * (xh + 14)));
+      const roomy = listNeed(cols) + Math.ceil(typesWeight / 13 / cols) * 3; // a little air between the lines when there is room
+      // the central panel keeps about 90px for the discard pool unless the list needs the height
+      const needMin = Math.max(listNeed(cols), rh + rackExtra + 70, 28 + fitRows * (xh + 14));
+      const bodyh2 = Math.min(avail, Math.max(needMin, Math.min(roomy, avail - 46)));
       const mode = 'side';
       el.dataset.mode = mode;
       const st = el.style;
       st.setProperty('--typesw', `${typesW}px`);
       st.setProperty('--typesh', `${bodyh2}px`);
+      const lines = Math.max(1, Math.ceil(typesWeight / 13 / cols));
+      st.setProperty('--typesgap', `${Math.max(0, Math.min(5, Math.floor((bodyh2 - listNeed(cols)) / lines)))}px`);
       st.setProperty('--typescols', String(cols));
       st.setProperty('--rw', `${rw}px`);
       st.setProperty('--rh', `${rh}px`);
