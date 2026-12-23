@@ -330,8 +330,8 @@ export function setHatchIn3d(id: string, on: boolean): void {
 }
 export function setHatchOut3d(id: string, on: boolean): void {
   const m = { ...current.hatchOut3d };
-  if (on) m[id] = true;
-  else delete m[id];
+  if (on) delete m[id];
+  else m[id] = false;
   commit({ ...current, hatchOut3d: Object.keys(m).length ? m : undefined });
 }
 export function setShade3d(i: number, hex: string | undefined): void {

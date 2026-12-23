@@ -510,22 +510,99 @@ function BasicShape({ shape, slot, fillMode, color, clipId, styleB = false }: { 
  * symbol is stroked with round joins (outward) or masked by itself (inward), never approximated with filters.
  */
 /** An outlined 3D shape with only its outer outline: the parts are painted solid inside a mask of the whole shape shrunk by the edge width. */
-function Outer3D({ sl, parts, cols, face, ink, uid, depth, shaded }: { sl: { cx: number; cy: number; r: number; rot?: number; fx?: number; fy?: number }; parts: Array<{ sym: string; shade: number }>; cols: string[]; face: string; ink: string; uid: string; depth: number; shaded: boolean }) {
+function Outer3D({ sl, parts, cols, face, ink, uid, depth, shaded, single = true }: { sl: { cx: number; cy: number; r: number; rot?: number; fx?: number; fy?: number }; parts: Array<{ sym: string; shade: number }>; cols: string[]; face: string; ink: string; uid: string; depth: number; shaded: boolean; single?: boolean }) {
   const scale = sl.r * 0.95;
+  const wedges = backdropWedges(parts, cols);
+  const sphere = parts.some((p) => p.sym.startsWith('sphere'));
+  const edges = boundaryEdges(parts);
+  // The backdrop fills the tile (or, with several shapes on a tile, a box around this one).
+  const clip = single ? { x: -1.53, y: -2.04, w: 51.06, h: 68.08 } : { x: sl.cx - sl.r * 1.5, y: sl.cy - sl.r * 1.5, w: sl.r * 3, h: sl.r * 3 };
   return (
-    <g transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot ?? 0}) scale(${scale * (sl.fx ?? 1)} ${scale * (sl.fy ?? 1)})`}>
-      <defs>
-        <filter id={`${uid}f`} x="-0.3" y="-0.3" width="1.6" height="1.6">
-          <feMorphology operator="erode" radius={depth / scale} />
-        </filter>
-      </defs>
-      {parts.map((p, i) => <SymbolUnit key={i} symbol={p.sym} bg={face} ink={ink} solid />)}
-      <mask id={`${uid}m`} maskUnits="userSpaceOnUse" x={-4} y={-4} width={8} height={8}>
-        <g filter={`url(#${uid}f)`}>{parts.map((p, i) => <SymbolUnit key={i} symbol={p.sym} bg="#fff" ink="#fff" solid />)}</g>
-      </mask>
-      <g mask={`url(#${uid}m)`}>{parts.map((p, i) => <SymbolUnit key={i} symbol={p.sym} bg={face} ink={shaded ? cols[p.shade] : face} solid />)}</g>
-    </g>
+    <>
+      <clipPath id={`${uid}c`}><rect x={clip.x} y={clip.y} width={clip.w} height={clip.h} /></clipPath>
+      <g clipPath={`url(#${uid}c)`}>
+        <g transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot ?? 0}) scale(${scale * (sl.fx ?? 1)} ${scale * (sl.fy ?? 1)})`}>
+          {wedges.map((w, i) => <polygon key={i} points={w.pts} fill={w.color} />)}
+        </g>
+      </g>
+      <g transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot ?? 0}) scale(${scale * (sl.fx ?? 1)} ${scale * (sl.fy ?? 1)})`}>
+        {/* The shape's face is the silhouette shrunk by the edge width (exact: the boundary is stroked out of a mask), so the edge ring takes the color of its region. */}
+        <mask id={`${uid}m`} maskUnits="userSpaceOnUse" x={-4} y={-4} width={8} height={8}>
+          {parts.map((p, i) => <SymbolUnit key={i} symbol={p.sym} bg="#fff" ink="#fff" solid />)}
+          {sphere ? <circle r={0.775 * 1.25} fill="none" stroke="#000" strokeWidth={(2 * depth) / scale} /> : edges.all.map((e, i) => <line key={i} x1={e[0]} y1={e[1]} x2={e[2]} y2={e[3]} stroke="#000" strokeWidth={(2 * depth) / scale} strokeLinecap="round" />)}
+        </mask>
+        <g mask={`url(#${uid}m)`}>{parts.map((p, i) => <SymbolUnit key={i} symbol={p.sym} bg={face} ink={shaded ? cols[p.shade] : face} solid />)}</g>
+      </g>
+    </>
   );
+}
+
+/**
+ * The space around a 3D shape in Fill mode: split where the shape's inner edge lines meet (extended outward), each region in the color of the nearest edge.
+ * Returns polygons in symbol units, far larger than the tile (the caller clips them).
+ */
+function backdropWedges(parts: Array<{ sym: string; shade: number }>, cols: string[]): Array<{ pts: string; color: string }> {
+  const FAR = 30;
+  const polys = parts.map((pt) => (pt.sym.startsWith('poly:') ? pt.sym.slice(5).split(' ').map((c) => c.split(',').map((v) => Number(v) * 1.25) as [number, number]) : null));
+  const whole = [[-FAR, -FAR], [FAR, -FAR], [FAR, FAR], [-FAR, FAR]].map((q) => q.join(',')).join(' ');
+  if (parts.length === 0) return [];
+  if (parts.every((pt) => pt.sym.startsWith('sphere'))) {
+    // A sphere has no straight edges: three even sectors, the lightest toward the light (top right), the darkest opposite.
+    const sec = (shade: number, from: number) => {
+      const pts = ['0,0'];
+      for (let k = 0; k <= 8; k++) { const ang = ((from + (k * 120) / 8) * Math.PI) / 180; pts.push(`${(Math.cos(ang) * FAR).toFixed(3)},${(Math.sin(ang) * FAR).toFixed(3)}`); }
+      return { pts: pts.join(' '), color: cols[shade] };
+    };
+    return [sec(0, -105), sec(1, 15), sec(2, 135)];
+  }
+  if (parts.length === 1 || polys.some((q) => !q)) return [{ pts: whole, color: cols[parts[parts.length > 1 ? 1 : 0].shade] ?? cols[1] }];
+  const P = polys as Array<Array<[number, number]>>;
+  const near = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-3;
+  // Two faces can share a shade (the pyramid's lower two): give three regions three colors, lightest toward the top right.
+  const colorOf = (i: number) => {
+    if (parts.length === 3 && new Set(parts.map((x) => x.shade)).size < 3) {
+      const rank = P.map((q, k) => [k, (q.reduce((a, v) => a + v[0], 0) - q.reduce((a, v) => a + v[1], 0)) / q.length] as [number, number]).sort((x, y) => y[1] - x[1]).map((x) => x[0]);
+      return cols[rank.indexOf(i)];
+    }
+    return cols[parts[i].shade];
+  };
+  const cen = P.map((q) => [q.reduce((a, v) => a + v[0], 0) / q.length, q.reduce((a, v) => a + v[1], 0) / q.length] as [number, number]);
+  const wedgePts = (c: [number, number], a1: number, delta: number, dir: number) => {
+    const out = [c];
+    const n = Math.max(2, Math.ceil(Math.abs(delta) / (Math.PI / 12)));
+    for (let k = 0; k <= n; k++) { const a = a1 + dir * Math.abs(delta) * (k / n); out.push([c[0] + Math.cos(a) * FAR, c[1] + Math.sin(a) * FAR] as [number, number]); }
+    return out.map((q) => `${q[0].toFixed(3)},${q[1].toFixed(3)}`).join(' ');
+  };
+  // A corner shared by every part (the cube's and pyramid's front corner): one wedge per part.
+  const common = P[0].find((v) => P.every((q) => q.some((w) => near(v, w))));
+  if (common && parts.length >= 3) {
+    return P.map((q, i) => {
+      const k = q.findIndex((w) => near(w, common));
+      const prev = q[(k + q.length - 1) % q.length];
+      const next = q[(k + 1) % q.length];
+      const a1 = Math.atan2(prev[1] - common[1], prev[0] - common[0]);
+      const a2 = Math.atan2(next[1] - common[1], next[0] - common[0]);
+      const ac = Math.atan2(cen[i][1] - common[1], cen[i][0] - common[0]);
+      const ccw = (x: number) => ((x % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+      const dCcw = ccw(a2 - a1);
+      const inCcw = ccw(ac - a1) <= dCcw;
+      return { pts: wedgePts(common, a1, inCcw ? dCcw : 2 * Math.PI - dCcw, inCcw ? 1 : -1), color: colorOf(i) };
+    });
+  }
+  // Two parts sharing an edge: split by the line through that edge.
+  for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
+    for (let a = 0; a < P[i].length; a++) {
+      const e0 = P[i][a], e1 = P[i][(a + 1) % P[i].length];
+      const hit = P[j].some((w, b) => near(w, e1) && near(P[j][(b + 1) % P[j].length], e0));
+      if (!hit) continue;
+      const dx = e1[0] - e0[0], dy = e1[1] - e0[1], len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len, uy = dy / len, nx = -uy, ny = ux;
+      const half = (side: number) => [[e0[0] - ux * FAR, e0[1] - uy * FAR], [e1[0] + ux * FAR, e1[1] + uy * FAR], [e1[0] + ux * FAR + side * nx * FAR, e1[1] + uy * FAR + side * ny * FAR], [e0[0] - ux * FAR + side * nx * FAR, e0[1] - uy * FAR + side * ny * FAR]].map((q) => q.map((v) => v.toFixed(3)).join(',')).join(' ');
+      const side = ((cen[i][0] - e0[0]) * nx + (cen[i][1] - e0[1]) * ny) >= 0 ? 1 : -1;
+      return [{ pts: half(side), color: cols[parts[i].shade] }, { pts: half(-side), color: cols[parts[j].shade] }];
+    }
+  }
+  return [{ pts: whole, color: cols[parts[0].shade] }];
 }
 
 /** Outer boundary edges of the visible parts of a 3D shape (an edge shared by two parts is inside the shape, not on its boundary). */
@@ -542,7 +619,8 @@ function boundaryEdges(parts: Array<{ sym: string }>): { all: Array<[number, num
   });
   const count = new Map<string, number>();
   for (const es of edgesOf) for (const [a, b] of es) count.set(key(a, b), (count.get(key(a, b)) ?? 0) + 1);
-  const per = edgesOf.map((es) => es.filter(([a, b]) => count.get(key(a, b)) === 1).map(([a, b]) => [a[0], a[1], b[0], b[1]] as [number, number, number, number]));
+  // The parts are drawn at scale 1.25 (SymbolUnit), so the edges are given in the same units.
+  const per = edgesOf.map((es) => es.filter(([a, b]) => count.get(key(a, b)) === 1).map(([a, b]) => [a[0] * 1.25, a[1] * 1.25, b[0] * 1.25, b[1] * 1.25] as [number, number, number, number]));
   return { all: per.flat(), per };
 }
 
@@ -554,7 +632,8 @@ function Hatch3D({ sl, parts, cols, uid, edgeMul, wMul, pMul, inside, outside }:
   const scale = sl.r * 0.95;
   const sphere = parts.some((p) => p.sym.startsWith('sphere'));
   const { all, per } = boundaryEdges(parts);
-  const R = 0.775;
+  const R = 0.775 * 1.25; // the sphere parts are drawn at scale 1.25
+  const wedges = backdropWedges(parts, cols);
   // Rings as distance bands from the boundary, in symbol units: inside (positive) and outside.
   const inBands: Array<{ d0: number; d1: number }> = [];
   for (let k = 0; inside && k < 14; k++) {
@@ -581,28 +660,24 @@ function Hatch3D({ sl, parts, cols, uid, edgeMul, wMul, pMul, inside, outside }:
             {b.d0 > 0 && strokes(all, b.d0, '#000', 'k')}
           </mask>
         ))}
-        {outBands.flatMap((b, k) =>
-          (sphere ? [all] : per).map((edges, pi) => (
-            <mask key={`o${k}_${pi}`} id={`${uid}o${k}_${pi}`} {...box}>
-              {strokes(edges, b.d1, '#fff', 'w')}
-              {b.d0 > 0 && strokes(all, b.d0, '#000', 'k')}
-              {region('#000', 'u')}
-            </mask>
-          ))
-        )}
+        {outBands.map((b, k) => (
+          <mask key={`o${k}`} id={`${uid}o${k}`} {...box}>
+            {strokes(all, b.d1, '#fff', 'w')}
+            {b.d0 > 0 && strokes(all, b.d0, '#000', 'k')}
+            {region('#000', 'u')}
+          </mask>
+        ))}
       </defs>
       {inBands.map((_b, k) => (
         <g key={`i${k}`} mask={`url(#${uid}i${k})`}>
           {parts.map((p, i) => <SymbolUnit key={i} symbol={p.sym} bg="#fff" ink={cols[p.shade]} solid />)}
         </g>
       ))}
-      {outBands.flatMap((_b, k) =>
-        (sphere ? [all] : per).map((_e, pi) => (
-          <g key={`o${k}_${pi}`} mask={`url(#${uid}o${k}_${pi})`}>
-            <rect x={-4} y={-4} width={8} height={8} fill={cols[sphere ? 1 : parts[pi].shade]} />
-          </g>
-        ))
-      )}
+      {outBands.map((_b, k) => (
+        <g key={`o${k}`} mask={`url(#${uid}o${k})`}>
+          {wedges.map((w, i) => <polygon key={i} points={w.pts} fill={w.color} />)}
+        </g>
+      ))}
     </g>
   );
 }
@@ -798,7 +873,8 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
     const base = (tile.special ? getTileLook().colors[`sp:${tile.color}`] : undefined) ?? getTileLook().colors[tile.color] ?? COLOR_FILL[tile.color] ?? tile.color;
     const cols = shades3d(base, getTileLook());
     const face3 = faceOf(tile.color);
-    const sl3 = adjustSlots(tile.special ? [{ cx: 24, cy: 32, r: 15 / 0.95 }] : slotsFor(Math.max(1, tile.count)), L);
+    // The shape's weight grows (or shrinks) its outline: for a 3D shape it grows the whole shape by that much.
+    const sl3 = adjustSlots(tile.special ? [{ cx: 24, cy: 32, r: 15 / 0.95 }] : slotsFor(Math.max(1, tile.count)), L).map((x) => ({ ...x, r: Math.max(1, x.r + (L.weight ?? 0) / 0.95) }));
     const rot = getTileLook().rot3d?.[id3] ?? DEFAULT_ROT3[id3];
     const parts: Array<{ sym: string; shade: number }> =
       id3 === 'sphere' ? [0, 1, 2].map((p) => ({ sym: `sphere:${p}`, shade: p })) : solidParts(id3, rot).map((q) => ({ sym: polySymbol(q.pts), shade: q.shade }));
@@ -807,9 +883,9 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
         {tile.color === 'white' && <rect x={-24} y={-24} width={96} height={112} fill={WHITE_FACE} />}
         {sl3.map((sl, i) =>
           fm === 'outlined' && !getTileLook().inner3d?.[id3] ? (
-            <Outer3D key={i} sl={sl} parts={parts} cols={cols} face={face3} ink={base} uid={`${hatchId}o${i}`} depth={OUTLINE_WIDTH * L.outline * 0.4} shaded={Boolean(getTileLook().shaded3d?.[id3])} />
+            <Outer3D key={i} sl={sl} parts={parts} cols={cols} face={L.shapeColor ?? face3} ink={base} uid={`${hatchId}o${i}`} depth={OUTLINE_WIDTH * L.outline * 0.4} shaded={Boolean(getTileLook().shaded3d?.[id3])} single={sl3.length === 1} />
           ) : fm === 'hatched' ? (
-            <Hatch3D key={i} sl={sl} parts={parts} cols={cols} uid={`${hatchId}h${i}`} edgeMul={L.outline * 0.4} wMul={L.hatchW * 0.5} pMul={L.hatchPitch * 0.5} inside={getTileLook().hatchIn3d?.[id3] !== false} outside={Boolean(getTileLook().hatchOut3d?.[id3])} />
+            <Hatch3D key={i} sl={sl} parts={parts} cols={cols} uid={`${hatchId}h${i}`} edgeMul={L.outline * 0.4} wMul={L.hatchW * 0.5} pMul={L.hatchPitch * 0.5} inside={getTileLook().hatchIn3d?.[id3] !== false} outside={getTileLook().hatchOut3d?.[id3] !== false} />
           ) : fm === 'outlined' ? (
             <g key={i} transform={rotG(sl)}>
               {parts.map((part, p) => (

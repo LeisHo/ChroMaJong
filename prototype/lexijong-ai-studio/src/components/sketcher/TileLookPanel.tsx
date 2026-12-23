@@ -319,6 +319,7 @@ export function TileLookPanel() {
   const borderSelf = B.color === 'self';
   const borderHex = borderSelf ? '#FFFFFF' : B.color ?? '#FFFFFF';
   const rot3: Rot3 = look.rot3d?.[shape] ?? DEFAULT_ROT3[shape] ?? [0, 0, 0];
+  const is3dShape = ['cube', 'sphere', 'pyramid'].includes(shape);
   const fillOptions = asSpecial ? ['none', ...BASE_VALUES.fill, 'hatchborder'] : BASE_VALUES.fill;
   const fillLabel = (f: string) => (f === 'none' ? 'No fill' : FILL_LABEL[f]);
 
@@ -517,6 +518,7 @@ export function TileLookPanel() {
             )}
             <div className="space-y-1.5">
               <div data-tx="ssh" className="text-[11px] font-semibold text-[#D0E4D8]">Fill and line colors ({styleName || (styleB ? 'Style B' : 'Style A')})</div>
+              {is3dShape && <div className="text-[10px] text-[#8DB8A2]">A 3D shape takes its line and face colors from its three shading colors (3D shading, below). Shape color applies to the Fill face.</div>}
               {!(styleB && effFill === 'hatched' && !asSpecial) && effFill !== 'none' && (
                 <ColorField
                   label={asSpecial ? 'Symbol color (solid)' : effFill === 'filled' ? 'Shape color' : 'Shape color (behind lines)'}
@@ -527,7 +529,7 @@ export function TileLookPanel() {
                   onPickTile={() => pickFrom('shape color', (p) => setFillLook(fk, { shapeColor: lookOf(p).shapeColor }))}
                 />
               )}
-              {(effFill === 'hatched' || effFill === 'hatchborder' || (effFill === 'outlined' && !styleB)) && (
+              {!is3dShape && (effFill === 'hatched' || effFill === 'hatchborder' || (effFill === 'outlined' && !styleB)) && (
                 <ColorField
                   label={effFill === 'hatchborder' ? 'Line color (border hatch)' : 'Line color (hatch and outline)'}
                   value={R.lineColor ?? baseHex}
@@ -537,11 +539,11 @@ export function TileLookPanel() {
                   onPickTile={() => pickFrom('line color', (p) => setFillLook(fk, { lineColor: lookOf(p).lineColor }))}
                 />
               )}
-              {effFill === 'outlined' && styleB && <div className="text-[10px] text-[#8DB8A2]">Style B outlined tiles have no outline line; only the shape color applies.</div>}
+              {effFill === 'outlined' && styleB && !is3dShape && <div className="text-[10px] text-[#8DB8A2]">Style B outlined tiles have no outline line; only the shape color applies.</div>}
             </div>
             <div className="space-y-1.5">
               <div data-tx="ssh" className="text-[11px] font-semibold text-[#D0E4D8]">Fill and hatch</div>
-              {!(styleB && effFill === 'outlined') && (
+              {!(styleB && effFill === 'outlined' && !is3dShape) && (
               <Slider
                 label={effFill === 'hatched' || effFill === 'hatchborder' ? 'Edge line thickness' : 'Fill line thickness'}
                 onPickTile={() => pickFrom('outline thickness', (p) => setFillLook(fk, { outline: lookOf(p).outline === 1 ? undefined : lookOf(p).outline }))}
@@ -557,6 +559,7 @@ export function TileLookPanel() {
               )}
               {(effFill === 'hatched' || effFill === 'hatchborder') && (
                 <>
+                  {!is3dShape && (<>
                   <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title="Style B: concentric offset lines inside the edge line">
                     <input type="checkbox" checked={R.hatchIn} onChange={(e) => setFillLook(fk, { hatchIn: e.target.checked ? undefined : false })} />
                     Hatch inside (offset lines inside the edge line)
@@ -565,6 +568,7 @@ export function TileLookPanel() {
                     <input type="checkbox" checked={R.hatchOut} onChange={(e) => setFillLook(fk, { hatchOut: e.target.checked ? undefined : false })} />
                     Hatch outside (offset lines outside the edge line)
                   </label>
+                  </>)}
                   {effFill !== 'hatchborder' && <Slider label="Hatch line thickness" onPickTile={() => pickFrom('hatch line thickness', (p) => setFillLook(fk, { hatchW: lookOf(p).hatchW === 1 ? undefined : lookOf(p).hatchW }))} scope={sameFill} value={R.hatchW} def={1} min={0.2} max={3} step={0.05} onChange={(v) => setFillLook(fk, { hatchW: v })} onReset={rs(() => setFillLook(fk, { hatchW: undefined }))} />}
                   {effFill !== 'hatchborder' && <Slider label="Hatch line spacing" onPickTile={() => pickFrom('hatch line spacing', (p) => setFillLook(fk, { hatchPitch: lookOf(p).hatchPitch === 1 ? undefined : lookOf(p).hatchPitch }))} scope={sameFill} value={R.hatchPitch} def={1} min={0.4} max={3} step={0.05} onChange={(v) => setFillLook(fk, { hatchPitch: v })} onReset={rs(() => setFillLook(fk, { hatchPitch: undefined }))} />}
                 </>
@@ -587,7 +591,7 @@ export function TileLookPanel() {
                   Hatch mode: offset lines inside the shape
                 </label>
                 <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer">
-                  <input type="checkbox" checked={Boolean(look.hatchOut3d?.[shape])} onChange={(e) => setHatchOut3d(shape, e.target.checked)} />
+                  <input type="checkbox" checked={look.hatchOut3d?.[shape] !== false} onChange={(e) => setHatchOut3d(shape, e.target.checked)} />
                   Hatch mode: offset lines outside the shape
                 </label>
                 <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer">

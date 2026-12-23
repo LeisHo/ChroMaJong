@@ -1203,3 +1203,6 @@ pushed yet when written.
 
 2026-12-23 3:46 AM EST - Game layout fix, part 2: both button rows span the panel, the "Hand types you can still win" box fits its contents, hand tiles grow to fill the free space, opponents always show all four exposed sets, and nothing moves when a claim opens except the claimable tiles, which lift 14 px.
 - Files: src/components/MauveTableArena.tsx, src/index.css
+
+2026-12-23 3:49 AM EST - 3D shapes: in Fill they have three colored regions around the shape, in Hatch the lines run outward in the same regions; in the Tile Look panel the line thickness, weight and shape color settings work on 3D shapes, and settings that did nothing there are hidden. Five applied annotations archived.
+- Files: src/components/sketcher/SketchTile.tsx, tileLook.ts, TileLookPanel.tsx, public/devpanel/annotations-archive.json
