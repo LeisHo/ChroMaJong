@@ -142,7 +142,7 @@ body.tile-picking { cursor: crosshair; }
   .mm-hand { padding: 5px !important; gap: 3px !important; border-radius: 12px !important; }
   .mm-hand > * { margin-top: 0 !important; }
   .mm-rack { padding-top: 14px !important; padding-bottom: 2px !important; padding-left: 0 !important; padding-right: 0 !important; gap: 2px !important; overflow: visible !important; justify-content: center !important; }
-  .mm-rack [data-tsize="rack"] { width: calc((100vw - 52px) / 12.6) !important; height: calc((100vw - 52px) / 12.6 * 1.32) !important; border-width: 1px !important; border-radius: 4px !important; }
+  .mm-rack [data-tsize="rack"] { width: calc((100vw - 52px) / 15.4) !important; height: calc((100vw - 52px) / 15.4 * 1.32) !important; border-width: 1px !important; border-radius: 4px !important; }
   .mm-rack .mauve-new-tile { margin-left: 8px !important; margin-right: 0 !important; transform: scale(1.05); }
   .mm-rack > div { margin-left: 0; }
   .mm-hand button { min-height: 30px !important; }
@@ -152,6 +152,33 @@ body.tile-picking { cursor: crosshair; }
   .mm-hand-head > div:last-child { gap: 4px !important; flex-wrap: wrap; }
   .mm-hand-head button { min-height: 28px !important; min-width: 28px !important; font-size: 11px !important; padding-left: 6px !important; padding-right: 6px !important; }
   .mm-hand-head [role="group"] { padding: 2px !important; gap: 2px !important; }
+  /* Phone: the exposed sets, the hand and the hand types list stack in one column; nothing is wider than the screen */
+  .mm-fit { flex-direction: column !important; min-height: 0 !important; height: auto !important; gap: 4px !important; align-items: stretch !important; }
+  .mm-fit > * { min-width: 0 !important; max-width: 100% !important; }
+  .mm-exp { width: 100% !important; height: auto !important; flex-direction: row !important; flex-wrap: wrap; padding-top: 0 !important; }
+  .mm-side { width: 100% !important; height: auto !important; }
+  .mm-side .mm-types { max-height: 110px !important; width: 100% !important; font-size: 11px; }
+  .mm-hand-head > div { min-width: 0; }
+  .mm-exp { gap: 3px !important; }
+  .mm-exp > div { padding: 2px 3px !important; gap: 1px !important; }
+  .mm-exp [data-tsize="xs"] { width: 16px !important; height: 21px !important; border-width: 1px !important; border-radius: 3px !important; }
+  .mm-exp > div > span { font-size: 10px !important; margin-left: 2px !important; }
+  .mm-seat > div:first-child { flex-direction: column !important; align-items: flex-start !important; gap: 0 !important; height: auto !important; }
+  .mm-seat > div:first-child > div { flex-wrap: wrap; row-gap: 0; width: 100%; }
+  .mm-seat > div:first-child span.truncate { white-space: normal; overflow: visible; font-size: 11px; line-height: 14px; }
+  .mm-seat svg.lucide-bot { display: none; }
+  .mm-pool-bar [role="group"] { flex-direction: row !important; width: auto !important; }
+  .mm-pool-bar [role="group"] button { padding-left: 8px; padding-right: 8px; font-size: 10px; }
+  .mm-side button.mm-types { height: auto !important; flex-direction: row !important; padding: 6px !important; justify-content: center; gap: 6px; }
+  .mm-side button.mm-types span { writing-mode: horizontal-tb !important; }
+  .mm-hand-head > .grid { display: flex !important; flex-wrap: wrap; align-items: center; gap: 4px 8px !important; }
+  .mm-hand-head > .grid > div:nth-child(1) { flex: 1 1 100%; justify-content: space-between; }
+  .mm-hand-head > .grid > div:nth-child(1) > span { width: auto !important; flex: 1 1 auto; min-width: 0; }
+  .mm-hand-head > .grid > div:nth-child(2) { flex: 1 1 0; min-width: 0; }
+  .mm-hand-head > .grid > div:nth-child(2) > button { width: 100% !important; }
+  .mm-hand-head > .grid > div:nth-child(3) { flex: 0 0 auto; height: auto !important; gap: 6px !important; }
+  .mm-hand-head > .grid > div:nth-child(3) > div { width: auto !important; }
+  .mm-hand-head .text-2xl { font-size: 18px !important; min-width: 0 !important; line-height: 22px; }
   .mm-hand-melds { height: auto !important; min-height: 26px; max-height: 84px; overflow: visible !important; gap: 4px !important; }
   .mm-hand-melds [data-tsize] { width: 16px !important; height: 21px !important; border-width: 1px !important; border-radius: 3px !important; }
   .mm-actions { min-height: 0 !important; padding-top: 3px !important; gap: 4px !important; font-size: 11px; }

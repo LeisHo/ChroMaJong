@@ -65,6 +65,88 @@ export function MauveDiscardPool({
   // The latest big discard sits at the left of the area.
   const NEED = 74;
   const PER_PLAYER = 19;
+  // Phone: a narrow area. A bar on top holds the latest discard and the view switch; below it each player has a row (or two) of their own, in seat order with you last.
+  if (size.w > 0 && size.w < 520 && view === 'order') {
+    const BAR = 24;
+    const avH = Math.max(40, size.h - BAR);
+    let tw = 8;
+    for (let t = 22; t >= 8; t--) {
+      const cwt = t + 2;
+      const cht = Math.round(t / 0.8) + 1;
+      if (Math.floor((size.w - 2) / cwt) * Math.floor(avH / cht) >= NEED) { tw = t; break; }
+    }
+    const th = Math.round(tw / 0.8);
+    const cw = tw + 2;
+    const ch = th + 1;
+    const cols = Math.max(1, Math.floor((size.w - 2) / cw));
+    return (
+      <div ref={ref} className="relative flex-1 min-w-0 h-full overflow-hidden mm-pool-flat" style={{ ['--pw' as string]: `${tw}px`, ['--ph' as string]: `${th}px` }}>
+        <div className="absolute left-0 top-0 right-0 flex items-center justify-between gap-2 mm-pool-bar" style={{ height: BAR }}>
+          <div style={{ width: 18, height: BAR, position: 'relative' }}>
+            <div style={{ position: 'absolute', left: 0, top: 0, width: 80, height: 104, transform: `scale(${(BAR - 2) / 104})`, transformOrigin: 'left top' }}>{center}</div>
+          </div>
+          {toggle}
+        </div>
+        {records.map((rec, i) => (
+          <div key={rec.tile.id} className="absolute flex items-center justify-center" style={{ left: (i % cols) * cw + 1, top: BAR + Math.floor(i / cols) * ch, width: cw, height: ch }}>
+            <MauveTileView tile={rec.tile} size="sm" role="discard" showCode={false} playerColorIndex={colorCode ? rec.seatIndex : undefined} highlighted={latestId === rec.tile.id} title={`${TILE_META_BY_KEY[rec.tile.key].label} — ${rec.playerName} (#${rec.seq})`} />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (size.w > 0 && size.w < 520 && view === 'player') {
+    const BAR = 24;
+    const NAME_W = 48;
+    const avH = Math.max(40, size.h - BAR);
+    const order = [...seats.slice(1), ...seats.slice(0, 1)];
+    const nS = Math.max(1, order.length);
+    const pick = (k: number) => {
+      const perLine = Math.ceil(PER_PLAYER / k);
+      const cwk = Math.floor((size.w - NAME_W - 2) / perLine);
+      const chk = Math.floor(avH / (nS * k));
+      const twk = Math.min(cwk - 2, Math.round((chk - 1) * 0.8));
+      return { k, perLine, cwk, chk, twk };
+    };
+    const a = pick(1);
+    const b = pick(2);
+    const best = b.twk > a.twk + 1 ? b : a;
+    const tw = Math.max(8, best.twk);
+    const th = Math.round(tw / 0.8);
+    return (
+      <div ref={ref} className="relative flex-1 min-w-0 h-full overflow-hidden mm-pool-flat" style={{ ['--pw' as string]: `${tw}px`, ['--ph' as string]: `${th}px` }}>
+        <div className="absolute left-0 top-0 right-0 flex items-center justify-between gap-2 mm-pool-bar" style={{ height: BAR }}>
+          <div style={{ width: 18, height: BAR, position: 'relative' }}>
+            <div style={{ position: 'absolute', left: 0, top: 0, width: 80, height: 104, transform: `scale(${(BAR - 2) / 104})`, transformOrigin: 'left top' }}>{center}</div>
+          </div>
+          {toggle}
+        </div>
+        {order.map((seat, oi) => {
+          const mine = records.filter((r) => r.playerId === seat.id);
+          const isMe = seat.id === seats[0]?.id;
+          const y0 = BAR + oi * best.k * best.chk;
+          return (
+            <div key={seat.id}>
+              <div className="absolute flex items-center gap-1 overflow-hidden text-[9px] font-bold text-[#DCEBE2] whitespace-nowrap" style={{ left: 0, top: y0, width: NAME_W - 2, height: best.chk }}>
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${getSeatColor(seat.seatIndex).swatchClass}`} />
+                <span className="truncate">{isMe ? 'You' : seat.name.split(' ')[0]}</span>
+              </div>
+              {mine.map((rec, i) => {
+                const line = Math.floor(i / best.perLine);
+                const col = i % best.perLine;
+                return (
+                  <div key={rec.tile.id} className="absolute flex items-center justify-center" style={{ left: NAME_W + col * best.cwk, top: y0 + line * best.chk, width: best.cwk, height: best.chk }}>
+                    <MauveTileView tile={rec.tile} size="sm" role="discard" showCode={false} highlighted={latestId === rec.tile.id} title={`${TILE_META_BY_KEY[rec.tile.key].label} — ${rec.playerName} (#${rec.seq})`} />
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
   if (size.w > 0 && (view === 'player' || size.h < 150)) {
     const FEAT_W = 44;
     const TOG_W = 72;

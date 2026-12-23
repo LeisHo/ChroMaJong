@@ -1260,3 +1260,6 @@ pushed yet when written.
 
 2026-12-23 5:19 PM EST - Phone startup page: under 1024 px wide the startup page keeps the desktop arrangement and is scaled down to the screen width.
 - Files: src/components/PanelGrid.tsx
+
+2026-12-23 5:36 PM EST - Phone game screen: elements are no longer crammed or half outside the screen; the winnable-types panel starts closed on phones.
+- Files: src/components/MauveTableArena.tsx, MauveDiscardPool.tsx, src/index.css

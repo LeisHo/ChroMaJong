@@ -836,7 +836,7 @@ export function MauveTableArena({
     return [...all.slice(at), ...all.slice(0, at)].map((p) => ({ id: p.id, name: p.name, seatIndex: p.seatIndex }));
   }, [state.players, viewer.id]);
   const [typesOpen, setTypesOpen] = useState<boolean>(() => {
-    try { return localStorage.getItem('chromajong.typesOpen') !== '0'; } catch { return true; }
+    try { const v = localStorage.getItem('chromajong.typesOpen'); if (v === null && typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches) return false; return v !== '0'; } catch { return true; }
   });
   const fitTiles = state.ruleConfig.targetTiles + mauveKongCount(viewer.exposedMelds);
   const handN = viewer.concealedHand.length;
