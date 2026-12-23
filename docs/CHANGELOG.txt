@@ -1239,3 +1239,6 @@ pushed yet when written.
 
 2026-12-23 5:03 AM EST - Display size and spacing sliders only change the tiles inside a panel, never the panel's own size.
 - Files: src/components/PanelGrid.tsx, src/devpanel/tileFit.ts
+
+2026-12-23 5:05 AM EST - The sphere's background curves leave the sphere smoothly and bend much less outside it.
+- Files: src/components/sketcher/SketchTile.tsx

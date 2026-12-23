@@ -611,12 +611,19 @@ function backdropWedges(parts: Array<{ sym: string; shade: number }>, cols: stri
  * (its curvature fades to a straight line, so it never turns back or closes), out beyond the tile. The tile is split into the dark
  * side of the lower arc, the light side of the upper arc, and the middle between them. Drawn in the sphere's own frame (turned 45 degrees).
  */
-const SPH_X = 0.73 * 1.25;
-const SPH_Y = 0.26 * 1.25;
+export const SPH_X = 0.73 * 1.25;
+export const SPH_Y = 0.26 * 1.25;
 const SPH_B = 1.25 * 1.25;
-const SPH_H = Math.sqrt(SPH_B * SPH_B - SPH_X * SPH_X);
+export const SPH_H = Math.sqrt(SPH_B * SPH_B - SPH_X * SPH_X);
 /** One of the two dividing curves as a polyline from far left to far right. cy = the circle's center height; the arc runs through (-SPH_X, chordY) and (SPH_X, chordY). */
-function sphereCurve(cy: number): Array<[number, number]> {
+/**
+ * How much of the arc's own curvature the continued curves keep where they leave the sphere (1 = the same curvature as at the outline,
+ * fading out; 0 = straight on along the tangent). One number to change.
+ */
+export const SPH_BEND = 0.35;
+/** Distance (symbol units) over which the kept curvature fades to a straight line. */
+const SPH_FADE = 1.5;
+export function sphereCurve(cy: number, bend = SPH_BEND, fade = SPH_FADE): Array<[number, number]> {
   const arc: Array<[number, number]> = [];
   const t0 = Math.atan2(SPH_H, SPH_X); // right end, about 54 degrees
   for (let k = 0; k <= 24; k++) {
@@ -627,10 +634,10 @@ function sphereCurve(cy: number): Array<[number, number]> {
   const right: Array<[number, number]> = [];
   let [x, y] = arc[arc.length - 1];
   let psi = Math.atan2(-Math.cos(t0), Math.sin(t0));
-  const L = 1.5;
+  const L = fade;
   const ds = 0.1;
   for (let s = 0; s < 40; s += ds) {
-    const kappa = s < L ? (1 / SPH_B) * (1 - s / L) : 0;
+    const kappa = Number.isFinite(L) ? (s < L ? ((bend / SPH_B) * (1 - s / L)) : 0) : bend / SPH_B;
     psi -= kappa * ds;
     x += Math.cos(psi) * ds;
     y += Math.sin(psi) * ds;
