@@ -25,6 +25,40 @@ export interface Anno {
   text: string;
   /** Written by Claude when the annotation was not fully resolved (a compromise or a decision is needed). */
   reply?: string;
+  /** What it points at and the page state, captured once when the annotation is made or moved (older annotations have none). */
+  ctx?: AnnoCtx;
+}
+export interface AnnoCtx {
+  at: string;
+  target?: {
+    label: string;
+    tag: string;
+    role?: string;
+    type?: string;
+    value?: string;
+    /** Readable chain of the panels and sections around it, outermost first. */
+    path: string[];
+    selector: string;
+    rect: { x: number; y: number; w: number; h: number };
+    /** What else lies under the same point (front to back). */
+    under: string[];
+  };
+  state: {
+    page: string;
+    hash: string;
+    scroll: { x: number; y: number };
+    howtoScroll?: number;
+    window: { w: number; h: number; dpr: number };
+    /** Headings visible in the window: which panels and sections are open. */
+    visibleHeadings: string[];
+    dialogs: string[];
+    /** Selected tabs, pressed toggles and the like. */
+    active: string[];
+    /** Selections kept in the page's saved state (deck, hand type, tile...). */
+    selections: Record<string, string | number | boolean>;
+  };
+  /** In a game: a compact snapshot of that moment ("Copy game state" has the full one). */
+  game?: unknown;
 }
 type Store = { v: 1; pages: Record<string, Anno[]> };
 
@@ -114,6 +148,152 @@ const remove = (id: string) => {
   if (ui.selected === id) setUI({ selected: null });
 };
 const newId = () => 'a' + Math.random().toString(36).slice(2, 9);
+
+
+// ---- context capture: what the arrow points at and what the page looked like, taken once when an annotation is made or moved ----
+const clip = (t: string | null | undefined, n = 60): string => (t ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+const labelOf = (el: Element): string => {
+  const h = el as HTMLElement;
+  const aria = el.getAttribute('aria-label') || el.getAttribute('title');
+  if (aria) return clip(aria);
+  const lab = (el as HTMLInputElement).labels?.[0]?.textContent || el.closest('label')?.textContent;
+  if (lab) return clip(lab);
+  const own = clip(h.innerText ?? el.textContent);
+  if (own) return own;
+  const ph = el.getAttribute('placeholder') || el.getAttribute('name') || el.id;
+  if (ph) return clip(ph);
+  // Nothing readable on the element itself: the text just before it, or the tile / glyph it draws.
+  const prev = el.previousElementSibling as HTMLElement | null;
+  if (prev && clip(prev.innerText)) return `(after "${clip(prev.innerText, 40)}")`;
+  if (el.tagName === 'svg' || el.closest('svg')) {
+    const host = el.closest('[aria-label], [title]');
+    const t = host ? host.getAttribute('aria-label') || host.getAttribute('title') : '';
+    return t ? `(drawing in "${clip(t, 40)}")` : '(drawing)';
+  }
+  return '';
+};
+const sectionName = (el: Element): string => {
+  const h = el.querySelector(':scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > [data-section-title], :scope > .uppercase, :scope > summary, :scope > legend') as HTMLElement | null;
+  return h ? clip(h.innerText, 40) : '';
+};
+const pathOf = (el: Element): string[] => {
+  const out: string[] = [];
+  let cur: Element | null = el.parentElement;
+  for (let i = 0; cur && cur !== document.body && i < 12; i++, cur = cur.parentElement) {
+    const d = cur as HTMLElement;
+    const parts: string[] = [];
+    const pid = d.dataset.panelId || d.dataset.tileplace || d.dataset.pageId;
+    if (pid) parts.push(`panel:${pid}`);
+    if (d.dataset.howtoModal !== undefined) parts.push('How to play');
+    const al = cur.getAttribute('aria-label') || (cur.getAttribute('role') === 'dialog' ? 'dialog' : '');
+    if (al) parts.push(clip(al, 40));
+    const sec = sectionName(cur);
+    if (sec) parts.push(sec);
+    // A heading just before this block ("Hand types", "Tile look"...) names the section it sits in.
+    const prev = cur.previousElementSibling as HTMLElement | null;
+    if (prev && /^H[1-4]$/.test(prev.tagName)) parts.push(clip(prev.innerText, 40));
+    for (const p of parts) if (out[out.length - 1] !== p) out.push(p);
+  }
+  return out.reverse();
+};
+const selectorOf = (el: Element): string => {
+  const parts: string[] = [];
+  let cur: Element | null = el;
+  for (let i = 0; cur && cur !== document.body && i < 6; i++, cur = cur.parentElement) {
+    const d = cur as HTMLElement;
+    let seg = cur.tagName.toLowerCase();
+    if (d.id) {
+      parts.unshift(`${seg}#${d.id}`);
+      break;
+    }
+    const dk = Object.keys(d.dataset ?? {}).find((k) => /^(panelId|tileplace|testid|tx|tsize|tgroup)/.test(k));
+    if (dk) seg += `[data-${dk.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase())}${d.dataset[dk] ? `="${d.dataset[dk]}"` : ''}]`;
+    else if (cur.parentElement) seg += `:nth-child(${Array.prototype.indexOf.call(cur.parentElement.children, cur) + 1})`;
+    parts.unshift(seg);
+  }
+  return parts.join(' > ');
+};
+const scalars = (key: string): Record<string, string | number | boolean> => {
+  try {
+    const j = JSON.parse(localStorage.getItem(key) ?? 'null') as Record<string, unknown> | null;
+    const out: Record<string, string | number | boolean> = {};
+    if (j && typeof j === 'object' && !Array.isArray(j)) {
+      for (const [k, v] of Object.entries(j)) {
+        if (Object.keys(out).length >= 14) break;
+        if (typeof v === 'string' && v.length <= 60) out[k] = v;
+        else if (typeof v === 'number' || typeof v === 'boolean') out[k] = v;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+};
+const inView = (el: Element): boolean => {
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight && r.right > 0 && r.left < window.innerWidth;
+};
+function captureCtx(a: Anno, howtoEl: HTMLElement | null): AnnoCtx {
+  const tip = a.type === 'arrow' ? { x: a.x + a.w, y: a.y + a.h } : a.type === 'box' ? { x: a.x + a.w / 2, y: a.y + a.h / 2 } : { x: a.x, y: a.y };
+  let cx = tip.x - window.scrollX;
+  let cy = tip.y - window.scrollY;
+  if (howtoEl) {
+    const r = howtoEl.getBoundingClientRect();
+    cx = tip.x + r.left - howtoEl.scrollLeft;
+    cy = tip.y + r.top - howtoEl.scrollTop;
+  }
+  const ctx: AnnoCtx = { at: new Date().toISOString(), state: { page: ui.page, hash: window.location.hash, scroll: { x: Math.round(window.scrollX), y: Math.round(window.scrollY) }, window: { w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio }, visibleHeadings: [], dialogs: [], active: [], selections: {} } };
+  try {
+    const stack = document.elementsFromPoint(cx, cy).filter((e) => !e.closest('[data-anno-layer]') && e !== document.documentElement && e !== document.body);
+    const el = stack[0];
+    if (el) {
+      const h = el as HTMLElement;
+      const r = el.getBoundingClientRect();
+      const input = el as HTMLInputElement;
+      ctx.target = {
+        label: labelOf(el),
+        tag: el.tagName.toLowerCase(),
+        role: el.getAttribute('role') || undefined,
+        type: el.tagName === 'INPUT' ? `${input.type}${input.type === 'range' ? ` ${input.min}-${input.max}` : ''}` : undefined,
+        value: el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA' ? clip(input.type === 'checkbox' ? String(input.checked) : input.value, 40) : undefined,
+        path: pathOf(el),
+        selector: selectorOf(el),
+        rect: { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) },
+        under: stack.slice(1, 4).map((e) => `${e.tagName.toLowerCase()}${labelOf(e) ? ` "${labelOf(e)}"` : ''}`),
+      };
+      void h;
+    }
+  } catch {
+    /* capture is best effort */
+  }
+  try {
+    const st = ctx.state;
+    if (howtoEl) st.howtoScroll = Math.round(howtoEl.scrollTop);
+    st.visibleHeadings = Array.from(document.querySelectorAll('h1, h2, h3, h4, [data-section-title]'))
+      .filter((e) => !e.closest('[data-anno-layer]') && inView(e))
+      .map((e) => clip((e as HTMLElement).innerText, 40))
+      .filter(Boolean)
+      .slice(0, 14);
+    st.dialogs = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"], [data-howto-modal]')).filter(inView).map((e) => clip(e.getAttribute('aria-label') || (e as HTMLElement).dataset.tileplace || (e as HTMLElement).innerText, 40));
+    st.active = Array.from(document.querySelectorAll('[role="tab"][aria-selected="true"], [aria-pressed="true"], [aria-current]:not([aria-current="false"]), button[data-active="true"]'))
+      .filter((e) => !e.closest('[data-anno-layer]') && inView(e))
+      .map((e) => clip((e as HTMLElement).innerText || e.getAttribute('aria-label') || e.getAttribute('title'), 40))
+      .filter(Boolean)
+      .slice(0, 14);
+    const sel: Record<string, string | number | boolean> = {};
+    const main = localStorage.getItem('chromajong.mainDeckId');
+    if (main) sel.mainDeckId = main;
+    // Only the saved state of the page the annotation is on.
+    const mine = st.page === 'sketcher' ? (['mauvejaune.sketcher.workspace.v1', 'sketcher.'] as const) : st.page === 'visualizer' ? (['chromajong.handviz.v1', 'viz.'] as const) : st.page === 'sketchpad' ? (['chromajong.sketchpad.v1', 'pad.'] as const) : null;
+    if (mine) for (const [kk, vv] of Object.entries(scalars(mine[0]))) if (kk !== 'version') sel[mine[1] + kk] = vv;
+    st.selections = sel;
+    const snap = (window as unknown as { __annoGameSnap?: () => unknown }).__annoGameSnap;
+    if (st.page === 'game' && snap) ctx.game = snap();
+  } catch {
+    /* capture is best effort */
+  }
+  return ctx;
+}
 
 let loaded = false;
 /**
@@ -306,6 +486,7 @@ export function AnnotationLayer() {
     const lx = d.type === 'dot' ? x + 18 : d.type === 'box' ? x : x + w;
     const ly = d.type === 'dot' ? y - 10 : d.type === 'box' ? y + h + 6 : y + h + 6;
     const a: Anno = { id: newId(), type: d.type, x, y, w, h, lx, ly, color: ui.color, textColor: ui.textColor, text: '' };
+    a.ctx = captureCtx(a, howtoEl);
     setList([...ui.list, a]);
     setUI({ tool: null, selected: a.id });
     setFocusId(a.id);
@@ -334,6 +515,10 @@ export function AnnotationLayer() {
   const onUp = () => {
     const d = dragRef.current;
     if (d?.kind === 'draw') finishDraw(d);
+    else if (d && (d.kind === 'move' || d.kind === 'resize')) {
+      const a = ui.list.find((q) => q.id === d.id);
+      if (a) patch(a.id, { ctx: captureCtx(a, howtoEl) });
+    }
     setD(null);
   };
   const start = (kind: 'move' | 'label' | 'resize', id: string) => (e: React.PointerEvent) => {
@@ -349,7 +534,7 @@ export function AnnotationLayer() {
   const ghost = drag?.kind === 'draw' ? drag : null;
 
   const node = (
-    <div data-no-apptext style={{ position: 'absolute', left: 0, top: 0, width: 0, height: 0, overflow: 'visible', zIndex: fixedPage ? 60 : 38 }} onPointerMove={onMove} onPointerUp={onUp}>
+    <div data-no-apptext data-anno-layer style={{ position: 'absolute', left: 0, top: 0, width: 0, height: 0, overflow: 'visible', zIndex: fixedPage ? 60 : 38 }} onPointerMove={onMove} onPointerUp={onUp}>
       {s.list.map((a, i) => (
         <AnnoView key={a.id} a={a} n={i + 1} live={live} selected={s.selected === a.id} autoFocus={focusId === a.id} onFocused={() => setFocusId(null)} start={start} />
       ))}
@@ -450,6 +635,11 @@ function AnnoView({ a, n, live, selected, autoFocus, onFocused, start }: { a: An
           onChange={(e) => patch(a.id, { text: e.target.value })}
           style={{ display: 'block', width: '100%', resize: 'none', overflow: 'hidden', background: '#F5F0E1', color: a.textColor, border: `2px solid ${a.color}`, borderRadius: selected && live ? '0 0 6px 6px' : 6, padding: '4px 6px', fontSize: 13, lineHeight: 1.3, fontFamily: 'inherit', outline: 'none', pointerEvents: live ? 'auto' : 'none' }}
         />
+        {a.ctx?.target && live && (
+          <div style={{ fontSize: 10, color: '#BCD6C6', background: 'rgba(12,42,29,0.9)', borderRadius: 4, padding: '1px 5px', marginTop: 2 }} title={a.ctx.target.path.join(' > ')}>
+            Pointing at: {a.ctx.target.label || a.ctx.target.tag}
+          </div>
+        )}
         {a.reply && (
           <div style={{ background: '#FFF3C4', color: '#5A4300', border: '2px solid #C48A3F', borderRadius: 6, padding: '4px 6px', fontSize: 12, marginTop: 3, whiteSpace: 'pre-wrap' }}>
             <b>Claude:</b> {a.reply}

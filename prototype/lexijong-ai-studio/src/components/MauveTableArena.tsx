@@ -480,6 +480,25 @@ export function MauveTableArena({
   const aids = useHelperFlags();
   const devVals = useDevValues();
   const [stateCopied, setStateCopied] = useState('');
+  // Dev annotations ask for a compact picture of this moment when an annotation is made (see DevAnnotations.tsx).
+  useEffect(() => {
+    if (!document.documentElement.classList.contains('dev-mode')) return;
+    const w = window as unknown as { __annoGameSnap?: () => unknown };
+    w.__annoGameSnap = () => ({
+      deck: activeDeckGame()?.name ?? 'built-in',
+      round: state.roundNumber,
+      phase: state.phase,
+      activePlayer: activePlayer?.name,
+      viewer: viewer.name,
+      hand: viewer.concealedHand.map((t) => t.key),
+      exposed: viewer.exposedMelds.map((m) => ({ kind: m.setKind, tiles: m.tiles.map((t) => t.key) })),
+      selectedTile: viewer.concealedHand.find((t) => t.id === selectedTileId)?.key ?? null,
+      discards: state.discardHistory.length,
+    });
+    return () => {
+      delete w.__annoGameSnap;
+    };
+  });
 
   // Order opponents clockwise starting after viewer
   const opponents = useMemo(() => {

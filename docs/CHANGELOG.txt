@@ -1206,3 +1206,6 @@ pushed yet when written.
 
 2026-12-23 3:49 AM EST - 3D shapes: in Fill they have three colored regions around the shape, in Hatch the lines run outward in the same regions; in the Tile Look panel the line thickness, weight and shape color settings work on 3D shapes, and settings that did nothing there are hidden. Five applied annotations archived.
 - Files: src/components/sketcher/SketchTile.tsx, tileLook.ts, TileLookPanel.tsx, public/devpanel/annotations-archive.json
+
+2026-12-23 3:51 AM EST - Annotations record what they point at and the page state when made or moved (old ones keep working); tools/list-annotations.mjs lists them for other threads.
+- Files: src/components/DevAnnotations.tsx, src/components/MauveTableArena.tsx (dev-only snapshot), tools/list-annotations.mjs
