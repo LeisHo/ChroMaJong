@@ -628,7 +628,7 @@ function boundaryEdges(parts: Array<{ sym: string }>): { all: Array<[number, num
  * A hatched 3D shape: white face and concentric offsets of the whole shape's outer boundary (true round offsets), inside and/or outside.
  * Inside, a ring takes the color of the part it passes through; outside, the color of the part whose boundary it follows.
  */
-function Hatch3D({ sl, parts, cols, uid, edgeMul, wMul, pMul, inside, outside }: { sl: { cx: number; cy: number; r: number; rot?: number; fx?: number; fy?: number }; parts: Array<{ sym: string; shade: number }>; cols: string[]; uid: string; edgeMul: number; wMul: number; pMul: number; inside: boolean; outside: boolean }) {
+function Hatch3D({ sl, parts, cols, uid, edgeMul, wMul, pMul, inside, outside, single = true }: { sl: { cx: number; cy: number; r: number; rot?: number; fx?: number; fy?: number }; parts: Array<{ sym: string; shade: number }>; cols: string[]; uid: string; edgeMul: number; wMul: number; pMul: number; inside: boolean; outside: boolean; single?: boolean }) {
   const scale = sl.r * 0.95;
   const sphere = parts.some((p) => p.sym.startsWith('sphere'));
   const { all, per } = boundaryEdges(parts);
@@ -642,43 +642,57 @@ function Hatch3D({ sl, parts, cols, uid, edgeMul, wMul, pMul, inside, outside }:
     inBands.push({ d0: rs.edge / scale, d1: (rs.edge + rs.width) / scale });
   }
   const outBands: Array<{ d0: number; d1: number }> = [];
-  for (let k = -1; outside && k >= -3; k--) {
+  // Outside lines keep offsetting until they cover the whole tile (the corners too); with several shapes on a tile, a box around this one.
+  const clip = single ? { x: -1.53, y: -2.04, w: 51.06, h: 68.08 } : { x: sl.cx - sl.r * 1.5, y: sl.cy - sl.r * 1.5, w: sl.r * 3, h: sl.r * 3 };
+  const reach = Math.max(...[[clip.x, clip.y], [clip.x + clip.w, clip.y], [clip.x, clip.y + clip.h], [clip.x + clip.w, clip.y + clip.h]].map(([x, y]) => Math.hypot(x - sl.cx, y - sl.cy))) / Math.min(scale * (sl.fx ?? 1), scale * (sl.fy ?? 1)) + 0.5;
+  for (let k = -1; outside && k >= -200; k--) {
     const rs = ringSpec(k, edgeMul, wMul, pMul, false);
     const hi = -rs.edge / scale;
     outBands.push({ d0: Math.max(0, hi - rs.width / scale), d1: hi });
+    if (hi - rs.width / scale > reach) break;
   }
   const strokes = (edges: Array<[number, number, number, number]>, d: number, c: string, keyp: string) =>
     sphere ? <circle key={keyp} r={R} fill="none" stroke={c} strokeWidth={2 * d} /> : edges.map((e, i) => <line key={`${keyp}${i}`} x1={e[0]} y1={e[1]} x2={e[2]} y2={e[3]} stroke={c} strokeWidth={2 * d} strokeLinecap="round" />);
   const region = (c: string, k: string) => parts.map((p, i) => <SymbolUnit key={`${k}${i}`} symbol={p.sym} bg={c} ink={c} solid />);
-  const box = { maskUnits: 'userSpaceOnUse' as const, x: -4, y: -4, width: 8, height: 8 };
+  const box = { maskUnits: 'userSpaceOnUse' as const, x: -12, y: -12, width: 24, height: 24 };
+  const T = `translate(${sl.cx} ${sl.cy}) rotate(${sl.rot ?? 0}) scale(${scale * (sl.fx ?? 1)} ${scale * (sl.fy ?? 1)})`;
   return (
-    <g transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot ?? 0}) scale(${scale * (sl.fx ?? 1)} ${scale * (sl.fy ?? 1)})`}>
-      <defs>
-        {inBands.map((b, k) => (
-          <mask key={`i${k}`} id={`${uid}i${k}`} {...box}>
-            {strokes(all, b.d1, '#fff', 'w')}
-            {b.d0 > 0 && strokes(all, b.d0, '#000', 'k')}
-          </mask>
-        ))}
-        {outBands.map((b, k) => (
-          <mask key={`o${k}`} id={`${uid}o${k}`} {...box}>
-            {strokes(all, b.d1, '#fff', 'w')}
-            {b.d0 > 0 && strokes(all, b.d0, '#000', 'k')}
-            {region('#000', 'u')}
-          </mask>
-        ))}
-      </defs>
-      {inBands.map((_b, k) => (
-        <g key={`i${k}`} mask={`url(#${uid}i${k})`}>
-          {parts.map((p, i) => <SymbolUnit key={i} symbol={p.sym} bg="#fff" ink={cols[p.shade]} solid />)}
+    <>
+      <clipPath id={`${uid}c`}><rect x={clip.x} y={clip.y} width={clip.w} height={clip.h} /></clipPath>
+      <g clipPath={`url(#${uid}c)`}>
+        <g transform={T}>
+          <defs>
+            {outBands.map((b, k) => (
+              <mask key={`o${k}`} id={`${uid}o${k}`} {...box}>
+                {strokes(all, b.d1, '#fff', 'w')}
+                {b.d0 > 0 && strokes(all, b.d0, '#000', 'k')}
+                {region('#000', 'u')}
+              </mask>
+            ))}
+          </defs>
+          {outBands.map((_b, k) => (
+            <g key={`o${k}`} mask={`url(#${uid}o${k})`}>
+              {wedges.map((w, i) => <polygon key={i} points={w.pts} fill={w.color} />)}
+            </g>
+          ))}
         </g>
-      ))}
-      {outBands.map((_b, k) => (
-        <g key={`o${k}`} mask={`url(#${uid}o${k})`}>
-          {wedges.map((w, i) => <polygon key={i} points={w.pts} fill={w.color} />)}
-        </g>
-      ))}
-    </g>
+      </g>
+      <g transform={T}>
+        <defs>
+          {inBands.map((b, k) => (
+            <mask key={`i${k}`} id={`${uid}i${k}`} {...box}>
+              {strokes(all, b.d1, '#fff', 'w')}
+              {b.d0 > 0 && strokes(all, b.d0, '#000', 'k')}
+            </mask>
+          ))}
+        </defs>
+        {inBands.map((_b, k) => (
+          <g key={`i${k}`} mask={`url(#${uid}i${k})`}>
+            {parts.map((p, i) => <SymbolUnit key={i} symbol={p.sym} bg="#fff" ink={cols[p.shade]} solid />)}
+          </g>
+        ))}
+      </g>
+    </>
   );
 }
 
@@ -752,7 +766,11 @@ function SymbolStyled({ symbol, slot, fillMode, color, uid, styleB, faceOverride
     const g0 = lineCore ? Math.max(-2 * u, ((edgeB - 1) * RING_EDGE_B * u) / 2) : 0;
     const gm = (v: number): Mode => (v >= 0 ? { kind: 'grow', s: v } : { kind: 'inner', s: -v });
     // (the parts of a 3D shape never overlap: their rings stay inside their own part)
-    for (let k = wide ? -18 : -5; !noOutward && L.hatchOut && k <= -1; k++) {
+    // The outer rings keep offsetting until they cover the whole tile (corners included), however thin or far apart they are.
+    const reach = Math.hypot(Math.max(Math.abs(slot.cx + 1.53), Math.abs(slot.cx - 49.53)), Math.max(Math.abs(slot.cy + 2.04), Math.abs(slot.cy - 66.04))) + 1;
+    let kMin = -1;
+    while (!noOutward && L.hatchOut && kMin > -60 && -ringSpec(kMin, edgeB, L.hatchW, L.hatchPitch, centered).edge - ringSpec(kMin, edgeB, L.hatchW, L.hatchPitch, centered).width < reach) kMin--;
+    for (let k = Math.min(kMin, wide ? -18 : -5); !noOutward && L.hatchOut && k <= -1; k++) {
       const rs = ringSpec(k, edgeB, L.hatchW, L.hatchPitch, centered);
       const hi = -rs.edge - (lineCore ? (RING_EDGE_B * edgeB) / 2 : 0);
       outward.push({ hi, c: ink }, { hi: hi - rs.width, c: face });
@@ -885,7 +903,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
           fm === 'outlined' && !getTileLook().inner3d?.[id3] ? (
             <Outer3D key={i} sl={sl} parts={parts} cols={cols} face={L.shapeColor ?? face3} ink={base} uid={`${hatchId}o${i}`} depth={OUTLINE_WIDTH * L.outline * 0.4} shaded={Boolean(getTileLook().shaded3d?.[id3])} single={sl3.length === 1} />
           ) : fm === 'hatched' ? (
-            <Hatch3D key={i} sl={sl} parts={parts} cols={cols} uid={`${hatchId}h${i}`} edgeMul={L.outline * 0.4} wMul={L.hatchW * 0.5} pMul={L.hatchPitch * 0.5} inside={getTileLook().hatchIn3d?.[id3] !== false} outside={getTileLook().hatchOut3d?.[id3] !== false} />
+            <Hatch3D key={i} sl={sl} parts={parts} cols={cols} uid={`${hatchId}h${i}`} edgeMul={L.outline * 0.4} wMul={L.hatchW * 0.5} pMul={L.hatchPitch * 0.5} inside={getTileLook().hatchIn3d?.[id3] !== false} outside={getTileLook().hatchOut3d?.[id3] !== false} single={sl3.length === 1} />
           ) : fm === 'outlined' ? (
             <g key={i} transform={rotG(sl)}>
               {parts.map((part, p) => (
