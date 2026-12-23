@@ -1197,3 +1197,6 @@ pushed yet when written.
 - Deck selector at the right end of the line and text bar. It starts on Cantonese - STUDY (deck_j965e8ahq7d, found by id) and is saved with the sketches. Hand types, set types, points and scoring all come from that deck; the Scoring panel shows its name. If the deck isn't in this browser, the main deck stands in and the selector says so.
 - The deck is no longer read every 4 seconds. It is read again only when another tab saves the decks or settings arrive from GitHub; a hidden page waits until it is looked at.
 - Files: src/components/pad/ (PadButton.tsx new, Sketchpad.tsx, PadSketches.tsx, PadLeft.tsx, PadScoring.tsx, padDeck.ts, padModel.ts)
+
+2026-12-23 3:18 AM EST - Game layout fix, part 1: the claim prompt is no longer cut off, the Specials set shows its tiles, opponents' exposed sets and last discard are bigger and in one row, and the "Hand types you can still win" list collapses.
+- Files: src/components/MauveTableArena.tsx, src/index.css

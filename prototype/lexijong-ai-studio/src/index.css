@@ -237,17 +237,27 @@ html, body { max-width: 100%; overflow-x: clip; }
   .mm-fit .mm-rack { min-height: calc(var(--rh, 76px) + 40px); box-sizing: border-box; }
 }
 
-/* Short windows: opponents and the central panel shrink to what their tiles need so the hand gets the height. */
+/* Short windows: opponents shrink to what their tiles need so the hand gets the height. The face-down tiles give up space first; exposed sets and the last discard stay readable, each seat in one row. */
 @media (min-width: 768px) and (min-height: 520px) and (max-height: 820px) {
   .mm-seat { padding: 5px 8px !important; gap: 3px !important; }
-  .mm-seat .mm-backs { height: 22px !important; }
-  .mm-seat [data-tback] { width: 14px !important; height: 20px !important; }
-  .mm-seat .mm-exposed { height: 28px !important; padding-top: 2px !important; flex-wrap: nowrap !important; gap: 4px !important; }
-  .mm-seat .mm-exposed > div { height: 24px !important; padding: 1px !important; }
-  .mm-seat [data-tsize="ex"] { width: 13px !important; height: 18px !important; }
-  .mm-center { padding-top: 6px !important; padding-bottom: 6px !important; }
+  .mm-seat .mm-backs { height: 30px !important; }
+  .mm-seat [data-tback] { width: 11px !important; height: 16px !important; }
+  .mm-seat .mm-backs [data-tsize="dict"] { width: 22px !important; height: 29px !important; }
+  .mm-seat .mm-exposed { height: 34px !important; padding-top: 3px !important; flex-wrap: nowrap !important; gap: 3px !important; overflow: hidden !important; }
+  .mm-seat .mm-exposed > div { height: 30px !important; padding: 1px 2px !important; flex-shrink: 0; }
+  .mm-seat .mm-exposed > div > span { font-size: 9px !important; }
+  .mm-seat [data-tsize="ex"] { width: 20px !important; height: 26px !important; }
+  .mm-center { min-height: 72px !important; padding-top: 6px !important; padding-bottom: 6px !important; }
+  .mm-overlay { padding: 6px 14px !important; gap: 4px !important; }
+  .mm-overlay [data-tsize="xl"] { width: 40px !important; height: 52px !important; }
+  .mm-overlay button { min-height: 34px !important; padding-top: 4px !important; padding-bottom: 4px !important; }
+  .mm-overlay .space-y-2\.5 > * + * { margin-top: 4px !important; }
 }
+.mm-center:has(.mm-overlay) { overflow: visible; }
+/* Dark scrollbars on the guide and lists */
+.mm-main aside { scrollbar-color: #2c5a44 transparent; scrollbar-width: thin; }
+html.dev-mode .mm-main aside[aria-label="Set guide and tile pool"] { padding-bottom: 34px; }
 /* Dev mode: the fixed dev buttons sit in the bottom-right corner; keep the table clear of them. */
 @media (min-width: 768px) and (min-height: 520px) {
-  html.dev-mode .mm-main { padding-bottom: 38px; }
+  html.dev-mode .mm-main { padding-bottom: 32px; }
 }

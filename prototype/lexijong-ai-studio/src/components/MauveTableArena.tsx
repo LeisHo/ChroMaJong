@@ -172,10 +172,18 @@ const SORT_AXIS_META: Record<
   },
 };
 
-function HandTypesColumn({ items }: { items: Array<{ id: string; name: string; points: number; extraOnly: boolean }> }) {
+function HandTypesColumn({ items, open, onToggle }: { items: Array<{ id: string; name: string; points: number; extraOnly: boolean }>; open: boolean; onToggle: () => void }) {
   if (items.length === 0) return null;
+  if (!open) {
+    return (
+      <button type="button" onClick={onToggle} title="Show the hand types you can still win" aria-label="Show hand types you can still win" aria-expanded={false} className="mm-types w-full rounded-xl bg-[#0C2A1D]/80 hover:bg-[#12392A] border border-white/10 text-[#8DB8A2] text-[11px] font-semibold flex flex-col items-center justify-start gap-2 pt-2" style={{ height: 'var(--typesh, 200px)' }}>
+        <span aria-hidden="true">‹</span>
+        <span style={{ writingMode: 'vertical-rl' }}>Hand types</span>
+      </button>
+    );
+  }
   const row = (h: { id: string; name: string; points: number }) => (
-    <li key={h.id} className="flex items-baseline justify-between gap-2 break-inside-avoid text-[#F5F0E1] leading-[13px]" style={{ paddingBlock: 'calc(var(--typesgap, 0px) / 2)' }}>
+    <li key={h.id} className="flex items-baseline justify-between gap-2 break-inside-avoid text-[#F5F0E1] leading-[12px]" style={{ paddingBlock: 'calc(var(--typesgap, 0px) / 2)' }}>
       <span className="font-semibold min-w-0 break-words">{h.name}</span>
       <span className="font-mono tabular-nums text-[#C48A3F] whitespace-nowrap">{h.points} pts</span>
     </li>
@@ -184,7 +192,7 @@ function HandTypesColumn({ items }: { items: Array<{ id: string; name: string; p
   const extra = items.filter((h) => h.extraOnly);
   return (
     <aside aria-label="Hand types you can still win" className="mm-types min-h-0 overflow-hidden rounded-xl bg-[#0C2A1D]/80 border border-white/10 px-2 py-1.5 text-[11px]" style={{ height: 'var(--typesh, 200px)', width: '100%' }}>
-      <div className="text-[11px] font-semibold text-[#8DB8A2] mb-1 leading-[13px]">Hand types you can still win</div>
+      <button type="button" onClick={onToggle} title="Hide this list" aria-expanded={true} className="w-full flex items-center justify-between text-[11px] font-semibold text-[#8DB8A2] mb-1 leading-[13px] hover:text-[#BCD6C6]"><span>Hand types you can still win</span><span aria-hidden="true">›</span></button>
       <ul style={{ columnCount: 'var(--typescols, 1)' as unknown as number, columnGap: 8 }}>
         {plain.map(row)}
         {extra.length > 0 && (
@@ -741,7 +749,7 @@ export function MauveTableArena({
     () =>
       isDeckMode()
         ? handTypesLeft([], { minPoints: state.ruleConfig.minWinPoints, allConcealed: false }).reduce(
-            (a, h) => a + Math.max(1, Math.ceil(h.name.length / 33)) * 13 + 1,
+            (a, h) => a + Math.max(1, Math.ceil(h.name.length / 33)) * 12 + 1,
             0
           ) + 16
         : 0,
@@ -751,6 +759,9 @@ export function MauveTableArena({
   // (only when the window or the hand changes), so the whole player panel stays inside the table column without scrolling sideways.
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const [handFitStacked, setHandFitStacked] = useState(false);
+  const [typesOpen, setTypesOpen] = useState<boolean>(() => {
+    try { return localStorage.getItem('chromajong.typesOpen') !== '0'; } catch { return true; }
+  });
   const fitTiles = state.ruleConfig.targetTiles + mauveKongCount(viewer.exposedMelds);
   const fitRows = Math.max(Math.floor(state.ruleConfig.targetTiles / 3), viewer.exposedMelds.length, 1);
   useLayoutEffect(() => {
@@ -776,9 +787,9 @@ export function MauveTableArena({
       const rackExtra = 40;
       // Hand-type list: one column of about 260px, or two when the height is short. Lines are 13px.
       const LINE = 13;
-      const colW = (c: number) => c * 238 + (c - 1) * 8 + 14;
-      const listNeed = (c: number) => (typesWeight > 0 ? Math.ceil(typesWeight / c) + 34 : 0);
-      const solveW = (c: number) => Math.floor((W - colW(c) - GAP * 2 - 46 - (n - 1) * 6 - 10) / (n + 1.65));
+      const colW = (c: number) => (typesOpen ? c * 238 + (c - 1) * 8 + 14 : 34);
+      const listNeed = (c: number) => (typesWeight > 0 && typesOpen ? Math.ceil(typesWeight / c) + 26 : 0);
+      const solveW = (c: number) => Math.floor((W - colW(c) - GAP * 2 - 40 - (n - 1) * 6 - 10) / (n + 2.4));
       let best = { cols: 1, rw: -1 };
       for (let c = 1; c <= 2; c++) {
         const rwW = solveW(c);
@@ -791,11 +802,11 @@ export function MauveTableArena({
       const cols = best.cols;
       const rw = Math.max(20, Math.min(58, best.rw));
       const rh = Math.round(rw * 1.31);
-      const xw = Math.round(rw * 0.55);
+      const xw = Math.round(rw * 0.6);
       const xh = Math.round(xw * 1.25);
-      const expw = 3 * xw + 46;
+      const expw = 4 * xw + 40;
       const typesW = colW(cols);
-      const roomy = listNeed(cols) + Math.ceil(typesWeight / 13 / cols) * 3; // a little air between the lines when there is room
+      const roomy = listNeed(cols) + Math.ceil(typesWeight / 12 / cols) * 3; // a little air between the lines when there is room
       // the central panel keeps about 90px for the discard pool unless the list needs the height
       const needMin = Math.max(listNeed(cols), rh + rackExtra + 70, 28 + fitRows * (xh + 14));
       const bodyh2 = Math.min(avail, Math.max(needMin, Math.min(roomy, avail - 46)));
@@ -804,7 +815,7 @@ export function MauveTableArena({
       const st = el.style;
       st.setProperty('--typesw', `${typesW}px`);
       st.setProperty('--typesh', `${bodyh2}px`);
-      const lines = Math.max(1, Math.ceil(typesWeight / 13 / cols));
+      const lines = Math.max(1, Math.ceil(typesWeight / 12 / cols));
       st.setProperty('--typesgap', `${Math.max(0, Math.min(5, Math.floor((bodyh2 - listNeed(cols)) / lines)))}px`);
       st.setProperty('--typescols', String(cols));
       st.setProperty('--rw', `${rw}px`);
@@ -839,7 +850,7 @@ export function MauveTableArena({
     const colEl = el.closest('.mm-col');
     if (colEl) ro.observe(colEl);
     return () => { ro.disconnect(); window.removeEventListener("resize", apply); };
-  }, [fitTiles, fitRows, typesWeight]);
+  }, [fitTiles, fitRows, typesWeight, typesOpen]);
   const markStyle = (tileId: string): React.CSSProperties => {
     if (!draftIds.includes(tileId)) return {};
     return { outline: `3px solid ${MARK_COLORS[0]}`, outlineOffset: 2, borderRadius: 12 };
@@ -1591,7 +1602,7 @@ export function MauveTableArena({
           <button
             type="button"
             onClick={onOpenTiles}
-            className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#12392A] hover:bg-[#1B5238] border border-white/10 text-xs font-bold text-[#EAF3EC] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+            className="min-h-[32px] px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#12392A] hover:bg-[#1B5238] border border-white/10 text-xs font-bold text-[#EAF3EC] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
           >
             <Grid2x2 className="w-3.5 h-3.5 text-[#C48A3F]" />
             <span className="hidden sm:inline">Pool</span>
@@ -1602,7 +1613,7 @@ export function MauveTableArena({
             type="button"
             onClick={() => setPinGuide((v) => !v)}
             aria-pressed={pinGuide}
-            className={`min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+            className={`min-h-[32px] px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
               pinGuide
                 ? 'bg-[#C82828] text-[#F5F0E1] border-[#C48A3F] font-bold'
                 : 'bg-[#12392A] hover:bg-[#1B5238] border-white/10 text-[#EAF3EC]'
@@ -1617,7 +1628,7 @@ export function MauveTableArena({
             type="button"
             onClick={onOpenRules}
             aria-label="Rules"
-            className="min-h-[38px] min-w-[38px] px-2 rounded-lg bg-[#12392A] hover:bg-[#1B5238] border border-white/10 text-xs font-bold text-[#EAF3EC] inline-flex items-center justify-center shrink-0 transition-colors"
+            className="min-h-[32px] min-w-[32px] px-2 rounded-lg bg-[#12392A] hover:bg-[#1B5238] border border-white/10 text-xs font-bold text-[#EAF3EC] inline-flex items-center justify-center shrink-0 transition-colors"
           >
             <HelpCircle className="w-4 h-4" />
           </button>
@@ -1626,7 +1637,7 @@ export function MauveTableArena({
             type="button"
             onClick={onToggleMute}
             aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-            className="min-h-[38px] min-w-[38px] px-2 rounded-lg bg-[#12392A] hover:bg-[#1B5238] border border-white/10 text-[#EAF3EC] inline-flex items-center justify-center shrink-0 transition-colors"
+            className="min-h-[32px] min-w-[32px] px-2 rounded-lg bg-[#12392A] hover:bg-[#1B5238] border border-white/10 text-[#EAF3EC] inline-flex items-center justify-center shrink-0 transition-colors"
           >
             {muted ? <VolumeX className="w-4 h-4 text-[#8DB8A2]" /> : <Volume2 className="w-4 h-4" />}
           </button>
@@ -1635,7 +1646,7 @@ export function MauveTableArena({
             type="button"
             onClick={onLeave}
             aria-label="Leave table"
-            className="min-h-[38px] px-2.5 py-1.5 rounded-lg bg-white/8 hover:bg-white/15 text-xs font-bold text-[#DCEBE2] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
+            className="min-h-[32px] px-2.5 py-1.5 rounded-lg bg-white/8 hover:bg-white/15 text-xs font-bold text-[#DCEBE2] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Exit</span>
@@ -2292,14 +2303,14 @@ export function MauveTableArena({
 
               </div>
               </div>
-              <div className="flex items-center gap-2 min-h-[42px]">
-              <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+              <div className="flex items-center gap-2 min-h-[34px]">
+              <div className="flex items-center gap-1.5 flex-1 min-w-0 flex-wrap justify-between">
                 <button
                   type="button"
                   disabled={!selectedTileId}
                   onClick={() => moveSelectedTile(-1)}
                   aria-label="Move tile left"
-                  className="min-h-[38px] min-w-[38px] px-2 rounded-lg bg-[#12392A] hover:bg-[#1B5238] disabled:opacity-35 border border-white/10 text-[#F5F0E1] inline-flex items-center justify-center transition-colors"
+                  className="min-h-[32px] min-w-[32px] px-2 rounded-lg bg-[#12392A] hover:bg-[#1B5238] disabled:opacity-35 border border-white/10 text-[#F5F0E1] inline-flex items-center justify-center transition-colors"
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
@@ -2308,7 +2319,7 @@ export function MauveTableArena({
                   disabled={!selectedTileId}
                   onClick={() => moveSelectedTile(1)}
                   aria-label="Move tile right"
-                  className="min-h-[38px] min-w-[38px] px-2 rounded-lg bg-[#12392A] hover:bg-[#1B5238] disabled:opacity-35 border border-white/10 text-[#F5F0E1] inline-flex items-center justify-center transition-colors"
+                  className="min-h-[32px] min-w-[32px] px-2 rounded-lg bg-[#12392A] hover:bg-[#1B5238] disabled:opacity-35 border border-white/10 text-[#F5F0E1] inline-flex items-center justify-center transition-colors"
                 >
                   <ArrowRight className="w-4 h-4" />
                 </button>
@@ -2399,7 +2410,7 @@ export function MauveTableArena({
                   type="button"
                   disabled={viewerBreaks.length === 0}
                   onClick={handleClearSpaces}
-                  className="min-h-[38px] w-[104px] px-2.5 rounded-lg bg-[#12392A] hover:bg-[#1B5238] disabled:opacity-35 disabled:cursor-not-allowed border border-white/10 text-xs text-[#BCD6C6] whitespace-nowrap transition-colors"
+                  className="min-h-[32px] w-[104px] px-2.5 rounded-lg bg-[#12392A] hover:bg-[#1B5238] disabled:opacity-35 disabled:cursor-not-allowed border border-white/10 text-xs text-[#BCD6C6] whitespace-nowrap transition-colors"
                 >
                   Clear Spaces
                 </button>
@@ -2408,7 +2419,7 @@ export function MauveTableArena({
                   onClick={handleSpecialsRight}
                   aria-pressed={specialsRight}
                   title="On: special tiles (Clover, Moon, Sun) stay at the right end of the hand. Off: they sort like any other tile. It does not change the sort buttons."
-                  className={`min-h-[38px] px-2.5 rounded-lg border text-xs font-bold whitespace-nowrap transition-colors ${specialsRight ? 'bg-[#C48A3F] border-[#C48A3F] text-[#1C1C1C]' : 'bg-[#12392A] hover:bg-[#1B5238] border-white/10 text-[#EAF3EC]'}`}
+                  className={`min-h-[32px] px-2.5 rounded-lg border text-xs font-bold whitespace-nowrap transition-colors ${specialsRight ? 'bg-[#C48A3F] border-[#C48A3F] text-[#1C1C1C]' : 'bg-[#12392A] hover:bg-[#1B5238] border-white/10 text-[#EAF3EC]'}`}
                 >
                   Specials right
                 </button>
@@ -2418,7 +2429,7 @@ export function MauveTableArena({
                   type="button"
                   onClick={handleOrganizeHand}
                   title="Arrange the hand into sets that can still make a winning hand. Click again for the next arrangement."
-                  className="min-h-[38px] px-2.5 rounded-lg border text-xs font-bold whitespace-nowrap transition-colors bg-[#12392A] hover:bg-[#1B5238] border-white/10 text-[#EAF3EC]"
+                  className="min-h-[32px] px-2.5 rounded-lg border text-xs font-bold whitespace-nowrap transition-colors bg-[#12392A] hover:bg-[#1B5238] border-white/10 text-[#EAF3EC]"
                 >
                   Organize hand
                 </button>
@@ -2428,7 +2439,7 @@ export function MauveTableArena({
                   onClick={handleShuffleHand}
                   aria-label="Randomize rack"
                   title="Randomize tiles"
-                  className="min-h-[38px] min-w-[38px] px-2 rounded-lg bg-[#12392A] hover:bg-[#1B5238] border border-white/10 text-[#EAF3EC] inline-flex items-center justify-center transition-colors"
+                  className="min-h-[32px] min-w-[32px] px-2 rounded-lg bg-[#12392A] hover:bg-[#1B5238] border border-white/10 text-[#EAF3EC] inline-flex items-center justify-center transition-colors"
                 >
                   <Shuffle className="w-3.5 h-3.5" />
                 </button>
@@ -2474,7 +2485,7 @@ export function MauveTableArena({
                 <div
                   key={meld.id}
                   title={meld.label}
-                  className="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-emerald-950/65 border border-emerald-400/30 w-fit max-w-full"
+                  className="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-emerald-950/65 border border-emerald-400/30 w-fit max-w-full overflow-hidden [&>*]:shrink-0 [&>span]:shrink [&>span]:min-w-0 [&>span]:truncate"
                 >
                   {sortTilesAscending(meld.tiles).map((t) => (
                     <MauveTileView key={t.id} tile={t} size="xs" role="playerExposed" locked showCode={false} />
@@ -2752,7 +2763,7 @@ export function MauveTableArena({
 
             {/* The hand types that can still be won: a column on the right */}
             <div className="mm-side shrink-0 flex min-w-0" style={{ width: 'var(--typesw, 280px)', height: 'var(--bodyh, 200px)' }}>
-              <HandTypesColumn items={typesLeft} />
+              <HandTypesColumn items={typesLeft} open={typesOpen} onToggle={() => setTypesOpen((v) => { const nv = !v; try { localStorage.setItem('chromajong.typesOpen', nv ? '1' : '0'); } catch { /* ignore */ } return nv; })} />
             </div>
             </div>
           </section>
