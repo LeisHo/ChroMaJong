@@ -1233,3 +1233,6 @@ pushed yet when written.
 
 2026-12-23 4:40 AM EST - 3D shapes in Fill get a thin line just inside the border, so a border in the tile's own color can be seen.
 - Files: src/components/sketcher/SketchTile.tsx
+
+2026-12-23 4:41 AM EST - Dev panel always opens inside the window, even when its saved position came from a bigger window.
+- Files: public/devpanel/dev-panel.js

@@ -993,6 +993,8 @@
     // hostOnDevVisibilityChanged's own comment above for what it's for).
     function toggleDevPanelHiddenAndNotify() {
         devPanel.classList.toggle('hidden');
+        // A position or width saved on a bigger window must never open the panel outside this one.
+        if (!devPanel.classList.contains('hidden')) clampDevPanelSoon();
         if (hostOnDevVisibilityChanged) {
             try { hostOnDevVisibilityChanged(!devPanel.classList.contains('hidden')); }
             catch (err) { /* best-effort only */ }
@@ -7318,11 +7320,20 @@
         document.documentElement.style.setProperty('--dev-panel-width-px', DEV_PANEL_LAYOUT.width);
         document.documentElement.style.setProperty('--dev-panel-height-px', DEV_PANEL_LAYOUT.height);
     }
+    function clampDevPanelSoon() {
+        requestAnimationFrame(() => { clampDevPanelPosition(); requestAnimationFrame(clampDevPanelPosition); });
+    }
     function clampDevPanelPosition() {
-        const rect = devPanel.getBoundingClientRect();
+        let rect = devPanel.getBoundingClientRect();
         if (rect.width === 0 && rect.height === 0) return; // hidden - nothing to clamp yet
         const o = DEV_PANEL_HANDLE_OVERHANG_PX;
         const ox = devPanelEdgeMarginX();
+        // Wider than the window: the width shrinks to fit (the position is clamped below).
+        const maxW = window.innerWidth - 2 * ox;
+        if (rect.width > maxW && maxW > 200) {
+            setDevPanelLayoutVar('width', '--dev-panel-width-px', maxW);
+            rect = devPanel.getBoundingClientRect();
+        }
         const maxLeft = Math.max(ox, window.innerWidth - rect.width - ox);
         const maxTop = Math.max(o, window.innerHeight - rect.height - o);
         const clampedLeft = Math.min(Math.max(ox, DEV_PANEL_LAYOUT.left), maxLeft);
@@ -8014,7 +8025,7 @@
         if (state.devVisibility) devVisibility = { ...state.devVisibility };
         if (state.devIndependence) devIndependence = { mobile: { ...(state.devIndependence.mobile || {}) }, landscape: { ...(state.devIndependence.landscape || {}) } };
         if (state.devDeviceValues) devDeviceValues = { mobile: { ...(state.devDeviceValues.mobile || {}) }, landscape: { ...(state.devDeviceValues.landscape || {}) } };
-        if (state.layout) { Object.assign(DEV_PANEL_LAYOUT, state.layout); applyDevPanelLayout(); }
+        if (state.layout) { Object.assign(DEV_PANEL_LAYOUT, state.layout); applyDevPanelLayout(); clampDevPanelSoon(); }
         if (state.devPanelStyle) Object.assign(devPanelStyle, state.devPanelStyle);
         if (state.mobileDevPanelStyle) Object.assign(mobileDevPanelStyle, state.mobileDevPanelStyle);
         if (state.landscapeDevPanelStyle) Object.assign(landscapeDevPanelStyle, state.landscapeDevPanelStyle);
@@ -9365,6 +9376,7 @@
         }).observe(devPanel);
 
         window.addEventListener('resize', clampDevPanelPosition);
+        clampDevPanelSoon();
 
         // 'D' key toggles the panel, matching CLAUDE.md Section 12c -
         // triggers the lazy build on its own first press, same as the
