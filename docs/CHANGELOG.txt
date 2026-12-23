@@ -1200,3 +1200,6 @@ pushed yet when written.
 
 2026-12-23 3:18 AM EST - Game layout fix, part 1: the claim prompt is no longer cut off, the Specials set shows its tiles, opponents' exposed sets and last discard are bigger and in one row, and the "Hand types you can still win" list collapses.
 - Files: src/components/MauveTableArena.tsx, src/index.css
+
+2026-12-23 3:46 AM EST - Game layout fix, part 2: both button rows span the panel, the "Hand types you can still win" box fits its contents, hand tiles grow to fill the free space, opponents always show all four exposed sets, and nothing moves when a claim opens except the claimable tiles, which lift 14 px.
+- Files: src/components/MauveTableArena.tsx, src/index.css

@@ -234,7 +234,7 @@ html, body { max-width: 100%; overflow-x: clip; }
 }
 
 @media (min-width: 768px) {
-  .mm-fit .mm-rack { min-height: calc(var(--rh, 76px) + 40px); box-sizing: border-box; }
+  .mm-fit .mm-rack { min-height: var(--rackh, 120px); box-sizing: border-box; }
 }
 
 /* Short windows: opponents shrink to what their tiles need so the hand gets the height. The face-down tiles give up space first; exposed sets and the last discard stay readable, each seat in one row. */
@@ -244,13 +244,17 @@ html, body { max-width: 100%; overflow-x: clip; }
   .mm-seat [data-tback] { width: 11px !important; height: 16px !important; }
   .mm-seat .mm-backs [data-tsize="dict"] { width: 22px !important; height: 29px !important; }
   .mm-seat .mm-exposed { height: 34px !important; padding-top: 3px !important; flex-wrap: nowrap !important; gap: 3px !important; overflow: hidden !important; }
-  .mm-seat .mm-exposed > div { height: 30px !important; padding: 1px 2px !important; flex-shrink: 0; }
+  .mm-seat .mm-exposed > div { height: 28px !important; padding: 1px 2px !important; flex-shrink: 0; gap: 1px !important; }
   .mm-seat .mm-exposed > div > span { font-size: 9px !important; }
-  .mm-seat [data-tsize="ex"] { width: 20px !important; height: 26px !important; }
+  .mm-seat .mm-exposed:has(> div:nth-child(4)) > div > span { display: none; }
+  .mm-seat { container-type: inline-size; }
+  .mm-seat [data-tsize="ex"] { width: clamp(9px, calc((100cqw - 100px) / 15), 17px) !important; height: auto !important; aspect-ratio: 17 / 23; }
   .mm-center { min-height: 72px !important; padding-top: 6px !important; padding-bottom: 6px !important; }
   .mm-overlay { padding: 6px 14px !important; gap: 4px !important; }
   .mm-overlay [data-tsize="xl"] { width: 40px !important; height: 52px !important; }
-  .mm-overlay button { min-height: 34px !important; padding-top: 4px !important; padding-bottom: 4px !important; }
+  .mm-overlay [data-tsize="xs"] { width: 18px !important; height: 24px !important; }
+  .mm-overlay button .block { display: inline !important; margin-left: 6px; white-space: nowrap !important; }
+  .mm-overlay button { min-height: 32px !important; padding-top: 4px !important; padding-bottom: 4px !important; }
   .mm-overlay .space-y-2\.5 > * + * { margin-top: 4px !important; }
 }
 .mm-center:has(.mm-overlay) { overflow: visible; }

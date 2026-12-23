@@ -173,6 +173,24 @@ const SORT_AXIS_META: Record<
 };
 
 function HandTypesColumn({ items, open, onToggle }: { items: Array<{ id: string; name: string; points: number; extraOnly: boolean }>; open: boolean; onToggle: () => void }) {
+  const boxRef = useRef<HTMLElement | null>(null);
+  const listRef = useRef<HTMLUListElement | null>(null);
+  // The box is as tall as its lines; when there is room the lines get a little air between them.
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    const ul = listRef.current;
+    if (!box || !ul) return;
+    const fit = () => {
+      ul.style.setProperty('--typesgap', '0px');
+      const max = parseFloat(getComputedStyle(box).maxHeight) || 0;
+      const free = max - box.offsetHeight;
+      ul.style.setProperty('--typesgap', `${Math.max(0, Math.min(6, Math.floor(free / Math.max(1, items.length))))}px`);
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(box.parentElement ?? box);
+    return () => ro.disconnect();
+  }, [items, open]);
   if (items.length === 0) return null;
   if (!open) {
     return (
@@ -183,7 +201,7 @@ function HandTypesColumn({ items, open, onToggle }: { items: Array<{ id: string;
     );
   }
   const row = (h: { id: string; name: string; points: number }) => (
-    <li key={h.id} className="flex items-baseline justify-between gap-2 break-inside-avoid text-[#F5F0E1] leading-[12px]" style={{ paddingBlock: 'calc(var(--typesgap, 0px) / 2)' }}>
+    <li key={h.id} className="flex items-baseline justify-between gap-2 break-inside-avoid text-[#F5F0E1] leading-[13px]" style={{ paddingBlock: 'calc(var(--typesgap, 0px) / 2)' }}>
       <span className="font-semibold min-w-0 break-words">{h.name}</span>
       <span className="font-mono tabular-nums text-[#C48A3F] whitespace-nowrap">{h.points} pts</span>
     </li>
@@ -191,9 +209,9 @@ function HandTypesColumn({ items, open, onToggle }: { items: Array<{ id: string;
   const plain = items.filter((h) => !h.extraOnly);
   const extra = items.filter((h) => h.extraOnly);
   return (
-    <aside aria-label="Hand types you can still win" className="mm-types min-h-0 overflow-hidden rounded-xl bg-[#0C2A1D]/80 border border-white/10 px-2 py-1.5 text-[11px]" style={{ height: 'var(--typesh, 200px)', width: '100%' }}>
+    <aside ref={boxRef} aria-label="Hand types you can still win" className="mm-types self-start min-h-0 overflow-hidden rounded-xl bg-[#0C2A1D]/80 border border-white/10 px-2 py-1.5 text-[11px]" style={{ maxHeight: 'var(--typesh, 200px)', width: '100%' }}>
       <button type="button" onClick={onToggle} title="Hide this list" aria-expanded={true} className="w-full flex items-center justify-between text-[11px] font-semibold text-[#8DB8A2] mb-1 leading-[13px] hover:text-[#BCD6C6]"><span>Hand types you can still win</span><span aria-hidden="true">›</span></button>
-      <ul style={{ columnCount: 'var(--typescols, 1)' as unknown as number, columnGap: 8 }}>
+      <ul ref={listRef} style={{ columnCount: 'var(--typescols, 1)' as unknown as number, columnGap: 8 }}>
         {plain.map(row)}
         {extra.length > 0 && (
           <li className="break-inside-avoid break-after-avoid mt-1 text-[8px] font-bold leading-[11px] tracking-wide uppercase text-amber-300 border-t border-amber-300/30 pt-0.5">Only with extra points</li>
@@ -749,7 +767,7 @@ export function MauveTableArena({
     () =>
       isDeckMode()
         ? handTypesLeft([], { minPoints: state.ruleConfig.minWinPoints, allConcealed: false }).reduce(
-            (a, h) => a + Math.max(1, Math.ceil(h.name.length / 33)) * 12 + 1,
+            (a, h) => a + Math.max(1, Math.ceil(h.name.length / 33)) * 13 + 1,
             0
           ) + 16
         : 0,
@@ -763,6 +781,7 @@ export function MauveTableArena({
     try { return localStorage.getItem('chromajong.typesOpen') !== '0'; } catch { return true; }
   });
   const fitTiles = state.ruleConfig.targetTiles + mauveKongCount(viewer.exposedMelds);
+  const handN = viewer.concealedHand.length;
   const fitRows = Math.max(Math.floor(state.ruleConfig.targetTiles / 3), viewer.exposedMelds.length, 1);
   useLayoutEffect(() => {
     const el = bodyRef.current;
@@ -784,7 +803,7 @@ export function MauveTableArena({
         avail = col.clientHeight - oppsEl.offsetHeight - centerMin - 8 - headEl.offsetHeight - pad - 6;
       }
       avail = Math.max(200, Math.min(460, avail));
-      const rackExtra = 40;
+      const rackExtra = 46;
       // Hand-type list: one column of about 260px, or two when the height is short. Lines are 13px.
       const LINE = 13;
       const colW = (c: number) => (typesOpen ? c * 238 + (c - 1) * 8 + 14 : 34);
@@ -806,33 +825,36 @@ export function MauveTableArena({
       const xh = Math.round(xw * 1.25);
       const expw = 4 * xw + 40;
       const typesW = colW(cols);
-      const roomy = listNeed(cols) + Math.ceil(typesWeight / 12 / cols) * 3; // a little air between the lines when there is room
+      const roomy = listNeed(cols) + Math.ceil(typesWeight / 13 / cols) * 3; // a little air between the lines when there is room
       // the central panel keeps about 90px for the discard pool unless the list needs the height
       const needMin = Math.max(listNeed(cols), rh + rackExtra + 70, 28 + fitRows * (xh + 14));
       const bodyh2 = Math.min(avail, Math.max(needMin, Math.min(roomy, avail - 46)));
+      // Tiles in the hand: as big as the width (for the tiles actually held) and the free height allow, never smaller than the full-hand size. The exposed-set column and every box keep the full-hand size, so only the hand tiles change.
+      const midW = W - typesW - GAP * 2 - expw;
+      const nHand = Math.max(1, handN);
+      const rwWidth = Math.floor((midW - (nHand - 1) * 6 - 40) / nHand);
+      const rwHeight = Math.floor((bodyh2 - rackExtra - 150) / 1.31);
+      const rwHand = Math.max(rw, Math.min(64, rwWidth, rwHeight));
+      const rwTop = Math.max(rw, Math.min(64, rwHeight));
+
       const mode = 'side';
       el.dataset.mode = mode;
       const st = el.style;
       st.setProperty('--typesw', `${typesW}px`);
       st.setProperty('--typesh', `${bodyh2}px`);
-      const lines = Math.max(1, Math.ceil(typesWeight / 12 / cols));
+      const lines = Math.max(1, Math.ceil(typesWeight / 13 / cols));
       st.setProperty('--typesgap', `${Math.max(0, Math.min(5, Math.floor((bodyh2 - listNeed(cols)) / lines)))}px`);
       st.setProperty('--typescols', String(cols));
-      st.setProperty('--rw', `${rw}px`);
-      st.setProperty('--rh', `${rh}px`);
+      st.setProperty('--rw', `${rwHand}px`);
+      st.setProperty('--rh', `${Math.round(rwHand * 1.31)}px`);
+      st.setProperty('--rackh', `${Math.round(rwTop * 1.31) + rackExtra}px`);
       st.setProperty('--xw', `${xw}px`);
       st.setProperty('--xh', `${xh}px`);
       st.setProperty('--expw', `${expw}px`);
       st.setProperty('--bodyh', `${bodyh2}px`);
       setHandFitStacked(false);
-      // First exposed-set row lines up with the top of the hand tiles.
-      const align = () => {
-        const tile = el.querySelector('.mm-rack [data-tsize="rack"]') as HTMLElement | null;
-        if (tile) st.setProperty('--exptop', `${Math.max(0, Math.round(tile.getBoundingClientRect().top - el.getBoundingClientRect().top))}px`);
-      };
-      requestAnimationFrame(() => requestAnimationFrame(align));
-      setTimeout(align, 150);
-      return `${rw}|${bodyh2}|${mode}|${cols}|${expw}`;
+      st.setProperty('--exptop', '34px');
+      return `${rwHand}|${bodyh2}|${mode}|${cols}|${expw}`;
     };
     // Measurements depend on the layout the previous pass made, so repeat until nothing changes (before the first paint, and after any resize).
     const apply = () => {
@@ -850,7 +872,7 @@ export function MauveTableArena({
     const colEl = el.closest('.mm-col');
     if (colEl) ro.observe(colEl);
     return () => { ro.disconnect(); window.removeEventListener("resize", apply); };
-  }, [fitTiles, fitRows, typesWeight, typesOpen]);
+  }, [fitTiles, fitRows, typesWeight, typesOpen, handN]);
   const markStyle = (tileId: string): React.CSSProperties => {
     if (!draftIds.includes(tileId)) return {};
     return { outline: `3px solid ${MARK_COLORS[0]}`, outlineOffset: 2, borderRadius: 12 };
@@ -1602,7 +1624,7 @@ export function MauveTableArena({
           <button
             type="button"
             onClick={onOpenTiles}
-            className="min-h-[32px] px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#12392A] hover:bg-[#1B5238] border border-white/10 text-xs font-bold text-[#EAF3EC] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+            className="min-h-[30px] px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#12392A] hover:bg-[#1B5238] border border-white/10 text-xs font-bold text-[#EAF3EC] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
           >
             <Grid2x2 className="w-3.5 h-3.5 text-[#C48A3F]" />
             <span className="hidden sm:inline">Pool</span>
@@ -1613,7 +1635,7 @@ export function MauveTableArena({
             type="button"
             onClick={() => setPinGuide((v) => !v)}
             aria-pressed={pinGuide}
-            className={`min-h-[32px] px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+            className={`min-h-[30px] px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
               pinGuide
                 ? 'bg-[#C82828] text-[#F5F0E1] border-[#C48A3F] font-bold'
                 : 'bg-[#12392A] hover:bg-[#1B5238] border-white/10 text-[#EAF3EC]'
@@ -1628,7 +1650,7 @@ export function MauveTableArena({
             type="button"
             onClick={onOpenRules}
             aria-label="Rules"
-            className="min-h-[32px] min-w-[32px] px-2 rounded-lg bg-[#12392A] hover:bg-[#1B5238] border border-white/10 text-xs font-bold text-[#EAF3EC] inline-flex items-center justify-center shrink-0 transition-colors"
+            className="min-h-[30px] min-w-[30px] px-2 rounded-lg bg-[#12392A] hover:bg-[#1B5238] border border-white/10 text-xs font-bold text-[#EAF3EC] inline-flex items-center justify-center shrink-0 transition-colors"
           >
             <HelpCircle className="w-4 h-4" />
           </button>
@@ -1637,7 +1659,7 @@ export function MauveTableArena({
             type="button"
             onClick={onToggleMute}
             aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-            className="min-h-[32px] min-w-[32px] px-2 rounded-lg bg-[#12392A] hover:bg-[#1B5238] border border-white/10 text-[#EAF3EC] inline-flex items-center justify-center shrink-0 transition-colors"
+            className="min-h-[30px] min-w-[30px] px-2 rounded-lg bg-[#12392A] hover:bg-[#1B5238] border border-white/10 text-[#EAF3EC] inline-flex items-center justify-center shrink-0 transition-colors"
           >
             {muted ? <VolumeX className="w-4 h-4 text-[#8DB8A2]" /> : <Volume2 className="w-4 h-4" />}
           </button>
@@ -1646,7 +1668,7 @@ export function MauveTableArena({
             type="button"
             onClick={onLeave}
             aria-label="Leave table"
-            className="min-h-[32px] px-2.5 py-1.5 rounded-lg bg-white/8 hover:bg-white/15 text-xs font-bold text-[#DCEBE2] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
+            className="min-h-[30px] px-2.5 py-1.5 rounded-lg bg-white/8 hover:bg-white/15 text-xs font-bold text-[#DCEBE2] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Exit</span>
@@ -2117,7 +2139,7 @@ export function MauveTableArena({
           {/* Player Workbench */}
           <section
             aria-label="Your Hand"
-            className={`mm-hand relative shrink-0 rounded-2xl bg-[#0C2A1D]/92 border border-white/15 p-2.5 shadow-2xl space-y-1.5 ${viewer.locked ? 'ring-[3px] ring-[#4F80E8]' : ''}`}
+            className={`mm-hand relative shrink-0 rounded-2xl bg-[#0C2A1D]/92 border border-white/15 p-2 shadow-2xl space-y-1 ${viewer.locked ? 'ring-[3px] ring-[#4F80E8]' : ''}`}
           >
             {noticeText && (
               <div role="status" className="absolute left-1/2 -translate-x-1/2 -top-9 z-30 rounded-lg bg-[#0C2A1D] border border-amber-300/60 px-3 py-1 text-sm font-bold text-amber-300 shadow-xl whitespace-nowrap">
@@ -2168,7 +2190,7 @@ export function MauveTableArena({
 
             {/* Top label bar: who you are, Lock hand, the turn controls (always there, grayed out when unusable), win / expose buttons, hand tools */}
             <div className="flex flex-col gap-1.5 mm-hand-head">
-              <div className="grid grid-cols-[minmax(auto,1fr)_auto_minmax(auto,1fr)] items-center gap-3">
+              <div className="grid grid-cols-[auto_1fr_auto] items-center gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <span className="text-sm font-semibold text-[#F5F0E1] inline-flex items-center gap-1.5 w-[236px] shrink-0">
                   {state.colorCodeDiscardsByPlayer && (
@@ -2226,7 +2248,7 @@ export function MauveTableArena({
                       setLockOnDiscard(true);
                     }}
                     title={lockOnDiscard ? (selectedCanLock ? 'Locking when you discard (+1 if you win)' : 'Select a tile that can lock') : isMyDiscardTurn && lockableIds.length > 0 ? `${lockableIds.length} tile${lockableIds.length === 1 ? '' : 's'} can lock. A locked hand cannot change; winning locked is worth +1.` : 'Lock your hand while you wait for one tile. A locked hand cannot change; winning locked is worth +1.'}
-                    className={`min-h-[40px] w-[132px] px-2 py-2 rounded-xl border text-sm font-bold transition-colors whitespace-nowrap overflow-hidden text-ellipsis ${
+                    className={`min-h-[36px] w-[132px] px-2 py-2 rounded-xl border text-sm font-bold transition-colors whitespace-nowrap overflow-hidden text-ellipsis ${
                       viewer.locked
                         ? 'bg-[#1D428A] border-[#6E8FD6] text-[#F5F0E1] cursor-default'
                         : lockOnDiscard
@@ -2241,18 +2263,6 @@ export function MauveTableArena({
 
               {/* Turn controls: fixed places, grayed out when not usable */}
               <div className="flex items-center justify-center gap-3 shrink-0 justify-self-center">
-                <span
-                  className={`w-12 text-right text-2xl font-extrabold tabular-nums ${
-                    (isMyDrawTurn || isMyDiscardTurn) && clockSecondsLeft !== null
-                      ? clockSecondsLeft <= 3
-                        ? 'text-[#E04848]'
-                        : 'text-[#C48A3F]'
-                      : 'text-transparent'
-                  }`}
-                  title={isMyDrawTurn ? 'Time left to draw' : 'Time left to discard'}
-                >
-                  {(isMyDrawTurn || isMyDiscardTurn) && clockSecondsLeft !== null ? `${clockSecondsLeft}s` : '00s'}
-                </span>
                 {/* One button for both steps: Draw on the draw step, Discard after. A click right after drawing is ignored, so a fast double click can't discard. */}
                 <button
                   type="button"
@@ -2265,7 +2275,7 @@ export function MauveTableArena({
                       handleDiscard(false);
                     }
                   }}
-                  className={`min-h-[40px] w-[236px] px-3 py-2 rounded-xl font-bold text-sm whitespace-nowrap overflow-hidden text-ellipsis transition-colors ${
+                  className={`min-h-[36px] w-[236px] px-3 py-2 rounded-xl font-bold text-sm whitespace-nowrap overflow-hidden text-ellipsis transition-colors ${
                     (isMyDrawTurn && !isPrivacyLocked && !drawPaused) || (isMyDiscardTurn && (lockedForcedId || effectiveSelectedId))
                       ? 'bg-[#C82828] hover:bg-[#DB3A3A] text-[#F5F0E1]'
                       : 'bg-white/10 text-white/35 cursor-not-allowed'
@@ -2287,7 +2297,20 @@ export function MauveTableArena({
                 </button>
               </div>
 
-              <div className="w-[200px] justify-self-end h-[40px] flex items-center">
+              <div className="justify-self-end h-[40px] flex items-center gap-3">
+                <span
+                  className={`w-14 text-right text-2xl font-extrabold tabular-nums ${
+                    (isMyDrawTurn || isMyDiscardTurn) && clockSecondsLeft !== null
+                      ? clockSecondsLeft <= 3
+                        ? 'text-[#E04848]'
+                        : 'text-[#C48A3F]'
+                      : 'text-transparent'
+                  }`}
+                  title={isMyDrawTurn ? 'Time left to draw' : 'Time left to discard'}
+                >
+                  {(isMyDrawTurn || isMyDiscardTurn) && clockSecondsLeft !== null ? `${clockSecondsLeft}s` : '00s'}
+                </span>
+                <div className="w-[200px] h-[40px] flex items-center">
                 {isMyDiscardTurn && partition && partition.meetsThreshold && (
                   <button
                     type="button"
@@ -2303,14 +2326,15 @@ export function MauveTableArena({
 
               </div>
               </div>
-              <div className="flex items-center gap-2 min-h-[34px]">
+              </div>
+              <div className="flex items-center gap-2 min-h-[30px]">
               <div className="flex items-center gap-1.5 flex-1 min-w-0 flex-wrap justify-between">
                 <button
                   type="button"
                   disabled={!selectedTileId}
                   onClick={() => moveSelectedTile(-1)}
                   aria-label="Move tile left"
-                  className="min-h-[32px] min-w-[32px] px-2 rounded-lg bg-[#12392A] hover:bg-[#1B5238] disabled:opacity-35 border border-white/10 text-[#F5F0E1] inline-flex items-center justify-center transition-colors"
+                  className="min-h-[30px] min-w-[30px] px-2 rounded-lg bg-[#12392A] hover:bg-[#1B5238] disabled:opacity-35 border border-white/10 text-[#F5F0E1] inline-flex items-center justify-center transition-colors"
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
@@ -2319,7 +2343,7 @@ export function MauveTableArena({
                   disabled={!selectedTileId}
                   onClick={() => moveSelectedTile(1)}
                   aria-label="Move tile right"
-                  className="min-h-[32px] min-w-[32px] px-2 rounded-lg bg-[#12392A] hover:bg-[#1B5238] disabled:opacity-35 border border-white/10 text-[#F5F0E1] inline-flex items-center justify-center transition-colors"
+                  className="min-h-[30px] min-w-[30px] px-2 rounded-lg bg-[#12392A] hover:bg-[#1B5238] disabled:opacity-35 border border-white/10 text-[#F5F0E1] inline-flex items-center justify-center transition-colors"
                 >
                   <ArrowRight className="w-4 h-4" />
                 </button>
@@ -2410,7 +2434,7 @@ export function MauveTableArena({
                   type="button"
                   disabled={viewerBreaks.length === 0}
                   onClick={handleClearSpaces}
-                  className="min-h-[32px] w-[104px] px-2.5 rounded-lg bg-[#12392A] hover:bg-[#1B5238] disabled:opacity-35 disabled:cursor-not-allowed border border-white/10 text-xs text-[#BCD6C6] whitespace-nowrap transition-colors"
+                  className="min-h-[30px] w-[104px] px-2.5 rounded-lg bg-[#12392A] hover:bg-[#1B5238] disabled:opacity-35 disabled:cursor-not-allowed border border-white/10 text-xs text-[#BCD6C6] whitespace-nowrap transition-colors"
                 >
                   Clear Spaces
                 </button>
@@ -2419,7 +2443,7 @@ export function MauveTableArena({
                   onClick={handleSpecialsRight}
                   aria-pressed={specialsRight}
                   title="On: special tiles (Clover, Moon, Sun) stay at the right end of the hand. Off: they sort like any other tile. It does not change the sort buttons."
-                  className={`min-h-[32px] px-2.5 rounded-lg border text-xs font-bold whitespace-nowrap transition-colors ${specialsRight ? 'bg-[#C48A3F] border-[#C48A3F] text-[#1C1C1C]' : 'bg-[#12392A] hover:bg-[#1B5238] border-white/10 text-[#EAF3EC]'}`}
+                  className={`min-h-[30px] px-2.5 rounded-lg border text-xs font-bold whitespace-nowrap transition-colors ${specialsRight ? 'bg-[#C48A3F] border-[#C48A3F] text-[#1C1C1C]' : 'bg-[#12392A] hover:bg-[#1B5238] border-white/10 text-[#EAF3EC]'}`}
                 >
                   Specials right
                 </button>
@@ -2429,7 +2453,7 @@ export function MauveTableArena({
                   type="button"
                   onClick={handleOrganizeHand}
                   title="Arrange the hand into sets that can still make a winning hand. Click again for the next arrangement."
-                  className="min-h-[32px] px-2.5 rounded-lg border text-xs font-bold whitespace-nowrap transition-colors bg-[#12392A] hover:bg-[#1B5238] border-white/10 text-[#EAF3EC]"
+                  className="min-h-[30px] px-2.5 rounded-lg border text-xs font-bold whitespace-nowrap transition-colors bg-[#12392A] hover:bg-[#1B5238] border-white/10 text-[#EAF3EC]"
                 >
                   Organize hand
                 </button>
@@ -2439,41 +2463,10 @@ export function MauveTableArena({
                   onClick={handleShuffleHand}
                   aria-label="Randomize rack"
                   title="Randomize tiles"
-                  className="min-h-[32px] min-w-[32px] px-2 rounded-lg bg-[#12392A] hover:bg-[#1B5238] border border-white/10 text-[#EAF3EC] inline-flex items-center justify-center transition-colors"
+                  className="min-h-[30px] min-w-[30px] px-2 rounded-lg bg-[#12392A] hover:bg-[#1B5238] border border-white/10 text-[#EAF3EC] inline-flex items-center justify-center transition-colors"
                 >
                   <Shuffle className="w-3.5 h-3.5" />
                 </button>
-              </div>
-              <div className="ml-auto min-w-[200px] flex items-center justify-end gap-2">
-                {exposeOptions.map((o) => (
-                  <button
-                    key={o.tiles.map((t) => t.id).join(',')}
-                    type="button"
-                    onClick={() => {
-                      soundFX.playTileClack(1.1);
-                      onExposeSet?.(o.tiles.map((t) => t.id));
-                    }}
-                    title="Expose this set from your hand, then draw a replacement tile."
-                    className="min-h-[40px] px-3 py-2 rounded-xl bg-[#C48A3F] hover:bg-[#D69C50] text-[#1C1C1C] font-bold text-sm transition-colors"
-                  >
-                    Expose {o.label} (+{o.points})
-                  </button>
-                ))}
-
-                {kongOption && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundFX.playTileClack(1.1);
-                      onAddKong();
-                    }}
-                    title="Add your new tile to your Triple: +1 point, then draw a replacement tile."
-                    className="min-h-[40px] px-3 py-2 rounded-xl bg-[#C48A3F] hover:bg-[#D69C50] text-[#1C1C1C] font-bold text-sm transition-colors"
-                  >
-                    Add 4th tile (+{MAUVE_SCORING.kongBonus})
-                  </button>
-                )}
-
               </div>
               </div>
             </div>
@@ -2510,7 +2503,7 @@ export function MauveTableArena({
                 </div>
               )}
 
-              <div className="flex items-end justify-start sm:justify-center gap-1 sm:gap-2 pt-3 pb-0 px-1 mm-rack">
+              <div className="flex items-end justify-start sm:justify-center gap-1 sm:gap-2 pt-5 pb-0 px-1 mm-rack">
                 {(() => {
                   const elements: React.ReactNode[] = [];
                   let i = 0;
@@ -2559,7 +2552,7 @@ export function MauveTableArena({
                                   style={{ ...(isDragging ? { x: dx, zIndex: 20 } : {}), ...markStyle(tile.id) }}
                                   className={`relative touch-none select-none shrink-0 transition-[translate] duration-200 ${
                                     isClaimSuggested && !isDragging
-                                      ? '-translate-y-1/2 mx-1.5 sm:mx-2.5 z-10'
+                                      ? '-translate-y-3.5 z-10'
                                       : ''
                                   }`}
                                 >
@@ -2620,7 +2613,7 @@ export function MauveTableArena({
                           hasSpaceBefore ? 'ml-4 sm:ml-7' : ''
                         } ${
                           isClaimSuggested && !isDragging
-                            ? '-translate-y-1/2 mx-1.5 sm:mx-2.5 z-10'
+                            ? '-translate-y-3.5 z-10'
                             : ''
                         }`}
                       >
@@ -2707,6 +2700,38 @@ export function MauveTableArena({
 
             {/* Play aids: switch on/off while playing */}
             <div className="mm-aids flex flex-col gap-1 min-w-0 pt-2">
+              <div className="flex items-center gap-2 min-h-[44px]">
+                {exposeOptions.map((o) => (
+                  <button
+                    key={o.tiles.map((t) => t.id).join(',')}
+                    type="button"
+                    onClick={() => {
+                      soundFX.playTileClack(1.1);
+                      onExposeSet?.(o.tiles.map((t) => t.id));
+                    }}
+                    title="Expose this set from your hand, then draw a replacement tile."
+                    className="min-h-[40px] px-3 py-2 rounded-xl bg-[#C48A3F] hover:bg-[#D69C50] text-[#1C1C1C] font-bold text-sm transition-colors"
+                  >
+                    Expose {o.label} (+{o.points})
+                  </button>
+                ))}
+
+                {kongOption && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundFX.playTileClack(1.1);
+                      onAddKong();
+                    }}
+                    title="Add your new tile to your Triple: +1 point, then draw a replacement tile."
+                    className="min-h-[40px] px-3 py-2 rounded-xl bg-[#C48A3F] hover:bg-[#D69C50] text-[#1C1C1C] font-bold text-sm transition-colors"
+                  >
+                    Add 4th tile (+{MAUVE_SCORING.kongBonus})
+                  </button>
+                )}
+
+              </div>
+
               {typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode') && (
                 <div data-no-apptext className="flex items-center gap-2">
                   <button
