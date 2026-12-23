@@ -58,7 +58,7 @@ import { PlayGame, whyNotPlayable } from './PlayGame.tsx';
 import { AllSavesButtons } from './AllSavesButtons.tsx';
 import { clearExploreCache, exploreHand, isJackpotKeys } from './handExplorer.ts';
 import { CopyHandButton, CopyExampleButton } from './CopyHandButton.tsx';
-import { withOneTimeFixes } from './oneTimeFixes.ts';
+import { withOneTimeFixes, notRemovedDeck, STUDY_DECK_ID } from './oneTimeFixes.ts';
 import { analyzeChange, migrateWorkspace, normalizeSpec, scoringWithProps } from './deckMigrate.ts';
 import {
   downloadJson,
@@ -540,7 +540,9 @@ const seedingSpecialSets = (cs?: Array<{ name: string; kind?: string }>): boolea
 export function SetSketcher({ onBack }: { onBack: () => void }) {
   const store0 = useMemo(() => {
     const st = loadVariantStore(defaultWorkspace);
-    return { ...st, variants: withOneTimeFixes(st.variants) };
+    const kept = st.variants.filter(notRemovedDeck);
+    const activeId = kept.some((v) => v.id === st.activeId) ? st.activeId : (kept.find((v) => v.id === STUDY_DECK_ID)?.id ?? kept[0]?.id ?? st.activeId);
+    return { ...st, activeId, variants: withOneTimeFixes(kept) };
   }, []);
   const [variants, setVariants] = useState<DeckVariant[]>(store0.variants);
   const [activeVariantId, setActiveVariantId] = useState(store0.activeId);

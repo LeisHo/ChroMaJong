@@ -39,7 +39,7 @@ function legacyCalcKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean, 
 }
 const LEGACY_ARGS = new Map<string, KeyArgs>();
 
-export function calcKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean, dealSize: number, config: DeckConfig, scoring: DeckScoring): string {
+function buildKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean, dealSize: number, config: DeckConfig, scoring: DeckScoring): string {
   // Left out: names, typed point values, and everything that can only change points or the game (win minimum, cap, concealed / self-draw /
   // lock bonuses, the points-table numbers, see pointsSig) or only the editor. Counts, odds and examples depend on none of them.
   const {
@@ -49,7 +49,11 @@ export function calcKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean,
     ...rest
   } = scoring;
   const setRules = (customSetRules ?? []).filter((r) => r.makesSet).map((r) => ({ slot: r.slot, makesSet: true }));
-  const key = JSON.stringify({ spec: engineSpec(quadsOn(spec)), deck, allDiff, dealSize, config, scoring: { ...rest, customSetRules: setRules } });
+  return JSON.stringify({ spec: engineSpec(quadsOn(spec)), deck, allDiff, dealSize, config, scoring: { ...rest, customSetRules: setRules } });
+}
+
+export function calcKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean, dealSize: number, config: DeckConfig, scoring: DeckScoring): string {
+  const key = buildKey(spec, deck, allDiff, dealSize, config, scoring);
   if (LEGACY_ARGS.size > 3000) LEGACY_ARGS.clear();
   LEGACY_ARGS.set(key, [spec, deck, allDiff, dealSize, config, scoring]);
   return key;

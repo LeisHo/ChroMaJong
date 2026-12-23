@@ -7,7 +7,9 @@
  *
  * Call activateDeck(config, scoring) first (the engine must know the deck and the type's own scoring rule).
  */
+import { outrankedBy } from './outranked.ts';
 import {
+  handFitsType,
   PROPS,
   TYPES,
   activeScoring,
@@ -56,6 +58,10 @@ export interface BuildOptions {
   /** Stop looking after this many milliseconds. */
   maxMs?: number;
   seed?: number;
+  /** Probability of every type by id: a hand that also fits a higher-paying (or, at equal points, rarer) switched-on type is not an example of this one. */
+  oddsById?: Record<string, number>;
+  /** The type is off or has no points: nothing is paid under it, so a hand only has to fit its rules. */
+  unpaid?: boolean;
 }
 
 export interface BuildResult {
@@ -218,7 +224,9 @@ export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
   const ownRule = (activeScoring().customHandRules ?? []).find((r) => r.conId === opts.studyId);
   const paysThis = (groups: string[][]): boolean => {
     if (!ownRule) return true; // nothing to check against (the type is not in the scoring)
-    return (scoreTileGroups(groups, allDiff).paidTypes ?? []).includes(opts.studyId);
+    if (opts.unpaid) return handFitsType(specIn, groups);
+    if (!(scoreTileGroups(groups, allDiff).paidTypes ?? []).includes(opts.studyId)) return false;
+    return !opts.oddsById || !outrankedBy(groups, opts.studyId, opts.oddsById);
   };
 
   // ---- build ----

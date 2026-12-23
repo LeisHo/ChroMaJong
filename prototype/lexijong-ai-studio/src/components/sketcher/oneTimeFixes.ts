@@ -39,3 +39,19 @@ export function withOneTimeFixes<V extends HasWorkspace>(variants: V[]): V[] {
     };
   });
 }
+
+/**
+ * Leis, 12-23: the six "Cantonese - STUDY (other copy)" decks that a sync bug made are removed, for good, by id (never by name). Backups of them and of the whole save are in
+ * mauvejaune-setup/saves/. Any other deck (a duplicate made on purpose) is left alone.
+ */
+export const REMOVED_DECK_IDS = new Set([
+  'deck_j965e8ahq7d_other_1s9ce',
+  'deck_j965e8ahq7d_other_xoqbq',
+  'deck_j965e8ahq7d_other_kibn5',
+  'deck_j965e8ahq7d_other_1r68z',
+  'deck_j965e8ahq7d_other_1rql8',
+  'deck_j965e8ahq7d_other_eacyd',
+]);
+/** The deck that is opened when the open one was removed. */
+export const STUDY_DECK_ID = 'deck_j965e8ahq7d';
+export const notRemovedDeck = (i: { id: string }): boolean => !REMOVED_DECK_IDS.has(i.id);

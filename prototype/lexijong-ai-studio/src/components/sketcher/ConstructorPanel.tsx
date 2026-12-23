@@ -30,6 +30,7 @@ import {
   scoreTileGroups,
   explainHandMismatch,
   handRuleReplaces,
+  quadsOn,
   handFitsType,
   isCompleteHand,
   activeScoring,
@@ -47,6 +48,7 @@ import {
   type RelMode,
   type SlotRule,
 } from '../../../shared/mauveProbability.ts';
+import { outrankedBy, outrankedByName } from '../../../shared/outranked.ts';
 import type { TileColor } from '../../../shared/mauveTypes.ts';
 import { MauveTileGlyph } from '../MauveTileView.tsx';
 import { SketchTile as MauveTileView } from './SketchTile.tsx';
@@ -110,7 +112,18 @@ const byWorkSize = (list: ConstructorStudy[], deck: DeckSpec): string[] =>
 const GEN_MS = 2500;
 const GEN_PER_CLICK = 8;
 
-const bestP = (r?: { p: number; truncated?: boolean; sampled?: { p: number; hits: number } }): number | undefined => (r ? (r.truncated && r.sampled && r.sampled.hits >= 20 ? r.sampled.p : r.p) : undefined);
+/**
+ * The odds to show for a result. A count that stopped at its limit is only a part of the answer and is never the odds: the sampled estimate is used
+ * (with how few deals qualified when there are only a few); with no sample at all there are no odds yet (undefined).
+ */
+const bestP = (r?: { p: number; truncated?: boolean; sampled?: { p: number; hits: number; samples: number } }): number | undefined => {
+  if (!r) return undefined;
+  if (!r.truncated) return r.p;
+  if (!r.sampled) return undefined;
+  return r.sampled.hits > 0 ? r.sampled.p : 3 / Math.max(1, r.sampled.samples);
+};
+/** Odds raised where a type that accepts everything another type accepts would otherwise look rarer (set by the panel). */
+let ODDS_ADJ: Record<string, number> = {};
 
 /** Point breakdown of one example: set points plus each bonus line. */
 function ExampleBreakdown({ groups, allDiff, ctx }: { groups: string[][]; allDiff: boolean; ctx?: Parameters<typeof buildHandReport>[2] }) {
@@ -405,6 +418,12 @@ interface RunState {
   outdatedKey?: string;
 }
 
+/** Probability of each hand type of the deck (by id), set by the panel before its cards render: an example must not also fit a higher-paying or rarer type. */
+let OUTRANK_ODDS: Record<string, number> = {};
+let OUTRANK_SIG = '';
+/** For a type whose every hand also fits a switched-on type that scores more (or is rarer): that type's name, by id (from the rules, not from examples). */
+let OUTRANK_COVER: Record<string, string> = {};
+
 /** An example still fits when every tile exists in the deck with enough copies and (for a hand type) the hand is paid under this type. */
 function exampleFits(ex: string[][], deck: DeckSpec, study: ConstructorStudy, allDiff: boolean): boolean {
   const used: Record<string, number> = {};
@@ -418,7 +437,7 @@ function exampleFits(ex: string[][], deck: DeckSpec, study: ConstructorStudy, al
     try {
       // A type with points is checked by being paid under it; a type with no points (or switched off) is never paid, so its examples are checked against its rules.
       if (!isCompleteHand(study.spec, ex)) return false;
-      if (study.points && !study.off) return (scoreTileGroups(ex, allDiff).paidTypes ?? []).includes(study.id);
+      if (study.points && !study.off) return (scoreTileGroups(ex, allDiff).paidTypes ?? []).includes(study.id) && !outrankedBy(ex, study.id, OUTRANK_ODDS);
       return handFitsType(study.spec, ex);
     } catch {
       return false;
@@ -685,7 +704,7 @@ function StudyCard({
       onGen({ data: { jobId, generated: { examples: [], ms: Date.now() - tA } } });
       return;
     }
-    w.postMessage({ jobId, gen: { want: room - fromArchive.length, existing: [...haveAll, ...fromArchive], name: study.name }, spec, deck, allDiff, dealSize, studyId: study.id, config, scoring });
+    w.postMessage({ jobId, gen: { want: room - fromArchive.length, existing: [...haveAll, ...fromArchive], name: study.name, ...(study.points && !study.off ? { oddsById: OUTRANK_ODDS } : { unpaid: true }) }, spec, deck, allDiff, dealSize, studyId: study.id, config, scoring });
   };
 
   useEffect(() => {
@@ -755,7 +774,7 @@ function StudyCard({
       const paid = Boolean(study.points) && !study.off;
       const mine = (e: string[][]) => {
         try {
-          return isCompleteHand(study.spec, e) && (paid ? (scoreTileGroups(e, allDiff).paidTypes ?? []).includes(study.id) : handFitsType(study.spec, e));
+          return isCompleteHand(study.spec, e) && (paid ? (scoreTileGroups(e, allDiff).paidTypes ?? []).includes(study.id) && !outrankedBy(e, study.id, OUTRANK_ODDS) : handFitsType(study.spec, e));
         } catch {
           return false;
         }
@@ -788,7 +807,7 @@ function StudyCard({
     const misfit = allEx.filter((e) => !examples.includes(e as never));
     return { ...r, examples, diverseExample: diverse, paidInstead, misfit };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run.result, deck, study.off, study.points, study.spec, scoring.customHandRules]);
+  }, [run.result, deck, study.off, study.points, study.spec, scoring.customHandRules, OUTRANK_SIG]);
   const kind: StudyKind = study.kind ?? 'hand';
   const startExampleBtn = (
     <button
@@ -887,7 +906,21 @@ function StudyCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [res, genMisfit.length, exBasis, genState.busy, study.points, study.off]);
   /** Odds-or-examples missing: no hands to show for this type at all. */
-  const noExamples = kind === 'hand' && (res?.examples?.length ?? 0) === 0 && genFit.length === 0;
+  /** No example because every hand of this type also fits a type that scores more (or is rarer): said on the card instead of showing a wrong hand. */
+  const coveredBy = useMemo(() => {
+    if (kind !== 'hand' || !study.points || study.off) return null;
+    if (OUTRANK_COVER[study.id]) return OUTRANK_COVER[study.id];
+    try {
+      for (const e of [...resMisfit, ...genMisfit]) {
+        if (!isCompleteHand(study.spec, e) || !handFitsType(study.spec, e)) continue;
+        const n = outrankedByName(e, study.id, OUTRANK_ODDS);
+        if (n) return n;
+      }
+    } catch { /* no note */ }
+    return null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resMisfit.length, genMisfit.length, study.points, study.off, study.spec, OUTRANK_SIG, OUTRANK_COVER[study.id]]);
+  const noExamples = kind === 'hand' && (res?.examples?.length ?? 0) === 0 && genFit.length === 0 && !coveredBy;
   // Cancel: stops this card's calculation and example search; the earlier odds and examples stay as they were.
   /** Stops this card's calculation and example search (earlier odds and examples stay). */
   const cancelThis = () => {
@@ -947,7 +980,10 @@ function StudyCard({
       ))}
     </div>
   );
-  const fo = res ? formatOdds(res.truncated && res.sampled && res.sampled.hits >= 20 ? res.sampled.p : res.p) : null;
+  const rawP = res ? bestP(res as Parameters<typeof bestP>[0]) : undefined;
+  const adjP = ODDS_ADJ[study.id];
+  const raisedP = rawP !== undefined && adjP !== undefined && adjP > rawP ? adjP : undefined;
+  const fo = res && (rawP !== undefined || raisedP !== undefined) ? formatOdds(raisedP ?? (rawP as number)) : null;
   const slots = spec.uniform ? [spec.slots[0]] : spec.slots.slice(0, m);
   const totalTiles = specTileCount(spec);
 
@@ -1751,7 +1787,11 @@ function StudyCard({
                 </div>
                 <div className="text-[11px] text-[#BCD6C6] font-mono tabular-nums">
                   {res.combos.toLocaleString()} combos · {res.ways.toLocaleString()} / {res.total.toLocaleString()} draws
-                  {res.truncated && (res.sampled && res.sampled.hits >= 20 ? ` · count hit its limit, odds sampled from ${res.sampled.samples.toLocaleString()} deals (±${((res.sampled.se / res.sampled.p) * 100).toFixed(1)}%)` : ' · lower bound')}
+                  {res.truncated && (res.sampled ? (res.sampled.hits >= 20 ? ` · estimate, not an exact count: sampled from ${res.sampled.samples.toLocaleString()} deals (±${((res.sampled.se / res.sampled.p) * 100).toFixed(1)}%)` : ` · rough estimate: only ${res.sampled.hits} of ${res.sampled.samples.toLocaleString()} sampled deals qualified (at most about this rare)`) : ' · not counted yet: the count was cut short, press Recalculate')}
+                  {raisedP !== undefined && ' · shown at least as common as a stricter type it contains'}
+                </div>
+                <div className="text-[11px] text-amber-300">
+                  {(res?.examples?.length ?? 0) === 0 && genFit.length === 0 && coveredBy ? `No example hands: every hand of this type also fits ${coveredBy}, which scores more or is rarer.` : ''}
                 </div>
                 {res.expectedInDeal !== undefined && (
                   <div className="text-[11px] text-emerald-300 font-mono tabular-nums">
@@ -1991,6 +2031,32 @@ export function ConstructorPanel({
   // Point Range Value: 0..1 position of each calculated hand type on the log of its odds (1 = least probable).
   const rangeValues = new Map<string, number>();
   if (kind === 'hand') {
+    const od: Record<string, number> = {};
+    for (const x of shown) { const pp = bestP(getCachedResult(calcKey(x.spec, deck, allDiff, dealSize, config, scoring))?.result); if (pp && pp > 0) od[x.id] = pp; }
+    // A type that accepts everything another type accepts is never rarer than it: where an estimate says otherwise, the estimate is raised.
+    const adjMap: Record<string, number> = {};
+    try {
+      const rl = shown.map((x) => { const q = quadsOn(x.spec); return { id: x.id, rule: { id: `hcon:${x.id}`, name: x.name, points: 1, slots: x.spec.uniform ? Array.from({ length: x.spec.numSets }, () => x.spec.slots[0]) : x.spec.slots, conId: x.id, hand: q.hand } }; });
+      for (let pass = 0; pass < 3; pass++) {
+        for (const lo of rl) for (const hi of rl) {
+          if (lo === hi || od[hi.id] === undefined || od[lo.id] === undefined) continue;
+          if (od[lo.id] < od[hi.id] && handRuleReplaces(hi.rule as never, lo.rule as never, true)) { od[lo.id] = od[hi.id]; adjMap[lo.id] = od[hi.id]; }
+        }
+      }
+    } catch { /* containment is a safeguard only */ }
+    ODDS_ADJ = adjMap;
+    const cover: Record<string, string> = {};
+    try {
+      const on = shown.filter((x) => x.points && !x.off).map((x) => ({ x, rule: { id: `hcon:${x.id}`, name: x.name, points: x.points ?? 0, slots: x.spec.uniform ? Array.from({ length: x.spec.numSets }, () => x.spec.slots[0]) : x.spec.slots, conId: x.id, hand: quadsOn(x.spec).hand } }));
+      for (const me of on) for (const o of on) {
+        if (o === me) continue;
+        const higher = (o.x.points ?? 0) > (me.x.points ?? 0) || ((o.x.points ?? 0) === (me.x.points ?? 0) && od[o.x.id] !== undefined && od[me.x.id] !== undefined && od[o.x.id] < od[me.x.id]);
+        if (higher && handRuleReplaces(me.rule as never, o.rule as never, true)) { cover[me.x.id] = o.x.name.trim(); break; }
+      }
+    } catch { /* note only */ }
+    OUTRANK_COVER = cover;
+    OUTRANK_ODDS = od;
+    OUTRANK_SIG = Object.entries(od).map(([k, v]) => `${k}:${v.toExponential(3)}`).join('|');
     const ps = shown.map((x) => ({ id: x.id, p: bestP(getCachedResult(calcKey(x.spec, deck, allDiff, dealSize, config, scoring))?.result) ?? 0 })).filter((r) => r.p > 0);
     if (ps.length > 0) {
       const Ls = ps.map((r) => Math.log(1 / r.p));

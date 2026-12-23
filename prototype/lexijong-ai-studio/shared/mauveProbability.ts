@@ -976,15 +976,53 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
       const pa = matchedProps(a);
       return matchedProps(b).some((p) => pa.includes(p));
     };
-    const ranked = [...matchedHand]
-      .filter((r) => !(wholePropMatched && setLevelOnly(r)) && !(curvesMatched && shapeCond(r)) && !matchedHand.some((o) => o !== r && handRuleReplaces(o, r)))
-      // When types conflict, the more specific one (stricter whole-hand level, then stricter sets) pays its own points; points break ties.
-      .sort((a, b) => {
-        const x = handRuleLevels(a), y = handRuleLevels(b);
-        return y.need - x.need || (y.sets ?? 0) - (x.sets ?? 0) || b.points - a.points;
-      });
-    for (const r of ranked) {
-      if (paid.some((o) => handRulesConflict(o, r, overlap))) continue;
+    // ---- Which matched types pay (Leis, 12-23). Decided from each type's settings only. ----
+    // Two kinds of type: A = how the sets are built (all 1-/2-match sets, pure triples, quads, "same properties in every set", seven pairs ...)
+    //                    B = what the whole hand shares (one / two values of some properties, all curves).
+    // Everything else (special-content, rainbow, repeat, no-repeat ... types) is paid as before: unless a stricter matched type replaces it or it contradicts a paid one.
+    const isB = (r: CustomHandRule) => wholeProp(r) || !!r.hand?.family;
+    const isOther = (r: CustomHandRule) => !isB(r) && (specialsContent(r) || !!r.hand?.rainbow || !!r.hand?.repeatSets || !!r.hand?.matchValues || !!r.hand?.matchTypes || !!r.hand?.noRepeats || !!r.hand?.distinctSets);
+    const bTypes = matchedHand.filter(isB);
+    const aTypes = matchedHand.filter((r) => !isB(r) && !isOther(r));
+    const otherTypes = matchedHand.filter(isOther);
+    // The properties a whole-hand type is about (the ones whose condition holds in this hand); an all-curves hand is about shape.
+    const bProps = (r: CustomHandRule): PropName[] => (r.hand?.family ? (['shape'] as PropName[]) : matchedProps(r));
+    // Properties every set of the hand matches on (values may differ).
+    const setsOnly = gAll.filter((g) => g.size >= 3 && !isSpecialTriple(g) && !isSpecialsSet(g));
+    const sharedHere: PropName[] = setsOnly.length ? PROPS.filter((q) => setsOnly.every((g) => groupSameOn(g, q))) : [];
+    const multi = (r: CustomHandRule) => !!r.hand && PROPS.filter((q) => (r.hand!.props[q] ?? 'any') !== 'any').length >= 2;
+    const bCompatible = (x: CustomHandRule, y: CustomHandRule): boolean => {
+      if (multi(x) && multi(y)) return false; // never one two-property type on top of another
+      const px = bProps(x);
+      return !bProps(y).some((q) => px.includes(q));
+    };
+    // Every allowed set of whole-hand types (they pay together only when about different properties).
+    const bSubsets: CustomHandRule[][] = [[]];
+    for (const r of bTypes) {
+      const n = bSubsets.length;
+      for (let i = 0; i < n; i++) if (bSubsets[i].every((o) => bCompatible(o, r))) bSubsets.push([...bSubsets[i], r]);
+    }
+    let bestPick: { total: number; b: CustomHandRule[]; a: CustomHandRule | undefined } | null = null;
+    for (const bs of bSubsets) {
+      const covered = new Set<PropName>();
+      for (const r of bs) for (const q of bProps(r)) covered.add(q);
+      // "Same properties in every set" types pay only for a property that no paid whole-hand type already has.
+      const cand = aTypes.filter((r) => sharedNeed(r.hand) === 0 || sharedHere.some((q) => !covered.has(q)));
+      const pool = cand.filter((r) => !cand.some((o) => o !== r && handRuleReplaces(o, r)));
+      let bestA: CustomHandRule | undefined;
+      for (const r of pool) {
+        if (!bestA || r.points > bestA.points || (r.points === bestA.points && (handRuleLevels(r).sets ?? 0) > (handRuleLevels(bestA).sets ?? 0))) bestA = r;
+      }
+      const total = bs.reduce((n, r) => n + r.points, 0) + (bestA?.points ?? 0);
+      if (!bestPick || total > bestPick.total || (total === bestPick.total && bs.length + (bestA ? 1 : 0) > bestPick.b.length + (bestPick.a ? 1 : 0))) bestPick = { total, b: bs, a: bestA };
+    }
+    const toPay: CustomHandRule[] = [...(bestPick?.a ? [bestPick.a] : []), ...(bestPick?.b ?? [])];
+    for (const r of otherTypes) {
+      if (matchedHand.some((o) => o !== r && handRuleReplaces(o, r))) continue;
+      if (toPay.some((o) => handRulesConflict(o, r, overlap))) continue;
+      toPay.push(r);
+    }
+    for (const r of toPay) {
       paid.push(r);
       if (r.conId) paidTypes.push(r.conId);
       if (handRuleLevels(r).size.split(',').includes('4')) quadPaid = true;
@@ -1124,13 +1162,13 @@ export function effectivePairs(h: HandRule): 'none' | 'on' | 'off' | 'legacy' {
   return legacyCounts ? 'on' : 'off';
 }
 /** Hand rule `hi` is a stricter version of `lo` (same number of groups; each group rule and the whole-hand conditions of hi imply lo's): it replaces lo instead of adding to it. */
-export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolean {
+export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule, containment = false): boolean {
   if (!hi.conId || !lo.conId || !hi.hand || !lo.hand) return false;
   const a = hi.hand, b = lo.hand;
   if (hi.slots.length !== lo.slots.length) return false;
   // "Same property in every set" overlaps the whole-hand value-count types (one value / two values of some properties): when both match, the value-count type pays alone.
-  if (sharedNeed(b) > 0 && sharedNeed(a) === 0 && Object.values(a.props).some((m) => m === 'single' || m === 'two' || m === 'max_two')) return true;
-  const wsOverPlain = sharedNeed(a) > 0 && sharedNeed(b) === 0 && effectivePairs(b) === 'none';
+  if (!containment && sharedNeed(b) > 0 && sharedNeed(a) === 0 && Object.values(a.props).some((m) => m === 'single' || m === 'two' || m === 'max_two')) return true;
+  const wsOverPlain = !containment && sharedNeed(a) > 0 && sharedNeed(b) === 0 && effectivePairs(b) === 'none';
   let slotsEq = true;
   for (let i = 0; i < hi.slots.length; i++) {
     let c = slotCompare(hi.slots[i], lo.slots[i]);
@@ -1182,7 +1220,8 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolea
   };
   if (!implies(a, b)) return false;
   const extrasEqual = a.pureMin === b.pureMin && a.pureMax === b.pureMax && a.specialTriplesMin === b.specialTriplesMin && !!a.distinctSets === !!b.distinctSets && !!a.noRepeats === !!b.noRepeats && spRank(a) === spRank(b) && !!a.quadsAsTriples === !!b.quadsAsTriples && spMode(hi) === spMode(lo) && sharedNeed(a) === sharedNeed(b) && a.matchTypes === b.matchTypes && a.matchValues === b.matchValues;
-  // Same hand type twice: no replacing.
+  // Same hand type twice: no replacing. (For containment, "hi accepts only hands lo accepts" is all that is asked, so equal types count too.)
+  if (containment) return true;
   return !(slotsEq && implies(b, a) && extrasEqual);
 }
 

@@ -1,4 +1,4 @@
-import { withOneTimeFixes } from './oneTimeFixes.ts';
+import { withOneTimeFixes, notRemovedDeck, STUDY_DECK_ID } from './oneTimeFixes.ts';
 import { useSyncExternalStore } from 'react';
 import { mergeResultCaches, RESULTS_KEY } from './resultCache.ts';
 import { TILE_LIB_KEY } from './tileLibrary.ts';
@@ -183,12 +183,16 @@ function fp(s: string): string {
   return `${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}${s.length.toString(36)}`;
 }
 type Item = { id: string; name?: string };
+/** Items someone really deleted (pressed delete): `${list key}|${item id}`. Only these count as deleted when a side lacks an item; a side that merely does not have an item (an older tab wrote its old list over the shared storage) never removes it. */
+export const TOMB_KEY = 'mauvejaune.sketcher.deleted.v1';
 /** Saves that are lists of items with an id, merged item by item (never as a whole), so a browser that is behind cannot roll back an item it did not change. */
 const LISTS: Record<string, { get: (v: any) => Item[] | null; set: (v: any, items: Item[]) => any }> = {
-  'mauvejaune.sketcher.variants.v1': { get: (v) => (Array.isArray(v?.variants) ? v.variants : null), set: (v, items) => ({ ...v, variants: items, activeId: items.some((i) => i.id === v.activeId) ? v.activeId : items[0]?.id }) },
+  // The six removed "(other copy)" decks never come back from GitHub, another tab or a phone: they are left out of every side before merging.
+  'mauvejaune.sketcher.variants.v1': { get: (v) => (Array.isArray(v?.variants) ? v.variants.filter(notRemovedDeck) : null), set: (v, items) => ({ ...v, variants: items, activeId: items.some((i) => i.id === v.activeId) ? v.activeId : (items.find((i) => i.id === STUDY_DECK_ID)?.id ?? items[0]?.id) }) },
   'mauvejaune.sketcher.studies.v1': { get: (v) => (Array.isArray(v) ? v : null), set: (_v, items) => items },
   // Sketchpad: its sketches, and the hands and sets they share, one by one
   'chromajong.sketches.v1': { get: (v) => (Array.isArray(v?.list) ? v.list : null), set: (v, items) => ({ ...v, list: items }) },
+  [TOMB_KEY]: { get: (v) => (Array.isArray(v?.list) ? v.list : null), set: (v, items) => ({ ...v, list: items }) },
 };
 const itemsOf = (k: string, text: string | null): Item[] | null => {
   if (text === null) return null;
@@ -236,7 +240,7 @@ function same(a: Item, b: Item, ignoreName = false): boolean {
   return fixedText(a, ignoreName) === fixedText(b, ignoreName);
 }
 
-export function mergeList(k: string, localText: string | null, remoteText: string, baseItems: Record<string, string> | undefined): { text: string; both: number } | null {
+export function mergeList(k: string, localText: string | null, remoteText: string, baseItems: Record<string, string> | undefined, dead: Set<string> = new Set()): { text: string; both: number } | null {
   const local = itemsOf(k, localText);
   const remote = itemsOf(k, remoteText);
   if (!local || !remote || !baseItems) return null;
@@ -249,8 +253,9 @@ export function mergeList(k: string, localText: string | null, remoteText: strin
     const b = baseItems[l.id];
     const lUn = b !== undefined && hashesOf(l).includes(b);
     if (!r) {
-      if (b === undefined || !lUn) out.push(l); // new here, or changed here while deleted there
-      continue; // deleted there, untouched here
+      // Missing there: only a real delete (recorded as one) removes it, and only while it is untouched here. Never because the other side simply lacks it.
+      if (k === TOMB_KEY || !dead.has(`${k}|${l.id}`) || !lUn) out.push(l);
+      continue;
     }
     const rUn = b !== undefined && hashesOf(r).includes(b);
     if (JSON.stringify(r) === JSON.stringify(l)) out.push(l);
@@ -269,10 +274,18 @@ export function mergeList(k: string, localText: string | null, remoteText: strin
   for (const r of remote) {
     if (lMap.has(r.id)) continue;
     const b = baseItems[r.id];
-    if (b === undefined || !hashesOf(r).includes(b)) out.push(r); // new on GitHub, or changed there while deleted here
+    // Missing here: it stays in unless it was really deleted here (and GitHub's copy is untouched since).
+    if (k === TOMB_KEY || !dead.has(`${k}|${r.id}`) || b === undefined || !hashesOf(r).includes(b)) out.push(r);
   }
   const base = JSON.parse(localText!);
   return { text: JSON.stringify(LISTS[k].set(base, out)), both };
+}
+
+/** The deleted-item records of this browser (and of GitHub's copy, when given). */
+function deadOf(remoteText?: string): Set<string> {
+  const out = new Set<string>();
+  for (const t of [localStorage.getItem(TOMB_KEY), remoteText ?? null]) for (const i of itemsOf(TOMB_KEY, t) ?? []) out.add(i.id);
+  return out;
 }
 
 /**
@@ -281,26 +294,40 @@ export function mergeList(k: string, localText: string | null, remoteText: strin
  * branch history). Returns how many saves were taken over, or null when there is no record of the last agreement (then GitHub's copy wins as a
  * whole, with this browser's copy kept as the backup) .
  */
-function takeOverRemoteChanges(remote: SavesBundle, base: Record<string, string> | undefined, baseItems: Record<string, Record<string, string>> | undefined): { taken: number; both: number } | null {
+function takeOverRemoteChanges(remote: SavesBundle, base: Record<string, string> | undefined, baseItems: Record<string, Record<string, string>> | undefined, listsOnly = false): { taken: number; both: number } | null {
+  syncWriting = true;
+  try {
+    return takeOverInner(remote, base, baseItems, listsOnly);
+  } finally {
+    syncWriting = false;
+  }
+}
+function takeOverInner(remote: SavesBundle, base: Record<string, string> | undefined, baseItems: Record<string, Record<string, string>> | undefined, listsOnly: boolean): { taken: number; both: number } | null {
   if (!base) return null;
   let taken = 0;
   let both = 0;
-  for (const k of Object.keys(remote.keys)) {
+  // The delete records are merged first (they only ever accumulate): they decide which missing items are really deleted.
+  const keys = Object.keys(remote.keys).sort((a, b) => Number(b === TOMB_KEY) - Number(a === TOMB_KEY));
+  let dead = new Set<string>();
+  for (const k of keys) {
+    if (listsOnly && !(k in LISTS)) continue;
     if (!isSaveKey(k) || k === TILE_LIB_KEY || k === RESULTS_KEY) continue;
     const rp = bundlePlain(remote, k);
     if (rp === undefined) continue;
     const lp = localStorage.getItem(k);
+    if (k === TOMB_KEY) dead = deadOf(rp);
     if (lp === rp) continue;
     if (k in LISTS) {
       // A list that did not exist at the last agreement (a brand-new save on both devices) has nothing deleted yet: merge it item by item
       // from an empty base. A list that did exist but has no item record (an older record) is not merged this way, so nothing deleted comes back.
-      const m = mergeList(k, lp, rp, baseItems?.[k] ?? (base[k] === undefined ? {} : undefined));
+      const m = mergeList(k, lp, rp, baseItems?.[k] ?? (base[k] === undefined ? {} : undefined), dead);
       if (m) {
         if (m.text !== lp) {
           localStorage.setItem(k, m.text);
           taken++;
         }
         both += m.both;
+        if (k === TOMB_KEY) dead = deadOf();
         continue;
       }
     }
@@ -350,6 +377,10 @@ async function pushOnce(): Promise<boolean> {
         }
         tookOver += r.taken;
         both += r.both;
+      } else {
+        // Same copy as at the last agreement: lists are still checked, so an item that an older tab wrote out of the shared storage is put back instead of being uploaded as deleted.
+        const r = takeOverRemoteChanges(remote, meta.base, meta.items, true);
+        if (r) tookOver += r.taken;
       }
     }
     const seq = changeSeq;
@@ -369,7 +400,7 @@ async function pushOnce(): Promise<boolean> {
       set({ kind: 'ok', savedAt: b.exportedAt, ...(both ? { error: `${both} saves were changed here and elsewhere: kept this browser's version (the older one is in GitHub's history)` } : {}) });
       if (changedMeanwhile) again = true;
       // Saves taken over from GitHub were not on screen yet: reload so nothing shown (or saved next) is the old copy.
-      if (tookOver) window.location.reload();
+      if (tookOver) reloadWhenIdle();
       return true;
     }
     set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null, error: r.json?.error ?? (r.status === 413 ? 'save is too big for the server (even compressed)' : r.status === 0 ? 'GitHub did not answer (will retry)' : `could not save to GitHub (status ${r.status})`) , fail: true });
@@ -403,6 +434,19 @@ export function restoreLocalBackup(): boolean {
   }
 }
 
+/** Reloads only when nobody is working in the page (no key or click for 20 s), or when the tab is put in the background: never under someone's hands. */
+let lastInput = Date.now();
+let idleWait = false;
+export function reloadWhenIdle(): void {
+  if (idleWait || typeof window === 'undefined') return;
+  idleWait = true;
+  const check = () => {
+    if (document.hidden || Date.now() - lastInput > 20000) window.location.reload();
+    else setTimeout(check, 3000);
+  };
+  document.addEventListener('visibilitychange', () => document.hidden && window.location.reload());
+  setTimeout(check, 3000);
+}
 export function pullRemote(b: SavesBundle): void {
   try {
     // The backup leaves out the calculated results (they only ever accumulate), so it stays small enough for a phone's storage.
@@ -467,10 +511,70 @@ export async function initSync(): Promise<void> {
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined;
+/** True while the sync itself writes (its writes are not edits by hand). */
+let syncWriting = false;
 /** Call once at startup: watches for saves and uploads them shortly after they change. */
 export function startSync(): void {
   const orig = Storage.prototype.setItem;
+  // What this tab's screen holds of each list (item id -> the item as this tab has it). A write from this tab only counts for what this tab changed:
+  //  - an item it did not change keeps the version now in storage (another tab or a take-over from GitHub may have changed it: nothing is rolled back);
+  //  - an item it never saw stays (an older tab cannot delete a newer item); an item it saw and removed is a real delete (recorded).
+  const seen: Record<string, Map<string, string>> = {};
+  const load = (key: string) => new Map((itemsOf(key, localStorage.getItem(key)) ?? []).map((i) => [i.id, JSON.stringify(i)] as [string, string]));
+  for (const k of Object.keys(LISTS)) seen[k] = load(k);
+  for (const ev of ['keydown', 'pointerdown', 'wheel'] as const) window.addEventListener(ev, () => (lastInput = Date.now()), true);
   Storage.prototype.setItem = function (this: Storage, k: string, v: string) {
+    const own = this === localStorage && k in LISTS && k !== TOMB_KEY && !syncWriting;
+    if (own) {
+      const cur = itemsOf(k, this.getItem(k));
+      const mine = itemsOf(k, v);
+      if (cur && mine) {
+        const sn = seen[k];
+        const curMap = new Map(cur.map((i) => [i.id, i]));
+        const mineIds = new Set(mine.map((i) => i.id));
+        const out: Item[] = [];
+        let kept = false;
+        for (const it of mine) {
+          const c = curMap.get(it.id);
+          if (c && sn.get(it.id) === JSON.stringify(it) && JSON.stringify(c) !== sn.get(it.id)) {
+            out.push(c);
+            kept = true;
+          } else out.push(it);
+        }
+        const gone: string[] = [];
+        for (const c of cur) {
+          if (mineIds.has(c.id)) continue;
+          if (sn.has(c.id)) gone.push(c.id);
+          else {
+            out.push(c);
+            kept = true;
+          }
+        }
+        if (kept) {
+          try {
+            v = JSON.stringify(LISTS[k].set(JSON.parse(v), out));
+          } catch {
+            /* written as it is */
+          }
+        }
+        for (const it of mine) sn.set(it.id, JSON.stringify(it));
+        for (const id of gone) sn.delete(id);
+        if (gone.length) {
+          syncWriting = true;
+          try {
+            const t = this.getItem(TOMB_KEY);
+            const rec = (t ? JSON.parse(t) : {}) as { list?: Array<{ id: string; at: string }> };
+            const have = new Set((rec.list ?? []).map((x) => x.id));
+            const add = gone.filter((id) => !have.has(`${k}|${id}`)).map((id) => ({ id: `${k}|${id}`, at: new Date().toISOString() }));
+            if (add.length) orig.call(this, TOMB_KEY, JSON.stringify({ ...rec, list: [...(rec.list ?? []), ...add] }));
+          } catch {
+            /* a damaged record is left as it is */
+          } finally {
+            syncWriting = false;
+          }
+        }
+      }
+    }
     const changed = this === localStorage && isSaveKey(k) && this.getItem(k) !== v;
     orig.call(this, k, v);
     if (changed) {

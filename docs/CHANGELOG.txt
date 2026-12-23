@@ -1173,3 +1173,7 @@ pushed yet when written.
 - Save: new key chromajong.sketches.v1, one list with sketches, hands and sets, each with an id. The old key chromajong.sketchpad.v1 is only read (until the first change) and stays as it was. A tab still running the old version saves to the old key, which the new version no longer looks at after that.
 - GitHub sync merges that list one by one (one LISTS entry in githubSync.ts). The same sketch changed on two devices is kept twice, the second as "(other copy)".
 - Files: src/components/pad/ (PadSketches.tsx new, Sketchpad.tsx, padModel.ts), src/components/sketcher/githubSync.ts
+
+2026-12-22 9:20 PM EST - Game analysis: tonight's rules and quick play questions (thread "Analyze why simulated players lose")
+- sim/analysis/simulate.ts: players claim quads and the Specials set, follow the new claim order and can go for seven pairs. New --focus specials|quads|pairs answers one play question. No game code changed.
+- Results: docs/GAMEPLAY_ANALYSIS_LOG.md Entry 11, data in sim/analysis/play-questions-2026-12-22/.
