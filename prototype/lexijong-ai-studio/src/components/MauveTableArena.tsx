@@ -12,6 +12,7 @@ import { deckExposeOptions } from '../../shared/deckGame.ts';
 import { HandCheckStrip, describeResult, useHandAnalysis, useDeferred, meldsSig, unseenSig } from './HandHelperPanel.tsx';
 import { analyzeHand, analyzeWithSet, explainLock, organizeVariants, unwinnableText } from '../../shared/handHelper.ts';
 import { useHelperFlags } from '../devpanel/helperSettings.ts';
+import { handTypesLeft } from '../../shared/handTypesLeft.ts';
 import { MauveDiscardPool } from './MauveDiscardPool.tsx';
 import { MARK_COLORS, MARK_LETTERS, MarkPicker, MarkSummary, completionTile } from './MauveMarkedSets.tsx';
 import {
@@ -167,6 +168,26 @@ const SORT_AXIS_META: Record<
     desc: 'Group by shape (Circle, Triangle, Square)',
   },
 };
+
+function HandTypesColumn({ items }: { items: Array<{ id: string; name: string; points: number; extraOnly: boolean }> }) {
+  if (items.length === 0) return null;
+  return (
+    <aside aria-label="Hand types you can still win" className="shrink-0 w-56 max-h-[260px] overflow-y-auto rounded-xl bg-[#0C2A1D]/80 border border-white/10 p-2 text-xs">
+      <div className="text-[11px] font-semibold text-[#8DB8A2] mb-1">Hand types you can still win</div>
+      <ul className="space-y-1">
+        {items.map((h) => (
+          <li key={h.id} className="flex flex-col">
+            <span className="flex items-baseline justify-between gap-2 text-[#F5F0E1]">
+              <span className="font-semibold truncate">{h.name}</span>
+              <span className="font-mono tabular-nums text-[#C48A3F]">{h.points} pts</span>
+            </span>
+            {h.extraOnly && <span className="text-[10px] font-bold text-amber-300">ONLY WITH EXTRA POINTS</span>}
+          </li>
+        ))}
+      </ul>
+    </aside>
+  );
+}
 
 function MauveOpponentSeat({
   player,
@@ -672,16 +693,29 @@ export function MauveTableArena({
     if (!aids.handCheck) return null;
     const r = analyzeWithSet(viewer.concealedHand, viewer.exposedMelds, state.ruleConfig, unseenCounts, { ...opt, concealed: false });
     const w = unwinnableText(r);
-    if (w) return { text: `${w}. Claim anyway to block an opponent if you like.`, bad: true };
+    if (w) return { text: 'Unwinnable', bad: true };
     if (r.status === 'winnable' && r.away != null && r.away > 0) {
       const d = describeResult(r);
       if (d.detail && d.detail.length > 0) {
-        return { text: `Unwinnable unless you later get: ${d.detail.slice(0, 4).join(' or ')}`, bad: true };
+        return { text: 'Unwinnable', bad: true };
       }
       return { text: `After this: ${r.away} tiles from winning.`, bad: false };
     }
     return null;
   };
+  // Hand types still possible with the sets already exposed (own hand only; recomputed only when the exposed sets or minimum change).
+  const exposedSig = viewer.exposedMelds.map((m) => m.tiles.map((t) => t.key).join('+')).join('|');
+  const typesLeft = useMemo(
+    () =>
+      isDeckMode()
+        ? handTypesLeft(
+            viewer.exposedMelds.map((m) => m.tiles.map((t) => t.key)),
+            { minPoints: state.ruleConfig.minWinPoints, allConcealed: viewer.exposedMelds.every((m) => m.concealedKong) }
+          )
+        : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [exposedSig, state.ruleConfig.minWinPoints]
+  );
   const markStyle = (tileId: string): React.CSSProperties => {
     if (!draftIds.includes(tileId)) return {};
     return { outline: `3px solid ${MARK_COLORS[0]}`, outlineOffset: 2, borderRadius: 12 };
@@ -1927,14 +1961,6 @@ export function MauveTableArena({
           {/* Turn indicator above your own panel (reserved height so nothing jumps) */}
           <div className="h-6 shrink-0 text-center text-base font-bold text-[#F5F0E1] mm-turn">
             {isMyDrawTurn || isMyDiscardTurn ? 'Your Turn' : ''}
-            {(isMyDrawTurn || isMyDiscardTurn) && clockSecondsLeft !== null && (
-              <span
-                className={`ml-2 tabular-nums ${clockSecondsLeft <= 3 ? 'text-[#E04848]' : 'text-[#C48A3F]'}`}
-                title={isMyDrawTurn ? 'Time left to draw' : 'Time left to discard'}
-              >
-                · {clockSecondsLeft}s
-              </span>
-            )}
           </div>
 
           {/* Player Workbench */}
@@ -1985,7 +2011,7 @@ export function MauveTableArena({
             )}
 
             {/* Player Header, Live Set Point Meter & Wait Indicator */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mm-hand-head">
+            <div className="flex flex-wrap items-center justify-between gap-2 mm-hand-head">
               <div className="flex items-center gap-3 flex-wrap">
                 <span className="text-sm font-semibold text-[#F5F0E1] inline-flex items-center gap-1.5">
                   {state.colorCodeDiscardsByPlayer && (
@@ -1995,7 +2021,7 @@ export function MauveTableArena({
                     />
                   )}
                   <span>{viewer.name}</span>
-                  <span className="font-mono tabular-nums text-[#C48A3F] ml-1">
+                  <span className="font-mono tabular-nums font-extrabold text-2xl text-[#C48A3F] ml-1">
                     {viewer.score} pts
                   </span>
                 </span>
@@ -2021,6 +2047,49 @@ export function MauveTableArena({
                       : `${partition.sets.length} sets (${partition.totalSetPoints} pts) — below ${state.ruleConfig.minWinPoints}-pt threshold`}
                   </span>
                 ) : null}
+              </div>
+
+              {/* Turn controls, centered in the label bar */}
+              <div className="flex items-center justify-center gap-3 flex-wrap grow basis-0 min-w-0">
+                {(isMyDrawTurn || isMyDiscardTurn) && clockSecondsLeft !== null && (
+                  <span
+                    className={`text-2xl font-extrabold tabular-nums ${clockSecondsLeft <= 3 ? 'text-[#E04848]' : 'text-[#C48A3F]'}`}
+                    title={isMyDrawTurn ? 'Time left to draw' : 'Time left to discard'}
+                  >
+                    {clockSecondsLeft}s
+                  </span>
+                )}
+                {isMyDrawTurn && !isPrivacyLocked && (
+                  <button
+                    type="button"
+                    disabled={drawPaused}
+                    onClick={() => {
+                      onDrawTile();
+                    }}
+                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#C82828] hover:bg-[#DB3A3A] disabled:opacity-50 text-[#F5F0E1] font-bold text-sm transition-colors"
+                  >
+                    Draw Tile ({state.wallCount} left)
+                  </button>
+                )}
+
+                {isMyDiscardTurn && (
+                  <button
+                    type="button"
+                    disabled={!lockedForcedId && !effectiveSelectedId}
+                    onClick={handleDiscard}
+                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#C82828] hover:bg-[#DB3A3A] disabled:opacity-40 text-[#F5F0E1] font-bold text-sm transition-colors"
+                  >
+                    {viewer.locked
+                      ? 'Locked: discard the drawn tile'
+                      : willLockNow
+                        ? 'Discard & Lock Hand'
+                        : effectiveSelectedId && effectiveSelectedId === newTile?.id
+                          ? 'Discard New Tile'
+                          : effectiveSelectedId
+                            ? 'Discard Selected Tile'
+                            : 'Tap a Tile to Discard'}
+                  </button>
+                )}
               </div>
 
               {/* Rack Controls */}
@@ -2165,82 +2234,8 @@ export function MauveTableArena({
               </div>
             </div>
 
-            {/* Play aids: switch on/off while playing */}
-            <div className={`mm-aids flex flex-col gap-1 ${aids.handCheck ? 'h-[200px] overflow-y-auto' : 'min-h-[46px]'}`}>
-              {typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode') && (
-                <div data-no-apptext className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const safe = (_k: string, v: unknown) => (typeof v === 'bigint' ? v.toString() : v instanceof Map ? Object.fromEntries(v) : v instanceof Set ? [...v] : typeof v === 'function' ? undefined : v);
-                      const { wall, ...rest } = state as unknown as Record<string, unknown>;
-                      const dump = {
-                        copiedAt: new Date().toISOString(),
-                        viewerId: viewer.id,
-                        deck: activeDeckGame()?.name ?? 'built-in',
-                        wallCount: Array.isArray(wall) ? wall.length : wall,
-                        state: rest,
-                        ui: { selectedTileId, markGroups, draftIds, handCheck, claimOptions, lockableIds },
-                      };
-                      let text = '';
-                      try {
-                        text = JSON.stringify(dump, safe, 1);
-                      } catch (e) {
-                        text = `Could not serialize: ${String(e)}`;
-                      }
-                      const done = (ok: boolean) => {
-                        setStateCopied(ok ? 'Copied' : 'Copy failed');
-                        window.dispatchEvent(new CustomEvent('chroma:state-copied', { detail: ok ? 'Copied' : 'Copy failed' }));
-                        setTimeout(() => setStateCopied(''), 2500);
-                      };
-                      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => done(true), () => done(false));
-                      else {
-                        const ta = document.createElement('textarea');
-                        ta.value = text;
-                        document.body.appendChild(ta);
-                        ta.select();
-                        done(document.execCommand('copy'));
-                        ta.remove();
-                      }
-                    }}
-                    data-copy-state-btn
-                    className={`px-2 py-0.5 rounded-full text-[10px] border border-[#5cc9ff] text-[#5cc9ff] ${devVals.chkUiGameStateCopy === true ? '' : 'hidden'}`}
-                  >
-                    Copy game state
-                  </button>
-                  {stateCopied && <span className="text-[10px] text-[#BCD6C6]">{stateCopied}</span>}
-                </div>
-              )}
-              {aids.handCheck && <HandCheckStrip result={handCheck} unseen={unseenCounts} totals={state.initialTileCounts} />}
-              {isMyDiscardTurn && keepWarning && <div className="text-[11px] font-semibold text-[#ff8a8a]">{keepWarning}</div>}
-              {markWarnings.map((w) => (
-                <div key={w} className="text-[11px] font-semibold text-[#ff8a8a]">
-                  {w}
-                </div>
-              ))}
-            </div>
-
-            {/* Your exposed sets: row always reserved so the panel never changes height */}
-            <div className="flex flex-wrap items-center content-start gap-2 h-[50px] overflow-hidden mm-hand-melds">
-              {viewer.exposedMelds.map((meld) => (
-                <div
-                  key={meld.id}
-                  className="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-emerald-950/65 border border-emerald-400/30"
-                >
-                  {sortTilesAscending(meld.tiles).map((t) => (
-                    <MauveTileView key={t.id} tile={t} size="xs" role="playerExposed" locked showCode={false} />
-                  ))}
-                  {(aids.setLabels || meld.points !== 0) && (
-                    <span className="text-[11px] font-mono text-emerald-300 ml-1">
-                      {aids.setLabels ? meld.label : ''}
-                      {aids.setLabels && meld.points !== 0 ? ' ' : ''}
-                      {meld.points !== 0 ? `+${meld.points}pt` : ''}
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-
+            <div className="flex gap-3 items-stretch">
+            <div className="flex-1 min-w-0 flex flex-col gap-2">
             {/* Concealed Tile Rack */}
             <div className="relative py-1">
               {dragHint && (
@@ -2444,6 +2439,85 @@ export function MauveTableArena({
               )}
             </div>
 
+            {/* Your exposed sets: row always reserved so the panel never changes height */}
+            <div className="flex flex-wrap items-center content-start gap-2 h-[50px] overflow-hidden mm-hand-melds">
+              {viewer.exposedMelds.map((meld) => (
+                <div
+                  key={meld.id}
+                  className="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-emerald-950/65 border border-emerald-400/30"
+                >
+                  {sortTilesAscending(meld.tiles).map((t) => (
+                    <MauveTileView key={t.id} tile={t} size="xs" role="playerExposed" locked showCode={false} />
+                  ))}
+                  {(aids.setLabels || meld.points !== 0) && (
+                    <span className="text-[11px] font-mono text-emerald-300 ml-1">
+                      {aids.setLabels ? meld.label : ''}
+                      {aids.setLabels && meld.points !== 0 ? ' ' : ''}
+                      {meld.points !== 0 ? `+${meld.points}pt` : ''}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* Play aids: switch on/off while playing */}
+            <div className={`mm-aids flex flex-col gap-1 ${aids.handCheck ? 'h-[200px] overflow-y-auto' : 'min-h-[46px]'}`}>
+              {typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode') && (
+                <div data-no-apptext className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const safe = (_k: string, v: unknown) => (typeof v === 'bigint' ? v.toString() : v instanceof Map ? Object.fromEntries(v) : v instanceof Set ? [...v] : typeof v === 'function' ? undefined : v);
+                      const { wall, ...rest } = state as unknown as Record<string, unknown>;
+                      const dump = {
+                        copiedAt: new Date().toISOString(),
+                        viewerId: viewer.id,
+                        deck: activeDeckGame()?.name ?? 'built-in',
+                        wallCount: Array.isArray(wall) ? wall.length : wall,
+                        state: rest,
+                        ui: { selectedTileId, markGroups, draftIds, handCheck, claimOptions, lockableIds },
+                      };
+                      let text = '';
+                      try {
+                        text = JSON.stringify(dump, safe, 1);
+                      } catch (e) {
+                        text = `Could not serialize: ${String(e)}`;
+                      }
+                      const done = (ok: boolean) => {
+                        setStateCopied(ok ? 'Copied' : 'Copy failed');
+                        window.dispatchEvent(new CustomEvent('chroma:state-copied', { detail: ok ? 'Copied' : 'Copy failed' }));
+                        setTimeout(() => setStateCopied(''), 2500);
+                      };
+                      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => done(true), () => done(false));
+                      else {
+                        const ta = document.createElement('textarea');
+                        ta.value = text;
+                        document.body.appendChild(ta);
+                        ta.select();
+                        done(document.execCommand('copy'));
+                        ta.remove();
+                      }
+                    }}
+                    data-copy-state-btn
+                    className={`px-2 py-0.5 rounded-full text-[10px] border border-[#5cc9ff] text-[#5cc9ff] ${devVals.chkUiGameStateCopy === true ? '' : 'hidden'}`}
+                  >
+                    Copy game state
+                  </button>
+                  {stateCopied && <span className="text-[10px] text-[#BCD6C6]">{stateCopied}</span>}
+                </div>
+              )}
+              {aids.handCheck && <HandCheckStrip result={handCheck} unseen={unseenCounts} totals={state.initialTileCounts} />}
+              {isMyDiscardTurn && keepWarning && <div className="text-[11px] font-semibold text-[#ff8a8a]">{keepWarning}</div>}
+              {markWarnings.map((w) => (
+                <div key={w} className="text-[11px] font-semibold text-[#ff8a8a]">
+                  {w}
+                </div>
+              ))}
+            </div>
+
+            </div>
+            <HandTypesColumn items={typesLeft} />
+          </div>
             {/* Primary Turn Actions */}
             <div className="relative flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10 min-h-[49px] mm-actions">
               <div className="flex items-center gap-3 flex-wrap">
@@ -2493,15 +2567,6 @@ export function MauveTableArena({
                         ? `Lock hand (${lockableIds.length} tile${lockableIds.length === 1 ? '' : 's'} can lock)`
                         : 'Lock hand'}
                 </button>
-              <div className="text-xs text-[#BCD6C6] tabular-nums">
-                {viewer.concealedHand.length} concealed +{' '}
-                {viewer.exposedMelds.reduce((s, m) => s + m.tiles.length, 0)} exposed ={' '}
-                <span className="text-[#F5F0E1] font-mono">
-                  {viewer.concealedHand.length +
-                    viewer.exposedMelds.reduce((s, m) => s + m.tiles.length, 0)}
-                  /{state.ruleConfig.targetTiles + mauveKongCount(viewer.exposedMelds)}
-                </span>
-              </div>
               </div>
 
               <div className="flex items-center gap-2 ml-auto flex-wrap">
@@ -2547,37 +2612,6 @@ export function MauveTableArena({
                   </button>
                 )}
 
-                {isMyDrawTurn && !isPrivacyLocked && (
-                  <button
-                    type="button"
-                    disabled={drawPaused}
-                    onClick={() => {
-                      onDrawTile();
-                    }}
-                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#C82828] hover:bg-[#DB3A3A] disabled:opacity-50 text-[#F5F0E1] font-bold text-sm transition-colors"
-                  >
-                    Draw Tile ({state.wallCount} left)
-                  </button>
-                )}
-
-                {isMyDiscardTurn && (
-                  <button
-                    type="button"
-                    disabled={!lockedForcedId && !effectiveSelectedId}
-                    onClick={handleDiscard}
-                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#C82828] hover:bg-[#DB3A3A] disabled:opacity-40 text-[#F5F0E1] font-bold text-sm transition-colors"
-                  >
-                    {viewer.locked
-                      ? 'Locked: discard the drawn tile'
-                      : willLockNow
-                        ? 'Discard & Lock Hand'
-                        : effectiveSelectedId && effectiveSelectedId === newTile?.id
-                          ? 'Discard New Tile'
-                          : effectiveSelectedId
-                            ? 'Discard Selected Tile'
-                            : 'Tap a Tile to Discard'}
-                  </button>
-                )}
               </div>
             </div>
           </section>
