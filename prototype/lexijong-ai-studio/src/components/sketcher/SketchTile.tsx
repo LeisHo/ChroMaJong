@@ -1,4 +1,4 @@
-import { createContext, useContext, useId, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, useId, type ReactNode } from 'react';
 import { MauveTileGlyph, MauveTileView, getGlyphSlots } from '../MauveTileView.tsx';
 import type { GlyphSlot } from '../MauveTileView.tsx';
 import { COLOR_HEX, type ModelTile } from '../../../shared/deckConfig.ts';
@@ -510,19 +510,19 @@ function BasicShape({ shape, slot, fillMode, color, clipId, styleB = false }: { 
  * symbol is stroked with round joins (outward) or masked by itself (inward), never approximated with filters.
  */
 /** An outlined 3D shape with only its outer outline: the parts are painted solid inside a mask of the whole shape shrunk by the edge width. */
-function Outer3D({ sl, parts, cols, face, ink, uid, depth, shaded, single = true }: { sl: { cx: number; cy: number; r: number; rot?: number; fx?: number; fy?: number }; parts: Array<{ sym: string; shade: number }>; cols: string[]; face: string; ink: string; uid: string; depth: number; shaded: boolean; single?: boolean }) {
+function Outer3D({ sl, parts, cols, face, ink, uid, depth, shaded, single = true, cell }: { sl: { cx: number; cy: number; r: number; rot?: number; fx?: number; fy?: number }; parts: Array<{ sym: string; shade: number }>; cols: string[]; face: string; ink: string; uid: string; depth: number; shaded: boolean; single?: boolean; cell?: string }) {
   const scale = sl.r * 0.95;
   const wedges = backdropWedges(parts, cols);
   const sphere = parts.some((p) => p.sym.startsWith('sphere'));
   const edges = boundaryEdges(parts);
   // The backdrop fills the tile (or, with several shapes on a tile, a box around this one).
-  const clip = single ? { x: -1.53, y: -2.04, w: 51.06, h: 68.08 } : { x: sl.cx - sl.r * 1.5, y: sl.cy - sl.r * 1.5, w: sl.r * 3, h: sl.r * 3 };
+  const clip = single || cell ? { x: -1.53, y: -2.04, w: 51.06, h: 68.08 } : { x: sl.cx - sl.r * 1.5, y: sl.cy - sl.r * 1.5, w: sl.r * 3, h: sl.r * 3 };
   return (
     <>
-      <clipPath id={`${uid}c`}><rect x={clip.x} y={clip.y} width={clip.w} height={clip.h} /></clipPath>
+      <clipPath id={`${uid}c`}>{cell ? <polygon points={cell} /> : <rect x={clip.x} y={clip.y} width={clip.w} height={clip.h} />}</clipPath>
       <g clipPath={`url(#${uid}c)`}>
         <g transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot ?? 0}) scale(${scale * (sl.fx ?? 1)} ${scale * (sl.fy ?? 1)})`}>
-          {wedges.map((w, i) => <polygon key={i} points={w.pts} fill={w.color} />)}
+          {sphere ? <SphereBackdrop cols={cols} uid={uid} /> : wedges.map((w, i) => <polygon key={i} points={w.pts} fill={w.color} />)}
         </g>
       </g>
       <g transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot ?? 0}) scale(${scale * (sl.fx ?? 1)} ${scale * (sl.fy ?? 1)})`}>
@@ -605,6 +605,27 @@ function backdropWedges(parts: Array<{ sym: string; shade: number }>, cols: stri
   return [{ pts: whole, color: cols[parts[0].shade] }];
 }
 
+/**
+ * The space around a sphere in Fill / Hatch: split by the sphere's two inner curves, continued outward along their own circles.
+ * Each piece takes the color of the band it touches on the outline: light (top), middle (both sides), dark (bottom).
+ * The circles pass exactly through the four points where the curves meet the outline; the area outside both circles is the middle band's color too.
+ */
+const SPH_X = 0.73 * 1.25;
+const SPH_Y = 0.26 * 1.25;
+const SPH_B = 1.25 * 1.25;
+const SPH_CY = Math.sqrt(SPH_B * SPH_B - SPH_X * SPH_X) - SPH_Y;
+function SphereBackdrop({ cols, uid }: { cols: string[]; uid: string }) {
+  return (
+    <g transform="rotate(45)">
+      <clipPath id={`${uid}s`}><circle cx={0} cy={SPH_CY} r={SPH_B} /></clipPath>
+      <rect x={-30} y={-30} width={60} height={60} fill={cols[1]} />
+      <circle cx={0} cy={SPH_CY} r={SPH_B} fill={cols[2]} />
+      <circle cx={0} cy={-SPH_CY} r={SPH_B} fill={cols[0]} />
+      <g clipPath={`url(#${uid}s)`}><circle cx={0} cy={-SPH_CY} r={SPH_B} fill={cols[1]} /></g>
+    </g>
+  );
+}
+
 /** Outer boundary edges of the visible parts of a 3D shape (an edge shared by two parts is inside the shape, not on its boundary). */
 function boundaryEdges(parts: Array<{ sym: string }>): { all: Array<[number, number, number, number]>; per: Array<Array<[number, number, number, number]>> } {
   const key = (a: number[], b: number[]) => {
@@ -628,7 +649,7 @@ function boundaryEdges(parts: Array<{ sym: string }>): { all: Array<[number, num
  * A hatched 3D shape: white face and concentric offsets of the whole shape's outer boundary (true round offsets), inside and/or outside.
  * Inside, a ring takes the color of the part it passes through; outside, the color of the part whose boundary it follows.
  */
-function Hatch3D({ sl, parts, cols, uid, edgeMul, wMul, pMul, inside, outside, single = true }: { sl: { cx: number; cy: number; r: number; rot?: number; fx?: number; fy?: number }; parts: Array<{ sym: string; shade: number }>; cols: string[]; uid: string; edgeMul: number; wMul: number; pMul: number; inside: boolean; outside: boolean; single?: boolean }) {
+function Hatch3D({ sl, parts, cols, uid, edgeMul, wMul, pMul, inside, outside, single = true, cell }: { sl: { cx: number; cy: number; r: number; rot?: number; fx?: number; fy?: number }; parts: Array<{ sym: string; shade: number }>; cols: string[]; uid: string; edgeMul: number; wMul: number; pMul: number; inside: boolean; outside: boolean; single?: boolean; cell?: string }) {
   const scale = sl.r * 0.95;
   const sphere = parts.some((p) => p.sym.startsWith('sphere'));
   const { all, per } = boundaryEdges(parts);
@@ -643,7 +664,7 @@ function Hatch3D({ sl, parts, cols, uid, edgeMul, wMul, pMul, inside, outside, s
   }
   const outBands: Array<{ d0: number; d1: number }> = [];
   // Outside lines keep offsetting until they cover the whole tile (the corners too); with several shapes on a tile, a box around this one.
-  const clip = single ? { x: -1.53, y: -2.04, w: 51.06, h: 68.08 } : { x: sl.cx - sl.r * 1.5, y: sl.cy - sl.r * 1.5, w: sl.r * 3, h: sl.r * 3 };
+  const clip = single || cell ? { x: -1.53, y: -2.04, w: 51.06, h: 68.08 } : { x: sl.cx - sl.r * 1.5, y: sl.cy - sl.r * 1.5, w: sl.r * 3, h: sl.r * 3 };
   const reach = Math.max(...[[clip.x, clip.y], [clip.x + clip.w, clip.y], [clip.x, clip.y + clip.h], [clip.x + clip.w, clip.y + clip.h]].map(([x, y]) => Math.hypot(x - sl.cx, y - sl.cy))) / Math.min(scale * (sl.fx ?? 1), scale * (sl.fy ?? 1)) + 0.5;
   for (let k = -1; outside && k >= -200; k--) {
     const rs = ringSpec(k, edgeMul, wMul, pMul, false);
@@ -658,7 +679,7 @@ function Hatch3D({ sl, parts, cols, uid, edgeMul, wMul, pMul, inside, outside, s
   const T = `translate(${sl.cx} ${sl.cy}) rotate(${sl.rot ?? 0}) scale(${scale * (sl.fx ?? 1)} ${scale * (sl.fy ?? 1)})`;
   return (
     <>
-      <clipPath id={`${uid}c`}><rect x={clip.x} y={clip.y} width={clip.w} height={clip.h} /></clipPath>
+      <clipPath id={`${uid}c`}>{cell ? <polygon points={cell} /> : <rect x={clip.x} y={clip.y} width={clip.w} height={clip.h} />}</clipPath>
       <g clipPath={`url(#${uid}c)`}>
         <g transform={T}>
           <defs>
@@ -672,7 +693,7 @@ function Hatch3D({ sl, parts, cols, uid, edgeMul, wMul, pMul, inside, outside, s
           </defs>
           {outBands.map((_b, k) => (
             <g key={`o${k}`} mask={`url(#${uid}o${k})`}>
-              {wedges.map((w, i) => <polygon key={i} points={w.pts} fill={w.color} />)}
+              {sphere ? <SphereBackdrop cols={cols} uid={`${uid}b${k}`} /> : wedges.map((w, i) => <polygon key={i} points={w.pts} fill={w.color} />)}
             </g>
           ))}
         </g>
@@ -887,7 +908,10 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
   const id3 = tile.special ?? tile.shape;
   if (THREE_D.includes(id3)) {
     // A 3D shape: three flat parts, each in its own shade of the tile color (light from the top right).
-    const fm = getTileLook().solid3d?.[id3] ? 'filled' : tile.special ? tile.specialFill ?? 'filled' : tile.fill;
+    // "Always show the solid shape": the tile keeps its own Fill / Hatch pattern and the solid shape is laid over it.
+    const fmReal = tile.special ? tile.specialFill ?? 'filled' : tile.fill;
+    const solidOn = Boolean(getTileLook().solid3d?.[id3]) && fmReal !== 'filled';
+    const fm = solidOn ? fmReal : getTileLook().solid3d?.[id3] ? 'filled' : fmReal;
     const base = (tile.special ? getTileLook().colors[`sp:${tile.color}`] : undefined) ?? getTileLook().colors[tile.color] ?? COLOR_FILL[tile.color] ?? tile.color;
     const cols = shades3d(base, getTileLook());
     const face3 = faceOf(tile.color);
@@ -899,11 +923,12 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
     return (
       <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
         {tile.color === 'white' && <rect x={-24} y={-24} width={96} height={112} fill={WHITE_FACE} />}
-        {sl3.map((sl, i) =>
-          fm === 'outlined' && !getTileLook().inner3d?.[id3] ? (
-            <Outer3D key={i} sl={sl} parts={parts} cols={cols} face={L.shapeColor ?? face3} ink={base} uid={`${hatchId}o${i}`} depth={OUTLINE_WIDTH * L.outline * 0.4} shaded={Boolean(getTileLook().shaded3d?.[id3])} single={sl3.length === 1} />
+        {sl3.map((sl, i) => (
+          <Fragment key={i}>
+          {fm === 'outlined' && !getTileLook().inner3d?.[id3] ? (
+            <Outer3D key={i} sl={sl} parts={parts} cols={cols} face={L.shapeColor ?? face3} ink={base} uid={`${hatchId}o${i}`} depth={OUTLINE_WIDTH * L.outline * 0.4} shaded={Boolean(getTileLook().shaded3d?.[id3])} single={sl3.length === 1} cell={sl3.length > 1 ? cellPolygon(sl3, i) : undefined} />
           ) : fm === 'hatched' ? (
-            <Hatch3D key={i} sl={sl} parts={parts} cols={cols} uid={`${hatchId}h${i}`} edgeMul={L.outline * 0.4} wMul={L.hatchW * 0.5} pMul={L.hatchPitch * 0.5} inside={getTileLook().hatchIn3d?.[id3] !== false} outside={getTileLook().hatchOut3d?.[id3] !== false} single={sl3.length === 1} />
+            <Hatch3D key={i} sl={sl} parts={parts} cols={cols} uid={`${hatchId}h${i}`} edgeMul={L.outline * 0.4} wMul={L.hatchW * 0.5} pMul={L.hatchPitch * 0.5} inside={getTileLook().hatchIn3d?.[id3] !== false} outside={getTileLook().hatchOut3d?.[id3] !== false} single={sl3.length === 1} cell={sl3.length > 1 ? cellPolygon(sl3, i) : undefined} />
           ) : fm === 'outlined' ? (
             <g key={i} transform={rotG(sl)}>
               {parts.map((part, p) => (
@@ -916,8 +941,17 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
                 <SymbolUnit key={p} symbol={part.sym} bg={face3} ink={cols[part.shade]} solid />
               ))}
             </g>
-          )
-        )}
+          )}
+          {solidOn && (
+            <g transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot}) scale(${sl.r * 0.95 * ((sl as { fx?: number }).fx ?? 1)} ${sl.r * 0.95 * ((sl as { fy?: number }).fy ?? 1)})`}>
+              {fm === 'outlined' && (parts.some((q) => q.sym.startsWith('sphere')) ? <circle r={0.775 * 1.25} fill="none" stroke={face3} strokeWidth={0.12} /> : boundaryEdges(parts).all.map((e, q) => <line key={q} x1={e[0]} y1={e[1]} x2={e[2]} y2={e[3]} stroke={face3} strokeWidth={0.12} strokeLinecap="round" />))}
+              {parts.map((part, p) => (
+                <SymbolUnit key={p} symbol={part.sym} bg={face3} ink={cols[part.shade]} solid />
+              ))}
+            </g>
+          )}
+          </Fragment>
+        ))}
       </svg>
     );
   }

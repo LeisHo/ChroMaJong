@@ -57,6 +57,8 @@ export interface AnnoCtx {
     /** Selections kept in the page's saved state (deck, hand type, tile...). */
     selections: Record<string, string | number | boolean>;
   };
+  /** Panels that publish their own selection (data-anno-name / data-anno-sel): which tile, shape, fill... is picked in them. */
+  panels?: Array<Record<string, unknown>>;
   /** In a game: a compact snapshot of that moment ("Copy game state" has the full one). */
   game?: unknown;
 }
@@ -174,17 +176,25 @@ const labelOf = (el: Element): string => {
 };
 const sectionName = (el: Element): string => {
   const h = el.querySelector(':scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > [data-section-title], :scope > .uppercase, :scope > summary, :scope > legend') as HTMLElement | null;
-  return h ? clip(h.innerText, 40) : '';
+  if (h) return clip(h.innerText, 40);
+  // A collapsible group often starts with a short title row (no inputs in it).
+  const first = el.firstElementChild as HTMLElement | null;
+  if (first && !first.querySelector('input, select, textarea') && first.tagName !== 'INPUT') {
+    const t = clip(first.innerText, 60);
+    if (t && t.length <= 40 && !first.querySelector('div, p')) return t;
+  }
+  return '';
 };
 const pathOf = (el: Element): string[] => {
   const out: string[] = [];
   let cur: Element | null = el.parentElement;
-  for (let i = 0; cur && cur !== document.body && i < 12; i++, cur = cur.parentElement) {
+  for (let i = 0; cur && cur !== document.body && i < 40; i++, cur = cur.parentElement) {
     const d = cur as HTMLElement;
     const parts: string[] = [];
     const pid = d.dataset.panelId || d.dataset.tileplace || d.dataset.pageId;
     if (pid) parts.push(`panel:${pid}`);
     if (d.dataset.howtoModal !== undefined) parts.push('How to play');
+    if (d.dataset.annoName) parts.push(d.dataset.annoName);
     const al = cur.getAttribute('aria-label') || (cur.getAttribute('role') === 'dialog' ? 'dialog' : '');
     if (al) parts.push(clip(al, 40));
     const sec = sectionName(cur);
@@ -287,6 +297,8 @@ function captureCtx(a: Anno, howtoEl: HTMLElement | null): AnnoCtx {
     const mine = st.page === 'sketcher' ? (['mauvejaune.sketcher.workspace.v1', 'sketcher.'] as const) : st.page === 'visualizer' ? (['chromajong.handviz.v1', 'viz.'] as const) : st.page === 'sketchpad' ? (['chromajong.sketchpad.v1', 'pad.'] as const) : null;
     if (mine) for (const [kk, vv] of Object.entries(scalars(mine[0]))) if (kk !== 'version') sel[mine[1] + kk] = vv;
     st.selections = sel;
+    const panels = Array.from(document.querySelectorAll<HTMLElement>('[data-anno-sel]')).filter(inView).map((e) => ({ name: e.dataset.annoName ?? '', ...(JSON.parse(e.dataset.annoSel ?? '{}') as Record<string, unknown>) }));
+    if (panels.length) ctx.panels = panels;
     const snap = (window as unknown as { __annoGameSnap?: () => unknown }).__annoGameSnap;
     if (st.page === 'game' && snap) ctx.game = snap();
   } catch {

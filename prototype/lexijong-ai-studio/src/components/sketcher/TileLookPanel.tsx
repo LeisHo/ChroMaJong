@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { ChevronDown, Pipette, RotateCcw, Trash2 } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { ChevronDown, Pin, PinOff, Pipette, RotateCcw, Trash2 } from 'lucide-react';
 import { cleanPreviewHtml, saveShownPreviews, saveTilePreviews, uniquifyIds, useTilePreviews } from './tilePreviews.ts';
 import { ALL_COLORS, BASE_VALUES, COLOR_HEX, FILL_LABEL, MAX_NUMBER, SHAPE_NAME, SPECIAL_SYMBOLS, SYMBOL_LABEL, type ModelTile } from '../../../shared/deckConfig.ts';
 import { ShapeIcon, SketchTile, SymbolIcon } from './SketchTile.tsx';
@@ -206,6 +207,24 @@ function Slider({ label, scope, value, def, min, max, step, onChange, onReset, o
   );
 }
 
+/** The big preview can be undocked: it floats above the page, drags anywhere, and remembers where it was. */
+const FLOAT_KEY = 'cmj.tilelook.preview';
+const FLOAT_PAD = 8;
+function useFloatingPreview() {
+  const [st, setSt] = useState<{ on: boolean; x: number; y: number }>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(FLOAT_KEY) ?? 'null');
+      if (v && typeof v.x === 'number' && typeof v.y === 'number') return { on: Boolean(v.on), x: v.x, y: v.y };
+    } catch { /* none saved */ }
+    return { on: false, x: 40, y: 120 };
+  });
+  const save = (n: { on: boolean; x: number; y: number }) => {
+    setSt(n);
+    try { localStorage.setItem(FLOAT_KEY, JSON.stringify(n)); } catch { /* full */ }
+  };
+  return [st, save] as const;
+}
+
 /** The main preview's size; saved previews use exactly the same scale and box. */
 const PREVIEW_SCALE = 1.6;
 const PREVIEW_W = 132;
@@ -230,6 +249,11 @@ export function TileLookPanel() {
   const [asSpecial, setAsSpecial] = useState(false);
   const isDeckColor = ALL_COLORS.includes(color);
   const previewRef = useRef<HTMLDivElement>(null);
+  const [fl, setFl] = useFloatingPreview();
+  const dragRef = useRef<{ dx: number; dy: number } | null>(null);
+  const FW = PREVIEW_W + 2 * FLOAT_PAD;
+  const FH = PREVIEW_H + 2 * FLOAT_PAD;
+  const clampPos = (x: number, y: number) => ({ x: Math.max(0, Math.min(window.innerWidth - FW, x)), y: Math.max(0, Math.min(window.innerHeight - FH, y)) });
   const saved = useTilePreviews();
   const shownPreviews = saved.list.filter((p) => saved.shown.includes(p.id));
   const [previewName, setPreviewName] = useState('');
@@ -417,11 +441,56 @@ export function TileLookPanel() {
                 </button>
               ))}
             </div>
-            <div className="pt-1" style={{ width: PREVIEW_W, height: PREVIEW_H }}>
-              <div ref={previewRef} style={{ transform: `scale(${PREVIEW_SCALE})`, transformOrigin: 'top left' }}>
-                <SketchTile tile={tile} size="xl" />
-              </div>
-            </div>
+            {(() => {
+              const box = (
+                <div ref={previewRef} style={{ transform: `scale(${PREVIEW_SCALE})`, transformOrigin: 'top left' }}>
+                  <SketchTile tile={tile} size="xl" />
+                </div>
+              );
+              const dockBtn = (
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => (fl.on ? setFl({ ...fl, on: false }) : setFl({ on: true, ...clampPos(fl.x, fl.y) }))}
+                  title={fl.on ? 'Dock the preview back into the panel' : 'Undock the preview: it floats above the page and you can drag it'}
+                  aria-label={fl.on ? 'Dock the preview' : 'Undock the preview'}
+                  className="absolute top-0 right-0 z-10 inline-flex items-center justify-center w-6 h-6 rounded-md bg-black/55 text-white hover:bg-black/75"
+                >
+                  {fl.on ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+                </button>
+              );
+              if (!fl.on) {
+                return (
+                  <div className="pt-1 relative" style={{ width: PREVIEW_W, height: PREVIEW_H }}>
+                    {box}
+                    {dockBtn}
+                  </div>
+                );
+              }
+              const pos = clampPos(fl.x, fl.y);
+              return createPortal(
+                <div
+                  className="fixed z-[70] rounded-xl bg-[#0C2A1D] border border-[#C48A3F]/60 shadow-2xl select-none touch-none cursor-move"
+                  style={{ left: pos.x, top: pos.y, width: FW, height: FH, padding: FLOAT_PAD }}
+                  onPointerDown={(e) => {
+                    dragRef.current = { dx: e.clientX - pos.x, dy: e.clientY - pos.y };
+                    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                  }}
+                  onPointerMove={(e) => {
+                    if (dragRef.current) setFl({ ...fl, ...clampPos(e.clientX - dragRef.current.dx, e.clientY - dragRef.current.dy) });
+                  }}
+                  onPointerUp={() => { dragRef.current = null; }}
+                  onPointerCancel={() => { dragRef.current = null; }}
+                  aria-label="Floating tile preview"
+                >
+                  <div className="relative" style={{ width: PREVIEW_W, height: PREVIEW_H }}>
+                    {box}
+                  </div>
+                  {dockBtn}
+                </div>,
+                document.body
+              );
+            })()}
             {/* Saved previews that are ticked: the same size as the main preview, wrapping to more rows when they do not fit. */}
             {shownPreviews.length > 0 && (
               <div className="flex flex-wrap gap-3 pt-1" aria-label="Saved previews shown">

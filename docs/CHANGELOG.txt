@@ -1213,8 +1213,11 @@ pushed yet when written.
 2026-12-23 3:54 AM EST - Hatch lines now fill the whole tile out to the corners, under the border, on 3D shapes and flat tiles.
 - Files: src/components/sketcher/SketchTile.tsx
 
-2026-12-23 3:57 AM EST - Tile Look panel: annotation labels only (dock and undock of the big preview is NOT in this build yet).
+2026-12-23 3:57 AM EST - Tile Look panel: annotation labels only. (Correction: the dock and undock of the big preview came in the following push, see the 4:08 AM EST entry.)
 - Files: src/components/sketcher/TileLookPanel.tsx
 
 2026-12-23 4:06 AM EST - Deck restore: the four lost decks come back on refresh (restoreLostDecks.ts, public/devpanel/restore-decks-20261223.json), only chromajong.vercel.app can sync or save, and the server refuses any save that drops decks that were not deleted on purpose.
 - Files: src/components/sketcher/githubSync.ts, savesBundle.ts, restoreLostDecks.ts, src/main.tsx, shared/githubSaves.ts, public/devpanel/restore-decks-20261223.json, api/saves.js, api/save-settings.js
+
+2026-12-23 4:08 AM EST - Tile Look and annotations: the tile preview in the Tile Look panel can be undocked, dragged anywhere and docked again; "always show solid shape" lays the solid shape over the Fill or Hatch with no white background; the sphere background follows its two inner curves; annotations also record the Tile Look panel's selected tile; tools/list-annotations.mjs updated.
+- Files: src/components/sketcher/SketchTile.tsx, TileLookPanel.tsx, src/components/DevAnnotations.tsx, tools/list-annotations.mjs

@@ -37,6 +37,7 @@ for (const [page, list] of Object.entries(store.pages)) {
     if (s.dialogs?.length) lines.push(`   Open dialogs: ${s.dialogs.join(' | ')}`);
     if (s.active?.length) lines.push(`   Active toggles/tabs: ${s.active.join(' | ')}`);
     if (s.selections && Object.keys(s.selections).length) lines.push(`   Selections: ${Object.entries(s.selections).map(([k, v]) => `${k}=${v}`).join(', ')}`);
+    if (c.panels?.length) lines.push(`   Panels: ${c.panels.map((q) => `${q.name} (${Object.entries(q).filter(([k]) => k !== 'name').map(([k, v]) => `${k}=${v}`).join(', ')})`).join(' | ')}`);
     if (c.game) lines.push(`   Game: ${JSON.stringify(c.game)}`);
   }
   lines.push('');
