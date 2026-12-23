@@ -1012,7 +1012,7 @@ export function MauveTableArena({
           aria-pressed={discardView === v}
           onClick={() => setDiscardView(v)}
           title={v === 'order' ? 'Discards in the order they were thrown' : 'Discards grouped by who threw them'}
-          className={`py-1 ${discardView === v ? 'bg-[#C48A3F] text-[#1C1C1C]' : 'bg-[#12392A] text-[#BCD6C6] hover:bg-[#1B5238]'}`}
+          className={`py-1 px-2 whitespace-nowrap ${discardView === v ? 'bg-[#C48A3F] text-[#1C1C1C]' : 'bg-[#12392A] text-[#BCD6C6] hover:bg-[#1B5238]'}`}
         >
           {v === 'order' ? 'By order' : 'By player'}
         </button>
@@ -2026,6 +2026,109 @@ export function MauveTableArena({
                 {noticeText}
               </div>
             )}
+            {state.phase === 'ROUND_OVER' && state.winBreakdown && (() => {
+              const wb = state.winBreakdown!;
+              const won = wb.winType !== 'wall_draw';
+              const items: Array<{ label: string; points: number }> = [];
+              if (won) {
+                if (wb.setPoints) items.push({ label: 'Sets', points: wb.setPoints });
+                if (wb.concealedBonus) items.push({ label: 'Concealed', points: wb.concealedBonus });
+                if (wb.selfDrawBonus) items.push({ label: 'Self-draw', points: wb.selfDrawBonus });
+                if (wb.lockedBonus) items.push({ label: 'Locked', points: wb.lockedBonus });
+                for (const hb of wb.handBonuses ?? []) items.push({ label: hb.label, points: hb.points });
+                if (wb.isJackpotWin) items.push({ label: 'Jackpot', points: wb.totalAwarded - items.reduce((n, i) => n + i.points, 0) });
+                items.sort((x, y) => x.points - y.points);
+              }
+              // The result covers the finished hand (nothing else moves): winner and sets on the left, scoring on the right. Only the
+              // scoring lines and the set rows scroll; the standings and the Deal button are pinned and can never be cut off.
+              return (
+                <div data-ro="1" className="mm-overlay absolute inset-1 z-50 rounded-xl bg-[#14402F] border border-[#C48A3F]/60 p-3 shadow-2xl flex flex-row gap-4 text-left overflow-hidden">
+                  <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-2">
+                    <div className="shrink-0 text-lg font-bold text-[#F5F0E1] text-center">
+                      {won ? (
+                        <>
+                          {wb.winnerName} wins
+                          <span className="text-[#C48A3F]">
+                            {' · '}
+                            {wb.winType === 'self_draw' ? 'Self Drawn' : `Discarded by ${wb.dealtByPlayerName ?? 'another player'}`}
+                          </span>
+                        </>
+                      ) : (
+                        'NO WINNER'
+                      )}
+                    </div>
+                    <div className="flex-1 min-h-0 overflow-y-auto flex flex-col justify-center" style={{ scrollbarWidth: 'thin', scrollbarColor: '#2c5a44 transparent' }}>
+                    {won && (
+                      <div className="flex flex-wrap items-center justify-center gap-2 py-1">
+                        {wb.sets.map((setItem, idx) => (
+                          <div
+                            key={idx}
+                            className="flex items-center gap-1 p-1.5 rounded-xl bg-[#14402F] border border-emerald-400/35"
+                          >
+                            {sortTilesAscending(setItem.tiles).map((t) => (
+                              <MauveTileView key={t.id} tile={t} size="xs" locked showCode={false} />
+                            ))}
+                            <span className="ml-1 text-[11px] font-semibold text-[#F5F0E1]/85 whitespace-nowrap">
+                              {terseSetLabel(setItem)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    </div>
+                    <div className="shrink-0 flex flex-col items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-center gap-1.5">
+                      {sortedStandings.map((p, i) => (
+                        <span
+                          key={p.id}
+                          className="px-2.5 py-1 rounded-lg bg-[#12392A] text-xs text-[#F5F0E1] whitespace-nowrap"
+                        >
+                          {i + 1}. {p.name}{' '}
+                          <span className="font-mono tabular-nums font-semibold text-[#C48A3F]">{p.score}</span>
+                        </span>
+                      ))}
+                    </div>
+                    {state.playMode !== 'online' || viewer.id === state.hostPlayerId ? (
+                      <button
+                        type="button"
+                        onClick={onNextRound}
+                        className="min-h-[44px] px-6 py-2.5 shrink-0 whitespace-nowrap rounded-xl bg-[#C82828] hover:bg-[#DB3A3A] text-[#F5F0E1] font-bold text-sm shadow-lg transition-colors"
+                      >
+                        Deal Round {state.roundNumber + 1}
+                      </button>
+                    ) : (
+                      <p className="text-xs text-[#BCD6C6]">Waiting for host to deal next round...</p>
+                    )}
+                    </div>
+                  </div>
+                  {won && (
+                    <div className="w-72 shrink-0 min-h-0 rounded-xl bg-[#14402F] border border-white/10 px-4 py-3 flex flex-col mm-score">
+                      <div className="shrink-0 text-sm font-bold text-[#BCD6C6] mb-1.5">Scoring</div>
+                      <ul className="flex-1 min-h-0 overflow-y-auto space-y-1 text-base text-[#F5F0E1] tabular-nums pr-1" style={{ scrollbarWidth: 'thin', scrollbarColor: '#2c5a44 transparent' }}>
+                        {items.map((it, i) => (
+                          <li key={i} className="flex items-baseline justify-between gap-3">
+                            <span className="flex items-baseline gap-2">
+                              <span className="text-[#C48A3F]">•</span>
+                              {it.label}
+                            </span>
+                            <span className="font-bold">{it.points > 0 ? `+${it.points}` : it.points}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      <div className="shrink-0 mt-2 pt-2 border-t border-white/15 flex items-baseline justify-between text-lg font-bold text-[#C48A3F] tabular-nums">
+                        <span>Total</span>
+                        <span>{wb.totalAwarded} pts</span>
+                      </div>
+                      {(wb.payments ?? []).length > 0 && (
+                        <div className="shrink-0 mt-1 text-xs text-[#BCD6C6]">
+                          Paid by {(wb.payments ?? []).map((p) => `${p.playerName} ${p.amount}`).join(' · ')}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
             {isPrivacyLocked && (
               <div className="absolute inset-0 z-20 rounded-2xl bg-[#0C2A1D] border border-[#C48A3F]/45 flex flex-col items-center justify-center p-6 text-center gap-3">
                 <p className="text-xs text-[#BCD6C6]">Pass &amp; Play Privacy Shield</p>
@@ -2581,112 +2684,6 @@ export function MauveTableArena({
 
             {/* Play aids: switch on/off while playing */}
             <div className="mm-aids relative flex flex-col gap-1 min-w-0 pt-2">
-            {state.phase === 'ROUND_OVER' && state.winBreakdown && (
-              <div data-ro="1" className="absolute left-0 top-0 z-50 w-[540px] max-w-[calc(100vw-24px)] max-h-[330px] overflow-y-auto rounded-xl bg-[#14402F] border border-[#C48A3F]/50 p-3 shadow-2xl mm-overlay">
-            {state.phase === 'ROUND_OVER' && state.winBreakdown && (() => {
-              const wb = state.winBreakdown!;
-              const won = wb.winType !== 'wall_draw';
-              const items: Array<{ label: string; points: number }> = [];
-              if (won) {
-                if (wb.setPoints) items.push({ label: 'Sets', points: wb.setPoints });
-                if (wb.concealedBonus) items.push({ label: 'Concealed', points: wb.concealedBonus });
-                if (wb.selfDrawBonus) items.push({ label: 'Self-draw', points: wb.selfDrawBonus });
-                if (wb.lockedBonus) items.push({ label: 'Locked', points: wb.lockedBonus });
-                for (const hb of wb.handBonuses ?? []) items.push({ label: hb.label, points: hb.points });
-                if (wb.isJackpotWin) items.push({ label: 'Jackpot', points: wb.totalAwarded - items.reduce((n, i) => n + i.points, 0) });
-                items.sort((x, y) => x.points - y.points);
-              }
-              return (
-                <div className="w-full max-w-5xl flex flex-row items-stretch justify-center gap-6 text-left">
-                  <div className="flex-1 min-w-0 flex flex-col items-center justify-center gap-2.5">
-                    <div className="text-lg font-bold text-[#F5F0E1] text-center">
-                      {won ? (
-                        <>
-                          {wb.winnerName} wins
-                          <span className="text-[#C48A3F]">
-                            {' · '}
-                            {wb.winType === 'self_draw'
-                              ? 'Self Drawn'
-                              : `Discarded by ${wb.dealtByPlayerName ?? 'another player'}`}
-                          </span>
-                        </>
-                      ) : (
-                        'NO WINNER'
-                      )}
-                    </div>
-                    {won && (
-                      <div className="flex flex-wrap items-center justify-center gap-2">
-                        {wb.sets.map((setItem, idx) => (
-                          <div
-                            key={idx}
-                            className="flex items-center gap-1 p-1.5 rounded-xl bg-[#14402F] border border-emerald-400/35"
-                          >
-                            {sortTilesAscending(setItem.tiles).map((t) => (
-                              <MauveTileView key={t.id} tile={t} size="xs" locked showCode={false} />
-                            ))}
-                            <span className="ml-1 text-[11px] font-semibold text-[#F5F0E1]/85 whitespace-nowrap">
-                              {terseSetLabel(setItem)}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    <div className="flex flex-wrap items-center justify-center gap-1.5">
-                      {sortedStandings.map((p, i) => (
-                        <span
-                          key={p.id}
-                          className="px-2.5 py-1 rounded-lg bg-[#12392A] text-xs text-[#F5F0E1] whitespace-nowrap"
-                        >
-                          {i + 1}. {p.name}{' '}
-                          <span className="font-mono tabular-nums font-semibold text-[#C48A3F]">{p.score}</span>
-                        </span>
-                      ))}
-                    </div>
-                    {state.playMode !== 'online' || viewer.id === state.hostPlayerId ? (
-                      <button
-                        type="button"
-                        onClick={onNextRound}
-                        className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#C82828] hover:bg-[#DB3A3A] text-[#F5F0E1] font-bold text-sm shadow-lg transition-colors"
-                      >
-                        Deal Round {state.roundNumber + 1}
-                      </button>
-                    ) : (
-                      <p className="text-xs text-[#BCD6C6]">Waiting for host to deal next round...</p>
-                    )}
-                  </div>
-
-                  {won && (
-                    <div className="w-72 shrink-0 rounded-xl bg-[#14402F] border border-white/10 px-4 py-3 flex flex-col justify-center mm-score">
-                      <div className="text-sm font-bold text-[#BCD6C6] mb-1.5">Scoring</div>
-                      <ul className="space-y-1 text-base text-[#F5F0E1] tabular-nums">
-                        {items.map((it, i) => (
-                          <li key={i} className="flex items-baseline justify-between gap-3">
-                            <span className="flex items-baseline gap-2">
-                              <span className="text-[#C48A3F]">•</span>
-                              {it.label}
-                            </span>
-                            <span className="font-bold">{it.points > 0 ? `+${it.points}` : it.points}</span>
-                          </li>
-                        ))}
-                      </ul>
-                      <div className="mt-2 pt-2 border-t border-white/15 flex items-baseline justify-between text-lg font-bold text-[#C48A3F] tabular-nums">
-                        <span>Total</span>
-                        <span>{wb.totalAwarded} pts</span>
-                      </div>
-                      {(wb.payments ?? []).length > 0 && (
-                        <div className="mt-1 text-xs text-[#BCD6C6]">
-                          Paid by {(wb.payments ?? []).map((p) => `${p.playerName} ${p.amount}`).join(' · ')}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
-
-
-              </div>
-            )}
               <div className="flex items-center gap-2 h-[52px] overflow-visible">
             {state.phase === 'CLAIM_WINDOW' && state.pendingDiscard && (
               <div className="w-full flex flex-row items-center gap-2">

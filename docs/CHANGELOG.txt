@@ -1251,3 +1251,6 @@ pushed yet when written.
 
 2026-12-23 8:40 AM EST - Identity dice are now 3D: they tumble and bounce with the sound on each bounce, and land with the rolled face marked in gold; new sliders for bounces, bounce height and spin.
 - Files: src/components/Die3D.tsx, dice3d.ts, IdentityRollOverlay.tsx, src/utils/sound.ts, shared/identity.ts, public/devpanel/chroma-identity-panel.js, tools/check-dice-geometry.mts, tools/test-identity.mts
+
+2026-12-23 9:54 AM EST - The end-of-round result now covers the finished hand, and the "Deal Round" button always stays visible; the discard order buttons stay on one line.
+- Files: src/components/MauveTableArena.tsx
