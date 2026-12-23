@@ -450,6 +450,8 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     const box = boxRef.current;
     if (!box) return;
     const need: Mins = {};
+    // The height each panel really needs now (smallest the content can squeeze to). A minimum measured earlier (at another width, or before content changed) is replaced by it, so it can go down as well as up.
+    const fresh: Record<string, number> = {};
     box.querySelectorAll<HTMLElement>(':scope > [data-panel-id]').forEach((wrap) => {
       const id = wrap.dataset.panelId as string;
       const panel = wrap.querySelector<HTMLElement>(':scope > div > [data-panel-id]');
@@ -461,6 +463,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
       // Only a panel whose height was dragged squeezes; a panel that just sits on the grid follows its content at full spacing.
       if (wrap.dataset.pgfixed !== 'h') {
         if (wrap.style.getPropertyValue('--pg-sq') !== '1') wrap.style.setProperty('--pg-sq', '1');
+        if ((minsRef.current[id]?.h ?? 0) > 0) fresh[id] = 0;
         return;
       }
       const target = wrap.getBoundingClientRect().height;
@@ -474,6 +477,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
       };
       // Cheap check first: when the current scale still fits (and is not needlessly small), nothing changes, so no search runs.
       const cur = parseFloat(wrap.style.getPropertyValue('--pg-sq')) || 1;
+      if ((minsRef.current[id]?.h ?? 0) > 0) fresh[id] = Math.ceil(natural(SQ_MIN));
       const hc = natural(cur);
       if (hc <= target + 0.5 && (cur >= 0.999 || hc >= target - 6)) return;
       let best = 1;
@@ -483,6 +487,7 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
         if (floor > target + 0.5) {
           best = SQ_MIN;
           need[id] = { h: Math.ceil(floor), w: need[id]?.w ?? 0 };
+          fresh[id] = Math.ceil(floor);
         } else {
           let lo = SQ_MIN;
           let hi = 1;
@@ -498,15 +503,15 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
       }
       wrap.style.setProperty('--pg-sq', String(best));
     });
-    const ids = Object.keys(need);
+    const ids = [...new Set([...Object.keys(need), ...Object.keys(fresh)])];
     if (ids.length) {
       const prev = minsRef.current;
       const next: Mins = { ...prev };
       let changed = false;
       for (const id of ids) {
-        const h = Math.max(prev[id]?.h ?? 0, need[id].h);
-        const w = Math.max(prev[id]?.w ?? 0, need[id].w);
-        if (h > (prev[id]?.h ?? 0) + 0.5 || w > (prev[id]?.w ?? 0) + 0.5) {
+        const h = id in fresh ? fresh[id] : Math.max(prev[id]?.h ?? 0, need[id]?.h ?? 0);
+        const w = Math.max(prev[id]?.w ?? 0, need[id]?.w ?? 0);
+        if (Math.abs(h - (prev[id]?.h ?? 0)) > 0.5 || w > (prev[id]?.w ?? 0) + 0.5) {
           next[id] = { h, w };
           changed = true;
         }
