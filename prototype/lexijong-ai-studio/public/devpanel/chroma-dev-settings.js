@@ -196,12 +196,16 @@
             ['Countdown', 'Countdown warning (last 5 seconds)'], ['AllSpecials', 'Any player makes the triples of all specials'],
             ['Clover', 'Any player makes a triple or quad of clovers'], ['RoundStart', 'Round start (tile shuffle)'],
             ['Draw', 'Drawing a tile'], ['Discard', 'Discarding a tile'], ['ClaimChance', 'You can claim the discard'],
-            ['TileHandle', 'Selecting and rearranging your tiles']
+            ['TileHandle', 'Selecting and rearranging your tiles'],
+            ['DiceRoll', 'Identity dice rolling']
         ];
         var sndSec = createDevGroupElement('Sounds', 'desktop');
         document.getElementById('desktopTabContent').appendChild(sndSec);
         addControls(SOUNDS.map(function (s) { return { id: 'chkSnd' + s[0], type: 'checkbox', label: s[1], value: true }; }),
             sndSec.querySelector(':scope > .dev-section-content'), 'SOUNDS');
+
+        // ---- Identity & Dealer (public/devpanel/chroma-identity-panel.js builds it with these helpers) ----
+        if (window.chromaIdentityPanel) window.chromaIdentityPanel({ createDevGroupElement: createDevGroupElement, addSubgroup: addSubgroup, addControls: addControls });
     }
 
     // ---------------- UI ----------------

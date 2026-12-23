@@ -2,3 +2,4 @@ Sound clips in this folder are trimmed and level-normalized excerpts of Freesoun
 shuffle.mp3, discard.mp3  - "Playing Mahjong at Apartment" by al.barbosa  https://freesound.org/people/al.barbosa/sounds/149041/
 draw.mp3                  - "Domino_sfx_moveTile" by poenia  https://freesound.org/people/poenia/sounds/745028/
 claim.mp3                 - "DOMINOES SHUFFLING.mp3" by escobarrb26  https://freesound.org/people/escobarrb26/sounds/538524/
+dice-roll-1.mp3, dice-roll-2.mp3, dice-roll-3.mp3 - "8-Sided Die Rolled on Wood Table" by aunrea  https://freesound.org/people/aunrea/sounds/485949/  (CC0 1.0; three separate rolls cut from the recording)

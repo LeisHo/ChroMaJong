@@ -32,7 +32,7 @@ export function useHandAnalysis(
   _unseen?: Record<TileTypeKey, number>
 ): HelperResult | null {
   // Tile availability is not part of the answer, so the display does not redraw when opponents draw or discard.
-  const sig = `${concealed.map((t) => t.key).sort().join(',')}#${meldsSig(melds)}#${rule.minWinPoints}:${rule.targetTiles}`;
+  const sig = `${concealed.map((t) => t.key).sort().join(',')}#${meldsSig(melds)}#${rule.minWinPoints}:${rule.targetTiles}${rule.identityMin ? `#id${rule.identityMin.playerIndex}:${rule.identityMin.state.round}:${rule.identityMin.state.roll?.id ?? ''}` : ''}`;
   return useDeferred(() => {
     const plenty = Object.fromEntries(Object.keys(TILE_META_BY_KEY).map((k) => [k, 99])) as Record<TileTypeKey, number>;
     return analyzeHand(concealed, melds, rule, plenty, 120);

@@ -1245,3 +1245,6 @@ pushed yet when written.
 
 2026-12-23 6:21 AM EST - Discard layout: discards can be shown in thrown order in front of each player or all together; the center panel is never dimmed or covered; the claim prompt has a fixed place under the hand; the latest discard is smaller; the "Hand types you can still win" panel can be made wider or narrower by dragging its left edge.
 - Files: src/components/MauveTableArena.tsx, MauveDiscardPool.tsx, MauveTileView.tsx, src/index.css
+
+2026-12-23 8:27 AM EST - New dev panel group "Identity & Dealer" with three types (seats, rolled identities, property roles), the dice roll with sound, identity badges in the game; all off by default and non-destructive (off = the same scoring, win and lock path as before).
+- Files: shared/identity.ts, shared/identityScore.ts, src/components/IdentityBadge.tsx, IdentityRollOverlay.tsx, src/devpanel/identitySettings.ts, public/devpanel/chroma-identity-panel.js, public/sounds/dice-roll-1..3.mp3, plus edits to mauveEngine.ts, mauveTypes.ts, MauveTableArena.tsx, HandHelperPanel.tsx, devSettings.ts, soundSettings.ts, useLocalMauveGame.ts, sound.ts, chroma-dev-settings.js, tools/test-identity.mts, tools/check-identity-spec.mts

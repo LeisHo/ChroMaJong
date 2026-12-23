@@ -4,7 +4,7 @@ import { isSoundOn, type SoundKey } from '../devpanel/soundSettings.ts';
  * Real recorded tile sounds in public/sounds/ (CC0 Freesound excerpts; sources in public/sounds/LICENSES.txt).
  * They load on first use; until a clip has loaded, the synthesized fallback plays instead.
  */
-type Clip = 'shuffle' | 'draw' | 'discard' | 'claim';
+type Clip = 'shuffle' | 'draw' | 'discard' | 'claim' | 'dice-roll-1' | 'dice-roll-2' | 'dice-roll-3';
 
 class TabletopAudio {
   private clips: Partial<Record<Clip, AudioBuffer>> = {};
@@ -87,7 +87,7 @@ class TabletopAudio {
   public preload(): void {
     const ctx = this.getContext();
     if (!ctx) return;
-    (['shuffle', 'draw', 'discard', 'claim'] as Clip[]).forEach((c) => this.loadClip(ctx, c));
+    (['shuffle', 'draw', 'discard', 'claim', 'dice-roll-1', 'dice-roll-2', 'dice-roll-3'] as Clip[]).forEach((c) => this.loadClip(ctx, c));
   }
 
   private noiseBuf(ctx: AudioContext): AudioBuffer {
@@ -292,6 +292,20 @@ class TabletopAudio {
     }
     this.tile(ctx, t + total + 0.1, { vol: 0.4, pitch: 1 });
     this.tile(ctx, t + total + 0.18, { vol: 0.35, pitch: 1.1 });
+  }
+
+  /**
+   * A die rolled on a wooden table (recorded, CC0; see public/sounds/LICENSES.txt). `variant` 0..2 picks one of three rolls,
+   * `rate` speeds it up or slows it down (the tumble length), `vol` is 0..1.5. Falls back to a few synthesized clacks until loaded.
+   */
+  public playDiceRoll(opts: { variant?: number; rate?: number; vol?: number } = {}): void {
+    const ctx = this.getContext('DiceRoll');
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const v = Math.abs(Math.round(opts.variant ?? Math.floor(Math.random() * 3))) % 3;
+    const vol = opts.vol ?? 1;
+    if (this.clip(ctx, `dice-roll-${v + 1}` as Clip, t, vol, opts.rate ?? 1)) return;
+    for (let i = 0; i < 7; i++) this.tile(ctx, t + i * 0.09 + Math.random() * 0.04, { vol: (0.2 + Math.random() * 0.15) * vol, pitch: 1 + Math.random() * 0.5, size: 0.5 });
   }
 
   /** Drawing: a tile slides out of the wall and is picked up. */

@@ -23,6 +23,8 @@ export interface MauveRuleConfig {
   presetId: MauvePresetId;
   targetTiles: number;
   minWinPoints: number;
+  /** Set only on a per-player copy (see ruleForPlayer in identity.ts): lets win checks count that player's identity bonus toward the minimum. */
+  identityMin?: { state: IdentityState; playerIndex: number };
   /** Most points any win can be worth; higher totals are clamped. A hand dealt complete wins at exactly this. */
   maxPoints: number;
   copiesPerTile: number;
@@ -145,6 +147,7 @@ export interface MauveLogEntry {
 }
 
 import type { MauveClockConfig } from './mauveClock.ts';
+import type { IdentityState } from './identity.ts';
 
 export interface MauveRoomState {
   gameKind: 'mauve';
@@ -160,6 +163,8 @@ export interface MauveRoomState {
   hostPlayerId: string;
   phase: 'LOBBY' | 'TURN_DRAW' | 'TURN_DISCARD' | 'CLAIM_WINDOW' | 'ROUND_OVER';
   roundNumber: number;
+  /** Seat / rolled identities of this round (dev panel group "Identity & Dealer"); absent while that is off. */
+  identity?: IdentityState;
   turnNumber: number;
   /** Set when a discard was claimed as a set: until the claimer discards, a win is a claimed-discard win (the discarder pays, no self-draw bonus). */
   claimedMeldFrom?: { turn: number; fromPlayerId: string };

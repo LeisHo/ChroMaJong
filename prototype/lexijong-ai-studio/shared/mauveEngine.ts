@@ -33,6 +33,7 @@ import { deckSetName, deckQuadName } from './deckSetNames.ts';
 import { createDeckWall, deckClassify, deckEvaluate, deckHandPotential, deckMeldOptions, deckQuadOptions, deckTileFields, activeDeckGame, isDeckMode } from './deckGame.ts';
 import { TYPES as DECK_TYPES, TYPE_INDEX as DECK_INDEX, PROPS as DECK_PROPS, scoreTileGroups as deckScoreGroups, activeScoring as deckActiveScoring } from './mauveProbability.ts';
 import { VALUE_OPTIONS } from './deckConfig.ts';
+import { currentIdentitySettings, identityKeepValue, identityWantsSet, minBonusFor } from './identity.ts';
 
 export { MAUVE_SCORING } from './mauveScoring.ts';
 
@@ -904,7 +905,7 @@ function findDeckWinningPartition(
     exposedSetPoints: sets.filter((x) => x.isExposed).reduce((a, x) => a + x.points, 0),
     totalSetPoints: win.total,
     score,
-    meetsThreshold: win.total >= ruleConfig.minWinPoints,
+    meetsThreshold: win.total + minBonusFor(ruleConfig, sets) >= ruleConfig.minWinPoints,
     isJackpotWin: false,
   };
 }
@@ -1746,13 +1747,17 @@ export function chooseMauveBotDiscard(
 
   let bestTile = hand[0];
   let bestScore = -Infinity;
+  // Identity (dev panel): a bot is less willing to throw away tiles that fit its own identity. 0 whenever the system is off.
+  const idSettings = currentIdentitySettings();
+  const idSeat = state.identity ? state.players.findIndex((p) => p.id === bot.id) : -1;
 
   for (let i = 0; i < hand.length; i++) {
     const candidate = hand[i];
     const remaining = hand.filter((_, idx) => idx !== i);
     const score =
       evaluateMauveHandPotential(remaining, bot.exposedMelds, state.ruleConfig, unseen) +
-      Math.random() * 0.4;
+      Math.random() * 0.4 -
+      (idSeat >= 0 ? identityKeepValue(state.identity, idSeat, candidate.key, idSettings) : 0);
     if (score > bestScore) {
       bestScore = score;
       bestTile = candidate;
@@ -1797,6 +1802,13 @@ export function decideMauveBotClaim(
   const melds = all.filter((m) => m.tiles.length === 3 || (m.tiles.length >= 4 && canDrawReplacement));
   if (melds.length === 0) return { action: 'pass' };
 
+  // A set of the bot's own special (or Clover) is always worth taking when its identity pays for it.
+  if (state.identity) {
+    const seat = state.players.findIndex((p) => p.id === bot.id);
+    const idSettings = currentIdentitySettings();
+    const own = melds.find((m) => identityWantsSet(state.identity, seat, m.tiles.map((t) => t.key), idSettings));
+    if (own) return { action: 'meld', option: own };
+  }
   const unseen = computeUnseenMauveCounts(state, bot.id);
   const currentScore = evaluateMauveHandPotential(
     bot.concealedHand,

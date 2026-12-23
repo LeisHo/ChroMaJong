@@ -77,6 +77,9 @@ import { getSeatColor } from '../utils/playerColors.ts';
 import { soundFX } from '../utils/sound.ts';
 import { useGameSounds } from '../utils/useGameSounds.ts';
 import { MauveMissingTileHint, MauveTileBack, MauveTileView } from './MauveTileView.tsx';
+import { IdentityBadge, SharedValuesStrip } from './IdentityBadge.tsx';
+import { IdentityRollOverlay } from './IdentityRollOverlay.tsx';
+import { readIdentitySettings, ruleForPlayer, type PlayerIdentity } from '../../shared/identity.ts';
 
 
 const SPECIAL_NAME: Record<string, string> = { clover: 'Clover', moon: 'Moon', sun: 'Sun' };
@@ -223,6 +226,9 @@ function HandTypesColumn({ items, open, onToggle }: { items: Array<{ id: string;
 }
 
 function MauveOpponentSeat({
+  identity,
+  idSize,
+  idDealerChip,
   player,
   isActive,
   isNextClockwise,
@@ -234,6 +240,9 @@ function MauveOpponentSeat({
   secondsLeft,
   showSetLabels,
 }: {
+  identity?: PlayerIdentity;
+  idSize?: number;
+  idDealerChip?: boolean;
   showSetLabels?: boolean;
   targetTiles: number;
   secondsLeft: number | null;
@@ -285,6 +294,7 @@ function MauveOpponentSeat({
             />
           )}
           {player.isBot && <Bot className="w-3.5 h-3.5 text-[#C48A3F] shrink-0" />}
+          {identity && <IdentityBadge identity={identity} size={idSize} dealerChip={idDealerChip} />}
           <span className="text-xs sm:text-sm font-semibold text-[#F5F0E1] truncate">
             {player.name}
           </span>
@@ -479,6 +489,17 @@ export function MauveTableArena({
   const helperEnabled = state.helperByPlayer?.[viewer.id] ?? true;
   const aids = useHelperFlags();
   const devVals = useDevValues();
+  // Identities (dev panel "Identity & Dealer"): nothing is drawn unless the round carries them and badges are on.
+  const idSettings = readIdentitySettings(devVals);
+  // Win, lock and hint checks for the viewer: with "identity bonus counts toward the minimum" on, the same config plus the viewer's identity.
+  const vRule = useMemo(
+    () => ruleForPlayer(state.ruleConfig, state.identity, state.players.findIndex((p) => p.id === viewer.id)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state.ruleConfig, state.identity, viewer.id, idSettings.enabled, idSettings.bonusCountsToMin]
+  );
+  const idShow = idSettings.enabled && idSettings.showBadges && !!state.identity;
+  const identityOf = (playerId: string, mine = false): PlayerIdentity | undefined =>
+    idShow && (mine || idSettings.showOthers) ? state.identity!.players[state.players.findIndex((p) => p.id === playerId)] : undefined;
   const [stateCopied, setStateCopied] = useState('');
   // Dev annotations ask for a compact picture of this moment when an annotation is made (see DevAnnotations.tsx).
   useEffect(() => {
@@ -549,12 +570,12 @@ export function MauveTableArena({
   // Right after claiming a discard as a set, a win counts as a claimed-discard win (no self-draw bonus).
   const afterClaim = state.phase === 'TURN_DISCARD' && !!state.claimedMeldFrom && state.claimedMeldFrom.turn === state.turnNumber;
   const partition = useMemo(
-    () => findWinningMauvePartition(viewer.concealedHand, viewer.exposedMelds, state.ruleConfig, { selfDraw: !afterClaim, locked: lockState(viewer) }),
-    [viewer.concealedHand, viewer.exposedMelds, viewer.locked, viewer.lockedDraws, state.ruleConfig, afterClaim]
+    () => findWinningMauvePartition(viewer.concealedHand, viewer.exposedMelds, vRule, { selfDraw: !afterClaim, locked: lockState(viewer) }),
+    [viewer.concealedHand, viewer.exposedMelds, viewer.locked, viewer.lockedDraws, vRule, afterClaim]
   );
 
 
-  const handCheck = useHandAnalysis(aids.handCheck, viewer.concealedHand, viewer.exposedMelds, state.ruleConfig, unseenCounts);
+  const handCheck = useHandAnalysis(aids.handCheck, viewer.concealedHand, viewer.exposedMelds, vRule, unseenCounts);
 
   const maxMarkGroups = Math.floor(
     (state.ruleConfig.targetTiles + mauveKongCount(viewer.exposedMelds) - viewer.exposedMelds.reduce((n, m) => n + m.tiles.length, 0)) / 3
@@ -721,12 +742,12 @@ export function MauveTableArena({
         ? analyzeMarkedGroups(
             viewer.concealedHand,
             viewer.exposedMelds,
-            state.ruleConfig,
+            vRule,
             unseenCounts,
             markGroups
           )
         : null,
-    [markGroups, viewer.concealedHand, viewer.exposedMelds, state.ruleConfig, unseenCounts]
+    [markGroups, viewer.concealedHand, viewer.exposedMelds, vRule, unseenCounts]
   );
   const markWarnings = useMemo(() => {
     if (!aids.handCheck || !markAnalysis || markAnalysis.groups.length !== markGroups.length) return [] as string[];
@@ -734,14 +755,14 @@ export function MauveTableArena({
     markAnalysis.groups.forEach((g, gi) => {
       if (!g.completionKey || !g.setKind) return;
       if (g.complete) {
-        const r0 = analyzeWithSet(viewer.concealedHand, viewer.exposedMelds, state.ruleConfig, unseenCounts, { tiles: g.tiles, usedConcealedIds: g.tiles.map((t) => t.id), label: g.setLabel ?? 'Set', setKind: g.setKind, concealed: true });
+        const r0 = analyzeWithSet(viewer.concealedHand, viewer.exposedMelds, vRule, unseenCounts, { tiles: g.tiles, usedConcealedIds: g.tiles.map((t) => t.id), label: g.setLabel ?? 'Set', setKind: g.setKind, concealed: true });
         const w0 = unwinnableText(r0);
         if (w0) out.push(`Set ${MARK_LETTERS[gi] ?? gi + 1}: ${w0}`);
         return;
       }
       const meta = TILE_META_BY_KEY[g.completionKey];
       const comp = { id: `need_mark_${gi}`, color: meta.color, count: meta.count, shape: meta.shape, special: meta.special, key: g.completionKey } as MauveTile;
-      const r = analyzeWithSet(viewer.concealedHand, viewer.exposedMelds, state.ruleConfig, unseenCounts, {
+      const r = analyzeWithSet(viewer.concealedHand, viewer.exposedMelds, vRule, unseenCounts, {
         tiles: [...g.tiles, comp],
         usedConcealedIds: g.tiles.map((t) => t.id),
         label: g.setLabel ?? 'Set',
@@ -752,10 +773,10 @@ export function MauveTableArena({
       if (w) out.push(`Set ${MARK_LETTERS[gi] ?? gi + 1}: ${w}`);
     });
     return out;
-  }, [aids.handCheck, markAnalysis, markGroups.length, viewer.concealedHand, viewer.exposedMelds, state.ruleConfig, unseenCounts]);
+  }, [aids.handCheck, markAnalysis, markGroups.length, viewer.concealedHand, viewer.exposedMelds, vRule, unseenCounts]);
   const claimWarn = (opt: { tiles: MauveTile[]; usedConcealedIds: string[]; label: string; setKind: MauveSetKind }): { text: string; bad: boolean } | null => {
     if (!aids.handCheck) return null;
-    const r = analyzeWithSet(viewer.concealedHand, viewer.exposedMelds, state.ruleConfig, unseenCounts, { ...opt, concealed: false });
+    const r = analyzeWithSet(viewer.concealedHand, viewer.exposedMelds, vRule, unseenCounts, { ...opt, concealed: false });
     const w = unwinnableText(r);
     if (w) return { text: 'Unwinnable', bad: true };
     if (r.status === 'winnable' && r.away != null && r.away > 0) {
@@ -939,10 +960,10 @@ export function MauveTableArena({
             viewer.concealedHand,
             viewerBreaks,
             unseenCounts,
-            state.ruleConfig
+            vRule
           )
         : [],
-    [helperEnabled, viewer.concealedHand, viewerBreaks, unseenCounts, state.ruleConfig]
+    [helperEnabled, viewer.concealedHand, viewerBreaks, unseenCounts, vRule]
   );
 
   const rackGroupByStartIdx = useMemo(() => {
@@ -1027,7 +1048,7 @@ export function MauveTableArena({
     const winRes = findWinningMauvePartition(
       [...viewer.concealedHand, discard],
       viewer.exposedMelds,
-      state.ruleConfig, { selfDraw: false, locked: lockState(viewer) }
+      vRule, { selfDraw: false, locked: lockState(viewer) }
     );
     const canWin = Boolean(winRes && winRes.meetsThreshold);
     const winSet = winRes?.sets.find((s) => !s.isExposed && s.tiles.some((t) => t.id === discard.id));
@@ -1036,8 +1057,8 @@ export function MauveTableArena({
       : [];
     // A locked hand can only claim a quad, and only if its wait stays the same.
     const melds = viewer.locked
-      ? findLockedQuadClaims(viewer, discard, isNextClockwise, state.ruleConfig)
-      : findValidMauveMeldsForDiscard(viewer.concealedHand, discard, isNextClockwise, state.ruleConfig);
+      ? findLockedQuadClaims(viewer, discard, isNextClockwise, vRule)
+      : findValidMauveMeldsForDiscard(viewer.concealedHand, discard, isNextClockwise, vRule);
     return {
       canWin,
       winPoints: winRes?.totalSetPoints ?? 0,
@@ -1126,13 +1147,13 @@ export function MauveTableArena({
     () => {
       if (!newTile) return null;
       const rest = viewer.concealedHand.filter((t) => t.id !== newTile.id);
-      const before = analyzeHand(rest, viewer.exposedMelds, state.ruleConfig, unseenCounts, 40);
+      const before = analyzeHand(rest, viewer.exposedMelds, vRule, unseenCounts, 40);
       if (before.status === 'impossible' || before.status === 'unknown') return null;
       const tried = new Set<string>();
       for (const d of rest) {
         if (tried.has(d.key)) continue;
         tried.add(d.key);
-        const r = analyzeHand(viewer.concealedHand.filter((t) => t.id !== d.id), viewer.exposedMelds, state.ruleConfig, unseenCounts, 40);
+        const r = analyzeHand(viewer.concealedHand.filter((t) => t.id !== d.id), viewer.exposedMelds, vRule, unseenCounts, 40);
         if (r.status !== 'impossible') return null;
       }
       return 'Keeping this tile makes your hand unwinnable';
@@ -1551,12 +1572,12 @@ export function MauveTableArena({
     () => (isMyDiscardTurn && onExposeSet && !viewer.locked && state.wallCount > 0 ? deckExposeOptions(viewer.concealedHand) : []),
     [isMyDiscardTurn, onExposeSet, viewer.locked, state.wallCount, viewer.concealedHand]
   );
-  const kongOption = isMyDiscardTurn && state.wallCount > 0 ? findMauveKongOption(viewer, state.ruleConfig) : null;
+  const kongOption = isMyDiscardTurn && state.wallCount > 0 ? findMauveKongOption(viewer, vRule) : null;
 
   // Lock-in: discard a tile that leaves the hand one tile from winning, then the hand cannot change.
   const lockPlans = useMemo(
-    () => (isMyDiscardTurn && !viewer.locked ? findMauveLockPlans(viewer.concealedHand, viewer.exposedMelds, state.ruleConfig, viewer.draws ?? 0) : new Map()),
-    [isMyDiscardTurn, viewer.locked, viewer.concealedHand, viewer.exposedMelds, state.ruleConfig, viewer.draws]
+    () => (isMyDiscardTurn && !viewer.locked ? findMauveLockPlans(viewer.concealedHand, viewer.exposedMelds, vRule, viewer.draws ?? 0) : new Map()),
+    [isMyDiscardTurn, viewer.locked, viewer.concealedHand, viewer.exposedMelds, vRule, viewer.draws]
   );
   const lockableIds = useMemo(() => [...lockPlans.entries()].filter(([, pl]) => pl.ok).map(([id]) => id), [lockPlans]);
   // "Lock anyway?" question (only when no wait can win on a discard) and the note about self-draw-only waits after locking.
@@ -1636,6 +1657,8 @@ export function MauveTableArena({
 
   return (
     <div className="min-h-screen mauve-table-felt flex flex-col mm-root">
+      {/* The roll before a cycle (identity system); a fixed layer, nothing underneath moves */}
+      <IdentityRollOverlay state={state} settings={idSettings} />
       {/* Discard flight: the tile travels from its spot in the discarder's hand to the discard area */}
       {flight && (
         <motion.div
@@ -1674,6 +1697,7 @@ export function MauveTableArena({
             {state.ruleConfig.minWinPoints}+ pts · {state.wallCount} in wall
             {state.playMode === 'online' ? ` · Room ${state.roomId}` : ''}
           </span>
+          {idShow && state.identity!.shared && state.identity!.shared.length > 0 && <SharedValuesStrip values={state.identity!.shared} size={idSettings.badgeSize} />}
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -1751,6 +1775,9 @@ export function MauveTableArena({
             {opponents.map((opp) => (
               <MauveOpponentSeat
                 key={opp.id}
+                identity={identityOf(opp.id)}
+                idSize={idSettings.badgeSize}
+                idDealerChip={idSettings.showDealerChip}
                 player={opp}
                 showSetLabels={aids.oppSetLabels}
                 centerDiscardPool={state.centerDiscardPool}
@@ -2052,6 +2079,7 @@ export function MauveTableArena({
                       aria-hidden="true"
                     />
                   )}
+                  {identityOf(viewer.id, true) && <IdentityBadge identity={identityOf(viewer.id, true)} size={idSettings.badgeSize} dealerChip={idSettings.showDealerChip} />}
                   <span className="truncate flex-1 min-w-0">{viewer.name}</span>
                   <span className="font-mono tabular-nums font-extrabold text-2xl text-[#C48A3F] ml-1 whitespace-nowrap min-w-[92px] text-right shrink-0">
                     {viewer.score} pts
@@ -2094,7 +2122,7 @@ export function MauveTableArena({
                         return;
                       }
                       if (lockableIds.length === 0) {
-                        setLockMessage(aids.handCheck ? explainLock(viewer.concealedHand, viewer.exposedMelds, state.ruleConfig) : "Can't lock: your hand is not one tile from winning.");
+                        setLockMessage(aids.handCheck ? explainLock(viewer.concealedHand, viewer.exposedMelds, vRule) : "Can't lock: your hand is not one tile from winning.");
                         return;
                       }
                       setLockMessage(null);

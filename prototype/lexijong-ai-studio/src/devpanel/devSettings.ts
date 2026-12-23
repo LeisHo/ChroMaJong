@@ -563,7 +563,7 @@ export function loadDevPanelIfAllowed(): void {
       host.id = 'dev-panel-host';
       host.innerHTML = html;
       document.body.appendChild(host);
-      for (const src of ['/devpanel/chroma-dev-settings.js', '/devpanel/dev-panel.js']) {
+      for (const src of ['/devpanel/chroma-identity-panel.js', '/devpanel/chroma-dev-settings.js', '/devpanel/dev-panel.js']) {
         await new Promise<void>((resolve, reject) => {
           const s = document.createElement('script');
           s.src = src;

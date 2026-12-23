@@ -47,6 +47,12 @@ import { MAUVE_DISCARD_PAUSE_MS, handSetsLabel } from '../../shared/mauveTypes.t
 import { clockKey, computeDeadline, normalizeClock } from '../../shared/mauveClock.ts';
 import { setDeckGame, type DeckGameDef } from '../../shared/deckGame.ts';
 import type { MauveClockConfig } from '../../shared/mauveClock.ts';
+import { buildRollSteps, identityStarter, planIdentity, rollAnimationMs, ruleForPlayer, type IdentityState } from '../../shared/identity.ts';
+import { withIdentityBonus } from '../../shared/identityScore.ts';
+import { getIdentitySettings } from '../devpanel/identitySettings.ts';
+
+/** Rule config for one player's win/lock checks (adds the identity bonus to the minimum when that setting is on). */
+const rcFor = (cur: MauveRoomState, p: { id: string }) => ruleForPlayer(cur.ruleConfig, cur.identity, cur.players.findIndex((q) => q.id === p.id));
 
 const BOT_NAMES = ['Mei', 'Julian', 'Sora', 'Elena', 'Marcus', 'Koji'];
 
@@ -94,6 +100,13 @@ export function useLocalMauveGame() {
 
   useEffect(() => clearTimers, [clearTimers]);
 
+  // Skipping the dice animation also ends the wait before the first draw.
+  useEffect(() => {
+    const onSkip = () => setState((cur) => (cur && cur.identity && (cur.drawUnlockAt ?? 0) > Date.now() && cur.phase === 'TURN_DRAW' && cur.turnNumber === 1 ? { ...cur, drawUnlockAt: Date.now() } : cur));
+    window.addEventListener('chroma:identity-roll-done', onSkip);
+    return () => window.removeEventListener('chroma:identity-roll-done', onSkip);
+  }, []);
+
   const schedule = useCallback((fn: () => void, ms: number) => {
     const t = setTimeout(() => {
       timersRef.current.delete(t);
@@ -116,9 +129,10 @@ export function useLocalMauveGame() {
     ruleConfig: MauveRoomState['ruleConfig'],
     dealtBy?: MauvePlayerState,
     isJackpotWin = false,
-    dealtHand = false
+    dealtHand = false,
+    identity?: IdentityState
   ): MauveWinBreakdown => {
-    const score = scoreMauveWin(sets, {
+    const base = scoreMauveWin(sets, {
       dealt: dealtHand,
       concealed: winner.exposedMelds.every((m) => m.concealedKong),
       selfDraw: winType === 'self_draw',
@@ -126,6 +140,8 @@ export function useLocalMauveGame() {
       isJackpotWin,
       ruleConfig,
     });
+    // Identity bonus (dev panel "Identity & Dealer"): its own lines on top of the unchanged base score; the same object when off.
+    const score = withIdentityBonus(base, identity, players.findIndex((p) => p.id === winner.id), sets, getIdentitySettings(), { dealt: dealtHand, jackpot: isJackpotWin, ruleConfig });
     return buildMauveWinBreakdown({ players, winner, sets, score, winType, dealtBy, isJackpotWin });
   };
 
@@ -155,12 +171,20 @@ export function useLocalMauveGame() {
         };
       });
       wallRef.current = deck;
-      const startIdx = (roundNum - 1) % nextPlayers.length;
+      // Identities / dealer for this round (undefined while the system is off: nothing below changes then).
+      const prevWinnerIndex = baseState.winBreakdown ? baseState.players.findIndex((p) => p.id === baseState.winBreakdown!.winnerId) : null;
+      const identity = planIdentity(baseState.identity, roundNum, nextPlayers.length, getIdentitySettings(), { prevWinnerIndex });
+      // A fresh roll is shown as an animation first: nobody may draw (and the clock does not start) until it is over.
+      const idSettings = getIdentitySettings();
+      const rollMs = identity?.roll && identity.roll.round === roundNum ? rollAnimationMs(buildRollSteps(identity, idSettings), idSettings) : 0;
+      const startIdx = identityStarter(identity) ?? (roundNum - 1) % nextPlayers.length;
       const starter = nextPlayers[startIdx];
 
       const nextState: MauveRoomState = {
         ...baseState,
         roundNumber: roundNum,
+        identity,
+        ...(rollMs > 0 ? { drawUnlockAt: Date.now() + rollMs } : {}),
         turnNumber: 1,
         claimedMeldFrom: undefined,
         activePlayerIndex: startIdx,
@@ -185,7 +209,7 @@ export function useLocalMauveGame() {
           const drawn = deck.pop()!;
           const winner = { ...starter, concealedHand: peek, concealedCount: peek.length, newTileId: drawn.id };
           const withWinner = nextPlayers.map((p) => (p.id === winner.id ? winner : p));
-          const breakdown = buildWinBreakdown(withWinner, winner, dealtWin.sets, 'self_draw', baseState.ruleConfig, undefined, dealtWin.isJackpotWin, true);
+          const breakdown = buildWinBreakdown(withWinner, winner, dealtWin.sets, 'self_draw', baseState.ruleConfig, undefined, dealtWin.isJackpotWin, true, identity);
           setState({
             ...nextState,
             players: applyMauvePayments(withWinner, breakdown),
@@ -304,7 +328,8 @@ export function useLocalMauveGame() {
         cur.ruleConfig,
         dealtBy,
         isJackpotWin,
-        dealtHand
+        dealtHand,
+        cur.identity
       );
       const nextPlayers = applyMauvePayments(cur.players, breakdown);
       setClaimQueue([]);
@@ -458,8 +483,8 @@ export function useLocalMauveGame() {
         !active.locked &&
         lock &&
         (active.isBot
-          ? findMauveLockDiscardIds(active.concealedHand, active.exposedMelds, cur.ruleConfig).includes(tileId)
-          : findMauveLockPlans(active.concealedHand, active.exposedMelds, cur.ruleConfig, active.draws ?? 0).get(tileId)?.ok === true);
+          ? findMauveLockDiscardIds(active.concealedHand, active.exposedMelds, rcFor(cur, active)).includes(tileId)
+          : findMauveLockPlans(active.concealedHand, active.exposedMelds, rcFor(cur, active), active.draws ?? 0).get(tileId)?.ok === true);
 
       const discarded = active.concealedHand[idx];
       const remainingHand = active.concealedHand.filter((t) => t.id !== tileId);
@@ -498,11 +523,11 @@ export function useLocalMauveGame() {
         const winRes = findWinningMauvePartition(
           [...other.concealedHand, discarded],
           other.exposedMelds,
-          cur.ruleConfig, { selfDraw: false, locked: lockState(other) }
+          rcFor(cur, other), { selfDraw: false, locked: lockState(other) }
         );
         const canWin = Boolean(winRes && winRes.meetsThreshold);
         const melds = other.locked
-          ? findLockedQuadClaims(other, discarded, isNext, cur.ruleConfig)
+          ? findLockedQuadClaims(other, discarded, isNext, rcFor(cur, other))
           : findValidMauveMeldsForDiscard(other.concealedHand, discarded, isNext, cur.ruleConfig);
         if (canWin || melds.length > 0) {
           eligible.push(other);
@@ -601,7 +626,7 @@ export function useLocalMauveGame() {
         const winCheck = findWinningMauvePartition(
           bot.concealedHand,
           bot.exposedMelds,
-          cur.ruleConfig, { selfDraw: !botClaimedFrom, locked: lockState(bot) }
+          rcFor(cur, bot), { selfDraw: !botClaimedFrom, locked: lockState(bot) }
         );
         if (winCheck && winCheck.meetsThreshold) {
           finishWin(
@@ -615,7 +640,7 @@ export function useLocalMauveGame() {
           );
           return;
         }
-        if (findMauveKongOption(bot, cur.ruleConfig) && wallRef.current.length > 0) {
+        if (findMauveKongOption(bot, rcFor(cur, bot)) && wallRef.current.length > 0) {
           addKong();
           return;
         }
@@ -627,7 +652,7 @@ export function useLocalMauveGame() {
           }
         }
         const chosen = chooseMauveBotDiscard(bot, cur);
-        const lockIds = findMauveLockDiscardIds(bot.concealedHand, bot.exposedMelds, cur.ruleConfig);
+        const lockIds = findMauveLockDiscardIds(bot.concealedHand, bot.exposedMelds, rcFor(cur, bot));
         performDiscard(chosen.id, lockIds.includes(chosen.id));
       }, 750);
     }
@@ -644,8 +669,10 @@ export function useLocalMauveGame() {
       return;
     }
     const key = clockKey(state);
-    if (key === clockKeyRef.current) return;
-    clockKeyRef.current = key;
+    // The draw clock starts when the roll overlay ends: skipping it (drawUnlockAt moves) restarts the clock from now.
+    const effKey = key && state.phase === 'TURN_DRAW' ? `${key}|${state.drawUnlockAt ?? 0}` : key;
+    if (effKey === clockKeyRef.current) return;
+    clockKeyRef.current = effKey;
     if (clockTimerRef.current) clearTimeout(clockTimerRef.current);
     clockTimerRef.current = null;
     const deadline = key ? computeDeadline(state, Date.now()) : 0;
@@ -753,7 +780,7 @@ export function useLocalMauveGame() {
     const winCheck = findWinningMauvePartition(
       active.concealedHand,
       active.exposedMelds,
-      cur.ruleConfig, { selfDraw: !claimedFrom, locked: lockState(active) }
+      rcFor(cur, active), { selfDraw: !claimedFrom, locked: lockState(active) }
     );
     if (!winCheck || !winCheck.meetsThreshold) return;
     finishWin(
@@ -777,7 +804,7 @@ export function useLocalMauveGame() {
       const winCheck = findWinningMauvePartition(
         [...claimer.concealedHand, cur.pendingDiscard.tile],
         claimer.exposedMelds,
-        cur.ruleConfig, { selfDraw: false, locked: lockState(claimer) }
+        rcFor(cur, claimer), { selfDraw: false, locked: lockState(claimer) }
       );
       if (!winCheck || !winCheck.meetsThreshold) return;
 
@@ -817,8 +844,8 @@ export function useLocalMauveGame() {
       const isNext = cur.pendingDiscard.nextClockwisePlayerId === claimer.id;
       // A locked hand may only claim a quad (its wait must stay the same).
       const valid = (claimer.locked
-        ? findLockedQuadClaims(claimer, cur.pendingDiscard.tile, isNext, cur.ruleConfig)
-        : findValidMauveMeldsForDiscard(claimer.concealedHand, cur.pendingDiscard.tile, isNext, cur.ruleConfig)
+        ? findLockedQuadClaims(claimer, cur.pendingDiscard.tile, isNext, rcFor(cur, claimer))
+        : findValidMauveMeldsForDiscard(claimer.concealedHand, cur.pendingDiscard.tile, isNext, rcFor(cur, claimer))
       ).find(
         (m) =>
           m.setKind === setKind &&

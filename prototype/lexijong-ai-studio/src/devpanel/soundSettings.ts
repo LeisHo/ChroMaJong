@@ -17,6 +17,7 @@ export const SOUND_KEYS = [
   { key: 'Discard', label: 'Discarding a tile' },
   { key: 'ClaimChance', label: 'You can claim the discard' },
   { key: 'TileHandle', label: 'Selecting and rearranging your tiles' },
+  { key: 'DiceRoll', label: 'Identity dice rolling' },
 ] as const;
 export type SoundKey = (typeof SOUND_KEYS)[number]['key'];
 
