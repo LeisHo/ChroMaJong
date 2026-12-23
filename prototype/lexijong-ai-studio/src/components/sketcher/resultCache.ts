@@ -64,7 +64,7 @@ export function calcKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean,
 export const RESULTS_KEY = 'mauvejaune.sketcher.results.v4';
 const KEY = RESULTS_KEY;
 const MAX_ENTRIES = 300;
-const MAX_CHARS = 3_500_000;
+const MAX_CHARS = 4_500_000;
 
 interface Entry {
   t: number;

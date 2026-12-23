@@ -540,9 +540,15 @@ async function startServer() {
   // The dev panel's remote save lives on the deployed site (api/save-settings.js); here it just says "not configured".
   app.all('/api/save-settings', (_req, res) => res.status(503).json({ error: 'remote save not configured' }));
   app.use('/api/saves', express.json({ limit: '25mb' }));
+  app.use('/api/saves', express.raw({ type: 'application/octet-stream', limit: '25mb' }));
   app.all('/api/saves', async (req, res) => {
     const pass = req.headers['x-saves-passcode'];
-    const r = await handleSaves(req.method, Array.isArray(pass) ? pass[0] : pass, req.body, process.env);
+    const r = await handleSaves(req.method, Array.isArray(pass) ? pass[0] : pass, req.body, process.env, { gzipBody: req.headers['x-saves-encoding'] === 'gzip', wantGzip: req.headers['x-saves-accept'] === 'gzip' });
+    if (r.gzip) {
+      const { gzipSync } = await import('node:zlib');
+      res.status(r.status).set({ 'Content-Type': 'application/octet-stream', 'x-saves-encoding': 'gzip' }).send(gzipSync(Buffer.from(JSON.stringify(r.body), 'utf8')));
+      return;
+    }
     res.status(r.status).json(r.body);
   });
 

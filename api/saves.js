@@ -3,6 +3,11 @@
 //   GITHUB_TOKEN (required), GITHUB_REPO (default LeisHo/ChroMaJong), GITHUB_SAVES_BRANCH (default "saves"),
 //   GITHUB_SAVES_PATH (default saves/saves.json), SAVES_PASSCODE (optional; clients send it as x-saves-passcode).
 // Same logic as prototype/lexijong-ai-studio/shared/githubSaves.ts (used by the local dev server); keep the two in step.
+const zlib = require('zlib');
+// Vercel refuses requests and responses over about 4.5 MB. Saves are compressed (gzip) in both directions, so there is room to grow.
+// A request with header x-saves-encoding: gzip carries the bundle as gzip bytes; a GET with x-saves-accept: gzip is answered with gzip bytes.
+// Older copies of the app (plain JSON both ways) still work while the saves are small enough.
+const readAll = (req) => new Promise((resolve, reject) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => resolve(Buffer.concat(c))); req.on('error', reject); });
 module.exports = async function handler(req, res) {
   const env = process.env;
   const origin = req.headers.origin || '';
@@ -11,7 +16,8 @@ module.exports = async function handler(req, res) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, PUT, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-saves-passcode');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-saves-passcode, x-saves-encoding, x-saves-accept');
+    res.setHeader('Access-Control-Expose-Headers', 'x-saves-encoding');
   }
   if (req.method === 'OPTIONS') return res.status(204).end();
   const send = (status, body) => res.status(status).json(body);
@@ -48,10 +54,20 @@ module.exports = async function handler(req, res) {
   try {
     if (req.method === 'GET') {
       const f = await read();
-      return send(200, { configured: true, bundle: f ? JSON.parse(f.text) : null });
+      const reply = { configured: true, bundle: f ? JSON.parse(f.text) : null };
+      if (req.headers['x-saves-accept'] === 'gzip') {
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.setHeader('x-saves-encoding', 'gzip');
+        return res.status(200).send(zlib.gzipSync(Buffer.from(JSON.stringify(reply), 'utf8')));
+      }
+      return send(200, reply);
     }
     if (req.method === 'PUT' || req.method === 'POST') {
-      const bundle = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+      let bundle;
+      if (req.headers['x-saves-encoding'] === 'gzip') {
+        const raw = Buffer.isBuffer(req.body) && req.body.length ? req.body : await readAll(req);
+        try { bundle = JSON.parse(zlib.gunzipSync(raw).toString('utf8')); } catch { return send(400, { error: 'could not read the compressed save' }); }
+      } else bundle = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
       if (!bundle || bundle.app !== 'chromajong-saves') return send(400, { error: 'not a saves bundle' });
       const b = await gh(`${api}/git/ref/heads/${encodeURIComponent(branch)}`);
       if (b.status === 404) {
@@ -73,7 +89,7 @@ module.exports = async function handler(req, res) {
         method: 'PUT',
         body: JSON.stringify({
           message: `Save sketcher data (${new Date().toISOString()})`,
-          content: Buffer.from(JSON.stringify(bundle, null, 1), 'utf8').toString('base64'),
+          content: Buffer.from(JSON.stringify(bundle), 'utf8').toString('base64'),
           branch,
           ...(existing ? { sha: existing.sha } : {}),
         }),

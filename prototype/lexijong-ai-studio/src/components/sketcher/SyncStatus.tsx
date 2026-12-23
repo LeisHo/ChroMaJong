@@ -8,9 +8,18 @@ export function SyncStatus() {
   if (st.kind === 'off') return null;
   // No status chip or text any more. The box only appears when saves cannot go on without a choice from the player.
   const attention = st.kind === 'needs-passcode' || st.kind === 'conflict';
+  // A save that did not reach GitHub is always shown (nothing else on this box appears while saves work).
+  const failed = st.kind === 'ok' && st.fail === true;
   const btn = 'px-2.5 py-1.5 rounded-lg border border-white/15 hover:border-white/30 text-xs';
   return (
     <div className="sync-fab fixed bottom-2 left-2 z-[60] text-[#F5F0E1]">
+      {failed && st.kind === 'ok' && (
+        <div role="alert" className="mb-1 w-72 rounded-xl bg-[#3A1414] border border-[#E57373]/60 p-3 text-xs space-y-2 shadow-2xl">
+          <div className="font-semibold text-[#FFB4B4]">Not saved to GitHub</div>
+          <div>{st.error}. Your work is kept in this browser; closing it does not lose anything, but other devices will not see it until a save works.</div>
+          <button type="button" className={btn} onClick={() => void pushNow()}>Try again</button>
+        </div>
+      )}
       {attention && (
         <div className="mb-1 w-72 rounded-xl bg-[#0C2A1D] border border-white/15 p-3 text-xs space-y-2 shadow-2xl">
           {st.kind === 'needs-passcode' && (

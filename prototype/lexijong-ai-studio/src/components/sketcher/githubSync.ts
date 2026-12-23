@@ -13,7 +13,7 @@ export type SyncState =
   | { kind: 'off' }
   | { kind: 'checking' }
   | { kind: 'needs-passcode' }
-  | { kind: 'ok'; savedAt: string | null; busy?: boolean; error?: string }
+  | { kind: 'ok'; savedAt: string | null; busy?: boolean; error?: string; /** The save did not reach GitHub: shown to the player until a save works. */ fail?: boolean }
   | { kind: 'conflict'; remote: SavesBundle };
 
 interface Meta {
@@ -60,18 +60,37 @@ const isLocalHost = typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$
 let base: string | null = null;
 
 type Reply = { status: number; json: { configured?: boolean; bundle?: SavesBundle | null; error?: string } | null };
-async function rawCallWith(url: string, method: 'GET' | 'PUT', pass: string, body?: SavesBundle): Promise<Reply> {
+/** Gzip bytes of a text (null where this browser cannot compress). Saves go to the server compressed: the request limit there is about 4.5 MB. */
+async function gzipText(text: string): Promise<Blob | null> {
+  try {
+    if (typeof CompressionStream === 'undefined') return null;
+    return await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+  } catch {
+    return null;
+  }
+}
+async function rawCallWith(url: string, method: 'GET' | 'PUT', pass: string, body?: SavesBundle, plain = false): Promise<Reply> {
   // A request that never answers must not hang sync forever (it used to leave the state on "uploading"): give up after a while.
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), method === 'PUT' ? 40000 : 20000);
   try {
-    const r = await fetch(url, {
-      method,
-      headers: { 'Content-Type': 'application/json', 'x-saves-passcode': pass },
-      body: body ? JSON.stringify(body) : undefined,
-      signal: ctl.signal,
-    });
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', 'x-saves-passcode': pass };
+    let payload: BodyInit | undefined;
+    if (body) {
+      const text = JSON.stringify(body);
+      const z = plain ? null : await gzipText(text);
+      if (z) {
+        headers['Content-Type'] = 'application/octet-stream';
+        headers['x-saves-encoding'] = 'gzip';
+        payload = z;
+      } else payload = text;
+    }
+    if (method === 'GET' && typeof DecompressionStream !== 'undefined') headers['x-saves-accept'] = 'gzip';
+    const r = await fetch(url, { method, headers, body: payload, signal: ctl.signal });
     const ct = r.headers.get('content-type') ?? '';
+    if (r.headers.get('x-saves-encoding') === 'gzip' && r.body) {
+      return { status: r.status, json: await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).json() };
+    }
     return { status: r.status, json: ct.includes('json') ? await r.json() : null };
   } catch {
     return { status: 0, json: null };
@@ -81,7 +100,9 @@ async function rawCallWith(url: string, method: 'GET' | 'PUT', pass: string, bod
 }
 async function rawCall(url: string, method: 'GET' | 'PUT', body?: SavesBundle): Promise<Reply> {
   const stored = readMeta().passcode;
-  const first = await rawCallWith(url, method, stored || DEV_PANEL_SAVE_SECRET, body);
+  let first = await rawCallWith(url, method, stored || DEV_PANEL_SAVE_SECRET, body);
+  // A server that does not know compressed saves yet (an older deployment) answers 400: send it plain once.
+  if (method === 'PUT' && first.status === 400) first = await rawCallWith(url, method, stored || DEV_PANEL_SAVE_SECRET, body, true);
   // An old typed passcode must not lock sync out: fall back to the built-in secret and forget the stale one.
   if (first.status === 401 && stored && stored !== DEV_PANEL_SAVE_SECRET) {
     const again = await rawCallWith(url, method, DEV_PANEL_SAVE_SECRET, body);
@@ -139,7 +160,7 @@ export function pushNow(): Promise<boolean> {
         ok = await pushOnce();
       } while (again && ok);
     } catch {
-      set({ kind: 'ok', savedAt: readMeta().synced ?? null, error: 'could not save to GitHub (unexpected error)' });
+      set({ kind: 'ok', savedAt: readMeta().synced ?? null, error: 'could not save to GitHub (unexpected error)', fail: true });
       ok = false;
     } finally {
       inflight = null;
@@ -288,7 +309,7 @@ async function pushOnce(): Promise<boolean> {
       remote = g.json.bundle ?? null;
     } catch {
       // Without GitHub's copy an upload could replace a newer one: wait and retry.
-      set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null, error: 'GitHub did not answer (will retry)' });
+      set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null, error: 'GitHub did not answer (will retry)', fail: true });
       return false;
     }
     if (remote) {
@@ -328,10 +349,10 @@ async function pushOnce(): Promise<boolean> {
       if (tookOver) window.location.reload();
       return true;
     }
-    set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null, error: r.json?.error ?? (r.status === 413 ? 'save is too big for the server (4.5 MB)' : r.status === 0 ? 'GitHub did not answer (will retry)' : `could not save to GitHub (status ${r.status})`) });
+    set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null, error: r.json?.error ?? (r.status === 413 ? 'save is too big for the server (even compressed)' : r.status === 0 ? 'GitHub did not answer (will retry)' : `could not save to GitHub (status ${r.status})`) , fail: true });
     return false;
   }
-  set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null, error: 'GitHub kept changing while saving (will retry)' });
+  set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null, error: 'GitHub kept changing while saving (will retry)', fail: true });
   return false;
 }
 
@@ -396,7 +417,7 @@ export async function initSync(): Promise<void> {
   set({ kind: 'checking' });
   const r = await call('GET');
   if (r.status === 401) return set({ kind: 'needs-passcode' });
-  if (r.status !== 200 || !r.json?.configured) return set(r.status >= 500 || r.status === 413 ? { kind: 'ok', savedAt: readMeta().synced ?? null, error: r.json?.error ?? `GitHub read failed (status ${r.status})` } : { kind: 'off' });
+  if (r.status !== 200 || !r.json?.configured) return set(r.status >= 500 || r.status === 413 ? { kind: 'ok', savedAt: readMeta().synced ?? null, error: r.json?.error ?? `GitHub read failed (status ${r.status})`, fail: true } : { kind: 'off' });
   const remote = r.json.bundle ?? null;
   const meta = readMeta();
   // Calculated results only ever accumulate: whichever copy wins below, the other copy's calculations are folded in first.

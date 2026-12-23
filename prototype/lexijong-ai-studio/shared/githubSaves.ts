@@ -8,15 +8,19 @@
  *   SAVES_PASSCODE        optional: when set, requests must send it (header x-saves-passcode)
  * The same logic lives in api/saves.js for Vercel; keep the two in step.
  */
+import { gunzipSync } from 'node:zlib';
+
 export interface SavesReply {
   status: number;
   body: unknown;
+  /** Set when the body should go out as gzip bytes (the client asked for x-saves-accept: gzip). */
+  gzip?: boolean;
 }
 interface Env {
   [k: string]: string | undefined;
 }
 
-export async function handleSaves(method: string, passcode: string | undefined, body: unknown, env: Env): Promise<SavesReply> {
+export async function handleSaves(method: string, passcode: string | undefined, body: unknown, env: Env, opts?: { gzipBody?: boolean; wantGzip?: boolean }): Promise<SavesReply> {
   const pick = (names: string[], re: RegExp): string | undefined => {
     for (const n of names) if (env[n]) return env[n];
     const k = Object.keys(env).find((x) => re.test(x) && env[x]);
@@ -52,10 +56,13 @@ export async function handleSaves(method: string, passcode: string | undefined, 
   try {
     if (method === 'GET') {
       const f = await read();
-      return { status: 200, body: { configured: true, bundle: f ? JSON.parse(f.text) : null } };
+      return { status: 200, body: { configured: true, bundle: f ? JSON.parse(f.text) : null }, ...(opts?.wantGzip ? { gzip: true } : {}) };
     }
     if (method === 'PUT' || method === 'POST') {
-      const bundle = typeof body === 'string' ? JSON.parse(body) : body;
+      let bundle: unknown;
+      if (opts?.gzipBody) {
+        try { bundle = JSON.parse(gunzipSync(body as Buffer).toString('utf8')); } catch { return { status: 400, body: { error: 'could not read the compressed save' } }; }
+      } else bundle = typeof body === 'string' ? JSON.parse(body) : body;
       if (!bundle || (bundle as { app?: string }).app !== 'chromajong-saves') return { status: 400, body: { error: 'not a saves bundle' } };
       // make sure the branch exists
       const b = await gh(`${api}/git/ref/heads/${encodeURIComponent(branch)}`);
@@ -77,7 +84,7 @@ export async function handleSaves(method: string, passcode: string | undefined, 
         method: 'PUT',
         body: JSON.stringify({
           message: `Save sketcher data (${new Date().toISOString()})`,
-          content: Buffer.from(JSON.stringify(bundle, null, 1), 'utf8').toString('base64'),
+          content: Buffer.from(JSON.stringify(bundle), 'utf8').toString('base64'),
           branch,
           ...(existing ? { sha: existing.sha } : {}),
         }),
