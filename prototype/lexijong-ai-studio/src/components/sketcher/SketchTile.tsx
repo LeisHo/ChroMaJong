@@ -693,7 +693,7 @@ function Hatch3D({ sl, parts, cols, uid, edgeMul, wMul, pMul, inside, outside, s
   const outBands: Array<{ d0: number; d1: number }> = [];
   // Outside lines keep offsetting until they cover the whole tile (the corners too); with several shapes on a tile, a box around this one.
   const clip = single || cell ? { x: -1.53, y: -2.04, w: 51.06, h: 68.08 } : { x: sl.cx - sl.r * 1.5, y: sl.cy - sl.r * 1.5, w: sl.r * 3, h: sl.r * 3 };
-  const reach = Math.max(...[[clip.x, clip.y], [clip.x + clip.w, clip.y], [clip.x, clip.y + clip.h], [clip.x + clip.w, clip.y + clip.h]].map(([x, y]) => Math.hypot(x - sl.cx, y - sl.cy))) / Math.min(scale * (sl.fx ?? 1), scale * (sl.fy ?? 1)) + 0.5;
+  const reach = Math.max(...[[clip.x, clip.y], [clip.x + clip.w, clip.y], [clip.x, clip.y + clip.h], [clip.x + clip.w, clip.y + clip.h]].map(([x, y]) => Math.hypot(x - sl.cx, y - sl.cy))) / Math.min(scale * Math.abs(sl.fx ?? 1), scale * Math.abs(sl.fy ?? 1)) + 0.5;
   for (let k = -1; outside && k >= -200; k--) {
     const rs = ringSpec(k, edgeMul, wMul, pMul, false);
     const hi = -rs.edge / scale;

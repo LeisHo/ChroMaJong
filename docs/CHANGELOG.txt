@@ -1224,3 +1224,6 @@ pushed yet when written.
 
 2026-12-23 4:21 AM EST - Sphere background: three sections (dark, middle, light), split by the solid sphere's own two curves carried on past the tile's edge, in Fill and Hatch.
 - Files: src/components/sketcher/SketchTile.tsx
+
+2026-12-23 4:24 AM EST - Mirrored Hatch tiles draw their lines out to the tile's edge again.
+- Files: src/components/sketcher/SketchTile.tsx
