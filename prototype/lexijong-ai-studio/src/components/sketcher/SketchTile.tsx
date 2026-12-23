@@ -990,6 +990,10 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
           )}
           </Fragment>
         ))}
+        {fm === 'outlined' && !getTileLook().inner3d?.[id3] && (resolveBorder(getTileLook(), tile).mul ?? 1) > 0 && (
+          // A thin face-colored line between the border and the colored background, so the border never blends into the background sections.
+          <rect x={-1.53} y={-2.04} width={51.06} height={68.08} rx={3} fill="none" stroke={face3} strokeWidth={2.4} />
+        )}
       </svg>
     );
   }
