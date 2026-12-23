@@ -1213,5 +1213,5 @@ pushed yet when written.
 2026-12-23 3:54 AM EST - Hatch lines now fill the whole tile out to the corners, under the border, on 3D shapes and flat tiles.
 - Files: src/components/sketcher/SketchTile.tsx
 
-2026-12-23 3:55 AM EST - The big tile preview in the Tile Look panel can be undocked, dragged anywhere in the window and docked again.
+2026-12-23 3:57 AM EST - Tile Look panel: annotation labels only (dock and undock of the big preview is NOT in this build yet).
 - Files: src/components/sketcher/TileLookPanel.tsx
