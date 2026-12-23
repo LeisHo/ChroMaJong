@@ -485,6 +485,17 @@ export function MauveTableArena({
     [state, viewer.id]
   );
 
+  // A bot's better claim took the tile: say so for a few seconds.
+  const [, setNoticeTick] = useState(0);
+  useEffect(() => {
+    if (!state.claimNotice) return;
+    const left = 7000 - (Date.now() - state.claimNotice.at);
+    if (left <= 0) return;
+    setNoticeTick((n) => n + 1);
+    const t = setTimeout(() => setNoticeTick((n) => n + 1), left + 50);
+    return () => clearTimeout(t);
+  }, [state.claimNotice]);
+  const noticeText = state.claimNotice && Date.now() - state.claimNotice.at < 7000 ? state.claimNotice.text : null;
   // Right after claiming a discard as a set, a win counts as a claimed-discard win (no self-draw bonus).
   const afterClaim = state.phase === 'TURN_DISCARD' && !!state.claimedMeldFrom && state.claimedMeldFrom.turn === state.turnNumber;
   const partition = useMemo(
@@ -1963,7 +1974,7 @@ export function MauveTableArena({
 
           {/* Turn indicator above your own panel (reserved height so nothing jumps) */}
           <div className="h-6 shrink-0 text-center text-base font-bold text-[#F5F0E1] mm-turn">
-            {isMyDrawTurn || isMyDiscardTurn ? 'Your Turn' : ''}
+            {noticeText ? <span className="text-amber-300">{noticeText}</span> : isMyDrawTurn || isMyDiscardTurn ? 'Your Turn' : ''}
           </div>
 
           {/* Player Workbench */}

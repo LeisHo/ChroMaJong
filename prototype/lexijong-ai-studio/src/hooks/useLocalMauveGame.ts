@@ -1,4 +1,5 @@
 import { deckExposeOptions } from '../../shared/deckGame.ts';
+import { claimName, claimRank, pickBestClaim, type ClaimKind } from '../../shared/claimPriority.ts';
 import {
   applyMauvePayments,
   buildMauveWinBreakdown,
@@ -29,6 +30,7 @@ import {
 import type {
   MauveExposedMeld,
   MauveLogEntry,
+  MauveMeldOption,
   MauvePlayerState,
   MauvePresetId,
   MauveRoomState,
@@ -320,6 +322,74 @@ export function useLocalMauveGame() {
     [clearTimers]
   );
 
+  // ---- Claim priority (shared/claimPriority.ts): several players want the same discard ----
+  type BotClaim = {
+    bot: MauvePlayerState;
+    seat: number;
+    kind: ClaimKind;
+    winPart?: NonNullable<ReturnType<typeof findWinningMauvePartition>>;
+    option?: MauveMeldOption;
+  };
+
+  /** What the bots really want to do with this discard (bots that would pass are left out, so they never block anyone). */
+  const collectBotClaims = useCallback(
+    (cur: MauveRoomState, discarder: MauvePlayerState, tile: MauveTile, nextClockwiseId: string, only?: MauvePlayerState[]): BotClaim[] => {
+      const bots = only ?? cur.players.filter((p) => p.isBot && p.id !== discarder.id);
+      const out: BotClaim[] = [];
+      for (const bot of bots) {
+        const d = decideMauveBotClaim(bot, tile, bot.id === nextClockwiseId, cur);
+        if (d.action === 'win') {
+          const winPart = findWinningMauvePartition([...bot.concealedHand, tile], bot.exposedMelds, cur.ruleConfig, { selfDraw: false, locked: lockState(bot) });
+          if (winPart && winPart.meetsThreshold) out.push({ bot, seat: bot.seatIndex, kind: { type: 'win', jackpot: winPart.isJackpotWin }, winPart });
+        } else if (d.action === 'meld') {
+          out.push({ bot, seat: bot.seatIndex, kind: { type: 'meld', option: d.option }, option: d.option });
+        }
+      }
+      return out;
+    },
+    []
+  );
+
+  /** Give the discard to a bot (win or set). `notice` explains to the player why their own claim did not go through. */
+  const executeBotClaim = useCallback(
+    (cur: MauveRoomState, bc: BotClaim, discarder: MauvePlayerState, tile: MauveTile, notice?: string) => {
+      const base: MauveRoomState = notice
+        ? { ...cur, logs: addLog(cur.logs, notice, 'claim'), claimNotice: { text: notice, at: Date.now() } }
+        : cur;
+      if (bc.winPart) {
+        finishWin(base, bc.bot.id, bc.winPart.sets, bc.winPart.totalSetPoints, 'claim_win', discarder, bc.winPart.isJackpotWin);
+        return;
+      }
+      const opt = bc.option!;
+      const usedIds = new Set(opt.usedConcealedIds);
+      const nextHand = bc.bot.concealedHand.filter((t) => !usedIds.has(t.id));
+      const meld: MauveExposedMeld = {
+        id: makeId('mmeld'),
+        setKind: opt.setKind,
+        label: opt.label,
+        points: opt.points,
+        tiles: opt.tiles,
+        claimedKey: tile.key,
+        fromPlayerId: discarder.id,
+      };
+      const players = base.players.map((p) =>
+        p.id === bc.bot.id ? { ...p, concealedHand: nextHand, concealedCount: nextHand.length, exposedMelds: [...p.exposedMelds, meld] } : p
+      );
+      setClaimQueue([]);
+      setState({
+        ...base,
+        players,
+        pendingDiscard: null,
+        activePlayerIndex: bc.bot.seatIndex,
+        phase: 'TURN_DISCARD',
+        turnNumber: base.turnNumber + 1,
+        claimedMeldFrom: opt.tiles.length > 3 ? undefined : { turn: base.turnNumber + 1, fromPlayerId: discarder.id },
+        logs: addLog(base.logs, `${bc.bot.name} claimed ${TILE_META_BY_KEY[tile.key].label} (${opt.label}, +${opt.points}pt).`, 'claim'),
+      });
+    },
+    [finishWin]
+  );
+
   const performDraw: (skipPause?: boolean) => void = useCallback((skipPause = false) => {
     const cur = stateRef.current;
     if (!cur || cur.phase !== 'TURN_DRAW') return;
@@ -476,15 +546,9 @@ export function useLocalMauveGame() {
           : findValidMauveMeldsForDiscard(other.concealedHand, discarded, isNext, cur.ruleConfig);
         if (canWin || melds.length > 0) {
           eligible.push(other);
-          if (winRes?.meetsThreshold && winRes.isJackpotWin) {
-            eligiblePriority.set(other.id, 0);
-          } else if (canWin) {
-            eligiblePriority.set(other.id, 1);
-          } else if (melds.some((m) => m.setKind === 'pure_triple')) {
-            eligiblePriority.set(other.id, 2);
-          } else {
-            eligiblePriority.set(other.id, 3);
-          }
+          const ranks: number[] = melds.map((m) => claimRank({ type: 'meld', option: m }));
+          if (canWin) ranks.push(claimRank({ type: 'win', jackpot: Boolean(winRes?.isJackpotWin) }));
+          eligiblePriority.set(other.id, Math.min(...ranks));
         } else {
           passedIds.push(other.id);
         }
@@ -540,102 +604,13 @@ export function useLocalMauveGame() {
         schedule(() => {
           const latest = stateRef.current;
           if (!latest || latest.phase !== 'CLAIM_WINDOW' || !latest.pendingDiscard) return;
-          const decisions = eligible.map((b) => {
-            const decision = decideMauveBotClaim(
-              b,
-              discarded,
-              b.id === nextClockwisePlayer.id,
-              latest
-            );
-            const winPart =
-              decision.action === 'win'
-                ? findWinningMauvePartition(
-                    [...b.concealedHand, discarded],
-                    b.exposedMelds,
-                    latest.ruleConfig, { selfDraw: false, locked: lockState(b) }
-                  )
-                : null;
-            return { bot: b, decision, winPart };
-          });
-          // Priority 0: Jackpot win claim
-          const allUniqueWinEntry = decisions.find(
-            (d) =>
-              d.decision.action === 'win' &&
-              d.winPart &&
-              d.winPart.meetsThreshold &&
-              d.winPart.isJackpotWin
+          const best = pickBestClaim(
+            collectBotClaims(latest, active, discarded, nextClockwisePlayer.id, eligible.filter((p) => p.isBot)),
+            active.seatIndex,
+            latest.players.length
           );
-          if (allUniqueWinEntry?.winPart) {
-            finishWin(
-              latest,
-              allUniqueWinEntry.bot.id,
-              allUniqueWinEntry.winPart.sets,
-              allUniqueWinEntry.winPart.totalSetPoints,
-              'claim_win',
-              active,
-              true
-            );
-            return;
-          }
-          // Priority 1: Standard Win claim
-          const winEntry = decisions.find(
-            (d) => d.decision.action === 'win' && d.winPart && d.winPart.meetsThreshold
-          );
-          if (winEntry?.winPart) {
-            finishWin(
-              latest,
-              winEntry.bot.id,
-              winEntry.winPart.sets,
-              winEntry.winPart.totalSetPoints,
-              'claim_win',
-              active,
-              winEntry.winPart.isJackpotWin
-            );
-            return;
-          }
-          // Priority 2: Triple (Pong) beats Chow-style sets
-          const pongEntry = decisions.find(
-            (d) => d.decision.action === 'meld' && d.decision.option.setKind === 'pure_triple'
-          );
-          const meldEntry =
-            pongEntry ?? decisions.find((d) => d.decision.action === 'meld');
-          if (meldEntry && meldEntry.decision.action === 'meld') {
-            const opt = meldEntry.decision.option;
-            const usedIds = new Set(opt.usedConcealedIds);
-            const nextHand = meldEntry.bot.concealedHand.filter((t) => !usedIds.has(t.id));
-            const meld: MauveExposedMeld = {
-              id: makeId('mmeld'),
-              setKind: opt.setKind,
-              label: opt.label,
-              points: opt.points,
-              tiles: opt.tiles,
-              claimedKey: discarded.key,
-              fromPlayerId: active.id,
-            };
-            const playersAfterMeld = latest.players.map((p) =>
-              p.id === meldEntry.bot.id
-                ? {
-                    ...p,
-                    concealedHand: nextHand,
-                    concealedCount: nextHand.length,
-                    exposedMelds: [...p.exposedMelds, meld],
-                  }
-                : p
-            );
-            setState({
-              ...latest,
-              players: playersAfterMeld,
-              pendingDiscard: null,
-              activePlayerIndex: meldEntry.bot.seatIndex,
-              phase: 'TURN_DISCARD',
-              turnNumber: latest.turnNumber + 1,
-              claimedMeldFrom: opt.tiles.length > 3 ? undefined : { turn: latest.turnNumber + 1, fromPlayerId: active.id },
-              logs: addLog(
-                latest.logs,
-                `${meldEntry.bot.name} claimed ${tileName} (${opt.label}, +${opt.points}pt).`,
-                'claim'
-              ),
-            });
+          if (best) {
+            executeBotClaim(latest, best, active, discarded);
             return;
           }
           advanceAfterNoClaims(latest, active.id, discarded);
@@ -645,7 +620,7 @@ export function useLocalMauveGame() {
 
       setState(claimState);
     },
-    [advanceAfterNoClaims, finishWin, schedule]
+    [advanceAfterNoClaims, collectBotClaims, executeBotClaim, schedule]
   );
 
   // Drive AI bot turns in Solo mode
@@ -846,28 +821,15 @@ export function useLocalMauveGame() {
       );
       if (!winCheck || !winCheck.meetsThreshold) return;
 
-      // Any player claiming to win with the jackpot hand takes priority
-      if (!winCheck.isJackpotWin && cur.playMode === 'solo' && discarder) {
-        for (let off = 1; off < cur.players.length; off++) {
-          const other = cur.players[(discarder.seatIndex + off) % cur.players.length];
-          if (!other.isBot) continue;
-          const otherWin = findWinningMauvePartition(
-            [...other.concealedHand, cur.pendingDiscard.tile],
-            other.exposedMelds,
-            cur.ruleConfig, { selfDraw: false, locked: lockState(other) }
-          );
-          if (otherWin && otherWin.meetsThreshold && otherWin.isJackpotWin) {
-            finishWin(
-              cur,
-              other.id,
-              otherWin.sets,
-              otherWin.totalSetPoints,
-              'claim_win',
-              discarder,
-              true
-            );
-            return;
-          }
+      // Same order as for the bots: a better claim by a bot (a jackpot win, or a win by whoever is next in turn) takes the tile.
+      if (cur.playMode === 'solo' && discarder) {
+        const bots = collectBotClaims(cur, discarder, cur.pendingDiscard.tile, cur.pendingDiscard.nextClockwisePlayerId).filter((b) => b.bot.id !== claimer.id);
+        const mine = { seat: claimer.seatIndex, kind: { type: 'win', jackpot: winCheck.isJackpotWin } as ClaimKind };
+        const best = pickBestClaim([mine, ...bots], discarder.seatIndex, cur.players.length);
+        if (best && best !== mine) {
+          const bc = best as BotClaim;
+          executeBotClaim(cur, bc, discarder, cur.pendingDiscard.tile, `${bc.bot.name} took it with ${claimName(bc.kind)}.`);
+          return;
         }
       }
 
@@ -881,7 +843,7 @@ export function useLocalMauveGame() {
         winCheck.isJackpotWin
       );
     },
-    [finishWin]
+    [finishWin, collectBotClaims, executeBotClaim]
   );
 
   const claimMeld = useCallback(
@@ -891,39 +853,6 @@ export function useLocalMauveGame() {
       const claimer = cur.players.find((p) => p.id === claimerId);
       const discarder = cur.players.find((p) => p.id === cur.pendingDiscard!.fromPlayerId);
       if (!claimer || !discarder) return;
-
-      // In solo mode, wins (especially jackpot wins) outrank meld claims
-      if (cur.playMode === 'solo') {
-        const botWins: Array<{
-          bot: MauvePlayerState;
-          winPart: NonNullable<ReturnType<typeof findWinningMauvePartition>>;
-        }> = [];
-        for (let off = 1; off < cur.players.length; off++) {
-          const other = cur.players[(discarder.seatIndex + off) % cur.players.length];
-          if (!other.isBot) continue;
-          const otherWin = findWinningMauvePartition(
-            [...other.concealedHand, cur.pendingDiscard.tile],
-            other.exposedMelds,
-            cur.ruleConfig, { selfDraw: false, locked: lockState(other) }
-          );
-          if (otherWin && otherWin.meetsThreshold) {
-            botWins.push({ bot: other, winPart: otherWin });
-          }
-        }
-        const priorityBot = botWins.find((w) => w.winPart.isJackpotWin) ?? botWins[0];
-        if (priorityBot) {
-          finishWin(
-            cur,
-            priorityBot.bot.id,
-            priorityBot.winPart.sets,
-            priorityBot.winPart.totalSetPoints,
-            'claim_win',
-            discarder,
-            priorityBot.winPart.isJackpotWin
-          );
-          return;
-        }
-      }
 
       const isNext = cur.pendingDiscard.nextClockwisePlayerId === claimer.id;
       // A locked hand may only claim a quad (its wait must stay the same).
@@ -937,6 +866,18 @@ export function useLocalMauveGame() {
           usedConcealedIds.every((id) => m.usedConcealedIds.includes(id))
       );
       if (!valid) return;
+
+      // Several players want the tile: the best claim wins (shared/claimPriority.ts). A bot that really wants it and ranks higher takes it.
+      if (cur.playMode === 'solo') {
+        const bots = collectBotClaims(cur, discarder, cur.pendingDiscard.tile, cur.pendingDiscard.nextClockwisePlayerId).filter((b) => b.bot.id !== claimer.id);
+        const mine = { seat: claimer.seatIndex, kind: { type: 'meld', option: valid } as ClaimKind };
+        const best = pickBestClaim([mine, ...bots], discarder.seatIndex, cur.players.length);
+        if (best && best !== mine) {
+          const bc = best as BotClaim;
+          executeBotClaim(cur, bc, discarder, cur.pendingDiscard.tile, `${bc.bot.name} took it with ${claimName(bc.kind)}.`);
+          return;
+        }
+      }
 
       const usedSet = new Set(valid.usedConcealedIds);
       const removedIdx = new Set<number>();
@@ -997,7 +938,7 @@ export function useLocalMauveGame() {
         ),
       });
     },
-    [finishWin]
+    [finishWin, collectBotClaims, executeBotClaim]
   );
 
   const passClaim = useCallback(
@@ -1020,112 +961,15 @@ export function useLocalMauveGame() {
       const discarder = cur.players.find((p) => p.id === cur.pendingDiscard!.fromPlayerId)!;
       const discardTile = cur.pendingDiscard.tile;
       const nextClockwiseId = cur.pendingDiscard.nextClockwisePlayerId;
-      const clockwiseBots: MauvePlayerState[] = [];
-      for (let off = 1; off < cur.players.length; off++) {
-        const p = cur.players[(discarder.seatIndex + off) % cur.players.length];
-        if (p.isBot) clockwiseBots.push(p);
-      }
-
-      // Priority 0 & 1: Win claims (jackpot wins take top priority)
-      const botDecisions = clockwiseBots.map((bot) => {
-        const decision = decideMauveBotClaim(bot, discardTile, bot.id === nextClockwiseId, cur);
-        const winPart =
-          decision.action === 'win'
-            ? findWinningMauvePartition(
-                [...bot.concealedHand, discardTile],
-                bot.exposedMelds,
-                cur.ruleConfig, { selfDraw: false, locked: lockState(bot) }
-              )
-            : null;
-        return { bot, decision, winPart };
-      });
-
-      const allUniqueBot = botDecisions.find(
-        (d) =>
-          d.decision.action === 'win' &&
-          d.winPart &&
-          d.winPart.meetsThreshold &&
-          d.winPart.isJackpotWin
-      );
-      if (allUniqueBot?.winPart) {
-        finishWin(
-          cur,
-          allUniqueBot.bot.id,
-          allUniqueBot.winPart.sets,
-          allUniqueBot.winPart.totalSetPoints,
-          'claim_win',
-          discarder,
-          true
-        );
-        return;
-      }
-
-      const standardWinBot = botDecisions.find(
-        (d) => d.decision.action === 'win' && d.winPart && d.winPart.meetsThreshold
-      );
-      if (standardWinBot?.winPart) {
-        finishWin(
-          cur,
-          standardWinBot.bot.id,
-          standardWinBot.winPart.sets,
-          standardWinBot.winPart.totalSetPoints,
-          'claim_win',
-          discarder,
-          standardWinBot.winPart.isJackpotWin
-        );
-        return;
-      }
-
-      // Priority 2: Pong claim (`pure_triple`), Priority 3: Next-player Chow set
-      const pongBot = botDecisions.find(
-        (d) => d.decision.action === 'meld' && d.decision.option.setKind === 'pure_triple'
-      );
-      const chosenMeld = pongBot ?? botDecisions.find((d) => d.decision.action === 'meld');
-
-      if (chosenMeld && chosenMeld.decision.action === 'meld') {
-        const opt = chosenMeld.decision.option;
-        const bot = chosenMeld.bot;
-        const usedIds = new Set(opt.usedConcealedIds);
-        const nextHand = bot.concealedHand.filter((t) => !usedIds.has(t.id));
-        const meld: MauveExposedMeld = {
-          id: makeId('mmeld'),
-          setKind: opt.setKind,
-          label: opt.label,
-          points: opt.points,
-          tiles: opt.tiles,
-          claimedKey: discardTile.key,
-          fromPlayerId: discarder.id,
-        };
-        const nextPlayers = cur.players.map((p) =>
-          p.id === bot.id
-            ? {
-                ...p,
-                concealedHand: nextHand,
-                concealedCount: nextHand.length,
-                exposedMelds: [...p.exposedMelds, meld],
-              }
-            : p
-        );
-        setState({
-          ...cur,
-          players: nextPlayers,
-          pendingDiscard: null,
-          activePlayerIndex: bot.seatIndex,
-          phase: 'TURN_DISCARD',
-          turnNumber: cur.turnNumber + 1,
-          claimedMeldFrom: opt.tiles.length > 3 ? undefined : { turn: cur.turnNumber + 1, fromPlayerId: discarder.id },
-          logs: addLog(
-            cur.logs,
-            `${bot.name} claimed ${TILE_META_BY_KEY[discardTile.key].label} (${opt.label}, +${opt.points}pt).`,
-            'claim'
-          ),
-        });
+      const best = pickBestClaim(collectBotClaims(cur, discarder, discardTile, nextClockwiseId), discarder.seatIndex, cur.players.length);
+      if (best) {
+        executeBotClaim(cur, best, discarder, discardTile);
         return;
       }
 
       advanceAfterNoClaims(cur, discarder.id, discardTile);
     },
-    [advanceAfterNoClaims, claimQueue, finishWin]
+    [advanceAfterNoClaims, claimQueue, collectBotClaims, executeBotClaim, finishWin]
   );
 
   const reorderHand = useCallback((playerId: string, tileIds: string[], breaks?: number[]) => {

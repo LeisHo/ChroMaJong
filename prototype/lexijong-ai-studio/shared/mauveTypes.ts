@@ -163,6 +163,8 @@ export interface MauveRoomState {
   turnNumber: number;
   /** Set when a discard was claimed as a set: until the claimer discards, a win is a claimed-discard win (the discarder pays, no self-draw bonus). */
   claimedMeldFrom?: { turn: number; fromPlayerId: string };
+  /** Shown to the player for a few seconds, e.g. when a bot's claim outranked theirs. */
+  claimNotice?: { text: string; at: number };
   activePlayerIndex: number;
   players: MauvePlayerState[];
   wallCount: number;
