@@ -1,3 +1,4 @@
+import { activeDeckGame } from '../../shared/deckGame.ts';
 import { useState } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import {
@@ -457,18 +458,32 @@ export function MauveRulesModal({
 /** Deck mode: the deck's own set rules and hand types with their points (read from the active scoring). */
 export function DeckGuide({ minPts }: { minPts: number }) {
   const S = activeScoring();
-  const sets = S.customSetRules.filter((r) => r.points);
-  const hands = (S.customHandRules ?? []).filter((r) => r.points);
+  const def = activeDeckGame();
+  // Names and descriptions are the ones typed in the sketcher for the deck being played: the public description only (never the private one),
+  // nothing app-made when there is none, and only types that are switched on.
+  const study = (id: string | undefined) => (id ? def?.studies?.find((x) => x.id === id) : undefined);
+  const setInfo = (r: { rowId?: string; id: string; name?: string }) => {
+    const rid = r.rowId ?? r.id;
+    const st = rid.startsWith('con:') ? study(rid.slice(4)) : undefined;
+    const row = rid.startsWith('row:') ? def?.rows?.find((x) => x.id === rid.slice(4)) : def?.rows?.find((x) => x.id === rid);
+    return { off: !!st?.off, name: st?.name ?? row?.name ?? r.name, desc: (st?.description ?? row?.description ?? '').trim() };
+  };
+  const sets = S.customSetRules.filter((r) => r.points).map((r) => ({ r, i: setInfo(r) })).filter((x) => !x.i.off);
+  const hands = (S.customHandRules ?? [])
+    .filter((r) => r.points)
+    .map((r) => ({ r, st: study(r.conId) }))
+    .filter((x) => !x.st?.off)
+    .map((x) => ({ r: x.r, name: x.st?.name ?? x.r.name, desc: (x.st?.description ?? '').trim() }));
   return (
     <div className="rounded-xl bg-[#12392A]/85 border border-white/10 p-2.5 space-y-2">
       <div className="text-xs font-semibold text-[#C48A3F]">This deck&apos;s scoring (need {minPts}+ pts)</div>
       {sets.length > 0 && (
         <div className="space-y-0.5">
           <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Sets</div>
-          {sets.map((r) => (
+          {sets.map(({ r, i }) => (
             <div key={r.id}>
-              <div className="flex justify-between text-[11px] text-[#D0E4D8]"><span>{r.name || 'Set'}</span><span className="text-[#C48A3F] tabular-nums">+{r.points}</span></div>
-              {describeSetType(r.slot) && <div className="text-[10px] text-[#8DB8A2] leading-tight">{describeSetType(r.slot)}</div>}
+              <div className="flex justify-between text-[11px] text-[#D0E4D8]"><span>{i.name || 'Set'}</span><span className="text-[#C48A3F] tabular-nums">+{r.points}</span></div>
+              {i.desc && <div className="text-[10px] text-[#8DB8A2] leading-tight whitespace-pre-line">{i.desc}</div>}
             </div>
           ))}
         </div>
@@ -476,10 +491,10 @@ export function DeckGuide({ minPts }: { minPts: number }) {
       {hands.length > 0 && (
         <div className="space-y-0.5">
           <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Hands</div>
-          {hands.map((r) => (
-            <div key={r.id}>
-              <div className="flex justify-between text-[11px] text-[#D0E4D8]"><span>{r.name || 'Hand'}</span><span className="text-[#C48A3F] tabular-nums">+{r.points}</span></div>
-              {describeHandProps(r.hand) && <div className="text-[10px] text-[#8DB8A2] leading-tight">{describeHandProps(r.hand)}</div>}
+          {hands.map((h) => (
+            <div key={h.r.id}>
+              <div className="flex justify-between text-[11px] text-[#D0E4D8]"><span>{h.name || 'Hand'}</span><span className="text-[#C48A3F] tabular-nums">+{h.r.points}</span></div>
+              {h.desc && <div className="text-[10px] text-[#8DB8A2] leading-tight whitespace-pre-line">{h.desc}</div>}
             </div>
           ))}
         </div>

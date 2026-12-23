@@ -32,7 +32,8 @@ export function deckFromVariant(v: Variant): DeckGameDef {
     const { userDescription: _private, ...st } = st0 as typeof st0 & { userDescription?: string };
     return v.examples?.[st.id] ? { ...st, savedExamples: v.examples[st.id] } : st;
   });
-  return { id: v.id, name: v.name, cfg: config, scoring, deck: ws.deck ?? { ...DEFAULT_DECK }, dealSize: ws.dealSize ?? 12, allDiff: true, studies };
+  const rows = (rowsArr as Array<{ id: string; name?: string; description?: string; points?: number }>).map((r) => ({ id: r.id, name: r.name ?? '', description: r.description, points: r.points }));
+  return { id: v.id, name: v.name, cfg: config, scoring, deck: ws.deck ?? { ...DEFAULT_DECK }, dealSize: ws.dealSize ?? 12, allDiff: true, studies, rows };
 }
 
 /** Decks saved in the Set Sketcher, ready for the main game (rules, tiles and deal size as saved). */

@@ -180,8 +180,8 @@ function HandTypesColumn({ items }: { items: Array<{ id: string; name: string; p
       <ul style={{ columnCount: 'var(--typescols, 1)' as unknown as number, columnGap: 10 }}>
         {items.map((h) => (
           <li key={h.id} className="flex flex-col break-inside-avoid">
-            <span className="flex items-baseline justify-between gap-2 text-[#F5F0E1] leading-[17px]">
-              <span className="font-semibold truncate">{h.name}</span>
+            <span className="flex items-baseline justify-between gap-2 text-[#F5F0E1] leading-[15px]">
+              <span className="font-semibold min-w-0 break-words">{h.name}</span>
               <span className="font-mono tabular-nums text-[#C48A3F] whitespace-nowrap">{h.points} pts</span>
             </span>
             {h.extraOnly && <span className="block text-[8px] font-bold leading-[10px] tracking-normal whitespace-nowrap text-amber-300">ONLY WITH EXTRA POINTS</span>}
@@ -732,7 +732,17 @@ export function MauveTableArena({
     [exposedSig, state.ruleConfig.minWinPoints]
   );
   // Most types ever listed (nothing exposed yet): fixes the list's column count so the panel never changes size mid-hand.
-  const typesWeight = useMemo(() => (isDeckMode() ? handTypesLeft([], { minPoints: state.ruleConfig.minWinPoints, allConcealed: false }).reduce((a, h) => a + 17 + (h.extraOnly ? 10 : 0), 0) : 0), [state.ruleConfig.minWinPoints]);
+  // How tall the full list of hand types is (one column, wrapped names), counted once with nothing exposed so the layout never changes mid-hand.
+  const typesWeight = useMemo(
+    () =>
+      isDeckMode()
+        ? handTypesLeft([], { minPoints: state.ruleConfig.minWinPoints, allConcealed: false }).reduce(
+            (a, h) => a + Math.max(1, Math.ceil(h.name.length / 30)) * 15 + 2 + (h.extraOnly ? 10 : 0),
+            0
+          )
+        : 0,
+    [state.ruleConfig.minWinPoints]
+  );
   // Fit the hand row to the width: tile sizes, the exposed-set column and the side columns are set as CSS variables from the row's width
   // (only when the window or the hand changes), so the whole player panel stays inside the table column without scrolling sideways.
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -742,35 +752,72 @@ export function MauveTableArena({
   useLayoutEffect(() => {
     const el = bodyRef.current;
     if (!el) return;
-    const apply = () => {
+    const compute = (): string => {
       const W = el.clientWidth;
       const GAP = 12;
       const solve = (sideW: number) => Math.floor((W - sideW - GAP * 2 - (fitTiles - 1) * 7 - 76) / (fitTiles + 2.2));
-      const H = window.innerHeight;
-      const baseH = Math.max(28 + Math.round(58 * 1.31) + 8, H >= 700 ? Math.min(340, Math.round(H * 0.32)) : 190);
-      const colsFor = (h: number) => (typesWeight <= 0 ? 1 : Math.min(3, Math.ceil((typesWeight + 4) / (h - 40))));
-      let cols = colsFor(baseH);
-      let typesW = cols * 184 + (cols - 1) * 10 + 16;
-      let rw = solve(typesW + 220 + GAP);
-      let stacked = false;
-      if (rw < 44) {
-        // Narrow window: the hint slot sits above the list, so the list has less height.
-        cols = colsFor(baseH - 106);
-        typesW = cols * 184 + (cols - 1) * 10 + 16;
-        rw = solve(typesW + 8);
-        stacked = true;
+      // Height: whatever the opponents, the central panel (kept at a small minimum) and the player's top bar leave over.
+      const col = el.closest('.mm-col') as HTMLElement | null;
+      const handEl = el.closest('.mm-hand') as HTMLElement | null;
+      const headEl = handEl?.querySelector('.mm-hand-head') as HTMLElement | null;
+      const oppsEl = col?.querySelector('.mm-opps') as HTMLElement | null;
+      let avail = 240;
+      if (col && handEl && headEl && oppsEl) {
+        const pad = handEl.offsetHeight - headEl.offsetHeight - el.offsetHeight;
+        avail = col.clientHeight - oppsEl.offsetHeight - 44 - 8 - headEl.offsetHeight - pad - 6;
       }
-      rw = Math.max(22, Math.min(58, rw));
+      avail = Math.max(190, Math.min(460, avail));
+      // Height of the rack row besides the tiles: room for the set labels above them is always reserved (index.css), so labels and gaps never move anything.
+      const rackExtra = 40;
+      const LISTH = 30; // list title + padding
+      const minBody = (rh0: number, xh0: number) => Math.max(rh0 + rackExtra, 28 + fitRows * (xh0 + 14));
+      const typesWFor = (c: number) => c * 240 + (c - 1) * 10 + 16;
+      type Mode = 'side' | 'stack' | 'below';
+      let best = { cols: 3, mode: 'side' as Mode, rw: -1, zone: 0 };
+      const consider = (c: number, mode: Mode) => {
+        const listNeed = typesWeight > 0 ? Math.ceil(typesWeight / c) + 30 + LISTH : 0;
+        let rw0: number;
+        if (mode === 'below') {
+          // List under the hand, beside the exposed-set column: the hand gets the full width but loses height.
+          const rwH = Math.floor((avail - 8 - listNeed - rackExtra - 6) / 1.31);
+          let rwW = solve(0);
+          // the list row (hint + list) must fit the width left of the exposed column
+          while (rwW > 20 && 4 * Math.round(rwW * 0.55) + 68 + 12 + 232 + typesWFor(c) > W) rwW--;
+          rw0 = Math.min(rwH, rwW);
+        } else {
+          const listAvail = avail - (mode === 'stack' ? 114 : 0) - LISTH;
+          if (typesWeight > 0 && typesWeight / c + 34 > listAvail) return;
+          rw0 = solve(typesWFor(c) + (mode === 'stack' ? 8 : 232));
+        }
+        if (rw0 > best.rw + 0.5) best = { cols: c, mode, rw: rw0, zone: listNeed };
+      };
+      for (let c = 1; c <= 3; c++) (['side', 'stack', 'below'] as Mode[]).forEach((m) => consider(c, m));
+      if (best.rw < 0) best = { cols: 3, mode: 'side', rw: solve(typesWFor(3) + 232), zone: 0 };
+      const cols = best.cols;
+      const mode = best.mode;
+      const stacked = mode === 'stack';
+      const typesW = typesWFor(cols);
+      const rw = Math.max(20, Math.min(58, best.rw));
       const rh = Math.round(rw * 1.31);
       const xw = Math.round(rw * 0.55);
       const xh = Math.round(xw * 1.25);
       const expw = 4 * xw + 16 + 8 + 44;
-      const sidew = stacked ? typesW + 8 : typesW + 220 + GAP;
-      const bodyh2 = Math.max(28 + rh + 8, 28 + fitRows * (xh + 14), window.innerHeight >= 700 ? Math.min(340, Math.round(window.innerHeight * 0.32)) : 190);
+      const sidew = mode === 'below' ? typesW + 232 : stacked ? typesW + 8 : typesW + 220 + GAP;
+      const listNeedF = typesWeight > 0 ? Math.ceil(typesWeight / cols) + 30 + LISTH : 0;
+      let bodyh2: number;
+      let listZoneH: number;
+      if (mode === 'below') {
+        listZoneH = listNeedF;
+        bodyh2 = Math.max(rh + rackExtra + 8 + listZoneH, 28 + fitRows * (xh + 14));
+      } else {
+        bodyh2 = Math.min(Math.max(minBody(rh, xh), listNeedF + (stacked ? 114 : 0), 190), Math.max(avail, minBody(rh, xh)));
+        listZoneH = stacked ? bodyh2 - 114 : bodyh2;
+      }
+      el.dataset.mode = mode;
       const st = el.style;
       st.setProperty('--typesw', `${typesW}px`);
-      st.setProperty('--aidsh', stacked ? '106px' : 'auto');
-      st.setProperty('--typesh', stacked ? `${bodyh2 - 114}px` : `${bodyh2}px`);
+      st.setProperty('--aidsh', mode === 'side' ? `${bodyh2}px` : mode === 'stack' ? '106px' : `${listZoneH}px`);
+      st.setProperty('--typesh', mode === 'stack' ? `${bodyh2 - 106 - 8}px` : `${listZoneH}px`);
       st.setProperty('--typescols', String(cols));
       st.setProperty('--rw', `${rw}px`);
       st.setProperty('--rh', `${rh}px`);
@@ -787,11 +834,23 @@ export function MauveTableArena({
       };
       requestAnimationFrame(() => requestAnimationFrame(align));
       setTimeout(align, 150);
+      return `${rw}|${bodyh2}|${mode}|${cols}|${expw}`;
+    };
+    // Measurements depend on the layout the previous pass made, so repeat until nothing changes (before the first paint, and after any resize).
+    const apply = () => {
+      let prev = '';
+      for (let i = 0; i < 6; i++) {
+        const sig = compute();
+        if (sig === prev) break;
+        prev = sig;
+      }
     };
     apply();
     window.addEventListener("resize", apply);
     const ro = new ResizeObserver(apply);
     ro.observe(el);
+    const colEl = el.closest('.mm-col');
+    if (colEl) ro.observe(colEl);
     return () => { ro.disconnect(); window.removeEventListener("resize", apply); };
   }, [fitTiles, fitRows, typesWeight]);
   const markStyle = (tileId: string): React.CSSProperties => {
@@ -1530,7 +1589,7 @@ export function MauveTableArena({
 
       {/* Compact Top Bar */}
       <header className="sticky top-0 z-30 bg-[#0C2A1D]/92 backdrop-blur-md border-b border-white/10 px-3 sm:px-6 min-h-[60px] py-1.5 flex items-center justify-between gap-4 mm-header">
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-3 shrink-0">
           <span className="font-display text-3xl sm:text-4xl font-bold leading-none text-[#F5F0E1] whitespace-nowrap shrink-0 mm-title">
             ChroMaJong
           </span>
@@ -2111,9 +2170,9 @@ export function MauveTableArena({
 
             {/* Top label bar: who you are, Lock hand, the turn controls (always there, grayed out when unusable), win / expose buttons, hand tools */}
             <div className="flex flex-col gap-1.5 mm-hand-head">
-              <div className="grid grid-cols-[auto_1fr_auto] items-center gap-3">
+              <div className="grid grid-cols-[minmax(auto,1fr)_auto_minmax(auto,1fr)] items-center gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <span className="text-sm font-semibold text-[#F5F0E1] inline-flex items-center gap-1.5 w-[270px] shrink-0">
+                <span className="text-sm font-semibold text-[#F5F0E1] inline-flex items-center gap-1.5 w-[236px] shrink-0">
                   {state.colorCodeDiscardsByPlayer && (
                     <span
                       className={`w-2.5 h-2.5 rounded-full shrink-0 ${getSeatColor(viewer.seatIndex).swatchClass}`}
@@ -2121,7 +2180,7 @@ export function MauveTableArena({
                     />
                   )}
                   <span className="truncate flex-1 min-w-0">{viewer.name}</span>
-                  <span className="font-mono tabular-nums font-extrabold text-2xl text-[#C48A3F] ml-1 whitespace-nowrap min-w-[104px] text-right shrink-0">
+                  <span className="font-mono tabular-nums font-extrabold text-2xl text-[#C48A3F] ml-1 whitespace-nowrap min-w-[92px] text-right shrink-0">
                     {viewer.score} pts
                   </span>
                 </span>
@@ -2230,7 +2289,7 @@ export function MauveTableArena({
                 </button>
               </div>
 
-              <div className="w-[210px] justify-self-end h-[40px] flex items-center">
+              <div className="w-[200px] justify-self-end h-[40px] flex items-center">
                 {isMyDiscardTurn && partition && partition.meetsThreshold && (
                   <button
                     type="button"
@@ -2453,7 +2512,7 @@ export function MauveTableArena({
                 </div>
               )}
 
-              <div className="flex items-end justify-start sm:justify-center gap-1 sm:gap-2 pt-7 pb-1 px-1 mm-rack">
+              <div className="flex items-end justify-start sm:justify-center gap-1 sm:gap-2 pt-3 pb-0 px-1 mm-rack">
                 {(() => {
                   const elements: React.ReactNode[] = [];
                   let i = 0;
@@ -2653,7 +2712,7 @@ export function MauveTableArena({
             {/* 1 tile away / hand check, then the hand types that can still be won */}
             <div className={`mm-side shrink-0 flex gap-3 min-w-0 ${handFitStacked ? 'flex-col' : 'flex-row'}`} style={{ width: 'var(--sidew, 460px)', maxHeight: 'var(--bodyh, 200px)' }}>
             {/* Play aids: switch on/off while playing */}
-            <div className="mm-aids flex flex-col gap-1 overflow-y-auto min-w-0 shrink-0" style={{ height: handFitStacked ? 106 : 'var(--bodyh, 200px)', width: handFitStacked ? undefined : 220 }}>
+            <div className="mm-aids flex flex-col gap-1 overflow-y-auto min-w-0 shrink-0" style={{ height: 'var(--aidsh, 200px)', width: handFitStacked ? undefined : 220 }}>
               {typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode') && (
                 <div data-no-apptext className="flex items-center gap-2">
                   <button

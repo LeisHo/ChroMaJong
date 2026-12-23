@@ -21,6 +21,8 @@ export interface DeckGameDef {
   dealSize: number;
   allDiff: boolean;
   /** The deck's set types and hand types as built in the sketcher (patterns, points, on/off), for the lobby's rules list. */
+  /** The deck's set rows (Clovers, Specials...): name and public description as typed in the sketcher. */
+  rows?: Array<{ id: string; name: string; description?: string; points?: number }>;
   studies?: Array<{ savedExamples?: { examples: string[][][]; diverse?: string[][] }; id: string; name: string; kind?: 'set' | 'hand'; points?: number; off?: boolean; description?: string; manual?: string[][][]; spec: import('./mauveProbability.ts').ConstructorSpec }>;
 }
 

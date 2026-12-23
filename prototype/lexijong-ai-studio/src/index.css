@@ -224,11 +224,22 @@ html, body { max-width: 100%; overflow-x: clip; }
 
 /* ---- Desktop: the whole table (opponents to the bottom of your panel) fits the window; the right-hand panels scroll on their own ---- */
 @media (min-width: 768px) and (min-height: 520px) {
-  .mm-root { height: 100dvh; min-height: 0 !important; overflow: hidden; }
-  .mm-main { flex: 1 1 0 !important; min-height: 0; overflow: hidden; }
+  .mm-root { height: 100dvh; min-height: 0 !important; overflow: clip; }
+  .mm-main { flex: 1 1 0 !important; min-height: 0; overflow: clip; }
   .mm-col { min-height: 0; height: 100%; }
-  .mm-center { height: auto !important; flex: 1 1 0 !important; min-height: 96px; overflow: hidden; }
+  .mm-center { height: auto !important; flex: 1 1 0 !important; min-height: 44px; overflow: clip; }
   .mm-fit .mm-rack [data-tsize="rack"] { width: var(--rw, 58px) !important; height: var(--rh, 76px) !important; }
   .mm-fit .mm-exp [data-tsize="xs"] { width: var(--xw, 32px) !important; height: var(--xh, 40px) !important; border-radius: 4px !important; }
   .mm-fit .mm-rack { gap: 6px !important; }
+}
+
+/* Fit mode "below": when the window is too small for the hand-type list beside the hand, the list sits under the hand (still beside the exposed-set column). */
+@media (min-width: 768px) {
+  .mm-fit[data-mode="below"] { display: grid !important; grid-template-columns: var(--expw, 150px) minmax(0, 1fr); column-gap: 12px; row-gap: 8px; align-items: start; }
+  .mm-fit[data-mode="below"] > .mm-exp { grid-column: 1; grid-row: 1 / span 2; }
+  .mm-fit[data-mode="below"] > :nth-child(2) { grid-column: 2; grid-row: 1; }
+  .mm-fit[data-mode="below"] > .mm-side { grid-column: 2; grid-row: 2; width: auto !important; flex-direction: row !important; max-height: none !important; }
+}
+@media (min-width: 768px) {
+  .mm-fit .mm-rack { min-height: calc(var(--rh, 76px) + 40px); box-sizing: border-box; }
 }
