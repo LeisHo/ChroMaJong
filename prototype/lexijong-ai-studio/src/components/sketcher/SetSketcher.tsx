@@ -1131,8 +1131,10 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   };
 
   const mProps = config.props as PropName[];
-  const mxProp: PropName = mProps.includes(matrix.x) ? matrix.x : mProps[0];
-  const myProp: PropName = mProps.includes(matrix.y) && matrix.y !== mxProp ? matrix.y : mProps.find((p) => p !== mxProp) ?? mProps[0];
+  // The matrix has one block per colour; its two axes are the other properties (Leis: colours side by side, each a 3x3 of shape by fill).
+  const axisProps: PropName[] = mProps.includes('color' as PropName) && mProps.length >= 3 ? mProps.filter((p) => p !== 'color') : mProps;
+  const mxProp: PropName = axisProps.includes(matrix.x) ? matrix.x : axisProps.includes('shape' as PropName) ? ('shape' as PropName) : axisProps[0];
+  const myProp: PropName = axisProps.includes(matrix.y) && matrix.y !== mxProp ? matrix.y : axisProps.find((p) => p !== mxProp) ?? axisProps[0];
   const stdValues = (p: PropName) => {
     const have = new Set(display.filter((t) => !TILE_META_BY_KEY[t.key]?.special).map((t) => TILE_META_BY_KEY[t.key]?.props[p]));
     return (VALUE_OPTIONS[p] ?? []).filter((o) => have.has(o.value));
@@ -1379,7 +1381,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                       }}
                       className="bg-[#12392A] border border-white/15 rounded-lg px-2 py-1.5 text-xs text-[#F5F0E1]"
                     >
-                      {mProps.map((p) => <option key={p} value={p}>{PROP_LABEL[p]}</option>)}
+                      {axisProps.map((p) => <option key={p} value={p}>{PROP_LABEL[p]}</option>)}
                     </select>
                   </label>
                 ))}
@@ -1443,49 +1445,57 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
           {matrix.on ? (
             <div className="overflow-x-auto rounded-xl bg-[#0C2A1D] border border-white/5 p-2">
               {groupHeader('std', 'Standard tiles', stdDisplay.length)}
-              {!tileGroups.std && <div className="grid gap-1.5" style={{ gridTemplateColumns: `max-content repeat(${stdValues(mxProp).length}, max-content)`, justifyContent: "start" }}>
-                <div className="text-[10px] text-[#8DB8A2] self-end px-1">{PROP_LABEL[myProp]} \ {PROP_LABEL[mxProp]}</div>
-                {stdValues(mxProp).map((xo) => (
-                  <div key={xo.value} className="text-[11px] font-semibold text-center text-[#C48A3F] self-end">{xo.label}</div>
-                ))}
-                {stdValues(myProp).map((yo) => (
-                  <Fragment key={yo.value}>
-                    <div className="text-[11px] font-semibold text-[#C48A3F] self-center pr-2">{yo.label}</div>
-                    {stdValues(mxProp).map((xo) => (
-                      <div key={xo.value} className="flex flex-col gap-1 p-1.5 rounded-lg bg-black/20 border border-white/5 min-h-[78px]" style={{ minWidth: CELL_W + 12 }}>
-                        {(() => {
-                          const rest = mProps.filter((p) => p !== mxProp && p !== myProp);
-                          const cell = display
-                            .filter((t) => {
-                              const m = TILE_META_BY_KEY[t.key];
-                              return m && !m.special && m.props[mxProp] === xo.value && m.props[myProp] === yo.value;
-                            })
-                            .sort((a, b) => {
-                              for (const p of rest) {
-                                const d = rankOf(a.key, p) - rankOf(b.key, p);
-                                if (d) return d;
+              {!tileGroups.std && (() => {
+                // One 3x3 block per colour (axis 1 by axis 2 of the other two properties), side by side, no property labels. Only when colour is not itself one of the axes.
+                const split = mProps.includes('color') && mxProp !== 'color' && myProp !== 'color';
+                const blocks: Array<{ key: string; filter: (m: { props: Record<string, string> }) => boolean }> = split
+                  ? stdValues('color').map((cv) => ({ key: cv.value, filter: (m) => m.props.color === cv.value }))
+                  : [{ key: 'all', filter: () => true }];
+                const rest = mProps.filter((p) => p !== mxProp && p !== myProp && !(split && p === 'color'));
+                return (
+                  <div className="flex flex-nowrap items-start gap-3" style={{ justifyContent: 'flex-start' }}>
+                    {blocks.map((blk) => (
+                      <div key={blk.key} className="grid gap-1 shrink-0" style={{ gridTemplateColumns: `repeat(${stdValues(mxProp).length}, max-content)` }}>
+                        {stdValues(myProp).map((yo) => (
+                          <Fragment key={yo.value}>
+                            {stdValues(mxProp).map((xo) => {
+                              const cell = display
+                                .filter((t) => {
+                                  const m = TILE_META_BY_KEY[t.key];
+                                  return m && !m.special && m.props[mxProp] === xo.value && m.props[myProp] === yo.value && blk.filter(m as never);
+                                })
+                                .sort((a, b) => {
+                                  for (const p of rest) {
+                                    const d = rankOf(a.key, p) - rankOf(b.key, p);
+                                    if (d) return d;
+                                  }
+                                  return 0;
+                                });
+                              const lines: PlacedTile[][] = [];
+                              let prev: string | null = null;
+                              for (const t of cell) {
+                                const v = rest.length ? TILE_META_BY_KEY[t.key].props[rest[0]] : '';
+                                if (prev === null || v !== prev) lines.push([]);
+                                lines[lines.length - 1].push(t);
+                                prev = v;
                               }
-                              return 0;
-                            });
-                          const lines: PlacedTile[][] = [];
-                          let prev: string | null = null;
-                          for (const t of cell) {
-                            const v = rest.length ? TILE_META_BY_KEY[t.key].props[rest[0]] : '';
-                            if (prev === null || v !== prev) lines.push([]);
-                            lines[lines.length - 1].push(t);
-                            prev = v;
-                          }
-                          return lines.map((ln, i) => (
-                            <div key={i} className="flex flex-wrap gap-1">
-                              {ln.map((t) => displayTile(t, true))}
-                            </div>
-                          ));
-                        })()}
+                              return (
+                                <div key={xo.value} className="flex flex-col gap-1 p-1 rounded-lg bg-black/20 border border-white/5 min-h-[78px]" style={{ minWidth: CELL_W + 8 }}>
+                                  {lines.map((ln, i) => (
+                                    <div key={i} className="flex flex-wrap gap-1">
+                                      {ln.map((t) => displayTile(t, true))}
+                                    </div>
+                                  ))}
+                                </div>
+                              );
+                            })}
+                          </Fragment>
+                        ))}
                       </div>
                     ))}
-                  </Fragment>
-                ))}
-              </div>}
+                  </div>
+                );
+              })()}
               {display.some((t) => TILE_META_BY_KEY[t.key]?.special) && (
                 <div className="mt-2 pt-2 border-t border-white/10">
                   {groupHeader('special', 'Special tiles', spDisplay.length)}
