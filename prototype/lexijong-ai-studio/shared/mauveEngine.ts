@@ -1717,15 +1717,24 @@ export function decideMauveBotClaim(
   if (winCheck && winCheck.meetsThreshold) {
     return { action: 'win' };
   }
-  if (bot.locked) return { action: 'pass' };
+  // Sets of 4 (a quad or the Specials set) draw a replacement tile after the claim, so they need a tile left in the wall.
+  const canDrawReplacement = state.wallCount > 0;
+  if (bot.locked) {
+    // A locked bot may only claim a quad that keeps its wait (same rule as for the player).
+    const q = canDrawReplacement ? findLockedQuadClaims(bot, discardTile, isNextClockwise, state.ruleConfig) : [];
+    return q.length > 0 ? { action: 'meld', option: q[0] } : { action: 'pass' };
+  }
 
-  // Bots do not claim sets of 4 (no replacement-draw handling in their claim path).
-  const melds = findValidMauveMeldsForDiscard(
+  const all = findValidMauveMeldsForDiscard(
     bot.concealedHand,
     discardTile,
     isNextClockwise,
     state.ruleConfig
-  ).filter((m) => m.tiles.length === 3);
+  );
+  // Four identical tiles are worth more than the triple they contain (and count as a triple everywhere): always take the quad.
+  const identicalQuad = canDrawReplacement ? all.find((m) => m.tiles.length >= 4 && m.tiles.every((t) => t.key === m.tiles[0].key)) : undefined;
+  if (identicalQuad) return { action: 'meld', option: identicalQuad };
+  const melds = all.filter((m) => m.tiles.length === 3 || (m.tiles.length >= 4 && canDrawReplacement));
   if (melds.length === 0) return { action: 'pass' };
 
   const unseen = computeUnseenMauveCounts(state, bot.id);
@@ -1738,7 +1747,7 @@ export function decideMauveBotClaim(
 
   for (const option of melds) {
     // Bots always expose a Triple
-    if (option.setKind === 'pure_triple') {
+    if (option.setKind === 'pure_triple' && option.tiles.length === 3) {
       return { action: 'meld', option };
     }
 
@@ -1756,7 +1765,11 @@ export function decideMauveBotClaim(
       fromPlayerId: 'sim',
     };
     let bestPost = -Infinity;
-    for (let i = 0; i < remHand.length; i++) {
+    if (option.tiles.length >= 4) {
+      // The replacement draw and the discard cancel out: judge the hand as it stands after the claim.
+      bestPost = evaluateMauveHandPotential(remHand, [...bot.exposedMelds, fakeExposed], state.ruleConfig, unseen);
+    }
+    for (let i = 0; i < remHand.length && option.tiles.length < 4; i++) {
       const afterDiscard = remHand.filter((_, idx) => idx !== i);
       const s = evaluateMauveHandPotential(
         afterDiscard,

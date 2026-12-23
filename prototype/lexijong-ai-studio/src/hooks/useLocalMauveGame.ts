@@ -1,4 +1,5 @@
 import { deckExposeOptions } from '../../shared/deckGame.ts';
+import { applyClaimedMeld, collectBotClaims, type BotClaim } from '../../shared/claimFlow.ts';
 import { claimName, claimRank, pickBestClaim, type ClaimKind } from '../../shared/claimPriority.ts';
 import {
   applyMauvePayments,
@@ -323,33 +324,6 @@ export function useLocalMauveGame() {
   );
 
   // ---- Claim priority (shared/claimPriority.ts): several players want the same discard ----
-  type BotClaim = {
-    bot: MauvePlayerState;
-    seat: number;
-    kind: ClaimKind;
-    winPart?: NonNullable<ReturnType<typeof findWinningMauvePartition>>;
-    option?: MauveMeldOption;
-  };
-
-  /** What the bots really want to do with this discard (bots that would pass are left out, so they never block anyone). */
-  const collectBotClaims = useCallback(
-    (cur: MauveRoomState, discarder: MauvePlayerState, tile: MauveTile, nextClockwiseId: string, only?: MauvePlayerState[]): BotClaim[] => {
-      const bots = only ?? cur.players.filter((p) => p.isBot && p.id !== discarder.id);
-      const out: BotClaim[] = [];
-      for (const bot of bots) {
-        const d = decideMauveBotClaim(bot, tile, bot.id === nextClockwiseId, cur);
-        if (d.action === 'win') {
-          const winPart = findWinningMauvePartition([...bot.concealedHand, tile], bot.exposedMelds, cur.ruleConfig, { selfDraw: false, locked: lockState(bot) });
-          if (winPart && winPart.meetsThreshold) out.push({ bot, seat: bot.seatIndex, kind: { type: 'win', jackpot: winPart.isJackpotWin }, winPart });
-        } else if (d.action === 'meld') {
-          out.push({ bot, seat: bot.seatIndex, kind: { type: 'meld', option: d.option }, option: d.option });
-        }
-      }
-      return out;
-    },
-    []
-  );
-
   /** Give the discard to a bot (win or set). `notice` explains to the player why their own claim did not go through. */
   const executeBotClaim = useCallback(
     (cur: MauveRoomState, bc: BotClaim, discarder: MauvePlayerState, tile: MauveTile, notice?: string) => {
@@ -361,29 +335,11 @@ export function useLocalMauveGame() {
         return;
       }
       const opt = bc.option!;
-      const usedIds = new Set(opt.usedConcealedIds);
-      const nextHand = bc.bot.concealedHand.filter((t) => !usedIds.has(t.id));
-      const meld: MauveExposedMeld = {
-        id: makeId('mmeld'),
-        setKind: opt.setKind,
-        label: opt.label,
-        points: opt.points,
-        tiles: opt.tiles,
-        claimedKey: tile.key,
-        fromPlayerId: discarder.id,
-      };
-      const players = base.players.map((p) =>
-        p.id === bc.bot.id ? { ...p, concealedHand: nextHand, concealedCount: nextHand.length, exposedMelds: [...p.exposedMelds, meld] } : p
-      );
+      const next = applyClaimedMeld(base, bc.bot.id, opt, wallRef.current, makeId);
+      if (!next) return;
       setClaimQueue([]);
       setState({
-        ...base,
-        players,
-        pendingDiscard: null,
-        activePlayerIndex: bc.bot.seatIndex,
-        phase: 'TURN_DISCARD',
-        turnNumber: base.turnNumber + 1,
-        claimedMeldFrom: opt.tiles.length > 3 ? undefined : { turn: base.turnNumber + 1, fromPlayerId: discarder.id },
+        ...next,
         logs: addLog(base.logs, `${bc.bot.name} claimed ${TILE_META_BY_KEY[tile.key].label} (${opt.label}, +${opt.points}pt).`, 'claim'),
       });
     },
@@ -620,7 +576,7 @@ export function useLocalMauveGame() {
 
       setState(claimState);
     },
-    [advanceAfterNoClaims, collectBotClaims, executeBotClaim, schedule]
+    [advanceAfterNoClaims, executeBotClaim, schedule]
   );
 
   // Drive AI bot turns in Solo mode
@@ -843,7 +799,7 @@ export function useLocalMauveGame() {
         winCheck.isJackpotWin
       );
     },
-    [finishWin, collectBotClaims, executeBotClaim]
+    [finishWin, executeBotClaim]
   );
 
   const claimMeld = useCallback(
@@ -879,58 +835,13 @@ export function useLocalMauveGame() {
         }
       }
 
-      const usedSet = new Set(valid.usedConcealedIds);
-      const removedIdx = new Set<number>();
-      claimer.concealedHand.forEach((t, i) => {
-        if (usedSet.has(t.id)) removedIdx.add(i);
-      });
-      const nextHand = claimer.concealedHand.filter((t) => !usedSet.has(t.id));
-      const nextBreaks = remapMauveBreaksAfterRemoval(
-        claimer.concealedBreaks,
-        claimer.concealedHand.length,
-        removedIdx
-      );
-      const meld: MauveExposedMeld = {
-        id: makeId('mmeld'),
-        setKind: valid.setKind,
-        label: valid.label,
-        points: valid.points,
-        tiles: valid.tiles,
-        claimedKey: cur.pendingDiscard.tile.key,
-        fromPlayerId: discarder.id,
-      };
-
-      // A claimed set of 4 draws a replacement tile (like a kong), so the hand stays the right size.
-      const extra = valid.tiles.length > 3 && wallRef.current.length > 0 ? wallRef.current.pop()! : null;
-      const nextPlayers = cur.players.map((p) =>
-        p.id === claimer.id
-          ? {
-              ...p,
-              concealedHand: extra ? [...nextHand, extra] : nextHand,
-              concealedCount: nextHand.length + (extra ? 1 : 0),
-              concealedBreaks: nextBreaks,
-              exposedMelds: [...p.exposedMelds, meld],
-              ...(p.locked && p.lockedKeys
-                ? { lockedKeys: lockedKeysAfterQuad(p, valid.usedConcealedIds.map((id) => p.concealedHand.find((t) => t.id === id)!.key), [...p.exposedMelds, meld], cur.ruleConfig) ?? p.lockedKeys }
-                : {}),
-              ...(extra ? { newTileId: extra.id, draws: (p.draws ?? 0) + 1 } : {}),
-            }
-          : p
-      );
-
+      const next = applyClaimedMeld(cur, claimer.id, valid, wallRef.current, makeId);
+      if (!next) return;
       setClaimQueue([]);
       setPrivacyLockedForId(null);
       setViewerId(cur.playMode === 'pass_and_play' ? claimer.id : cur.players[0].id);
       setState({
-        ...cur,
-        players: nextPlayers,
-        pendingDiscard: null,
-        activePlayerIndex: claimer.seatIndex,
-        phase: 'TURN_DISCARD',
-        turnNumber: cur.turnNumber + 1,
-        // A set of 4 draws a replacement tile, which counts as a draw; otherwise a win before discarding is a claimed-discard win.
-        claimedMeldFrom: extra ? undefined : { turn: cur.turnNumber + 1, fromPlayerId: discarder.id },
-        wallCount: wallRef.current.length,
+        ...next,
         logs: addLog(
           cur.logs,
           `${claimer.name} claimed ${TILE_META_BY_KEY[cur.pendingDiscard.tile.key].label} (${SET_RULES[valid.setKind].label}, +${valid.points}pt).`,
@@ -938,7 +849,7 @@ export function useLocalMauveGame() {
         ),
       });
     },
-    [finishWin, collectBotClaims, executeBotClaim]
+    [finishWin, executeBotClaim]
   );
 
   const passClaim = useCallback(
@@ -969,7 +880,7 @@ export function useLocalMauveGame() {
 
       advanceAfterNoClaims(cur, discarder.id, discardTile);
     },
-    [advanceAfterNoClaims, claimQueue, collectBotClaims, executeBotClaim, finishWin]
+    [advanceAfterNoClaims, claimQueue, executeBotClaim, finishWin]
   );
 
   const reorderHand = useCallback((playerId: string, tileIds: string[], breaks?: number[]) => {
