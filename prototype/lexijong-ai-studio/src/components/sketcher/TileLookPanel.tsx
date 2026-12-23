@@ -325,7 +325,7 @@ export function TileLookPanel() {
 
   return (
     <SavedCtx.Provider value={savedLook !== null}>
-    <div className="rounded-xl bg-[#0F3324] border border-white/10 p-2.5 mb-3">
+    <div data-anno-name="Tile look" data-anno-sel={JSON.stringify({ editingStyle: styleName, color, shape, fill: effFill, count: effCount, special: asSpecial, open })} className="rounded-xl bg-[#0F3324] border border-white/10 p-2.5 mb-3">
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => setOpen((o) => !o)} className="p-1 rounded hover:bg-white/10" aria-expanded={open} aria-label="Collapse or expand the tile look panel">
           <ChevronDown className={`w-4 h-4 transition-transform ${open ? '' : '-rotate-90'}`} />
