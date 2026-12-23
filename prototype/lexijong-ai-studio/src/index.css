@@ -221,3 +221,14 @@ html, body { max-width: 100%; overflow-x: clip; }
 [data-tgroup], [data-tgroupb], [data-tgroupset] { --fit-own: var(--pg-fit, 1); }
 [data-tfit="set"] { --fit-own: var(--fit-set, 1); }
 [data-tfit="hand"] { --fit-own: var(--fit-hand, 1); }
+
+/* ---- Desktop: the whole table (opponents to the bottom of your panel) fits the window; the right-hand panels scroll on their own ---- */
+@media (min-width: 768px) and (min-height: 520px) {
+  .mm-root { height: 100dvh; min-height: 0 !important; overflow: hidden; }
+  .mm-main { flex: 1 1 0 !important; min-height: 0; overflow: hidden; }
+  .mm-col { min-height: 0; height: 100%; }
+  .mm-center { height: auto !important; flex: 1 1 0 !important; min-height: 96px; overflow: hidden; }
+  .mm-fit .mm-rack [data-tsize="rack"] { width: var(--rw, 58px) !important; height: var(--rh, 76px) !important; }
+  .mm-fit .mm-exp [data-tsize="xs"] { width: var(--xw, 32px) !important; height: var(--xh, 40px) !important; border-radius: 4px !important; }
+  .mm-fit .mm-rack { gap: 6px !important; }
+}

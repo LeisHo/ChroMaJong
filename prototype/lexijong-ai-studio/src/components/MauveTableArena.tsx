@@ -82,6 +82,7 @@ const SPECIAL_NAME: Record<string, string> = { clover: 'Clover', moon: 'Moon', s
 
 /** Terse property label for a winning set, e.g. "2-match: color, shape". */
 function terseSetLabel(setItem: { setKind: string; label: string; tiles: Array<{ color: string; count: number; shape: string; special?: string }> }): string {
+  if (isDeckMode() && setItem.label) return setItem.label; // the deck's own set names
   const t = setItem.tiles;
   if (setItem.setKind === 'pure_triple') {
     const sp = t[0]?.special;
@@ -173,16 +174,16 @@ const SORT_AXIS_META: Record<
 function HandTypesColumn({ items }: { items: Array<{ id: string; name: string; points: number; extraOnly: boolean }> }) {
   if (items.length === 0) return null;
   return (
-    <aside aria-label="Hand types you can still win" className="shrink-0 w-56 max-h-[260px] overflow-y-auto rounded-xl bg-[#0C2A1D]/80 border border-white/10 p-2 text-xs">
-      <div className="text-[11px] font-semibold text-[#8DB8A2] mb-1">Hand types you can still win</div>
-      <ul className="space-y-1">
+    <aside aria-label="Hand types you can still win" className="mm-types shrink-0 w-60 overflow-y-auto rounded-xl bg-[#0C2A1D]/80 border border-white/10 px-2 py-1.5 text-xs" style={{ maxHeight: 'var(--bodyh, 200px)' }}>
+      <div className="text-[11px] font-semibold text-[#8DB8A2] mb-0.5">Hand types you can still win</div>
+      <ul>
         {items.map((h) => (
-          <li key={h.id} className="flex flex-col">
-            <span className="flex items-baseline justify-between gap-2 text-[#F5F0E1]">
+          <li key={h.id} className="flex flex-col py-px">
+            <span className="flex items-baseline justify-between gap-2 text-[#F5F0E1] leading-4">
               <span className="font-semibold truncate">{h.name}</span>
-              <span className="font-mono tabular-nums text-[#C48A3F]">{h.points} pts</span>
+              <span className="font-mono tabular-nums text-[#C48A3F] whitespace-nowrap">{h.points} pts</span>
             </span>
-            {h.extraOnly && <span className="text-[10px] font-bold text-amber-300">ONLY WITH EXTRA POINTS</span>}
+            {h.extraOnly && <span className="block text-[9px] font-bold leading-3 text-amber-300">ONLY WITH EXTRA POINTS</span>}
           </li>
         ))}
       </ul>
@@ -278,7 +279,7 @@ function MauveOpponentSeat({
       </div>
 
       {/* Concealed tile backs WITH opponent's live spacing (fixed height row) */}
-      <div className="flex items-center h-8 shrink-0 gap-0.5 overflow-hidden mm-backs">
+      <div className="flex items-center h-8 shrink-0 gap-0.5 overflow-hidden mm-backs relative">
         {orderIds.slice(0, restCount).map((tid, i) => (
           <motion.div
             key={tid}
@@ -303,6 +304,11 @@ function MauveOpponentSeat({
             <MauveTileBack size="md" role="oppHand" />
           </motion.div>
         )}
+        {centerDiscardPool && player.discards.length > 0 && (
+          <span className="ml-auto pl-2 shrink-0" title="Last discard">
+            <MauveTileView tile={player.discards[player.discards.length - 1]} size="dict" showCode={false} />
+          </span>
+        )}
       </div>
 
       {/* Exposed face-up sets: space for the most sets a hand can hold, so the panel never changes height */}
@@ -325,14 +331,7 @@ function MauveOpponentSeat({
       </div>
 
       {/* Discards summary or individual river (fixed height) */}
-      {centerDiscardPool ? (
-        <div className="pt-1.5 border-t border-white/10 flex items-center justify-between text-[11px] text-[#8DB8A2] tabular-nums gap-2 h-5 shrink-0 mm-disc">
-          <span />
-          {player.discards.length > 0 && (
-            <MauveTileView tile={player.discards[player.discards.length - 1]} size="dict" showCode={false} />
-          )}
-        </div>
-      ) : (
+      {centerDiscardPool ? null : (
         <div className="pt-1.5 border-t border-white/10 h-[72px] shrink-0 overflow-hidden">
           <div className="flex flex-wrap items-end gap-1.5">
             {player.discards.map((tile, idx) => {
@@ -485,6 +484,55 @@ export function MauveTableArena({
     [state, viewer.id]
   );
 
+  // Fit the hand row to the width: tile sizes, the exposed-set column and the side columns are set as CSS variables from the row's width
+  // (only when the window or the hand changes), so the whole player panel stays inside the table column without scrolling sideways.
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const [handFitStacked, setHandFitStacked] = useState(false);
+  const fitTiles = state.ruleConfig.targetTiles + mauveKongCount(viewer.exposedMelds);
+  const fitRows = Math.max(Math.floor(state.ruleConfig.targetTiles / 3), viewer.exposedMelds.length, 1);
+  useLayoutEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const apply = () => {
+      const W = el.clientWidth;
+      const GAP = 12;
+      const solve = (sideW: number) => Math.floor((W - sideW - GAP * 2 - (fitTiles - 1) * 7 - 76) / (fitTiles + 2.2));
+      let rw = solve(240 + 220 + GAP);
+      let stacked = false;
+      if (rw < 44) {
+        rw = solve(248);
+        stacked = true;
+      }
+      rw = Math.max(22, Math.min(58, rw));
+      const rh = Math.round(rw * 1.31);
+      const xw = Math.round(rw * 0.55);
+      const xh = Math.round(xw * 1.25);
+      const expw = 4 * xw + 16 + 8 + 44;
+      const sidew = stacked ? 248 : 240 + 220 + GAP;
+      const bodyh = Math.max(28 + rh + 8, 28 + fitRows * (xh + 14), window.innerHeight >= 700 ? Math.min(340, Math.round(window.innerHeight * 0.32)) : 190);
+      const st = el.style;
+      st.setProperty('--rw', `${rw}px`);
+      st.setProperty('--rh', `${rh}px`);
+      st.setProperty('--xw', `${xw}px`);
+      st.setProperty('--xh', `${xh}px`);
+      st.setProperty('--expw', `${expw}px`);
+      st.setProperty('--sidew', `${sidew}px`);
+      st.setProperty('--bodyh', `${bodyh}px`);
+      setHandFitStacked((prev) => (prev === stacked ? prev : stacked));
+      // First exposed-set row lines up with the top of the hand tiles.
+      const align = () => {
+        const tile = el.querySelector('.mm-rack [data-tsize="rack"]') as HTMLElement | null;
+        if (tile) st.setProperty('--exptop', `${Math.max(0, Math.round(tile.getBoundingClientRect().top - el.getBoundingClientRect().top))}px`);
+      };
+      requestAnimationFrame(() => requestAnimationFrame(align));
+      setTimeout(align, 150);
+    };
+    apply();
+    window.addEventListener("resize", apply);
+    const ro = new ResizeObserver(apply);
+    ro.observe(el);
+    return () => { ro.disconnect(); window.removeEventListener("resize", apply); };
+  }, [fitTiles, fitRows]);
   // A bot's better claim took the tile: say so for a few seconds.
   const [, setNoticeTick] = useState(0);
   useEffect(() => {
@@ -1525,7 +1573,7 @@ export function MauveTableArena({
 
       {/* Main Content Area: Table + Docked Guide Panel */}
       <div className="flex-1 max-w-none w-full mx-auto px-2 sm:px-3 py-2 flex flex-col xl:flex-row gap-3 mm-main">
-        <div className="flex-1 min-w-0 flex flex-col gap-2 mm-col">
+        <div className="flex-1 min-w-0 flex flex-col gap-1.5 mm-col">
           {/* Opponents Zone */}
           <section aria-label="Opponents" className={`grid gap-2.5 sm:gap-3 ${opponentGridClass} mm-opps`}>
             {opponents.map((opp) => (
@@ -1718,7 +1766,7 @@ export function MauveTableArena({
           )}
 
           {/* Center discard area: fixed height, claim prompts and results overlay it */}
-          <section className="relative shrink-0 min-h-[96px] sm:h-[268px] rounded-2xl bg-[#0C2A1D]/78 border border-white/10 p-3 flex gap-4 text-left mm-center">
+          <section className="relative shrink-0 min-h-[96px] sm:h-[268px] overflow-hidden rounded-2xl bg-[#0C2A1D]/78 border border-white/10 p-3 flex gap-4 text-left mm-center">
             {(state.phase === 'CLAIM_WINDOW' || state.phase === 'ROUND_OVER') && (
               <div className="absolute left-0 right-0 top-0 min-h-full z-30 rounded-2xl bg-[#0C2A1D]/97 border border-[#C48A3F]/40 p-4 flex flex-col items-center justify-center text-center gap-3 shadow-2xl mm-overlay">
             {state.phase === 'CLAIM_WINDOW' && state.pendingDiscard && (
@@ -1972,16 +2020,16 @@ export function MauveTableArena({
             </div>
           </section>
 
-          {/* Turn indicator above your own panel (reserved height so nothing jumps) */}
-          <div className="h-6 shrink-0 text-center text-base font-bold text-[#F5F0E1] mm-turn">
-            {noticeText ? <span className="text-amber-300">{noticeText}</span> : isMyDrawTurn || isMyDiscardTurn ? 'Your Turn' : ''}
-          </div>
-
           {/* Player Workbench */}
           <section
             aria-label="Your Hand"
-            className={`mm-hand relative shrink-0 rounded-2xl bg-[#0C2A1D]/92 border border-white/15 p-3 sm:p-4 shadow-2xl space-y-2 ${viewer.locked ? 'ring-[3px] ring-[#4F80E8]' : ''}`}
+            className={`mm-hand relative shrink-0 rounded-2xl bg-[#0C2A1D]/92 border border-white/15 p-2.5 shadow-2xl space-y-1.5 ${viewer.locked ? 'ring-[3px] ring-[#4F80E8]' : ''}`}
           >
+            {noticeText && (
+              <div role="status" className="absolute left-1/2 -translate-x-1/2 -top-9 z-30 rounded-lg bg-[#0C2A1D] border border-amber-300/60 px-3 py-1 text-sm font-bold text-amber-300 shadow-xl whitespace-nowrap">
+                {noticeText}
+              </div>
+            )}
             {isPrivacyLocked && (
               <div className="absolute inset-0 z-20 rounded-2xl bg-[#0C2A1D] border border-[#C48A3F]/45 flex flex-col items-center justify-center p-6 text-center gap-3">
                 <p className="text-xs text-[#BCD6C6]">Pass &amp; Play Privacy Shield</p>
@@ -2024,76 +2072,113 @@ export function MauveTableArena({
               </div>
             )}
 
-            {/* Player Header, Live Set Point Meter & Wait Indicator */}
-            <div className="flex flex-wrap items-center justify-between gap-2 mm-hand-head">
-              <div className="flex items-center gap-3 flex-wrap">
-                <span className="text-sm font-semibold text-[#F5F0E1] inline-flex items-center gap-1.5">
+            {/* Top label bar: who you are, Lock hand, the turn controls (always there, grayed out when unusable), win / expose buttons, hand tools */}
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 mm-hand-head">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="text-sm font-semibold text-[#F5F0E1] inline-flex items-center gap-1.5 min-w-0">
                   {state.colorCodeDiscardsByPlayer && (
                     <span
-                      className={`w-2.5 h-2.5 rounded-full ${getSeatColor(viewer.seatIndex).swatchClass}`}
+                      className={`w-2.5 h-2.5 rounded-full shrink-0 ${getSeatColor(viewer.seatIndex).swatchClass}`}
                       aria-hidden="true"
                     />
                   )}
-                  <span>{viewer.name}</span>
-                  <span className="font-mono tabular-nums font-extrabold text-2xl text-[#C48A3F] ml-1">
+                  <span className="truncate max-w-[220px]">{viewer.name}</span>
+                  <span className="font-mono tabular-nums font-extrabold text-2xl text-[#C48A3F] ml-1 whitespace-nowrap">
                     {viewer.score} pts
                   </span>
                 </span>
 
-                <span
-                  className={`text-xs font-mono tabular-nums font-semibold ${
-                    currentRackPoints >= state.ruleConfig.minWinPoints
-                      ? 'text-emerald-300'
-                      : 'text-[#BCD6C6]'
-                  }`}
-                >
-                  Hand Value: {currentRackPoints}/{state.ruleConfig.minWinPoints} pts
-                </span>
-
-                {partition ? (
-                  <span
-                    className={`text-xs font-medium ${
-                      partition.meetsThreshold ? 'text-emerald-300' : 'text-amber-300'
+                <div className="relative shrink-0">
+                {!viewer.locked && lockMessage && (
+                  <span role="status" className="absolute left-0 top-full mt-1 z-30 w-72 rounded-lg bg-[#0C2A1D] border border-[#C48A3F]/50 p-2 text-xs font-bold text-[#C48A3F] shadow-xl">
+                    {lockMessage}
+                  </span>
+                )}
+                  <button
+                    type="button"
+                    aria-pressed={viewer.locked || lockOnDiscard}
+                    disabled={viewer.locked}
+                    onClick={() => {
+                      if (viewer.locked) return;
+                      if (lockOnDiscard) {
+                        setLockOnDiscard(false);
+                        setLockMessage(null);
+                        return;
+                      }
+                      if (!isMyDiscardTurn) {
+                        setLockMessage("Can't lock now: you can lock when you are about to discard.");
+                        return;
+                      }
+                      if (lockableIds.length === 0) {
+                        setLockMessage(aids.handCheck ? explainLock(viewer.concealedHand, viewer.exposedMelds, state.ruleConfig) : "Can't lock: your hand is not one tile from winning.");
+                        return;
+                      }
+                      setLockMessage(null);
+                      setLockOnDiscard(true);
+                    }}
+                    title="Lock your hand while you wait for one tile. A locked hand cannot change; winning locked is worth +1."
+                    className={`min-h-[40px] px-3.5 py-2 rounded-xl border text-sm font-bold transition-colors whitespace-nowrap ${
+                      viewer.locked
+                        ? 'bg-[#1D428A] border-[#6E8FD6] text-[#F5F0E1] cursor-default'
+                        : lockOnDiscard
+                          ? 'bg-[#1D428A] border-[#6E8FD6] text-[#F5F0E1]'
+                          : 'bg-transparent border-[#1D428A]/60 text-sky-200 hover:bg-[#1D428A]/10'
                     }`}
                   >
-                    {partition.meetsThreshold
-                      ? `Valid Winning Hand (${partition.totalSetPoints} pts)`
-                      : `${partition.sets.length} sets (${partition.totalSetPoints} pts) — below ${state.ruleConfig.minWinPoints}-pt threshold`}
-                  </span>
-                ) : null}
+                    {viewer.locked
+                      ? 'Locked'
+                      : lockOnDiscard
+                        ? selectedCanLock
+                          ? 'Locking on discard (+1 if you win)'
+                          : 'Lock on: select a tile that can lock'
+                        : isMyDiscardTurn && lockableIds.length > 0
+                          ? `Lock hand (${lockableIds.length} tile${lockableIds.length === 1 ? '' : 's'} can lock)`
+                          : 'Lock hand'}
+                  </button>
+                </div>
               </div>
 
-              {/* Turn controls, centered in the label bar */}
-              <div className="flex items-center justify-center gap-3 flex-wrap grow basis-0 min-w-0">
-                {(isMyDrawTurn || isMyDiscardTurn) && clockSecondsLeft !== null && (
-                  <span
-                    className={`text-2xl font-extrabold tabular-nums ${clockSecondsLeft <= 3 ? 'text-[#E04848]' : 'text-[#C48A3F]'}`}
-                    title={isMyDrawTurn ? 'Time left to draw' : 'Time left to discard'}
-                  >
-                    {clockSecondsLeft}s
-                  </span>
-                )}
-                {isMyDrawTurn && !isPrivacyLocked && (
-                  <button
-                    type="button"
-                    disabled={drawPaused}
-                    onClick={() => {
-                      onDrawTile();
-                    }}
-                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#C82828] hover:bg-[#DB3A3A] disabled:opacity-50 text-[#F5F0E1] font-bold text-sm transition-colors"
-                  >
-                    Draw Tile ({state.wallCount} left)
-                  </button>
-                )}
-
-                {isMyDiscardTurn && (
-                  <button
-                    type="button"
-                    disabled={!lockedForcedId && !effectiveSelectedId}
-                    onClick={handleDiscard}
-                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#C82828] hover:bg-[#DB3A3A] disabled:opacity-40 text-[#F5F0E1] font-bold text-sm transition-colors"
-                  >
-                    {viewer.locked
+              {/* Turn controls: fixed places, grayed out when not usable */}
+              <div className="flex items-center justify-center gap-3 shrink-0">
+                <span
+                  className={`w-12 text-right text-2xl font-extrabold tabular-nums ${
+                    (isMyDrawTurn || isMyDiscardTurn) && clockSecondsLeft !== null
+                      ? clockSecondsLeft <= 3
+                        ? 'text-[#E04848]'
+                        : 'text-[#C48A3F]'
+                      : 'text-transparent'
+                  }`}
+                  title={isMyDrawTurn ? 'Time left to draw' : 'Time left to discard'}
+                >
+                  {(isMyDrawTurn || isMyDiscardTurn) && clockSecondsLeft !== null ? `${clockSecondsLeft}s` : '00s'}
+                </span>
+                <button
+                  type="button"
+                  disabled={!(isMyDrawTurn && !isPrivacyLocked) || drawPaused}
+                  onClick={() => {
+                    onDrawTile();
+                  }}
+                  className={`min-h-[40px] w-[168px] px-3 py-2 rounded-xl font-bold text-sm whitespace-nowrap transition-colors ${
+                    isMyDrawTurn && !isPrivacyLocked && !drawPaused
+                      ? 'bg-[#C82828] hover:bg-[#DB3A3A] text-[#F5F0E1]'
+                      : 'bg-white/10 text-white/35 cursor-not-allowed'
+                  }`}
+                >
+                  Draw Tile ({state.wallCount} left)
+                </button>
+                <button
+                  type="button"
+                  disabled={!isMyDiscardTurn || (!lockedForcedId && !effectiveSelectedId)}
+                  onClick={handleDiscard}
+                  className={`min-h-[40px] w-[220px] px-3 py-2 rounded-xl font-bold text-sm whitespace-nowrap overflow-hidden text-ellipsis transition-colors ${
+                    isMyDiscardTurn && (lockedForcedId || effectiveSelectedId)
+                      ? 'bg-[#C82828] hover:bg-[#DB3A3A] text-[#F5F0E1]'
+                      : 'bg-white/10 text-white/35 cursor-not-allowed'
+                  }`}
+                >
+                  {!isMyDiscardTurn
+                    ? 'Discard'
+                    : viewer.locked
                       ? 'Locked: discard the drawn tile'
                       : willLockNow
                         ? 'Discard & Lock Hand'
@@ -2102,11 +2187,52 @@ export function MauveTableArena({
                           : effectiveSelectedId
                             ? 'Discard Selected Tile'
                             : 'Tap a Tile to Discard'}
-                  </button>
-                )}
+                </button>
               </div>
 
-              {/* Rack Controls */}
+              <div className="flex items-center gap-2 flex-wrap justify-end min-w-0">
+                {isMyDiscardTurn && partition && partition.meetsThreshold && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDeclareWin();
+                    }}
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-[#07221A] font-bold text-sm inline-flex items-center gap-2 shadow-lg transition-colors"
+                  >
+                    <Trophy className="w-4 h-4" />
+                    <span>Declare Win ({partition.totalSetPoints} pts)!</span>
+                  </button>
+                )}
+
+                {exposeOptions.map((o) => (
+                  <button
+                    key={o.tiles.map((t) => t.id).join(',')}
+                    type="button"
+                    onClick={() => {
+                      soundFX.playTileClack(1.1);
+                      onExposeSet?.(o.tiles.map((t) => t.id));
+                    }}
+                    title="Expose this set from your hand, then draw a replacement tile."
+                    className="min-h-[40px] px-3 py-2 rounded-xl bg-[#C48A3F] hover:bg-[#D69C50] text-[#1C1C1C] font-bold text-sm transition-colors"
+                  >
+                    Expose {o.label} (+{o.points})
+                  </button>
+                ))}
+
+                {kongOption && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundFX.playTileClack(1.1);
+                      onAddKong();
+                    }}
+                    title="Add your new tile to your Triple: +1 point, then draw a replacement tile."
+                    className="min-h-[40px] px-3 py-2 rounded-xl bg-[#C48A3F] hover:bg-[#D69C50] text-[#1C1C1C] font-bold text-sm transition-colors"
+                  >
+                    Add 4th tile (+{MAUVE_SCORING.kongBonus})
+                  </button>
+                )}
+
               <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
                 <button
                   type="button"
@@ -2246,19 +2372,42 @@ export function MauveTableArena({
                   <Shuffle className="w-3.5 h-3.5" />
                 </button>
               </div>
+              </div>
             </div>
 
-            <div className="flex gap-3 items-stretch">
-            <div className="flex-1 min-w-0 flex flex-col gap-2">
+            <div ref={bodyRef} className="mm-fit flex gap-3 items-start" style={{ minHeight: 'var(--bodyh, 190px)' }}>
+            {/* Your exposed sets: a column on the left, first row level with the top of the hand */}
+            <div className="mm-exp shrink-0 flex flex-col gap-1.5 overflow-hidden" style={{ width: 'var(--expw, 150px)', paddingTop: 'var(--exptop, 28px)' }}>
+              {viewer.exposedMelds.map((meld) => (
+                <div
+                  key={meld.id}
+                  title={meld.label}
+                  className="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-emerald-950/65 border border-emerald-400/30 w-fit max-w-full"
+                >
+                  {sortTilesAscending(meld.tiles).map((t) => (
+                    <MauveTileView key={t.id} tile={t} size="xs" role="playerExposed" locked showCode={false} />
+                  ))}
+                  {(aids.setLabels || meld.points !== 0) && (
+                    <span className="text-[11px] font-mono text-emerald-300 ml-1 whitespace-nowrap">
+                      {aids.setLabels ? meld.label : ''}
+                      {aids.setLabels && meld.points !== 0 ? ' ' : ''}
+                      {meld.points !== 0 ? `+${meld.points}pt` : ''}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div className="flex-1 min-w-0">
             {/* Concealed Tile Rack */}
-            <div className="relative py-1">
+            <div className="relative">
               {dragHint && (
                 <div className="absolute top-0 left-0 right-0 text-center text-[11px] font-medium text-[#C48A3F]">
                   {dragHint}
                 </div>
               )}
 
-              <div className="flex items-end justify-start sm:justify-center gap-1 sm:gap-2 overflow-x-auto pt-9 pb-1 px-1 mm-rack">
+              <div className="flex items-end justify-start sm:justify-center gap-1 sm:gap-2 pt-7 pb-1 px-1 mm-rack">
                 {(() => {
                   const elements: React.ReactNode[] = [];
                   let i = 0;
@@ -2453,29 +2602,12 @@ export function MauveTableArena({
               )}
             </div>
 
-            {/* Your exposed sets: row always reserved so the panel never changes height */}
-            <div className="flex flex-wrap items-center content-start gap-2 h-[50px] overflow-hidden mm-hand-melds">
-              {viewer.exposedMelds.map((meld) => (
-                <div
-                  key={meld.id}
-                  className="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-emerald-950/65 border border-emerald-400/30"
-                >
-                  {sortTilesAscending(meld.tiles).map((t) => (
-                    <MauveTileView key={t.id} tile={t} size="xs" role="playerExposed" locked showCode={false} />
-                  ))}
-                  {(aids.setLabels || meld.points !== 0) && (
-                    <span className="text-[11px] font-mono text-emerald-300 ml-1">
-                      {aids.setLabels ? meld.label : ''}
-                      {aids.setLabels && meld.points !== 0 ? ' ' : ''}
-                      {meld.points !== 0 ? `+${meld.points}pt` : ''}
-                    </span>
-                  )}
-                </div>
-              ))}
             </div>
 
+            {/* 1 tile away / hand check, then the hand types that can still be won */}
+            <div className={`mm-side shrink-0 flex gap-3 min-w-0 ${handFitStacked ? 'flex-col' : 'flex-row'}`} style={{ width: 'var(--sidew, 460px)', maxHeight: 'var(--bodyh, 200px)' }}>
             {/* Play aids: switch on/off while playing */}
-            <div className={`mm-aids flex flex-col gap-1 ${aids.handCheck ? 'h-[200px] overflow-y-auto' : 'min-h-[46px]'}`}>
+            <div className="mm-aids flex flex-col gap-1 overflow-y-auto min-w-0" style={{ maxHeight: 'var(--bodyh, 200px)' }}>
               {typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode') && (
                 <div data-no-apptext className="flex items-center gap-2">
                   <button
@@ -2528,105 +2660,8 @@ export function MauveTableArena({
                 </div>
               ))}
             </div>
-
+              <HandTypesColumn items={typesLeft} />
             </div>
-            <HandTypesColumn items={typesLeft} />
-          </div>
-            {/* Primary Turn Actions */}
-            <div className="relative flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10 min-h-[49px] mm-actions">
-              <div className="flex items-center gap-3 flex-wrap">
-                {!viewer.locked && lockMessage && (
-                  <span role="status" className="absolute left-0 bottom-full mb-1 text-xs font-bold text-[#C48A3F]">
-                    {lockMessage}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  aria-pressed={viewer.locked || lockOnDiscard}
-                  disabled={viewer.locked}
-                  onClick={() => {
-                    if (viewer.locked) return;
-                    if (lockOnDiscard) {
-                      setLockOnDiscard(false);
-                      setLockMessage(null);
-                      return;
-                    }
-                    if (!isMyDiscardTurn) {
-                      setLockMessage("Can't lock now: you can lock when you are about to discard.");
-                      return;
-                    }
-                    if (lockableIds.length === 0) {
-                      setLockMessage(aids.handCheck ? explainLock(viewer.concealedHand, viewer.exposedMelds, state.ruleConfig) : "Can't lock: your hand is not one tile from winning.");
-                      return;
-                    }
-                    setLockMessage(null);
-                    setLockOnDiscard(true);
-                  }}
-                  title="Lock your hand while you wait for one tile. A locked hand cannot change; winning locked is worth +1."
-                  className={`min-h-[44px] px-4 py-2.5 rounded-xl border text-sm font-bold transition-colors ${
-                    viewer.locked
-                      ? 'bg-[#1D428A] border-[#6E8FD6] text-[#F5F0E1] cursor-default'
-                      : lockOnDiscard
-                        ? 'bg-[#1D428A] border-[#6E8FD6] text-[#F5F0E1]'
-                        : 'bg-transparent border-[#1D428A]/60 text-sky-200 hover:bg-[#1D428A]/10'
-                  }`}
-                >
-                  {viewer.locked
-                    ? 'Locked'
-                    : lockOnDiscard
-                      ? selectedCanLock
-                        ? 'Locking on discard (+1 if you win)'
-                        : 'Lock on: select a tile that can lock'
-                      : isMyDiscardTurn && lockableIds.length > 0
-                        ? `Lock hand (${lockableIds.length} tile${lockableIds.length === 1 ? '' : 's'} can lock)`
-                        : 'Lock hand'}
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2 ml-auto flex-wrap">
-                {isMyDiscardTurn && partition && partition.meetsThreshold && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onDeclareWin();
-                    }}
-                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-[#07221A] font-bold text-sm inline-flex items-center gap-2 shadow-lg transition-colors"
-                  >
-                    <Trophy className="w-4 h-4" />
-                    <span>Declare Win ({partition.totalSetPoints} pts)!</span>
-                  </button>
-                )}
-
-                {exposeOptions.map((o) => (
-                  <button
-                    key={o.tiles.map((t) => t.id).join(',')}
-                    type="button"
-                    onClick={() => {
-                      soundFX.playTileClack(1.1);
-                      onExposeSet?.(o.tiles.map((t) => t.id));
-                    }}
-                    title="Expose this set from your hand, then draw a replacement tile."
-                    className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#C48A3F] hover:bg-[#D69C50] text-[#1C1C1C] font-bold text-sm transition-colors"
-                  >
-                    Expose {o.label} (+{o.points})
-                  </button>
-                ))}
-
-                {kongOption && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundFX.playTileClack(1.1);
-                      onAddKong();
-                    }}
-                    title="Add your new tile to your Triple: +1 point, then draw a replacement tile."
-                    className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#C48A3F] hover:bg-[#D69C50] text-[#1C1C1C] font-bold text-sm transition-colors"
-                  >
-                    Add 4th tile (+{MAUVE_SCORING.kongBonus})
-                  </button>
-                )}
-
-              </div>
             </div>
           </section>
           </div>

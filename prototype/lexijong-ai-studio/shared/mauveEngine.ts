@@ -29,6 +29,7 @@ import {
   type MauveHandScore,
 } from './mauveScoring.ts';
 
+import { deckSetName, deckQuadName } from './deckSetNames.ts';
 import { createDeckWall, deckClassify, deckEvaluate, deckHandPotential, deckMeldOptions, deckQuadOptions, deckTileFields, activeDeckGame, isDeckMode } from './deckGame.ts';
 import { TYPES as DECK_TYPES, TYPE_INDEX as DECK_INDEX, PROPS as DECK_PROPS, scoreTileGroups as deckScoreGroups, activeScoring as deckActiveScoring } from './mauveProbability.ts';
 import { VALUE_OPTIONS } from './deckConfig.ts';
@@ -544,7 +545,7 @@ export function classifyThreeTiles(
   if (isDeckMode()) {
     const r = deckClassify([a.key, b.key, c.key]);
     if (!r) return null;
-    return { kind: r.kind, label: r.label, points: deckScoreGroups([[a.key, b.key, c.key]], !!activeDeckGame()?.allDiff).total, claimScope: r.kind === 'pure_triple' ? 'any_pong' : 'next_only', description: r.label };
+    return { kind: r.kind, label: deckSetName([a.key, b.key, c.key], r.kind, r.label), points: deckScoreGroups([[a.key, b.key, c.key]], !!activeDeckGame()?.allDiff).total, claimScope: r.kind === 'pure_triple' ? 'any_pong' : 'next_only', description: r.label };
   }
   if (a.special || b.special || c.special) {
     if (a.key === b.key && b.key === c.key) {
@@ -885,7 +886,7 @@ function findDeckWinningPartition(
     const tiles = isExposed ? exposedMelds[i].tiles : g.map((k) => pool.get(k)!.shift() as MauveTile);
     const c = g.length === 3 ? deckClassify(g) : null;
     const gp = deckScoreGroups([g], !!activeDeckGame()?.allDiff).total;
-    return { setKind: (c?.kind ?? (g.length === 2 ? 'pure_triple' : g.length === 4 ? 'pure_triple' : 'set_0same')) as MauveSetKind, label: g.length === 2 ? 'Pair' : c?.label ?? (g.length === 4 ? '4-tile set' : 'Set'), points: gp, tiles, isExposed };
+    return { setKind: (c?.kind ?? (g.length === 2 ? 'pure_triple' : g.length === 4 ? 'pure_triple' : 'set_0same')) as MauveSetKind, label: g.length === 2 ? 'Pair' : g.length === 3 ? deckSetName(g, c?.kind, c?.label ?? 'Set') : c?.label ?? (g.length === 4 ? '4-tile set' : 'Set'), points: gp, tiles, isExposed };
   });
   const extraLines = win.lines.filter((l) => !['Sets'].includes(l.label));
   const score: MauveHandScore = {
@@ -918,7 +919,7 @@ export function findValidMauveMeldsForDiscard(
   if (isDeckMode()) {
     const threes = deckMeldOptions(concealedTiles, discardTile, isNextClockwise).map((o) => ({
       setKind: o.kind,
-      label: o.label,
+      label: deckSetName([o.hand[0].key, o.hand[1].key, discardTile.key], o.kind, o.label),
       points: o.points,
       claimScope: o.scope === 'any' ? ('any_pong' as const) : ('next_only' as const),
       usedConcealedIds: [o.hand[0].id, o.hand[1].id],
@@ -927,7 +928,7 @@ export function findValidMauveMeldsForDiscard(
     // Sets of 4 (e.g. 3 identical in hand + the 4th discard): claimed like a triple, then a replacement tile is drawn.
     const fours = deckQuadOptions(concealedTiles, discardTile, isNextClockwise).map((o) => ({
       setKind: o.kind,
-      label: o.label,
+      label: deckQuadName([o.hand[0].key, o.hand[1].key, o.hand[2].key, discardTile.key], o.label),
       points: o.points,
       claimScope: o.scope === 'any' ? ('any_pong' as const) : ('next_only' as const),
       usedConcealedIds: [o.hand[0].id, o.hand[1].id, o.hand[2].id],

@@ -6,10 +6,11 @@
  * is (its tiles and kind), never from its name.
  */
 import type { MauveSetKind, MauveTile } from './mauveTypes.ts';
+import { isDeckMode } from './deckGame.ts';
 
 export type ClaimKind =
   | { type: 'win'; jackpot?: boolean }
-  | { type: 'meld'; option: { setKind: MauveSetKind; tiles: MauveTile[] } };
+  | { type: 'meld'; option: { setKind: MauveSetKind; tiles: MauveTile[]; label?: string } };
 
 export const RANK_WIN = 1;
 
@@ -30,6 +31,7 @@ export function claimRank(c: ClaimKind): number {
 /** Short name for messages, e.g. "a Triple". */
 export function claimName(c: ClaimKind): string {
   if (c.type === 'win') return 'a win';
+  if (isDeckMode() && c.option.label) return c.option.label; // the deck's own set name (P1, Q, Clovers...)
   const r = claimRank(c);
   if (r === 2) return 'the Specials set';
   if (r === 3) return c.option.tiles.length >= 4 ? 'Clovers (4 tiles)' : 'Clovers';
