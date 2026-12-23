@@ -174,19 +174,23 @@ const SORT_AXIS_META: Record<
 
 function HandTypesColumn({ items }: { items: Array<{ id: string; name: string; points: number; extraOnly: boolean }> }) {
   if (items.length === 0) return null;
+  const row = (h: { id: string; name: string; points: number }) => (
+    <li key={h.id} className="flex items-baseline justify-between gap-2 break-inside-avoid text-[#F5F0E1] leading-[13px]">
+      <span className="font-semibold min-w-0 break-words">{h.name}</span>
+      <span className="font-mono tabular-nums text-[#C48A3F] whitespace-nowrap">{h.points} pts</span>
+    </li>
+  );
+  const plain = items.filter((h) => !h.extraOnly);
+  const extra = items.filter((h) => h.extraOnly);
   return (
-    <aside aria-label="Hand types you can still win" className="mm-types shrink-0 min-h-0 overflow-y-auto rounded-xl bg-[#0C2A1D]/80 border border-white/10 px-2 py-1.5 text-xs" style={{ height: 'var(--typesh, 200px)', width: 'var(--typesw, 240px)' }}>
-      <div className="text-[11px] font-semibold text-[#8DB8A2] mb-0.5">Hand types you can still win</div>
-      <ul style={{ columnCount: 'var(--typescols, 1)' as unknown as number, columnGap: 10 }}>
-        {items.map((h) => (
-          <li key={h.id} className="flex flex-col break-inside-avoid">
-            <span className="flex items-baseline justify-between gap-2 text-[#F5F0E1] leading-[15px]">
-              <span className="font-semibold min-w-0 break-words">{h.name}</span>
-              <span className="font-mono tabular-nums text-[#C48A3F] whitespace-nowrap">{h.points} pts</span>
-            </span>
-            {h.extraOnly && <span className="block text-[8px] font-bold leading-[10px] tracking-normal whitespace-nowrap text-amber-300">ONLY WITH EXTRA POINTS</span>}
-          </li>
-        ))}
+    <aside aria-label="Hand types you can still win" className="mm-types min-h-0 overflow-hidden rounded-xl bg-[#0C2A1D]/80 border border-white/10 px-2 py-1.5 text-[11px]" style={{ height: 'var(--typesh, 200px)', width: '100%' }}>
+      <div className="text-[11px] font-semibold text-[#8DB8A2] mb-1 leading-[13px]">Hand types you can still win</div>
+      <ul style={{ columnCount: 'var(--typescols, 1)' as unknown as number, columnGap: 8 }}>
+        {plain.map(row)}
+        {extra.length > 0 && (
+          <li className="break-inside-avoid break-after-avoid mt-1 text-[8px] font-bold leading-[11px] tracking-wide uppercase text-amber-300 border-t border-amber-300/30 pt-0.5">Only with extra points</li>
+        )}
+        {extra.map(row)}
       </ul>
     </aside>
   );
@@ -737,9 +741,9 @@ export function MauveTableArena({
     () =>
       isDeckMode()
         ? handTypesLeft([], { minPoints: state.ruleConfig.minWinPoints, allConcealed: false }).reduce(
-            (a, h) => a + Math.max(1, Math.ceil(h.name.length / 30)) * 15 + 2 + (h.extraOnly ? 10 : 0),
+            (a, h) => a + Math.max(1, Math.ceil(h.name.length / 33)) * 13 + 1,
             0
-          )
+          ) + 16
         : 0,
     [state.ruleConfig.minWinPoints]
   );
@@ -755,78 +759,56 @@ export function MauveTableArena({
     const compute = (): string => {
       const W = el.clientWidth;
       const GAP = 12;
-      const solve = (sideW: number) => Math.floor((W - sideW - GAP * 2 - (fitTiles - 1) * 7 - 76) / (fitTiles + 2.2));
-      // Height: whatever the opponents, the central panel (kept at a small minimum) and the player's top bar leave over.
+      const n = fitTiles; // includes the tile just drawn
+      // Height left for the hand body: what the opponents, the central panel (kept at its minimum) and the player's top bars leave over.
       const col = el.closest('.mm-col') as HTMLElement | null;
       const handEl = el.closest('.mm-hand') as HTMLElement | null;
       const headEl = handEl?.querySelector('.mm-hand-head') as HTMLElement | null;
       const oppsEl = col?.querySelector('.mm-opps') as HTMLElement | null;
-      let avail = 240;
+      const centerEl = col?.querySelector('.mm-center') as HTMLElement | null;
+      let avail = 260;
       if (col && handEl && headEl && oppsEl) {
         const pad = handEl.offsetHeight - headEl.offsetHeight - el.offsetHeight;
-        avail = col.clientHeight - oppsEl.offsetHeight - 44 - 8 - headEl.offsetHeight - pad - 6;
+        const centerMin = centerEl ? parseFloat(getComputedStyle(centerEl).minHeight) || 44 : 44;
+        avail = col.clientHeight - oppsEl.offsetHeight - centerMin - 8 - headEl.offsetHeight - pad - 6;
       }
-      avail = Math.max(190, Math.min(460, avail));
-      // Height of the rack row besides the tiles: room for the set labels above them is always reserved (index.css), so labels and gaps never move anything.
+      avail = Math.max(200, Math.min(460, avail));
       const rackExtra = 40;
-      const LISTH = 30; // list title + padding
-      const minBody = (rh0: number, xh0: number) => Math.max(rh0 + rackExtra, 28 + fitRows * (xh0 + 14));
-      const typesWFor = (c: number) => c * 240 + (c - 1) * 10 + 16;
-      type Mode = 'side' | 'stack' | 'below';
-      let best = { cols: 3, mode: 'side' as Mode, rw: -1, zone: 0 };
-      const consider = (c: number, mode: Mode) => {
-        const listNeed = typesWeight > 0 ? Math.ceil(typesWeight / c) + 30 + LISTH : 0;
-        let rw0: number;
-        if (mode === 'below') {
-          // List under the hand, beside the exposed-set column: the hand gets the full width but loses height.
-          const rwH = Math.floor((avail - 8 - listNeed - rackExtra - 6) / 1.31);
-          let rwW = solve(0);
-          // the list row (hint + list) must fit the width left of the exposed column
-          while (rwW > 20 && 4 * Math.round(rwW * 0.55) + 68 + 12 + 232 + typesWFor(c) > W) rwW--;
-          rw0 = Math.min(rwH, rwW);
-        } else {
-          const listAvail = avail - (mode === 'stack' ? 114 : 0) - LISTH;
-          if (typesWeight > 0 && typesWeight / c + 34 > listAvail) return;
-          rw0 = solve(typesWFor(c) + (mode === 'stack' ? 8 : 232));
-        }
-        if (rw0 > best.rw + 0.5) best = { cols: c, mode, rw: rw0, zone: listNeed };
-      };
-      for (let c = 1; c <= 3; c++) (['side', 'stack', 'below'] as Mode[]).forEach((m) => consider(c, m));
-      if (best.rw < 0) best = { cols: 3, mode: 'side', rw: solve(typesWFor(3) + 232), zone: 0 };
+      // Hand-type list: one column of about 260px, or two when the height is short. Lines are 13px.
+      const LINE = 13;
+      const colW = (c: number) => c * 238 + (c - 1) * 8 + 14;
+      const listNeed = (c: number) => (typesWeight > 0 ? Math.ceil(typesWeight / c) + 34 : 0);
+      const solveW = (c: number) => Math.floor((W - colW(c) - GAP * 2 - 46 - (n - 1) * 6 - 10) / (n + 1.65));
+      let best = { cols: 1, rw: -1 };
+      for (let c = 1; c <= 2; c++) {
+        const rwW = solveW(c);
+        const ok = listNeed(c) <= avail;
+        // the hand body has to fit beside the list
+        const rw0 = ok ? rwW : Math.min(rwW, 20);
+        if (rw0 > best.rw) best = { cols: c, rw: rw0 };
+      }
+      void LINE;
       const cols = best.cols;
-      const mode = best.mode;
-      const stacked = mode === 'stack';
-      const typesW = typesWFor(cols);
       const rw = Math.max(20, Math.min(58, best.rw));
       const rh = Math.round(rw * 1.31);
       const xw = Math.round(rw * 0.55);
       const xh = Math.round(xw * 1.25);
-      const expw = 4 * xw + 16 + 8 + 44;
-      const sidew = mode === 'below' ? typesW + 232 : stacked ? typesW + 8 : typesW + 220 + GAP;
-      const listNeedF = typesWeight > 0 ? Math.ceil(typesWeight / cols) + 30 + LISTH : 0;
-      let bodyh2: number;
-      let listZoneH: number;
-      if (mode === 'below') {
-        listZoneH = listNeedF;
-        bodyh2 = Math.max(rh + rackExtra + 8 + listZoneH, 28 + fitRows * (xh + 14));
-      } else {
-        bodyh2 = Math.min(Math.max(minBody(rh, xh), listNeedF + (stacked ? 114 : 0), 190), Math.max(avail, minBody(rh, xh)));
-        listZoneH = stacked ? bodyh2 - 114 : bodyh2;
-      }
+      const expw = 3 * xw + 46;
+      const typesW = colW(cols);
+      const bodyh2 = Math.min(avail, Math.max(listNeed(cols), rh + rackExtra + 70, 28 + fitRows * (xh + 14)));
+      const mode = 'side';
       el.dataset.mode = mode;
       const st = el.style;
       st.setProperty('--typesw', `${typesW}px`);
-      st.setProperty('--aidsh', mode === 'side' ? `${bodyh2}px` : mode === 'stack' ? '106px' : `${listZoneH}px`);
-      st.setProperty('--typesh', mode === 'stack' ? `${bodyh2 - 106 - 8}px` : `${listZoneH}px`);
+      st.setProperty('--typesh', `${bodyh2}px`);
       st.setProperty('--typescols', String(cols));
       st.setProperty('--rw', `${rw}px`);
       st.setProperty('--rh', `${rh}px`);
       st.setProperty('--xw', `${xw}px`);
       st.setProperty('--xh', `${xh}px`);
       st.setProperty('--expw', `${expw}px`);
-      st.setProperty('--sidew', `${sidew}px`);
       st.setProperty('--bodyh', `${bodyh2}px`);
-      setHandFitStacked((prev) => (prev === stacked ? prev : stacked));
+      setHandFitStacked(false);
       // First exposed-set row lines up with the top of the hand tiles.
       const align = () => {
         const tile = el.querySelector('.mm-rack [data-tsize="rack"]') as HTMLElement | null;
@@ -2707,12 +2689,8 @@ export function MauveTableArena({
               )}
             </div>
 
-            </div>
-
-            {/* 1 tile away / hand check, then the hand types that can still be won */}
-            <div className={`mm-side shrink-0 flex gap-3 min-w-0 ${handFitStacked ? 'flex-col' : 'flex-row'}`} style={{ width: 'var(--sidew, 460px)', maxHeight: 'var(--bodyh, 200px)' }}>
             {/* Play aids: switch on/off while playing */}
-            <div className="mm-aids flex flex-col gap-1 overflow-y-auto min-w-0 shrink-0" style={{ height: 'var(--aidsh, 200px)', width: handFitStacked ? undefined : 220 }}>
+            <div className="mm-aids flex flex-col gap-1 min-w-0 pt-2">
               {typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode') && (
                 <div data-no-apptext className="flex items-center gap-2">
                   <button
@@ -2765,6 +2743,10 @@ export function MauveTableArena({
                 </div>
               ))}
             </div>
+            </div>
+
+            {/* The hand types that can still be won: a column on the right */}
+            <div className="mm-side shrink-0 flex min-w-0" style={{ width: 'var(--typesw, 280px)', height: 'var(--bodyh, 200px)' }}>
               <HandTypesColumn items={typesLeft} />
             </div>
             </div>

@@ -233,13 +233,21 @@ html, body { max-width: 100%; overflow-x: clip; }
   .mm-fit .mm-rack { gap: 6px !important; }
 }
 
-/* Fit mode "below": when the window is too small for the hand-type list beside the hand, the list sits under the hand (still beside the exposed-set column). */
-@media (min-width: 768px) {
-  .mm-fit[data-mode="below"] { display: grid !important; grid-template-columns: var(--expw, 150px) minmax(0, 1fr); column-gap: 12px; row-gap: 8px; align-items: start; }
-  .mm-fit[data-mode="below"] > .mm-exp { grid-column: 1; grid-row: 1 / span 2; }
-  .mm-fit[data-mode="below"] > :nth-child(2) { grid-column: 2; grid-row: 1; }
-  .mm-fit[data-mode="below"] > .mm-side { grid-column: 2; grid-row: 2; width: auto !important; flex-direction: row !important; max-height: none !important; }
-}
 @media (min-width: 768px) {
   .mm-fit .mm-rack { min-height: calc(var(--rh, 76px) + 40px); box-sizing: border-box; }
+}
+
+/* Short windows: opponents and the central panel shrink to what their tiles need so the hand gets the height. */
+@media (min-width: 768px) and (min-height: 520px) and (max-height: 820px) {
+  .mm-seat { padding: 5px 8px !important; gap: 3px !important; }
+  .mm-seat .mm-backs { height: 22px !important; }
+  .mm-seat [data-tback] { width: 14px !important; height: 20px !important; }
+  .mm-seat .mm-exposed { height: 28px !important; padding-top: 2px !important; flex-wrap: nowrap !important; gap: 4px !important; }
+  .mm-seat .mm-exposed > div { height: 24px !important; padding: 1px !important; }
+  .mm-seat [data-tsize="ex"] { width: 13px !important; height: 18px !important; }
+  .mm-center { padding-top: 6px !important; padding-bottom: 6px !important; }
+}
+/* Dev mode: the fixed dev buttons sit in the bottom-right corner; keep the table clear of them. */
+@media (min-width: 768px) and (min-height: 520px) {
+  html.dev-mode .mm-main { padding-bottom: 38px; }
 }
