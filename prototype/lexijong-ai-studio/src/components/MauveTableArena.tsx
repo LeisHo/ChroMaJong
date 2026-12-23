@@ -755,7 +755,7 @@ export function MauveTableArena({
       let stacked = false;
       if (rw < 44) {
         // Narrow window: the hint slot sits above the list, so the list has less height.
-        cols = colsFor(baseH - 96);
+        cols = colsFor(baseH - 106);
         typesW = cols * 184 + (cols - 1) * 10 + 16;
         rw = solve(typesW + 8);
         stacked = true;
@@ -769,8 +769,8 @@ export function MauveTableArena({
       const bodyh2 = Math.max(28 + rh + 8, 28 + fitRows * (xh + 14), window.innerHeight >= 700 ? Math.min(340, Math.round(window.innerHeight * 0.32)) : 190);
       const st = el.style;
       st.setProperty('--typesw', `${typesW}px`);
-      st.setProperty('--aidsh', stacked ? '96px' : 'auto');
-      st.setProperty('--typesh', stacked ? `${bodyh2 - 104}px` : `${bodyh2}px`);
+      st.setProperty('--aidsh', stacked ? '106px' : 'auto');
+      st.setProperty('--typesh', stacked ? `${bodyh2 - 114}px` : `${bodyh2}px`);
       st.setProperty('--typescols', String(cols));
       st.setProperty('--rw', `${rw}px`);
       st.setProperty('--rh', `${rh}px`);
@@ -2653,7 +2653,7 @@ export function MauveTableArena({
             {/* 1 tile away / hand check, then the hand types that can still be won */}
             <div className={`mm-side shrink-0 flex gap-3 min-w-0 ${handFitStacked ? 'flex-col' : 'flex-row'}`} style={{ width: 'var(--sidew, 460px)', maxHeight: 'var(--bodyh, 200px)' }}>
             {/* Play aids: switch on/off while playing */}
-            <div className="mm-aids flex flex-col gap-1 overflow-y-auto min-w-0 shrink-0" style={{ height: handFitStacked ? 96 : 'var(--bodyh, 200px)', width: handFitStacked ? undefined : 220 }}>
+            <div className="mm-aids flex flex-col gap-1 overflow-y-auto min-w-0 shrink-0" style={{ height: handFitStacked ? 106 : 'var(--bodyh, 200px)', width: handFitStacked ? undefined : 220 }}>
               {typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode') && (
                 <div data-no-apptext className="flex items-center gap-2">
                   <button
@@ -2698,7 +2698,7 @@ export function MauveTableArena({
                   {stateCopied && <span className="text-[10px] text-[#BCD6C6]">{stateCopied}</span>}
                 </div>
               )}
-              {aids.handCheck && <HandCheckStrip compact={handFitStacked ? 2 : 5} result={handCheck} unseen={unseenCounts} totals={state.initialTileCounts} />}
+              {aids.handCheck && <HandCheckStrip compact={1} result={handCheck} unseen={unseenCounts} totals={state.initialTileCounts} />}
               {isMyDiscardTurn && keepWarning && <div className="text-[11px] font-semibold text-[#ff8a8a]">{keepWarning}</div>}
               {markWarnings.map((w) => (
                 <div key={w} className="text-[11px] font-semibold text-[#ff8a8a]">

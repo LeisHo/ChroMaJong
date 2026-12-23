@@ -106,26 +106,31 @@ export function HandCheckStrip({
     .sort((a, b) => (unseen[b.keys[0]] ?? 0) - (unseen[a.keys[0]] ?? 0));
   if (needs.length === 0) return null;
   if (compact) {
-    const shown = needs.slice(0, compact);
+    // Every winning tile, as small chips: copies left / total, the tile, its points (SD = only by self-draw). Details in the tooltip.
     return (
       <div className="space-y-1">
         <div className="text-[11px] font-bold tracking-wide text-[#E6A735] leading-tight">1 TILE AWAY FROM WINNING HAND</div>
-        {shown.map((n) => {
-          const key = n.keys[0];
-          return (
-            <div key={key} className="flex items-center gap-1.5 leading-tight">
-              <span className="text-[10px] tabular-nums text-[#BCD6C6] w-7 shrink-0">
-                {unseen[key] ?? 0}/{totals[key] ?? '?'}
+        <div className="flex flex-wrap gap-x-2.5 gap-y-1">
+          {needs.map((n) => {
+            const key = n.keys[0];
+            return (
+              <span
+                key={key}
+                title={`${n.handType}${n.propNotes.length > 0 ? ` \u00B7 ${n.propNotes.join(' \u00B7 ')}` : ''} \u00B7 ${n.points} pt${n.points === 1 ? '' : 's'}${n.selfDrawOnly ? ' \u00B7 self-draw only' : ''}`}
+                className="inline-flex items-center gap-1 leading-none"
+              >
+                <span className="text-[10px] tabular-nums text-[#BCD6C6]">
+                  {unseen[key] ?? 0}/{totals[key] ?? '?'}
+                </span>
+                <span className="inline-flex shrink-0">{tileRow([key])}</span>
+                <span className="text-[10px] font-semibold text-[#DCEBE2]">
+                  {n.points}pt{n.selfDrawOnly && <span className="ml-0.5 font-bold text-[#E6A735]">SD</span>}
+                </span>
               </span>
-              <span className="inline-flex shrink-0">{tileRow([key])}</span>
-              <span className="text-[10px] text-[#DCEBE2] min-w-0 truncate">
-                <span className="font-semibold">{n.handType}</span> · {n.points} pt{n.points === 1 ? '' : 's'}
-                {n.selfDrawOnly && <span className="ml-1 font-bold text-[#E6A735]">SELF-DRAW ONLY</span>}
-              </span>
-            </div>
-          );
-        })}
-        {needs.length > shown.length && <div className="text-[10px] text-[#BCD6C6]">+{needs.length - shown.length} more tiles</div>}
+            );
+          })}
+        </div>
+        {needs.some((n) => n.selfDrawOnly) && <div className="text-[9px] text-[#BCD6C6] leading-none">SD = only by drawing it yourself</div>}
       </div>
     );
   }
