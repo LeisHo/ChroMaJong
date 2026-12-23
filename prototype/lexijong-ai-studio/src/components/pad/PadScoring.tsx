@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ListOrdered, X } from 'lucide-react';
 import { handExamples, setsOf, type PadDeck, type Study } from './padDeck.ts';
 import { cached, type Kind, type NewStock } from './PadLeft.tsx';
+import { PadButton } from './PadButton.tsx';
 import { Tiles } from './PadTiles.tsx';
 
 /** Open or closed, and the width: this browser's layout only, not part of the saves. */
@@ -49,10 +50,9 @@ export function PadScoring({ d, onGrab }: { d: PadDeck | null; onGrab: (e: React
   };
   if (!ui.open) {
     return (
-      <button type="button" onClick={() => save({ ...ui, open: true })} title="Show what every set type and hand type is worth" className="absolute right-0 top-2 z-10 inline-flex flex-col items-center gap-1 rounded-l-xl border border-r-0 border-[#C48A3F]/50 bg-[#0A2418] px-1.5 py-3 text-[11px] text-[#E8B86A] hover:bg-[#12392A]">
-        <ChevronLeft className="w-4 h-4" />
-        <span className="[writing-mode:vertical-rl]">Scoring</span>
-      </button>
+      <div className="absolute right-2 top-2 z-10 rounded-lg bg-[#0A2418]">
+        <PadButton icon={ListOrdered} name="Scoring" tip="Show what every hand type and set type of this deck is worth, with an example" onClick={() => save({ ...ui, open: true })} />
+      </div>
     );
   }
   return (
@@ -70,9 +70,9 @@ export function PadScoring({ d, onGrab }: { d: PadDeck | null; onGrab: (e: React
         onDoubleClick={() => save({ ...ui, w: WIDTH })}
       />
       <aside aria-label="Scoring" className="flex-1 min-w-0 flex flex-col rounded-bl-xl border-l border-b border-[#C48A3F]/40 bg-[#0A2418]">
-        <button type="button" onClick={() => save({ ...ui, open: false })} aria-expanded title="Close" className="flex w-full items-center gap-2 px-2 py-1.5 text-left text-xs font-semibold text-[#E8B86A] hover:bg-white/10"><span className="flex-1">Scoring</span><ChevronRight className="w-4 h-4" /></button>
+        <div className="flex items-center gap-2 px-2 py-1.5 text-xs font-semibold text-[#E8B86A]"><span className="flex-1 min-w-0 truncate">Scoring{d ? `: ${d.deck.name}` : ''}</span><PadButton small icon={X} name="Close scoring" tip="Close this panel" onClick={() => save({ ...ui, open: false })} /></div>
         <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-3 space-y-3">
-          {d ? <><Types title="Hand types" kind="hand" list={d.hands} d={d} onGrab={onGrab} /><Types title="Set types" kind="set" list={d.sets} d={d} onGrab={onGrab} /></> : <div className="text-[11px] text-[#8DB8A2]">Waiting for the main deck…</div>}
+          {d ? <><Types title="Hand types" kind="hand" list={d.hands} d={d} onGrab={onGrab} /><Types title="Set types" kind="set" list={d.sets} d={d} onGrab={onGrab} /></> : <div className="text-[11px] text-[#8DB8A2]">Waiting for the deck…</div>}
         </div>
       </aside>
     </div>

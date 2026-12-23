@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, ChevronsDown, ClipboardPaste, Hand, Layers, X } from 'lucide-react';
 import { copiesOf, scoreTileGroups } from '../../../shared/mauveProbability.ts';
 import { TILE_META, TYPES, TYPE_INDEX } from '../../../shared/deckConfig.ts';
 import { SketchTile } from '../sketcher/SketchTile.tsx';
@@ -8,11 +8,11 @@ import { parseHandsText } from '../sketcher/handShare.ts';
 import { loadViz } from '../viz/vizModel.ts';
 import { handExamples, setLabel, setsOf, type PadDeck, type Study } from './padDeck.ts';
 import { autoName, LEFT_W, padUid, type Stock } from './padModel.ts';
+import { PadButton } from './PadButton.tsx';
 import { Tiles } from './PadTiles.tsx';
 
 export type Kind = 'hand' | 'set';
 export type NewStock = Omit<Stock, 'id'>;
-const btn = 'px-2 py-0.5 rounded-lg text-[11px] border border-white/15 hover:bg-white/10 disabled:opacity-40';
 const PAGE = 30;
 
 /** One collapsible list. Its content is only worked out and drawn while it is open. */
@@ -48,14 +48,14 @@ function List({ list, kind, onGrab, onDelete, onRename, empty }: { onRename?: (i
             {onDelete && (
               <div className="flex items-center gap-1 text-[10px]">
                 {naming === s.id && onRename ? <ListName s={s} auto={autoName({ kind, no: s.no })} onDone={(v) => { setNaming(null); if (v !== null) onRename(s.id, v); }} /> : <span data-stock-name className="flex-1 min-w-0 truncate" onDoubleClick={() => setNaming(s.id)}>{s.name ?? autoName({ kind, no: s.no })}</span>}
-                <button type="button" aria-label={`Delete ${s.name ?? autoName({ kind, no: s.no })} from the list`} className="text-red-300 px-1" onClick={() => onDelete(s.id)}>✕</button>
+                <PadButton small red icon={X} name={`Delete ${s.name ?? autoName({ kind, no: s.no })} from the list`} tip="The ones already on a pad stay" onClick={() => onDelete(s.id)} />
               </div>
             )}
             <Tiles groups={s.groups} left={s.left} wrap />
           </div>
         ))}
       </div>
-      {list.length > n && <button type="button" className={btn} onClick={() => setN(n + PAGE)}>Show more ({list.length - n} left)</button>}
+      {list.length > n && <div className="flex items-center gap-1.5 text-[11px] text-[#8DB8A2]"><PadButton small icon={ChevronsDown} name="Show more" tip={`Show the next ${Math.min(PAGE, list.length - n)}`} onClick={() => setN(n + PAGE)} />{list.length - n} more</div>}
     </>
   );
 }
@@ -127,9 +127,9 @@ export function PadLeft({ d, hands, sets, width, onWidth, openIds, toggle, onAdd
       <div className="space-y-1">
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} aria-label="Paste copied hands" placeholder='Paste hands from "Copy example" here' className="w-full bg-[#12392A] border border-white/15 rounded px-2 py-1 text-[11px] font-mono resize-none" />
         <div className="flex flex-wrap items-center gap-1">
-          <button type="button" className={btn} disabled={!text.trim()} onClick={doImport}>Import</button>
-          <button type="button" className={btn} disabled={!d} onClick={() => setBuild({ kind: 'hand', tiles: [], title: '' })}>New hand</button>
-          <button type="button" className={btn} disabled={!d} onClick={() => setBuild({ kind: 'set', tiles: [], title: '' })}>New set</button>
+          <PadButton icon={ClipboardPaste} disabled={!text.trim()} name="Import" tip="Add the hands pasted above to My hands and My sets" onClick={doImport} />
+          <PadButton icon={Hand} plus disabled={!d} name="New hand" tip="Build a hand from tiles and add it to My hands" onClick={() => setBuild({ kind: 'hand', tiles: [], title: '' })} />
+          <PadButton icon={Layers} plus disabled={!d} name="New set" tip="Build a set from tiles and add it to My sets" onClick={() => setBuild({ kind: 'set', tiles: [], title: '' })} />
         </div>
         {msg && <div className="text-[10px] text-[#BCD6C6]">{msg}</div>}
       </div>
@@ -148,24 +148,24 @@ export function PadLeft({ d, hands, sets, width, onWidth, openIds, toggle, onAdd
             })}
           </div>
           <div className="flex gap-1">
-            <button type="button" className={btn} disabled={build.tiles.length < 2} onClick={save}>{build.id ? 'Save changes' : `Add ${build.kind}`}</button>
-            <button type="button" className={btn} onClick={() => setBuild(null)}>Cancel</button>
+            <PadButton icon={Check} disabled={build.tiles.length < 2} name={build.id ? 'Save changes' : `Add ${build.kind}`} tip={build.id ? 'Change it on the pad' : `Add it to My ${build.kind}s (two tiles or more)`} onClick={save} />
+            <PadButton icon={X} name="Cancel" tip="Close without keeping it" onClick={() => setBuild(null)} />
           </div>
         </div>
       )}
-      {!d && <div className="text-[11px] text-[#8DB8A2]">Waiting for the main deck…</div>}
+      {!d && <div className="text-[11px] text-[#8DB8A2]">Waiting for the deck…</div>}
       {d && (
         <>
           <Fold id="hands" title="Hands" open={is('hands')} toggle={toggle} load={() => (
             <>
-              <Fold id="h:mine" title={`My hands (${hands.length})`} color="#F4B942" open={is('h:mine')} toggle={toggle} load={() => <List list={hands} kind="hand" onGrab={onGrab} onDelete={(id) => onDelete('hand', id)} onRename={(id, v) => onRename('hand', id, v)} empty="Import a copied hand or press New hand." />} />
+              <Fold id="h:mine" title={`My hands (${hands.length})`} color="#F4B942" open={is('h:mine')} toggle={toggle} load={() => <List list={hands} kind="hand" onGrab={onGrab} onDelete={(id) => onDelete('hand', id)} onRename={(id, v) => onRename('hand', id, v)} empty="Import a copied hand or make one with the New hand button." />} />
               <Fold id="h:viz" title={`From the Hand visualizer (${vizHands.length})`} color="#F4B942" open={is('h:viz')} toggle={toggle} load={() => <List list={vizHands} kind="hand" onGrab={onGrab} empty="The visualizer has no hands yet." />} />
               {d.hands.map((s) => <Fold key={s.id} id={`h:${s.id}`} title={pts(s)} open={is(`h:${s.id}`)} toggle={toggle} load={() => <List list={examples(s)} kind="hand" onGrab={onGrab} empty="No examples yet. Calculate this hand type in the Set sketcher." />} />)}
             </>
           )} />
           <Fold id="sets" title="Sets" open={is('sets')} toggle={toggle} load={() => (
             <>
-              <Fold id="s:mine" title={`My sets (${sets.length})`} color="#F4B942" open={is('s:mine')} toggle={toggle} load={() => <List list={sets} kind="set" onGrab={onGrab} onDelete={(id) => onDelete('set', id)} onRename={(id, v) => onRename('set', id, v)} empty="Press New set to make one." />} />
+              <Fold id="s:mine" title={`My sets (${sets.length})`} color="#F4B942" open={is('s:mine')} toggle={toggle} load={() => <List list={sets} kind="set" onGrab={onGrab} onDelete={(id) => onDelete('set', id)} onRename={(id, v) => onRename('set', id, v)} empty="Make one with the New set button." />} />
               {d.sets.map((s) => <Fold key={s.id} id={`s:${s.id}`} title={pts(s)} open={is(`s:${s.id}`)} toggle={toggle} load={() => <List list={setList(s)} kind="set" onGrab={onGrab} empty="This deck cannot make this set." />} />)}
             </>
           )} />

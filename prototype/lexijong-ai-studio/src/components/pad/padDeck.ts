@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { activateDeck, activeScoring, claimScopeFor, classifyTriple, generateGroups, groupMatchesSlot, makeGroup, scoreTileGroups, slotSize, type ConstructorSpec } from '../../../shared/mauveProbability.ts';
 import { PROP_NAME, TYPES, TYPE_INDEX } from '../../../shared/deckConfig.ts';
 import type { DeckGameDef } from '../../../shared/deckGame.ts';
 import { loadPlayableDecks, resolveMainDeck } from '../../deckPlay.ts';
-import { useDevValues } from '../../devpanel/devSettings.ts';
+import { getDevValues, useDevValues } from '../../devpanel/devSettings.ts';
 import { calcKey, getCachedResult } from '../sketcher/resultCache.ts';
 import { handTypesOfDeck, qualify, vizScoring } from '../viz/vizModel.ts';
 import { valueName } from '../viz/vizScene.ts';
@@ -12,27 +12,40 @@ import type { CalcItem } from './padModel.ts';
 export interface Study { id: string; name: string; kind?: 'set' | 'hand'; off?: boolean; points?: number; spec: ConstructorSpec; manual?: string[][][]; savedExamples?: { examples: string[][][]; diverse?: string[][] } }
 export interface PadDeck { deck: DeckGameDef; sets: Study[]; hands: Study[]; props: string[]; typeName: Map<string, { name: string; points: number }> }
 
-/** The main deck, made active for scoring. Re-read now and then, since the copy saved on GitHub can arrive after the page opens. */
-export function usePadDeck(): PadDeck | null {
+const DECKS_KEY = 'mauvejaune.sketcher.variants.v1';
+export interface DeckName { id: string; name: string }
+/**
+ * A sketcher deck by id, made active for scoring, and the decks there are to choose from. Without that deck in this browser: the main deck.
+ * It is read again only when something about it can have changed: another tab saved the decks, or settings with a deck in them arrived from GitHub.
+ * Nothing runs in between. A hidden page waits until it is looked at.
+ */
+export function usePadDeck(id: string): { d: PadDeck | null; decks: DeckName[] } {
   const vals = useDevValues();
-  const valsRef = useRef(vals);
-  valsRef.current = vals;
-  const sigRef = useRef('');
-  const read = (): DeckGameDef | null | undefined => {
-    const d = resolveMainDeck(loadPlayableDecks(), valsRef.current);
-    const sig = d ? JSON.stringify([d.id, d.name, d.cfg, d.deck, d.scoring, d.studies]) : '';
-    if (sig === sigRef.current) return undefined;
-    sigRef.current = sig;
-    return d;
-  };
-  const [deck, setDeck] = useState<DeckGameDef | null>(() => read() ?? null);
+  const [got, setGot] = useState<{ deck: DeckGameDef | null; decks: DeckName[]; sig: string; own: boolean }>(() => readDeck(id, getDevValues()));
+  const again = useCallback(() => setGot((o) => { const n = readDeck(id, getDevValues()); return n.sig === o.sig ? o : n; }), [id]);
+  useEffect(again, [again]);
+  // The settings only matter while the main deck stands in for the chosen one.
+  const main = got.own ? null : vals;
+  useEffect(() => { if (main) again(); }, [main, again]);
   useEffect(() => {
-    const run = () => { const d = read(); if (d !== undefined) setDeck(d); };
-    run();
-    const t = setInterval(run, 4000);
-    return () => clearInterval(t);
-  }, [vals]);
-  return useMemo(() => {
+    let wait: ReturnType<typeof setTimeout> | undefined;
+    let stale = false;
+    const run = () => { if (document.hidden) { stale = true; return; } stale = false; again(); };
+    const soon = () => { clearTimeout(wait); wait = setTimeout(run, 150); };
+    const onStore = (e: StorageEvent) => { if (e.key === DECKS_KEY || e.key === null) soon(); };
+    const onShow = () => { if (stale && !document.hidden) soon(); };
+    window.addEventListener('storage', onStore);
+    window.addEventListener('chroma-settings-status', soon);
+    document.addEventListener('visibilitychange', onShow);
+    return () => {
+      clearTimeout(wait);
+      window.removeEventListener('storage', onStore);
+      window.removeEventListener('chroma-settings-status', soon);
+      document.removeEventListener('visibilitychange', onShow);
+    };
+  }, [again]);
+  const deck = got.deck;
+  const d = useMemo(() => {
     if (!deck) return null;
     activateDeck(deck.cfg, vizScoring(deck));
     const all = ((deck.studies ?? []) as unknown as Study[]).filter((s) => !s.off && s.spec?.slots?.[0]);
@@ -45,6 +58,14 @@ export function usePadDeck(): PadDeck | null {
       typeName: new Map(handTypesOfDeck().map((t) => [t.id, { name: t.name, points: t.points }])),
     };
   }, [deck]);
+  return { d, decks: got.decks };
+}
+function readDeck(id: string, vals: ReturnType<typeof getDevValues>): { deck: DeckGameDef | null; decks: DeckName[]; sig: string; own: boolean } {
+  const all = loadPlayableDecks();
+  const own = all.find((x) => x.id === id);
+  const deck = own ?? resolveMainDeck(all, vals);
+  const decks = all.map((x) => ({ id: x.id, name: x.name }));
+  return { deck, decks, own: !!own, sig: JSON.stringify([decks, deck && [deck.id, deck.name, deck.cfg, deck.deck, deck.dealSize, deck.scoring, deck.studies]]) };
 }
 
 /** Examples of a hand type: made by hand, then calculated in this browser, else the ones saved with the deck. */

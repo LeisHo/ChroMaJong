@@ -1,9 +1,10 @@
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ChevronRight } from 'lucide-react';
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, Bold, Calculator, ChevronRight, Circle, Crown, GitCompareArrows, Italic, LayoutGrid, LineSquiggle, Maximize, MousePointer2, MoveUpRight, Pentagon, Redo2, Square, Type, Undo2, type LucideIcon } from 'lucide-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { parseHandsText } from '../sketcher/handShare.ts';
 import { copyText } from '../sketcher/CopyHandButton.tsx';
 import { boxPath, ellipsePath, Line, LineType } from './PadLine.tsx';
-import { PadSketches } from './PadSketches';
+import { PadButton } from './PadButton.tsx';
+import { PadSketches } from './PadSketches.tsx';
 import { PadScoring } from './PadScoring.tsx';
 import { PadLeft, type Kind, type NewStock } from './PadLeft.tsx';
 import { CalcPanel, NameField, SHOW_W, Tiles, type RowSpots, TilesPanel } from './PadTiles.tsx';
@@ -39,10 +40,9 @@ const TOOL_GROUPS: Array<[string, Tool[]]> = [
   ['Annotations', ['text', 'draw', 'arrow', 'rect', 'ellipse', 'poly']],
   ['Computation panels', ['score', 'compare', 'best', 'show']],
 ];
+const ICONS: Record<Tool, LucideIcon> = { select: MousePointer2, text: Type, draw: LineSquiggle, arrow: MoveUpRight, rect: Square, ellipse: Circle, poly: Pentagon, score: Calculator, compare: GitCompareArrows, best: Crown, show: LayoutGrid };
 const btnGroup = 'flex flex-wrap gap-1 rounded-xl border border-white/15 bg-black/25 p-1';
-const SWATCHES = ['#F5F0E1', '#F4B942', '#C82828', '#E07B39', '#4CAF6E', '#3B82F6', '#A06CD5', '#1C1C1C'];
-const btn = 'px-2 py-1 rounded-lg text-xs border border-white/15 hover:bg-white/10 disabled:opacity-35 disabled:hover:bg-transparent';
-const btnOn = 'px-2 py-1 rounded-lg text-xs border border-[#F4B942] bg-[#F4B942] text-[#1C1C1C] font-semibold';
+const SWATCHES: Array<[string, string]> = [['#F5F0E1', 'Cream'], ['#F4B942', 'Gold'], ['#C82828', 'Red'], ['#E07B39', 'Orange'], ['#4CAF6E', 'Green'], ['#3B82F6', 'Blue'], ['#A06CD5', 'Purple'], ['#1C1C1C', 'Black']];
 
 /** Typing goes to the field, not to the pad's shortcuts. Sliders, checkboxes and color pickers are not typing. */
 function typing(): boolean {
@@ -72,7 +72,7 @@ const readView = (): ViewSave => {
 function Colors({ value, onPick, label, disabled }: { value: string; onPick: (c: string) => void; label: string; disabled?: boolean }) {
   return (
     <span className="inline-flex items-center gap-0.5">
-      {SWATCHES.map((c) => <button key={c} type="button" disabled={disabled} aria-label={`${label} ${c}`} onClick={() => onPick(c)} style={{ background: c }} className={`w-4 h-4 rounded-full border ${value.toLowerCase() === c.toLowerCase() ? 'border-white ring-1 ring-white' : 'border-white/30'}`} />)}
+      {SWATCHES.map(([c, name]) => <button key={c} type="button" title={`${label}: ${name}`} disabled={disabled} aria-label={`${label} ${c}`} onClick={() => onPick(c)} style={{ background: c }} className={`w-4 h-4 rounded-[3px] border ${value.toLowerCase() === c.toLowerCase() ? 'border-white ring-1 ring-white' : 'border-white/30'}`} />)}
       <input type="color" disabled={disabled} aria-label={`${label}, any color`} value={value} onChange={(e) => onPick(e.target.value)} className="w-6 h-5 bg-transparent" />
     </span>
   );
@@ -150,7 +150,6 @@ type Pull = { from: Nub; cut: boolean; to: P; over: Nub | null };
 
 const NO_ROOM = 'Not saved: this browser has no room left. Delete something and try again.';
 export function Sketchpad() {
-  const d = usePadDeck();
   const first = useRef<ViewSave | null>(null);
   first.current ??= readView();
   const [start] = useState(() => loadPad(first.current!.at));
@@ -158,7 +157,8 @@ export function Sketchpad() {
   const [sketch, setSketch] = useState(start.id);
   const [sketches, setSketches] = useState(start.sketches);
   const [doc, setDoc] = useState<Doc>(() => ({ items: start.items, groups: start.groups, wires: start.wires }));
-  const [stock, setStock] = useState<{ hands: Stock[]; sets: Stock[]; leftW: number }>(() => ({ hands: start.hands, sets: start.sets, leftW: start.leftW }));
+  const [stock, setStock] = useState<{ hands: Stock[]; sets: Stock[]; leftW: number; deck: string }>(() => ({ hands: start.hands, sets: start.sets, leftW: start.leftW, deck: start.deck }));
+  const { d, decks } = usePadDeck(stock.deck);
   const [style, setStyle] = useState<PadStyle>(start.style);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [wireSel, setWireSel] = useState<string | null>(null);
@@ -251,7 +251,7 @@ export function Sketchpad() {
     const other = p.id !== n.sketch;
     const read = { items: p.items, groups: p.groups, wires: p.wires };
     const nd = !other && JSON.stringify(read) === JSON.stringify(n.doc) ? n.doc : read;
-    const ns = { hands: p.hands, sets: p.sets, leftW: p.leftW };
+    const ns = { hands: p.hands, sets: p.sets, leftW: p.leftW, deck: p.deck };
     saved.current = { doc: nd, stock: ns, style: p.style };
     library.current = ns;
     count.current = { hand: Math.max(count.current.hand, p.count.hand), set: Math.max(count.current.set, p.count.set) };
@@ -1016,18 +1016,19 @@ export function Sketchpad() {
         <PadSketches at={sketch} all={sketches} to={toSketch} />
         <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Tools">
           {TOOL_GROUPS.map(([name, ids]) => (
-            <div key={name} role="group" aria-label={name} title={name} className={btnGroup}>
-              {ids.map((id) => TOOLS.find((x) => x[0] === id)!).map(([t, label, k, tip]) => <button key={t} type="button" aria-pressed={tool === t} title={`${tip} (${k.toUpperCase()}${k.length > 1 ? ` or Shift+${k[1].toUpperCase()}` : ''})`} onClick={() => setTool(t)} className={tool === t ? btnOn : btn}>{label}</button>)}
+            <div key={name} role="group" aria-label={name} className={btnGroup}>
+              {ids.map((id) => TOOLS.find((x) => x[0] === id)!).map(([t, label, k, tip]) => <PadButton key={t} icon={ICONS[t]} on={tool === t} name={label} keys={`${k.toUpperCase()}${k.length > 1 ? ` or Shift+${k[1].toUpperCase()}` : ''}`} tip={tip} onClick={() => setTool(t)} />)}
             </div>
           ))}
         </div>
         <div role="group" aria-label="Undo and redo" className={btnGroup}>
-          <button type="button" className={btn} disabled={!past.current.length} onClick={undo} title="Ctrl+Z">Undo</button>
-          <button type="button" className={btn} disabled={!future.current.length} onClick={redo} title="Ctrl+Y">Redo</button>
+          <PadButton icon={Undo2} disabled={!past.current.length} name="Undo" keys="Ctrl+Z" tip="Take back the last change on this sketch" onClick={undo} />
+          <PadButton icon={Redo2} disabled={!future.current.length} name="Redo" keys="Ctrl+Y" tip="Bring back what was undone" onClick={redo} />
         </div>
         <div role="group" aria-label="View" className={btnGroup}>
-          <button type="button" className={btn} onClick={fit} title="Show everything on the pad">Fit view</button>
-          <button type="button" className={btn} title="Back to 100%" onClick={() => { const r = host.current!.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1 / z); }}>{Math.round(z * 100)}%</button>
+          <PadButton icon={Maximize} name="Fit view" tip="Show everything on the pad" onClick={fit} />
+          <PadButton icon="1:1" name="Zoom to 100%" tip="Show everything at its real size again" onClick={() => { const r = host.current!.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1 / z); }} />
+          <span aria-label="Zoom" className="w-10 self-center text-center text-xs tabular-nums">{Math.round(z * 100)}%</span>
         </div>
       </header>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-1 px-3 py-1.5 border-b border-white/10 bg-[#0C2A1D]/70 text-xs">
@@ -1043,9 +1044,16 @@ export function Sketchpad() {
           <strong>Text</strong>
           <Colors label="Text color" value={text.textColor} disabled={textOff} onPick={(textColor) => restyle({ textColor })} />
           <label className="inline-flex items-center gap-1">Size<input type="range" disabled={textOff} min={8} max={120} step={1} value={text.size} onChange={(e) => restyle({ size: Number(e.target.value) })} className="w-20" /><span className="w-6 tabular-nums">{text.size}</span></label>
-          <button type="button" disabled={textOff} aria-label="Bold" aria-pressed={text.bold} onClick={() => restyle({ bold: !text.bold })} className={`w-6 h-6 rounded border font-bold ${text.bold ? 'border-[#F4B942] text-[#F4B942]' : 'border-white/15'}`}>B</button>
-          <button type="button" disabled={textOff} aria-label="Italic" aria-pressed={text.italic} onClick={() => restyle({ italic: !text.italic })} className={`w-6 h-6 rounded border italic ${text.italic ? 'border-[#F4B942] text-[#F4B942]' : 'border-white/15'}`}>I</button>
+          <PadButton small icon={Bold} disabled={textOff} on={text.bold} name="Bold" tip="Make the text bold" onClick={() => restyle({ bold: !text.bold })} />
+          <PadButton small icon={Italic} disabled={textOff} on={text.italic} name="Italic" tip="Make the text italic" onClick={() => restyle({ italic: !text.italic })} />
         </div>
+        <label className="ml-auto inline-flex items-center gap-1.5" title="The deck whose hand types, sets and points are used. Changes made to it in the Set Sketcher show up here by themselves">
+          <strong>Deck</strong>
+          <select aria-label="Deck" value={decks.some((x) => x.id === stock.deck) ? stock.deck : ''} onChange={(e) => { const deck = e.target.value; e.target.blur(); setStock((s) => ({ ...s, deck })); }} className="w-52 h-7 px-2 rounded-lg text-xs font-semibold bg-[#0A1F16] border border-white/15">
+            {!decks.some((x) => x.id === stock.deck) && <option value="" disabled>{d ? `${d.deck.name} (chosen deck not found)` : 'Waiting for the decks…'}</option>}
+            {decks.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select>
+        </label>
       </div>
       <div className="relative flex-1 min-h-0 flex">
         <PadLeft d={d} hands={stock.hands} sets={stock.sets} width={stock.leftW} onWidth={(leftW) => setStock((s) => ({ ...s, leftW }))} openIds={openIds} toggle={(id) => setOpenIds((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]))} onGrab={onGrab} edit={edit}

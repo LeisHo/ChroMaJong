@@ -134,9 +134,13 @@ export interface PadSave extends Doc {
   count: Count;
   /** Width of the left panel. */
   leftW: number;
+  /** Id of the sketcher deck whose hand types, sets and points are used. */
+  deck: string;
   style: PadStyle;
 }
 export const LEFT_W = 300;
+/** The deck to start with: "Cantonese - STUDY". By id, since decks get renamed. */
+export const START_DECK = 'deck_j965e8ahq7d';
 
 export const DEFAULT_STYLE: PadStyle = { color: '#F4B942', width: 3, dash: 'solid', opacity: 1, fill: null, textColor: '#F5F0E1', size: 16, bold: false, italic: false };
 export const WIRE_STYLE: LineStyle = { color: '#8DB8A2', width: 2.5, dash: 'solid', opacity: 0.9 };
@@ -146,7 +150,7 @@ export const LINK_STYLE: LineStyle = { color: '#C9B8E8', width: 2, dash: 'dashed
 const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 /** A sketch as it is kept, or a hand or set of the library all sketches share. One list with ids, so that the GitHub sync merges them one by one. */
 type Entry = { id: string; t: 'sketch' | 'hand' | 'set' } & Record<string, unknown>;
-interface Store { version: 2; leftW?: number; style?: Partial<PadStyle>; count: Count; list: Entry[] }
+interface Store { version: 2; leftW?: number; deck?: string; style?: Partial<PadStyle>; count: Count; list: Entry[] }
 /** The id of the sketch made from the one pad there was before (always the same, so two devices make the same sketch of it). */
 export const FIRST_SKETCH = 'sketch1';
 const newSketch = (id: string, name: string, doc?: Doc): Entry => ({ id, t: 'sketch', name, items: doc?.items ?? [], groups: doc?.groups ?? [], wires: doc?.wires ?? [] });
@@ -195,7 +199,7 @@ export function loadPad(id?: string): PadSave & { id: string; sketches: SketchNa
   const own = s.list.find((e) => e.t === 'sketch' && e.id === id) ?? s.list.find((e) => e.t === 'sketch')!;
   const doc = numberItems(sortWires(normalize({ items: arr(own.items), groups: arr(own.groups), wires: arr(own.wires) })), s.count);
   const lib = (t: 'hand' | 'set') => numberStock(s.list.filter((e) => e.t === t).map(({ t: _t, ...x }) => x as unknown as Stock), t, s.count);
-  return { ...doc, id: own.id, sketches: names(s), hands: lib('hand'), sets: lib('set'), count: s.count, leftW: Number(s.leftW) || LEFT_W, style: { ...DEFAULT_STYLE, ...s.style } };
+  return { ...doc, id: own.id, sketches: names(s), hands: lib('hand'), sets: lib('set'), count: s.count, leftW: Number(s.leftW) || LEFT_W, deck: typeof s.deck === 'string' && s.deck ? s.deck : START_DECK, style: { ...DEFAULT_STYLE, ...s.style } };
 }
 type Library = Pick<PadSave, 'hands' | 'sets'>;
 /**
@@ -216,7 +220,7 @@ export function savePad(id: string, name: string, p: PadSave, was: Library): boo
       list = list.some((x) => x.id === n.id) ? list.map((x) => (x.id === n.id ? e : x)) : [...list, e];
     }
   }
-  return writeStore({ version: 2, leftW: p.leftW, style: p.style, count: { hand: Math.max(s.count.hand, p.count.hand), set: Math.max(s.count.set, p.count.set) }, list });
+  return writeStore({ version: 2, leftW: p.leftW, deck: p.deck, style: p.style, count: { hand: Math.max(s.count.hand, p.count.hand), set: Math.max(s.count.set, p.count.set) }, list });
 }
 const freeName = (l: SketchName[]): string => { let n = 1; while (l.some((x) => x.name === `Sketch ${n}`)) n++; return `Sketch ${n}`; };
 
