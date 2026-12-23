@@ -493,7 +493,7 @@ function defaultWorkspace(): Workspace {
 }
 
 /** Activates the deck a workspace describes and cleans the workspace up for it (unknown tiles dropped, rules completed). */
-function prepareWorkspace(raw: Workspace): Workspace & { config: DeckConfig; scoring: DeckScoring } {
+export function prepareWorkspace(raw: Workspace): Workspace & { config: DeckConfig; scoring: DeckScoring } {
   const config = raw.config ?? DEFAULT_CONFIG;
   const scoring0 = scoringWithProps(normalizeScoring(raw.scoring), config.props);
   // One time: the "No specials" bonus is 0 by default now.
