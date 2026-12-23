@@ -79,6 +79,18 @@ export async function handleSaves(method: string, passcode: string | undefined, 
         try { remoteAt = (JSON.parse(existing.text) as { exportedAt?: string }).exportedAt || null; } catch { /* unreadable copy */ }
         if (remoteAt && (bundle as { baseSynced?: string }).baseSynced !== remoteAt) return { status: 409, body: { configured: true, error: 'stale', remoteAt } };
       }
+      // Same rule as api/saves.js: a save that would drop a deck nobody deleted is refused.
+      if (existing) {
+        let old: { deckIds?: string[] } | null = null;
+        try { old = JSON.parse(existing.text); } catch { /* unreadable copy */ }
+        if (old && Array.isArray(old.deckIds) && old.deckIds.length) {
+          const nb = bundle as { deckIds?: string[]; deckGone?: string[] };
+          if (!Array.isArray(nb.deckIds)) return { status: 409, body: { configured: true, error: 'stale' } };
+          const gone = new Set(Array.isArray(nb.deckGone) ? nb.deckGone : []);
+          const missing = old.deckIds.filter((id) => !nb.deckIds!.includes(id) && !gone.has(id));
+          if (missing.length) return { status: 422, body: { configured: true, error: 'would drop decks that were not deleted', missing } };
+        }
+      }
       delete (bundle as { baseSynced?: string }).baseSynced;
       const put = await gh(`${api}/contents/${path}`, {
         method: 'PUT',

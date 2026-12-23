@@ -70,7 +70,11 @@ async function gzipText(text: string): Promise<Blob | null> {
     return null;
   }
 }
+/** Only the live site syncs. A copy of the app on localhost, a preview or any other host (tests, other threads' browsers) never reads or writes the shared saves. */
+export const LIVE_HOST = 'chromajong.vercel.app';
+export const syncAllowed = (): boolean => typeof window !== 'undefined' && window.location.hostname === LIVE_HOST;
 async function rawCallWith(url: string, method: 'GET' | 'PUT', pass: string, body?: SavesBundle, plain = false): Promise<Reply> {
+  if (!syncAllowed()) return { status: 0, json: null };
   // A request that never answers must not hang sync forever (it used to leave the state on "uploading"): give up after a while.
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), method === 'PUT' ? 40000 : 20000);
@@ -149,6 +153,7 @@ let again = false;
 
 /** Uploads the saves. Only one upload runs at a time; a request made meanwhile makes it run once more afterwards. */
 export function pushNow(): Promise<boolean> {
+  if (!syncAllowed()) return Promise.resolve(false);
   if (inflight) {
     again = true;
     return inflight;
@@ -184,7 +189,7 @@ function fp(s: string): string {
 }
 type Item = { id: string; name?: string };
 /** Items someone really deleted (pressed delete): `${list key}|${item id}`. Only these count as deleted when a side lacks an item; a side that merely does not have an item (an older tab wrote its old list over the shared storage) never removes it. */
-export const TOMB_KEY = 'mauvejaune.sketcher.deleted.v1';
+export const TOMB_KEY = 'mauvejaune.sketcher.deleted.v2'; // v2: the v1 records (made by test browsers on 12-23) are not used any more
 /** Saves that are lists of items with an id, merged item by item (never as a whole), so a browser that is behind cannot roll back an item it did not change. */
 const LISTS: Record<string, { get: (v: any) => Item[] | null; set: (v: any, items: Item[]) => any }> = {
   // The six removed "(other copy)" decks never come back from GitHub, another tab or a phone: they are left out of every side before merging.
@@ -308,7 +313,7 @@ function takeOverInner(remote: SavesBundle, base: Record<string, string> | undef
   let both = 0;
   // The delete records are merged first (they only ever accumulate): they decide which missing items are really deleted.
   const keys = Object.keys(remote.keys).sort((a, b) => Number(b === TOMB_KEY) - Number(a === TOMB_KEY));
-  let dead = new Set<string>();
+  let dead = deadOf();
   for (const k of keys) {
     if (listsOnly && !(k in LISTS)) continue;
     if (!isSaveKey(k) || k === TILE_LIB_KEY || k === RESULTS_KEY) continue;
@@ -386,6 +391,12 @@ async function pushOnce(): Promise<boolean> {
     const seq = changeSeq;
     const b = collectSaves();
     b.baseSynced = remote?.exportedAt ?? null;
+    // The deck ids this save holds and the ones really deleted: the server refuses a save that would drop a deck nobody deleted.
+    {
+      const VK = 'mauvejaune.sketcher.variants.v1';
+      b.deckIds = (itemsOf(VK, localStorage.getItem(VK)) ?? []).map((i) => i.id);
+      b.deckGone = [...deadOf()].filter((x) => x.startsWith(`${VK}|`)).map((x) => x.slice(VK.length + 1));
+    }
     const r = await call('PUT', b);
     if (r.status === 401) {
       set({ kind: 'needs-passcode' });
@@ -434,6 +445,22 @@ export function restoreLocalBackup(): boolean {
   }
 }
 
+/** Replaces a deck list on purpose (a restore): the guard against whole-list replacements does not apply, and the ids that are left out are recorded as really deleted. */
+export function replaceListOnPurpose(k: string, text: string, deleted: string[]): void {
+  syncWriting = true;
+  try {
+    if (deleted.length) {
+      const t = localStorage.getItem(TOMB_KEY);
+      const rec = (t ? JSON.parse(t) : {}) as { list?: Array<{ id: string; at: string }> };
+      const have = new Set((rec.list ?? []).map((x) => x.id));
+      const add = deleted.filter((id) => !have.has(`${k}|${id}`)).map((id) => ({ id: `${k}|${id}`, at: new Date().toISOString() }));
+      if (add.length) localStorage.setItem(TOMB_KEY, JSON.stringify({ ...rec, list: [...(rec.list ?? []), ...add] }));
+    }
+    localStorage.setItem(k, text);
+  } finally {
+    syncWriting = false;
+  }
+}
 /** Reloads only when nobody is working in the page (no key or click for 20 s), or when the tab is put in the background: never under someone's hands. */
 let lastInput = Date.now();
 let idleWait = false;
@@ -481,6 +508,7 @@ export function whenSyncSettled(timeoutMs = 20000): Promise<boolean> {
 }
 
 export async function initSync(): Promise<void> {
+  if (!syncAllowed()) return set({ kind: 'off' });
   set({ kind: 'checking' });
   const r = await call('GET');
   if (r.status === 401) return set({ kind: 'needs-passcode' });
@@ -541,7 +569,7 @@ export function startSync(): void {
             kept = true;
           } else out.push(it);
         }
-        const gone: string[] = [];
+        let gone: string[] = [];
         for (const c of cur) {
           if (mineIds.has(c.id)) continue;
           if (sn.has(c.id)) gone.push(c.id);
@@ -549,6 +577,12 @@ export function startSync(): void {
             out.push(c);
             kept = true;
           }
+        }
+        // A write that would remove EVERY item that is stored (a starter list written because the stored one could not be read at that moment) is never a delete: the stored items stay.
+        if (gone.length > 0 && gone.length >= cur.length) {
+          for (const c of cur) if (!mineIds.has(c.id)) out.push(c);
+          kept = true;
+          gone = [];
         }
         if (kept) {
           try {

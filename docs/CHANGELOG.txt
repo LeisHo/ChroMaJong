@@ -1215,3 +1215,6 @@ pushed yet when written.
 
 2026-12-23 3:57 AM EST - Tile Look panel: annotation labels only (dock and undock of the big preview is NOT in this build yet).
 - Files: src/components/sketcher/TileLookPanel.tsx
+
+2026-12-23 4:06 AM EST - Deck restore: the four lost decks come back on refresh (restoreLostDecks.ts, public/devpanel/restore-decks-20261223.json), only chromajong.vercel.app can sync or save, and the server refuses any save that drops decks that were not deleted on purpose.
+- Files: src/components/sketcher/githubSync.ts, savesBundle.ts, restoreLostDecks.ts, src/main.tsx, shared/githubSaves.ts, public/devpanel/restore-decks-20261223.json, api/saves.js, api/save-settings.js

@@ -9,6 +9,9 @@ export interface SavesBundle {
   keys: Record<string, string>;
   /** Upload only: exportedAt of the GitHub copy this one was built on; the server refuses an upload when GitHub has moved on (removed before storing). */
   baseSynced?: string | null;
+  /** Upload only, kept in GitHub's copy: the deck ids this save holds, and the ones that were really deleted (the server refuses a save that drops any other deck). */
+  deckIds?: string[];
+  deckGone?: string[];
 }
 export const SYNC_KEY = 'chromajong.syncmeta';
 /** Result caches of older versions are never read again; keeping them out keeps the bundle small (Vercel limits a request to 4.5 MB). */

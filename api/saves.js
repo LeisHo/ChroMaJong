@@ -11,16 +11,10 @@ const readAll = (req) => new Promise((resolve, reject) => { const c = []; req.on
 module.exports = async function handler(req, res) {
   const env = process.env;
   const origin = req.headers.origin || '';
-  // The local dev app (localhost) may use this deployment to reach the saves; the passcode still protects them.
-  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, PUT, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-saves-passcode, x-saves-encoding, x-saves-accept');
-    res.setHeader('Access-Control-Expose-Headers', 'x-saves-encoding');
-  }
+  // Only the live site may use the saves. No CORS header is sent for any other origin (localhost, previews), and writes from another origin are refused below.
   if (req.method === 'OPTIONS') return res.status(204).end();
   const send = (status, body) => res.status(status).json(body);
+  if ((req.method === 'PUT' || req.method === 'POST') && origin && origin !== 'https://chromajong.vercel.app') return send(403, { configured: true, error: 'writes are only accepted from the live site' });
   const pick = (names, re) => {
     for (const n of names) if (env[n]) return env[n];
     const k = re && Object.keys(env).find((x) => re.test(x) && env[x]);
@@ -83,6 +77,18 @@ module.exports = async function handler(req, res) {
         let remoteAt = null;
         try { remoteAt = JSON.parse(existing.text).exportedAt || null; } catch { /* unreadable copy: nothing to compare */ }
         if (remoteAt && bundle.baseSynced !== remoteAt) return send(409, { configured: true, error: 'stale', remoteAt });
+      }
+      // A save that would drop a deck nobody deleted is refused (12-23: test browsers with a starter deck replaced the real decks). The browser lists the deck ids it holds
+      // (deckIds) and the ones really deleted (deckGone); a copy that sends no list is refused once GitHub's copy has one.
+      if (existing) {
+        let old = null;
+        try { old = JSON.parse(existing.text); } catch { /* unreadable copy: nothing to compare */ }
+        if (old && Array.isArray(old.deckIds) && old.deckIds.length) {
+          if (!Array.isArray(bundle.deckIds)) return send(409, { configured: true, error: 'stale', detail: 'this copy of the app is too old: refresh the page' });
+          const gone = new Set(Array.isArray(bundle.deckGone) ? bundle.deckGone : []);
+          const missing = old.deckIds.filter((id) => !bundle.deckIds.includes(id) && !gone.has(id));
+          if (missing.length) return send(422, { configured: true, error: 'would drop decks that were not deleted', missing });
+        }
       }
       delete bundle.baseSynced;
       const put = await gh(`${api}/contents/${path}`, {

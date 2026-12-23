@@ -15,6 +15,8 @@ module.exports = async function handler(req, res) {
   }
   if (req.method === 'OPTIONS') return res.status(204).end();
   const send = (status, body) => res.status(status).json(body);
+  // Writes only from the live site (12-23: test browsers on localhost must never change the shared saves). Reading from localhost stays open.
+  if (req.method !== 'GET' && origin && origin !== 'https://chromajong.vercel.app') return send(403, { error: 'writes are only accepted from the live site' });
   const token = env.GITHUB_TOKEN;
   const secret = env.DEV_PANEL_SAVE_SECRET;
   const repo = env.GITHUB_REPO || 'LeisHo/ChroMaJong';
