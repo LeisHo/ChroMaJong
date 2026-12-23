@@ -36,15 +36,27 @@ const isDevMode = () => typeof document !== 'undefined' && document.documentElem
 export const currentPage = (): string => {
   if (window.location.hash === '#sketcher') return 'sketcher';
   if (window.location.hash === '#sketchpad') return 'sketchpad';
+  if (window.location.hash === '#visualizer') return 'visualizer';
   // The How to play panel has its own annotations: they show while it is open and hide when it closes.
   if (document.querySelector('[data-howto-modal]')) return 'howto';
   return document.querySelector('[data-copy-state-btn]') ? 'game' : 'startup';
 };
 
+/** Hand visualizer annotations that were saved under "startup" before that page had its own list: moved over when read. */
+const VIZ_IDS = new Set(['aosjpawj', 'ask9z1qp', 'ak9pabmo', 'ayn3dxua', 'avu4qkmc', 'a10996kh', 'abi72ydm']);
 function readStore(): Store {
   try {
     const s = JSON.parse(localStorage.getItem(ANNO_KEY) ?? '') as Store;
-    if (s && typeof s === 'object' && s.pages) return s;
+    if (s && typeof s === 'object' && s.pages) {
+      const st = s.pages.startup;
+      if (st && st.some((a) => VIZ_IDS.has(a.id))) {
+        s.pages.visualizer = [...(s.pages.visualizer ?? []), ...st.filter((a) => VIZ_IDS.has(a.id) && !(s.pages.visualizer ?? []).some((b) => b.id === a.id))];
+        const rest = st.filter((a) => !VIZ_IDS.has(a.id));
+        if (rest.length) s.pages.startup = rest;
+        else delete s.pages.startup;
+      }
+      return s;
+    }
   } catch {
     /* none yet */
   }

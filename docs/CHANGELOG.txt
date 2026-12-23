@@ -1177,3 +1177,6 @@ pushed yet when written.
 2026-12-22 9:20 PM EST - Game analysis: tonight's rules and quick play questions (thread "Analyze why simulated players lose")
 - sim/analysis/simulate.ts: players claim quads and the Specials set, follow the new claim order and can go for seven pairs. New --focus specials|quads|pairs answers one play question. No game code changed.
 - Results: docs/GAMEPLAY_ANALYSIS_LOG.md Entry 11, data in sim/analysis/play-questions-2026-12-22/.
+
+2026-12-23 3:08 AM EST - Annotations: hand visualizer page now has its own list (#visualizer), so its annotations no longer show on the main page. The 7 visualizer annotations that were saved under startup move over automatically.
+- Files: src/components/DevAnnotations.tsx
