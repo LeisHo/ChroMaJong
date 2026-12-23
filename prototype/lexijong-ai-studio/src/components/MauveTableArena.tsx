@@ -2268,7 +2268,7 @@ export function MauveTableArena({
                               grp.isComplete ? 'text-emerald-300' : 'text-amber-300'
                             }`}
                           >
-                            {grp.isComplete ? `${grp.label} · ${grp.points}pt` : grp.label}
+                            {grp.label}
                           </span>
                           <div className="flex items-center gap-1 sm:gap-1.5">
                             {grp.tiles.map((tile, off) => {
