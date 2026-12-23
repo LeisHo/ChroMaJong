@@ -1,3 +1,4 @@
+import { withOneTimeFixes } from './oneTimeFixes.ts';
 import { useSyncExternalStore } from 'react';
 import { mergeResultCaches, RESULTS_KEY } from './resultCache.ts';
 import { TILE_LIB_KEY } from './tileLibrary.ts';
@@ -198,7 +199,19 @@ const itemsOf = (k: string, text: string | null): Item[] | null => {
     return null;
   }
 };
-const itemHashes = (items: Item[]): Record<string, string> => Object.fromEntries(items.map((i) => [i.id, fp(JSON.stringify(i))]));
+/** An item's text with the one-time fixes applied (what every up-to-date browser would hold), so a fix that one browser has run and another has not is not taken for an edit. */
+const fixedText = (i: Item, ignoreName = false): string => {
+  let fixed: Item = i;
+  try {
+    fixed = withOneTimeFixes([{ ...i, id: i.id.replace(/_other_[a-z0-9]+$/, '') } as never])[0] as Item;
+  } catch {
+    /* an item that cannot be fixed is compared as it is */
+  }
+  return JSON.stringify(ignoreName ? { ...fixed, id: '_', name: '_' } : { ...fixed, id: i.id });
+};
+/** Both fingerprints of an item (as saved, and with the fixes applied): either one may be what the last agreement recorded. */
+const hashesOf = (i: Item): string[] => [fp(JSON.stringify(i)), fp(fixedText(i))];
+export const itemHashes = (items: Item[]): Record<string, string> => Object.fromEntries(items.map((i) => [i.id, fp(fixedText(i))]));
 /** What both sides hold right now (a bundle that was just uploaded or downloaded), for telling later which side changed what. */
 const baseOf = (b: SavesBundle): { base: Record<string, string>; items: Record<string, Record<string, string>> } => {
   const base: Record<string, string> = {};
@@ -218,7 +231,12 @@ const baseOf = (b: SavesBundle): { base: Record<string, string>; items: Record<s
  * from that side; an item changed on both sides keeps this browser's version and GitHub's version is added next to it as "(other copy)", so
  * nothing is lost. Added items are kept, an item deleted on one side stays deleted unless the other side changed it. Returns null if not mergeable.
  */
-function mergeList(k: string, localText: string | null, remoteText: string, baseItems: Record<string, string> | undefined): { text: string; both: number } | null {
+/** Two items are the same once the one-time fixes are applied to both; with `ignoreName` their id and name do not count. */
+function same(a: Item, b: Item, ignoreName = false): boolean {
+  return fixedText(a, ignoreName) === fixedText(b, ignoreName);
+}
+
+export function mergeList(k: string, localText: string | null, remoteText: string, baseItems: Record<string, string> | undefined): { text: string; both: number } | null {
   const local = itemsOf(k, localText);
   const remote = itemsOf(k, remoteText);
   if (!local || !remote || !baseItems) return null;
@@ -229,24 +247,29 @@ function mergeList(k: string, localText: string | null, remoteText: string, base
   for (const l of local) {
     const r = rMap.get(l.id);
     const b = baseItems[l.id];
-    const lh = fp(JSON.stringify(l));
+    const lUn = b !== undefined && hashesOf(l).includes(b);
     if (!r) {
-      if (b === undefined || lh !== b) out.push(l); // new here, or changed here while deleted there
+      if (b === undefined || !lUn) out.push(l); // new here, or changed here while deleted there
       continue; // deleted there, untouched here
     }
-    const rh = fp(JSON.stringify(r));
-    if (rh === lh) out.push(l);
-    else if (lh === b) out.push(r); // only GitHub changed it
-    else if (rh === b) out.push(l); // only this browser changed it
+    const rUn = b !== undefined && hashesOf(r).includes(b);
+    if (JSON.stringify(r) === JSON.stringify(l)) out.push(l);
+    else if (same(l, r)) out.push(withOneTimeFixes([l as never])[0] as Item); // the two differ only by a one-time fix one side has not run yet: not a conflict
+    else if (lUn) out.push(r); // only GitHub changed it
+    else if (rUn) out.push(l); // only this browser changed it
     else {
       both++;
-      out.push(l, { ...r, id: `${r.id}_other_${rh.slice(0, 5)}`, name: `${r.name ?? 'Item'} (other copy)` });
+      out.push(l);
+      // A copy of GitHub's version, once: not again when the same version (apart from its id and name) is already here as a copy or as the item itself.
+      if (!local.some((x) => x !== l && same(x, r, true)) && !out.some((x) => x !== l && same(x, r, true))) {
+        out.push({ ...r, id: `${r.id}_other_${fp(JSON.stringify(r)).slice(0, 5)}`, name: `${r.name ?? 'Item'} (other copy)` });
+      }
     }
   }
   for (const r of remote) {
     if (lMap.has(r.id)) continue;
     const b = baseItems[r.id];
-    if (b === undefined || fp(JSON.stringify(r)) !== b) out.push(r); // new on GitHub, or changed there while deleted here
+    if (b === undefined || !hashesOf(r).includes(b)) out.push(r); // new on GitHub, or changed there while deleted here
   }
   const base = JSON.parse(localText!);
   return { text: JSON.stringify(LISTS[k].set(base, out)), both };

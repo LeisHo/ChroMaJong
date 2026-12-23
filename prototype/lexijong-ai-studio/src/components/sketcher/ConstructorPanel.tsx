@@ -30,6 +30,8 @@ import {
   scoreTileGroups,
   explainHandMismatch,
   handRuleReplaces,
+  handFitsType,
+  isCompleteHand,
   activeScoring,
   slotSize,
   sharedNeed,
@@ -412,9 +414,12 @@ function exampleFits(ex: string[][], deck: DeckSpec, study: ConstructorStudy, al
     used[k] = (used[k] ?? 0) + 1;
     if (used[k] > copiesOf(ix, deck)) return false;
   }
-  if ((study.kind ?? 'hand') === 'hand' && study.points && !study.off) {
+  if ((study.kind ?? 'hand') === 'hand') {
     try {
-      return (scoreTileGroups(ex, allDiff).paidTypes ?? []).includes(study.id);
+      // A type with points is checked by being paid under it; a type with no points (or switched off) is never paid, so its examples are checked against its rules.
+      if (!isCompleteHand(study.spec, ex)) return false;
+      if (study.points && !study.off) return (scoreTileGroups(ex, allDiff).paidTypes ?? []).includes(study.id);
+      return handFitsType(study.spec, ex);
     } catch {
       return false;
     }
@@ -746,11 +751,20 @@ function StudyCard({
     let diverseIn = r.diverseExample;
     let paidInstead: string[] = [];
     // (A switched-off type is not in the scoring at all, so there is nothing to check its examples against.)
-    if ((study.kind ?? 'hand') === 'hand' && study.points && !study.off) {
-      const mine = (e: string[][]) => (scoreTileGroups(e, allDiff).paidTypes ?? []).includes(study.id);
+    if ((study.kind ?? 'hand') === 'hand') {
+      const paid = Boolean(study.points) && !study.off;
+      const mine = (e: string[][]) => {
+        try {
+          return isCompleteHand(study.spec, e) && (paid ? (scoreTileGroups(e, allDiff).paidTypes ?? []).includes(study.id) : handFitsType(study.spec, e));
+        } catch {
+          return false;
+        }
+      };
       const raw = examples;
       const kept = examples.filter((e) => mine(e as string[][]));
-      if (!kept.length && raw.length) {
+      if (!paid) {
+        // nothing is paid under this type: the examples that fit its rules stay, the others are not shown (they go to the archive)
+      } else if (!kept.length && raw.length) {
         if (!r.exChecked) {
           paidInstead = ['__old'];
         } else {
@@ -774,7 +788,7 @@ function StudyCard({
     const misfit = allEx.filter((e) => !examples.includes(e as never));
     return { ...r, examples, diverseExample: diverse, paidInstead, misfit };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run.result, deck, study.off]);
+  }, [run.result, deck, study.off, study.points, study.spec, scoring.customHandRules]);
   const kind: StudyKind = study.kind ?? 'hand';
   const startExampleBtn = (
     <button
@@ -1940,6 +1954,9 @@ export function ConstructorPanel({
 }) {
   const kind: StudyKind = mode === 'sets' ? 'set' : 'hand';
   const shown = studies.filter((s) => (s.kind ?? kindOfSpec(s.spec)) === kind);
+  // "Hide Disabled Types": only hides the switched-off cards from the list; odds, points, rules and the saved data are untouched.
+  const [hideOff, setHideOff] = useState<boolean>(() => { try { return localStorage.getItem('cmj.ui.hideoff') === '1'; } catch { return false; } });
+  const setHideOffSaved = (v: boolean) => { setHideOff(v); try { localStorage.setItem('cmj.ui.hideoff', v ? '1' : '0'); } catch { /* ignore */ } };
   const add = (name: string, spec: ConstructorSpec) =>
     {
       const id = makeUid('c');
@@ -2074,6 +2091,10 @@ export function ConstructorPanel({
             Recalculate uncalculated{uncalculated.length > 0 ? ` (${uncalculated.length})` : ''}
           </button>
         )}
+        <label className="inline-flex items-center gap-1.5 px-2 py-1.5 text-xs cursor-pointer select-none" title="Hide the types that are switched off. Only the list changes.">
+          <input type="checkbox" checked={hideOff} onChange={(e) => setHideOffSaved(e.target.checked)} />
+          Hide Disabled Types
+        </label>
         <button type="button" onClick={() => setCollapseSignal((c) => ({ n: c.n + 1, open: false }))} className="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/10">
           Collapse all
         </button>
@@ -2087,7 +2108,7 @@ export function ConstructorPanel({
         <>
       {mode === 'hands' && <JackpotCard deck={deck} scoring={scoring} onScoring={onScoring} onAddExample={onAddExample} />}
       {shown.length === 0 && <p className="text-xs text-[#8DB8A2]">No {mode === 'sets' ? 'set' : 'hand'} types</p>}
-      {shown.map((s) => (
+      {shown.filter((s) => !(hideOff && s.off)).map((s) => (
         <StudyCard
           key={s.id}
           collapseSignal={collapseSignal}
