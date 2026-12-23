@@ -1221,3 +1221,6 @@ pushed yet when written.
 
 2026-12-23 4:08 AM EST - Tile Look and annotations: the tile preview in the Tile Look panel can be undocked, dragged anywhere and docked again; "always show solid shape" lays the solid shape over the Fill or Hatch with no white background; the sphere background follows its two inner curves; annotations also record the Tile Look panel's selected tile; tools/list-annotations.mjs updated.
 - Files: src/components/sketcher/SketchTile.tsx, TileLookPanel.tsx, src/components/DevAnnotations.tsx, tools/list-annotations.mjs
+
+2026-12-23 4:21 AM EST - Sphere background: three sections (dark, middle, light), split by the solid sphere's own two curves carried on past the tile's edge, in Fill and Hatch.
+- Files: src/components/sketcher/SketchTile.tsx

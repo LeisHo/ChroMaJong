@@ -606,22 +606,50 @@ function backdropWedges(parts: Array<{ sym: string; shade: number }>, cols: stri
 }
 
 /**
- * The space around a sphere in Fill / Hatch: split by the sphere's two inner curves, continued outward along their own circles.
- * Each piece takes the color of the band it touches on the outline: light (top), middle (both sides), dark (bottom).
- * The circles pass exactly through the four points where the curves meet the outline; the area outside both circles is the middle band's color too.
+ * The space around a sphere in Fill / Hatch: three sections. The solid sphere is three bands (light, middle, dark) meeting along two
+ * arcs of radius SPH_B (the very arcs sphere:0 / sphere:1 / sphere:2 draw). Each arc is continued smoothly past both of its ends
+ * (its curvature fades to a straight line, so it never turns back or closes), out beyond the tile. The tile is split into the dark
+ * side of the lower arc, the light side of the upper arc, and the middle between them. Drawn in the sphere's own frame (turned 45 degrees).
  */
 const SPH_X = 0.73 * 1.25;
 const SPH_Y = 0.26 * 1.25;
 const SPH_B = 1.25 * 1.25;
-const SPH_CY = Math.sqrt(SPH_B * SPH_B - SPH_X * SPH_X) - SPH_Y;
-function SphereBackdrop({ cols, uid }: { cols: string[]; uid: string }) {
+const SPH_H = Math.sqrt(SPH_B * SPH_B - SPH_X * SPH_X);
+/** One of the two dividing curves as a polyline from far left to far right. cy = the circle's center height; the arc runs through (-SPH_X, chordY) and (SPH_X, chordY). */
+function sphereCurve(cy: number): Array<[number, number]> {
+  const arc: Array<[number, number]> = [];
+  const t0 = Math.atan2(SPH_H, SPH_X); // right end, about 54 degrees
+  for (let k = 0; k <= 24; k++) {
+    const th = Math.PI - t0 - (k / 24) * (Math.PI - 2 * t0); // from the left end (126 degrees) to the right end (54 degrees)
+    arc.push([SPH_B * Math.cos(th), cy + SPH_B * Math.sin(th)]);
+  }
+  // Right branch: leave the right end along the circle, the curvature fading linearly to zero, until far outside the tile.
+  const right: Array<[number, number]> = [];
+  let [x, y] = arc[arc.length - 1];
+  let psi = Math.atan2(-Math.cos(t0), Math.sin(t0));
+  const L = 1.5;
+  const ds = 0.1;
+  for (let s = 0; s < 40; s += ds) {
+    const kappa = s < L ? (1 / SPH_B) * (1 - s / L) : 0;
+    psi -= kappa * ds;
+    x += Math.cos(psi) * ds;
+    y += Math.sin(psi) * ds;
+    right.push([x, y]);
+  }
+  const left = right.map(([px, py]) => [-px, py] as [number, number]).reverse();
+  return [...left, ...arc, ...right];
+}
+const SPH_LOWER = sphereCurve(SPH_Y - SPH_H); // dark | middle
+const SPH_UPPER = sphereCurve(-SPH_Y - SPH_H); // middle | light
+const polyStr = (pts: Array<[number, number]>) => pts.map((q) => `${q[0].toFixed(3)},${q[1].toFixed(3)}`).join(' ');
+const SPH_DARK = polyStr([...SPH_LOWER, [80, SPH_LOWER[SPH_LOWER.length - 1][1]], [80, 80], [-80, 80], [-80, SPH_LOWER[0][1]]]);
+const SPH_LIGHT = polyStr([...SPH_UPPER, [80, SPH_UPPER[SPH_UPPER.length - 1][1]], [80, -80], [-80, -80], [-80, SPH_UPPER[0][1]]]);
+function SphereBackdrop({ cols }: { cols: string[]; uid?: string }) {
   return (
     <g transform="rotate(45)">
-      <clipPath id={`${uid}s`}><circle cx={0} cy={SPH_CY} r={SPH_B} /></clipPath>
-      <rect x={-30} y={-30} width={60} height={60} fill={cols[1]} />
-      <circle cx={0} cy={SPH_CY} r={SPH_B} fill={cols[2]} />
-      <circle cx={0} cy={-SPH_CY} r={SPH_B} fill={cols[0]} />
-      <g clipPath={`url(#${uid}s)`}><circle cx={0} cy={-SPH_CY} r={SPH_B} fill={cols[1]} /></g>
+      <rect x={-80} y={-80} width={160} height={160} fill={cols[1]} />
+      <polygon points={SPH_DARK} fill={cols[2]} />
+      <polygon points={SPH_LIGHT} fill={cols[0]} />
     </g>
   );
 }
@@ -944,7 +972,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
           )}
           {solidOn && (
             <g transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot}) scale(${sl.r * 0.95 * ((sl as { fx?: number }).fx ?? 1)} ${sl.r * 0.95 * ((sl as { fy?: number }).fy ?? 1)})`}>
-              {fm === 'outlined' && (parts.some((q) => q.sym.startsWith('sphere')) ? <circle r={0.775 * 1.25} fill="none" stroke={face3} strokeWidth={0.12} /> : boundaryEdges(parts).all.map((e, q) => <line key={q} x1={e[0]} y1={e[1]} x2={e[2]} y2={e[3]} stroke={face3} strokeWidth={0.12} strokeLinecap="round" />))}
+              {fm === 'outlined' && !parts.some((q) => q.sym.startsWith('sphere')) && (boundaryEdges(parts).all.map((e, q) => <line key={q} x1={e[0]} y1={e[1]} x2={e[2]} y2={e[3]} stroke={face3} strokeWidth={0.12} strokeLinecap="round" />))}
               {parts.map((part, p) => (
                 <SymbolUnit key={p} symbol={part.sym} bg={face3} ink={cols[part.shade]} solid />
               ))}
