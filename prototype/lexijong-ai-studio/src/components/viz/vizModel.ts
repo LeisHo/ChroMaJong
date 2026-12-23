@@ -69,6 +69,8 @@ export interface VizState {
   lineBalance: number;
   /** Sideways offset of each block of units (matrix, outside, none), set by dragging them. */
   blockX: Record<string, number>;
+  /** Deck whose hand types are shown ('' = the main deck). */
+  deckId: string;
   /** Hand types unticked in the Filters panel ('__none' = hands with no type): their units and lines are not shown. */
   hiddenTypes: string[];
   /** Hand-type groups opened in the hands list (all start closed). */
@@ -91,7 +93,7 @@ export interface VizState {
 }
 
 export const defaultViz = (): VizState => ({ version: 1, hands: [], mpos: {}, maxPer: 30, hues: {}, ext: 1, colSp: 1.8, rowSp: 1.8, axisOrder: ['color', 'shape', 'fill'], specials: true, lesser: true, unitSp: 1, groupSp: 1, active: null, maxCols: 0, maxRows: 0, unitSize: 1, outlineW: 2.4, lineOpacity: 1, lineBalance: 0.75,
-    blockX: {}, hiddenTypes: [], openGroups: [], minCell: 0, panels: {}, fPts: null, fTypes: null, fTriple: false, fQuad: false, fSp3: false, fSp2: false, fClover: false, gradFrom: 215, gradTo: 0, typeColors: {} });
+    blockX: {}, deckId: '', hiddenTypes: [], openGroups: [], minCell: 0, panels: {}, fPts: null, fTypes: null, fTriple: false, fQuad: false, fSp3: false, fSp2: false, fClover: false, gradFrom: 215, gradTo: 0, typeColors: {} });
 
 export function loadViz(): VizState {
   try {

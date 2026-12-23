@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronDown, GripVertical } from 'lucide-react';
+import { ArrowLeft, ChevronDown, GripVertical, Maximize2, RotateCcw, Shuffle } from 'lucide-react';
 import { activateDeck, copiesOf, scoreTileGroups } from '../../../shared/mauveProbability.ts';
 import { COLOR_HEX, PROP_NAME, TILE_META, TYPES, TYPE_INDEX } from '../../../shared/deckConfig.ts';
 import type { DeckGameDef } from '../../../shared/deckGame.ts';
@@ -199,6 +199,7 @@ function buildVizHandReport(h: VizHand, q: Qualification | undefined, props: str
   return L.join('\n');
 }
 
+const sqBtn = 'inline-flex items-center justify-center w-8 h-8 rounded-lg border border-white/15 hover:bg-white/10';
 const PANEL_GAP = 8;
 const PANEL_SNAP = 12;
 /** Height of the hand-type band at the bottom; the 3D view runs behind it, floating panels stay above it. */
@@ -372,10 +373,19 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
   // The main deck, re-read now and then (the copy saved on GitHub can arrive a moment after the page opens). The page only
   // re-renders when the deck actually changed.
   const deckRef = useRef<{ sig: string; deck: DeckGameDef | null }>({ sig: '', deck: null });
+  const deckIdRef = useRef<string>(loadViz().deckId);
+  const deckNamesRef = useRef('');
+  const [deckList, setDeckList] = useState<{ id: string; name: string }[]>([]);
   const devValsRef = useRef(devVals);
   devValsRef.current = devVals;
   const readDeck = (): boolean => {
-    const d = resolveMainDeck(loadPlayableDecks(), devValsRef.current);
+    const all = loadPlayableDecks();
+    const d = (deckIdRef.current ? all.find((x) => x.id === deckIdRef.current) : undefined) ?? resolveMainDeck(all, devValsRef.current);
+    const names = all.map((x) => `${x.id}\u0001${x.name}`).join('\u0002');
+    if (names !== deckNamesRef.current) {
+      deckNamesRef.current = names;
+      setDeckList(all.map((x) => ({ id: x.id, name: x.name })));
+    }
     const sig = d ? `${d.id}|${JSON.stringify(d.cfg)}|${JSON.stringify((d.scoring.customHandRules ?? []).map((r) => [r.conId, r.name, r.points, r.slots.length]))}|${JSON.stringify((d.studies ?? []).map((c) => [c.id, c.points, c.off]))}` : '';
     if (sig === deckRef.current.sig) return false;
     deckRef.current = { sig, deck: d };
@@ -401,6 +411,12 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
   }, [deck]);
 
   const [viz, setViz] = useState<VizState>(() => loadViz());
+  // Picking another deck changes the hand types (and everything scored from them) on this page.
+  useEffect(() => {
+    if (deckIdRef.current === viz.deckId) return;
+    deckIdRef.current = viz.deckId;
+    if (readDeck()) setDeck(deckRef.current.deck);
+  }, [viz.deckId]); // eslint-disable-line react-hooks/exhaustive-deps
   // Every change is saved in the browser at once and goes to GitHub through the saves sync a few seconds later.
   useEffect(() => {
     const t = setTimeout(() => saveViz(viz), 300);
@@ -833,10 +849,17 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     <div className="fixed inset-0 z-30 flex flex-col bg-[#0A1F16] text-[#DCEBE2]">
       <header className="flex flex-wrap items-center gap-3 px-3 py-2 border-b border-white/10 bg-[#0C2A1D]">
         <h1 className="font-semibold text-sm">Hand visualizer</h1>
-        <span className="text-[11px] text-[#8DB8A2]">{deck ? `Deck: ${deck.name}` : 'No main deck found yet'}</span>
-        <button type="button" onClick={() => sceneRef.current?.fit()} className="text-xs px-2 py-1 rounded-lg border border-white/15 hover:bg-white/10" title="Frame the whole grid">Fit view</button>
-        <button type="button" onClick={() => setSeed((n) => n + 1)} className="text-xs px-2 py-1 rounded-lg border border-emerald-400/50 text-emerald-300 hover:bg-white/10" title="Re-pick which hands are shown (when the max units cap cuts some off) and re-sort the units inside each block">Randomize data set</button>
-        {seed > 0 && <button type="button" onClick={() => setSeed(0)} className="text-xs px-2 py-1 rounded-lg border border-white/15 hover:bg-white/10" title="Back to the usual order">Usual order</button>}
+        <label className="inline-flex items-center gap-1 text-[11px] text-[#8DB8A2]" title="Pick the deck whose hand types are shown. The hand types, scores and lines change with it.">
+          Deck:
+          <select value={viz.deckId} onChange={(e) => patch({ deckId: e.target.value })} className="max-w-[200px] bg-[#12392A] border border-white/15 rounded px-1.5 py-0.5 text-xs text-[#DCEBE2]">
+            <option value="">{deck && !viz.deckId ? `Main deck (${deck.name})` : 'Main deck'}</option>
+            {deckList.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+          {!deck && <span>No deck found yet</span>}
+        </label>
+        <button type="button" onClick={() => sceneRef.current?.fit()} className={sqBtn} title="Fit view: frame the whole grid" aria-label="Fit view"><Maximize2 className="w-4 h-4" /></button>
+        <button type="button" onClick={() => setSeed((n) => n + 1)} className={`${sqBtn} border-emerald-400/50 text-emerald-300`} title="Randomize data set: re-pick which hands are shown (when the max units cap cuts some off) and re-sort the units inside each block" aria-label="Randomize data set"><Shuffle className="w-4 h-4" /></button>
+        {seed > 0 && <button type="button" onClick={() => setSeed(0)} className={sqBtn} title="Usual order: back to the usual order" aria-label="Usual order"><RotateCcw className="w-4 h-4" /></button>}
       </header>
       {/* Fixed top panel: import, limit and sorting stay in view while the hand list scrolls. */}
       <div className="flex flex-wrap items-start gap-x-5 gap-y-2 px-3 py-2 border-b border-white/10 bg-[#0C2A1D]/70">
@@ -847,20 +870,19 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
           {msg && <span className="text-[11px] text-[#BCD6C6]">{msg}</span>}
         </div>
         <label className="inline-flex items-center gap-1.5 text-xs" title="A hand that qualifies for a hand type that already has this many units is not shown">
-          Max units per hand type
+          <span className="uppercase">Max units/ type</span>
           <input type="number" min={1} step={1} value={viz.maxPer} onChange={(e) => patch({ maxPer: Math.max(1, Math.round(Number(e.target.value) || 1)) })} className="w-16 bg-[#12392A] border border-white/15 rounded px-1.5 py-0.5 text-xs tabular-nums" />
+        </label>
+        <label className="inline-flex items-center gap-1.5 text-xs" title="Minimum desired units for every type group (a color / shape / fill combination). It only picks hands for thin groups first and never hides units that could be shown; Max units per hand type still has priority.">
+          <span className="uppercase">Min units/ group</span>
+          <DRange min={0} max={30} step={1} value={viz.minCell} onCommit={(v) => patch({ minCell: v })} className="w-24" />
+          <span className="w-6 tabular-nums">{viz.minCell === 0 ? 'off' : viz.minCell}</span>
         </label>
         <label className="inline-flex items-center gap-1 text-xs" title="Off: a hand type a hand reaches only through its special tiles is disconnected and greyed out">
           <input type="checkbox" checked={viz.specials} onChange={(e) => patch({ specials: e.target.checked })} /> Specials
         </label>
-        <span className="text-xs font-semibold text-[#F4B942] tabular-nums" title="Hands drawn as units (out of all imported/added hands)">Units shown: {shown.visible.size} of {viz.hands.length}</span>
-        <label className="inline-flex items-center gap-1.5 text-xs" title="Minimum desired units for every type group (a color / shape / fill combination). It only picks hands for thin groups first and never hides units that could be shown; Max units per hand type still has priority.">
-          Min units per type group
-          <DRange min={0} max={30} step={1} value={viz.minCell} onCommit={(v) => patch({ minCell: v })} className="w-24" />
-          <span className="w-6 tabular-nums">{viz.minCell === 0 ? 'off' : viz.minCell}</span>
-        </label>
         <label className="inline-flex items-center gap-1 text-xs" title="Include the lesser hand types a hand meets but that are not scored (outranked by, or not stacking with, a scored type): lines (dashed), marker sizes, highlights, filters, panel and copied text. Points still count only the scored types.">
-          <input type="checkbox" checked={viz.lesser} onChange={(e) => patch({ lesser: e.target.checked })} /> Include lesser (not scored) types
+          <input type="checkbox" checked={viz.lesser} onChange={(e) => patch({ lesser: e.target.checked })} /> <span className="uppercase">Lesser type</span>
         </label>
         <div className="inline-flex items-center gap-1 text-xs" title="Click hand type markers to highlight them and their hands">
           <span>Hand types:</span>
@@ -868,6 +890,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
           <button type="button" className={btn} onClick={() => { if (selected && qualIds(quals.get(selected), viz.lesser).length) setSelected(null); patch({ active: [] }); }}>All off</button>
           {viz.active !== null && <button type="button" className={btn} onClick={() => patch({ active: null })}>Clear</button>}
         </div>
+  <span className="ml-auto text-xs font-semibold text-[#F4B942] tabular-nums" title="Units shown: hands drawn as units (out of all imported/added hands)">{shown.visible.size} of {viz.hands.length}</span>
       </div>
       <div className="flex-1 min-h-0 flex">
         <div className="w-[340px] shrink-0 flex flex-col border-r border-white/10 min-h-0">
@@ -1108,7 +1131,8 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
                 <div key={t.id} className="absolute flex flex-col items-center cursor-pointer select-none pointer-events-auto" onClick={() => toggleType(t.id)} onContextMenu={(e) => { e.preventDefault(); const r = bandRef.current?.getBoundingClientRect(); setPicker({ id: t.id, x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) }); }} style={{ opacity: hiddenSet.has(t.id) ? 0.18 : on ? 1 : 0.3, left: `${p.x * 100}%`, top: `${p.y * 100}%`, transform: 'translate(-50%, -50%)' }}>
                   <div ref={(el) => { if (el) markerEls.current.set(t.id, el); else markerEls.current.delete(t.id); }} className={`rounded-full border-2 ${selLinked.includes(t.id) ? 'border-white ring-2 ring-white' : viz.active?.includes(t.id) ? 'border-white ring-2 ring-[#F4B942]' : 'border-[#06120c]'}`} style={{ width: size, height: size, background: color, boxShadow: `inset -${size / 6}px -${size / 6}px 0 rgba(0,0,0,0.22)` }} />
                   <div className={`mt-1 w-[130px] text-center text-[11px] leading-tight font-semibold ${greyed ? 'text-[#98a49d]' : 'text-white'}`}>{t.name}</div>
-                  <div className="text-[10px] text-[#BCD6C6]">{t.points} pts · {n} unit{n === 1 ? '' : 's'}</div>
+                  <div className="text-[10px] text-[#BCD6C6]">{n} unit{n === 1 ? '' : 's'}</div>
+                  <div className="text-[10px] text-[#BCD6C6]">{t.points} pts</div>
                 </div>
               );
             })}

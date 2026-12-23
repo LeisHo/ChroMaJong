@@ -1183,3 +1183,11 @@ pushed yet when written.
 
 2026-12-23 3:08 AM EST - Sketcher hand type cards: square icon buttons with hover labels, bold hand type names, "PRV:" and "SP:" labels, and the points input as a tab on the left edge (set types get the tab too). Five applied annotations archived.
 - Files: src/components/sketcher/ConstructorPanel.tsx, public/devpanel/annotations-archive.json
+
+2026-12-23 3:12 AM EST - Hand visualizer: Leeyiss's annotations 8-14 (thread "Build the 3D hand visualizer page")
+- 8: the "Deck:" label is now a deck picker (main deck, or any saved deck); the hand types, scores, lines and groups change with the deck. Saved as deckId.
+- 9: "Units shown:" removed; the "N of M" count moved to the right end of the last top-bar row.
+- 10/11/12: labels now "MAX UNITS/ TYPE", "MIN UNITS/ GROUP" (moved right next to the max input) and "LESSER TYPE".
+- 13: Fit view, Randomize data set and Usual order are square icon buttons (names stay as tooltips).
+- 14: hand type markers show "N units" with "P pts" under it.
+- Files: src/components/viz/HandVisualizer.tsx, vizModel.ts
