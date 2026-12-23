@@ -88,10 +88,13 @@ export function HandCheckStrip({
   result,
   unseen,
   totals,
+  compact,
 }: {
   result: HelperResult | null;
   unseen: Record<TileTypeKey, number>;
   totals: Record<TileTypeKey, number>;
+  /** One short row per needed tile (no full hand layouts), so the strip stays small beside the hand in the player panel. */
+  compact?: number;
 }) {
   if (!result) return null;
   if (result.status === 'impossible') {
@@ -102,6 +105,30 @@ export function HandCheckStrip({
   const needs = [...result.needs.filter((n) => n.keys.length === 1)]
     .sort((a, b) => (unseen[b.keys[0]] ?? 0) - (unseen[a.keys[0]] ?? 0));
   if (needs.length === 0) return null;
+  if (compact) {
+    const shown = needs.slice(0, compact);
+    return (
+      <div className="space-y-1">
+        <div className="text-[11px] font-bold tracking-wide text-[#E6A735] leading-tight">1 TILE AWAY FROM WINNING HAND</div>
+        {shown.map((n) => {
+          const key = n.keys[0];
+          return (
+            <div key={key} className="flex items-center gap-1.5 leading-tight">
+              <span className="text-[10px] tabular-nums text-[#BCD6C6] w-7 shrink-0">
+                {unseen[key] ?? 0}/{totals[key] ?? '?'}
+              </span>
+              <span className="inline-flex shrink-0">{tileRow([key])}</span>
+              <span className="text-[10px] text-[#DCEBE2] min-w-0 truncate">
+                <span className="font-semibold">{n.handType}</span> · {n.points} pt{n.points === 1 ? '' : 's'}
+                {n.selfDrawOnly && <span className="ml-1 font-bold text-[#E6A735]">SELF-DRAW ONLY</span>}
+              </span>
+            </div>
+          );
+        })}
+        {needs.length > shown.length && <div className="text-[10px] text-[#BCD6C6]">+{needs.length - shown.length} more tiles</div>}
+      </div>
+    );
+  }
   return (
     <div className="space-y-1.5">
       <div className="text-[12px] font-bold tracking-wide text-[#E6A735]">1 TILE AWAY FROM WINNING HAND</div>

@@ -1036,6 +1036,58 @@ export function findMauveLockDiscardIds(
   return ids;
 }
 
+
+/** What locking by discarding each tile would allow. */
+export interface MauveLockPlan {
+  /** At least one wait reaches the minimum (self-draw point and lock points counted). */
+  ok: boolean;
+  /** Waits that win on a discard too. */
+  discardWaits: string[];
+  /** Waits that reach the minimum only when the tile is self-drawn. */
+  selfOnlyWaits: string[];
+}
+
+/**
+ * Lock rule for a human player: a lock is allowed when at least one wait reaches the minimum, counting the self-draw
+ * point and the lock's own points. Waits that only get there by self-draw are listed so the table can ask first.
+ * `draws` = draws this hand so far (decides "Locked early"). Bots keep findMauveLockDiscardIds.
+ */
+export function findMauveLockPlans(
+  concealedTiles: MauveTile[],
+  exposedMelds: MauveExposedMeld[],
+  ruleConfig: MauveRuleConfig,
+  draws: number
+): Map<string, MauveLockPlan> {
+  const out = new Map<string, MauveLockPlan>();
+  const L = MAUVE_SCORING.lock;
+  if (!L.enabled || (L.requiresConcealed && exposedMelds.some((m) => !m.concealedKong))) return out;
+  const plenty = Object.fromEntries(allMauveTileTypes().map((t) => [t.key, 99])) as Record<TileTypeKey, number>;
+  const lockedAs = lockState({ locked: true, lockedDraws: draws });
+  const byKey = new Map<string, MauveLockPlan>();
+  concealedTiles.forEach((t, i) => {
+    let plan = byKey.get(t.key);
+    if (!plan) {
+      const rest = concealedTiles.filter((_, j) => j !== i);
+      plan = { ok: false, discardWaits: [], selfOnlyWaits: [] };
+      for (const w of findMauveWaitsForHand(rest, exposedMelds, ruleConfig, plenty)) {
+        const virtual: MauveTile = { id: `wait_${w.key}`, color: w.color, count: w.count, shape: w.shape, special: w.special, key: w.key };
+        const hand = [...rest, virtual];
+        const byDiscard = findWinningMauvePartition(hand, exposedMelds, ruleConfig, { selfDraw: false, locked: lockedAs })?.meetsThreshold;
+        if (byDiscard) {
+          plan.discardWaits.push(TILE_META_BY_KEY[w.key]?.label ?? w.key);
+          continue;
+        }
+        const bySelf = findWinningMauvePartition(hand, exposedMelds, ruleConfig, { selfDraw: true, locked: lockedAs })?.meetsThreshold;
+        if (bySelf) plan.selfOnlyWaits.push(TILE_META_BY_KEY[w.key]?.label ?? w.key);
+      }
+      plan.ok = plan.discardWaits.length + plan.selfOnlyWaits.length > 0;
+      byKey.set(t.key, plan);
+    }
+    out.set(t.id, plan);
+  });
+  return out;
+}
+
 /** false = not locked, true = locked, 'early' = locked within the first few draws (the draw of the lock turn counts) for an extra bonus. */
 export function lockState(p: { locked?: boolean; lockedDraws?: number }): boolean | 'early' {
   if (!p.locked) return false;
@@ -1048,6 +1100,13 @@ export function isLockedHandDiscard(player: Pick<MauvePlayerState, 'concealedHan
   if (!player.lockedKeys) return false;
   const rest = player.concealedHand.filter((t) => t.id !== tileId).map((t) => t.key).sort();
   return rest.length === player.lockedKeys.length && rest.every((k, i) => k === player.lockedKeys![i]);
+}
+
+/** The tile a locked player must discard. Identical twins: the newly drawn tile is the one that leaves, never its copy in the hand. */
+export function lockedDiscardTile(player: Pick<MauvePlayerState, 'concealedHand' | 'lockedKeys' | 'newTileId'>): MauveTile | undefined {
+  const fresh = player.newTileId ? player.concealedHand.find((t) => t.id === player.newTileId) : undefined;
+  if (fresh && isLockedHandDiscard(player, fresh.id)) return fresh;
+  return player.concealedHand.find((t) => isLockedHandDiscard(player, t.id));
 }
 
 /** Ascending order for displaying a set: number, then color, then shape; specials last. */

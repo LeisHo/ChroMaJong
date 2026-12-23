@@ -17,11 +17,13 @@ import {
   decideMauveBotClaim,
   findValidMauveMeldsForDiscard,
   findMauveLockDiscardIds,
+  findMauveLockPlans,
   applyMauveKong,
   findLockedQuadClaims,
   lockedKeysAfterQuad,
   findMauveKongOption,
   isLockedHandDiscard,
+  lockedDiscardTile,
   lockState,
   findWinningMauvePartition,
   getMauveRuleConfig,
@@ -455,7 +457,9 @@ export function useLocalMauveGame() {
       const willLock =
         !active.locked &&
         lock &&
-        findMauveLockDiscardIds(active.concealedHand, active.exposedMelds, cur.ruleConfig).includes(tileId);
+        (active.isBot
+          ? findMauveLockDiscardIds(active.concealedHand, active.exposedMelds, cur.ruleConfig).includes(tileId)
+          : findMauveLockPlans(active.concealedHand, active.exposedMelds, cur.ruleConfig, active.draws ?? 0).get(tileId)?.ok === true);
 
       const discarded = active.concealedHand[idx];
       const remainingHand = active.concealedHand.filter((t) => t.id !== tileId);
@@ -616,7 +620,7 @@ export function useLocalMauveGame() {
           return;
         }
         if (bot.locked) {
-          const tile = bot.concealedHand.find((t) => isLockedHandDiscard(bot, t.id));
+          const tile = lockedDiscardTile(bot);
           if (tile) {
             performDiscard(tile.id);
             return;
@@ -658,7 +662,7 @@ export function useLocalMauveGame() {
         performDraw(true);
       } else if (cur.phase === 'TURN_DISCARD') {
         const tile = p.locked
-          ? p.concealedHand.find((t) => isLockedHandDiscard(p, t.id))
+          ? lockedDiscardTile(p)
           : (p.concealedHand.find((t) => t.id === p.newTileId) ?? p.concealedHand[p.concealedHand.length - 1]);
         if (tile) performDiscard(tile.id);
       }

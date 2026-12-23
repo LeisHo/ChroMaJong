@@ -602,7 +602,7 @@ export function MauveTileView({
     : 'border-[#FFFFFF]';
 
   const surfaceClass = selected
-    ? 'mahjong-tile-face-selected -translate-y-3 ring-2 ring-[#C48A3F] border-[#C48A3F]'
+    ? 'mahjong-tile-face-selected -translate-y-[18px] ring-2 ring-[#C48A3F] border-[#C48A3F]'
     : locked
       ? `mahjong-tile-face-locked ${isSpecial ? SPECIAL_BORDER_CLASS[tile.color] : 'border-[#86C5A7]'}`
       : pairHint
