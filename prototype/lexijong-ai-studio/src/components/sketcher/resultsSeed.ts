@@ -16,10 +16,8 @@ export async function applyResultsSeed(): Promise<void> {
     localStorage.setItem(flag, '1');
     const before = localStorage.getItem(RESULTS_KEY);
     // Add-only: the seeded entries join the saved ones; where both hold the same entry the newest wins and the examples of both are kept.
-    const now = Date.now();
-    const fresh: Record<string, unknown> = {};
-    for (const [k, e] of Object.entries(seed.entries)) fresh[k] = e && typeof e === 'object' ? { ...(e as object), t: now } : e;
-    const after = mergeResultCaches(before, JSON.stringify(fresh));
+    // The seeded entries keep their own calculation times, so a result or pointer made in this browser after the seed was built wins (its examples are still joined).
+    const after = mergeResultCaches(before, JSON.stringify(seed.entries));
     if (after !== before) {
       localStorage.setItem(RESULTS_KEY, after);
       // Open pages keep results in memory: start over once so they show the new ones.
