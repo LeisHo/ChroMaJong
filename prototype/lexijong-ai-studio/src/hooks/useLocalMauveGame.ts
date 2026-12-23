@@ -157,6 +157,7 @@ export function useLocalMauveGame() {
         ...baseState,
         roundNumber: roundNum,
         turnNumber: 1,
+        claimedMeldFrom: undefined,
         activePlayerIndex: startIdx,
         players: nextPlayers,
         wallCount: deck.length,
@@ -261,6 +262,7 @@ export function useLocalMauveGame() {
         phase: 'LOBBY',
         roundNumber: 0,
         turnNumber: 0,
+        claimedMeldFrom: undefined,
         activePlayerIndex: 0,
         players,
         wallCount: 0,
@@ -401,6 +403,7 @@ export function useLocalMauveGame() {
         ],
         pendingDiscard: null,
         turnNumber: cur.turnNumber + 1,
+        claimedMeldFrom: undefined,
         activePlayerIndex: nextIdx,
         phase: 'TURN_DRAW',
         drawUnlockAt: Date.now() + (cur.clock?.pauseMs ?? MAUVE_DISCARD_PAUSE_MS),
@@ -626,6 +629,7 @@ export function useLocalMauveGame() {
               activePlayerIndex: meldEntry.bot.seatIndex,
               phase: 'TURN_DISCARD',
               turnNumber: latest.turnNumber + 1,
+              claimedMeldFrom: opt.tiles.length > 3 ? undefined : { turn: latest.turnNumber + 1, fromPlayerId: active.id },
               logs: addLog(
                 latest.logs,
                 `${meldEntry.bot.name} claimed ${tileName} (${opt.label}, +${opt.points}pt).`,
@@ -658,10 +662,11 @@ export function useLocalMauveGame() {
         if (!cur || cur.phase !== 'TURN_DISCARD') return;
         const bot = cur.players[cur.activePlayerIndex];
         if (!bot.isBot) return;
+        const botClaimedFrom = cur.claimedMeldFrom && cur.claimedMeldFrom.turn === cur.turnNumber ? cur.players.find((p) => p.id === cur.claimedMeldFrom!.fromPlayerId) : undefined;
         const winCheck = findWinningMauvePartition(
           bot.concealedHand,
           bot.exposedMelds,
-          cur.ruleConfig, { selfDraw: true, locked: lockState(bot) }
+          cur.ruleConfig, { selfDraw: !botClaimedFrom, locked: lockState(bot) }
         );
         if (winCheck && winCheck.meetsThreshold) {
           finishWin(
@@ -669,8 +674,8 @@ export function useLocalMauveGame() {
             bot.id,
             winCheck.sets,
             winCheck.totalSetPoints,
-            'self_draw',
-            undefined,
+            botClaimedFrom ? 'claim_win' : 'self_draw',
+            botClaimedFrom,
             winCheck.isJackpotWin
           );
           return;
@@ -808,10 +813,12 @@ export function useLocalMauveGame() {
     const cur = stateRef.current;
     if (!cur || cur.phase !== 'TURN_DISCARD') return;
     const active = cur.players[cur.activePlayerIndex];
+    // Right after claiming a discard as a set, nothing was drawn: a win now is a claimed-discard win.
+    const claimedFrom = cur.claimedMeldFrom && cur.claimedMeldFrom.turn === cur.turnNumber ? cur.players.find((p) => p.id === cur.claimedMeldFrom!.fromPlayerId) : undefined;
     const winCheck = findWinningMauvePartition(
       active.concealedHand,
       active.exposedMelds,
-      cur.ruleConfig, { selfDraw: true, locked: lockState(active) }
+      cur.ruleConfig, { selfDraw: !claimedFrom, locked: lockState(active) }
     );
     if (!winCheck || !winCheck.meetsThreshold) return;
     finishWin(
@@ -819,8 +826,8 @@ export function useLocalMauveGame() {
       active.id,
       winCheck.sets,
       winCheck.totalSetPoints,
-      'self_draw',
-      undefined,
+      claimedFrom ? 'claim_win' : 'self_draw',
+      claimedFrom,
       winCheck.isJackpotWin
     );
   }, [finishWin]);
@@ -980,6 +987,8 @@ export function useLocalMauveGame() {
         activePlayerIndex: claimer.seatIndex,
         phase: 'TURN_DISCARD',
         turnNumber: cur.turnNumber + 1,
+        // A set of 4 draws a replacement tile, which counts as a draw; otherwise a win before discarding is a claimed-discard win.
+        claimedMeldFrom: extra ? undefined : { turn: cur.turnNumber + 1, fromPlayerId: discarder.id },
         wallCount: wallRef.current.length,
         logs: addLog(
           cur.logs,
@@ -1104,6 +1113,7 @@ export function useLocalMauveGame() {
           activePlayerIndex: bot.seatIndex,
           phase: 'TURN_DISCARD',
           turnNumber: cur.turnNumber + 1,
+          claimedMeldFrom: opt.tiles.length > 3 ? undefined : { turn: cur.turnNumber + 1, fromPlayerId: discarder.id },
           logs: addLog(
             cur.logs,
             `${bot.name} claimed ${TILE_META_BY_KEY[discardTile.key].label} (${opt.label}, +${opt.points}pt).`,

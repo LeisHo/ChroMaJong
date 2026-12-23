@@ -161,6 +161,8 @@ export interface MauveRoomState {
   phase: 'LOBBY' | 'TURN_DRAW' | 'TURN_DISCARD' | 'CLAIM_WINDOW' | 'ROUND_OVER';
   roundNumber: number;
   turnNumber: number;
+  /** Set when a discard was claimed as a set: until the claimer discards, a win is a claimed-discard win (the discarder pays, no self-draw bonus). */
+  claimedMeldFrom?: { turn: number; fromPlayerId: string };
   activePlayerIndex: number;
   players: MauvePlayerState[];
   wallCount: number;

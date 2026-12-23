@@ -48,6 +48,7 @@ import {
   findValidMauveMeldsForDiscard,
   findMauveWaitsForHand,
   findMauveLockDiscardIds,
+  lockState,
   findMauveKongOption,
   findLockedQuadClaims,
   mauveKongCount,
@@ -484,9 +485,11 @@ export function MauveTableArena({
     [state, viewer.id]
   );
 
+  // Right after claiming a discard as a set, a win counts as a claimed-discard win (no self-draw bonus).
+  const afterClaim = state.phase === 'TURN_DISCARD' && !!state.claimedMeldFrom && state.claimedMeldFrom.turn === state.turnNumber;
   const partition = useMemo(
-    () => findWinningMauvePartition(viewer.concealedHand, viewer.exposedMelds, state.ruleConfig, { selfDraw: true }),
-    [viewer.concealedHand, viewer.exposedMelds, state.ruleConfig]
+    () => findWinningMauvePartition(viewer.concealedHand, viewer.exposedMelds, state.ruleConfig, { selfDraw: !afterClaim, locked: lockState(viewer) }),
+    [viewer.concealedHand, viewer.exposedMelds, viewer.locked, viewer.lockedDraws, state.ruleConfig, afterClaim]
   );
 
 
@@ -814,7 +817,7 @@ export function MauveTableArena({
     const winRes = findWinningMauvePartition(
       [...viewer.concealedHand, discard],
       viewer.exposedMelds,
-      state.ruleConfig, { selfDraw: false }
+      state.ruleConfig, { selfDraw: false, locked: lockState(viewer) }
     );
     const canWin = Boolean(winRes && winRes.meetsThreshold);
     const winSet = winRes?.sets.find((s) => !s.isExposed && s.tiles.some((t) => t.id === discard.id));
