@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { DraftText } from './DraftText.tsx';
 import { TileGroupBuilder } from './TileGroupBuilder.tsx';
 import { CopyHandButton, CopyExampleButton, CopyAllExamplesButton, type buildHandReport } from './CopyHandButton.tsx';
-import { ArrowUpDown, ChevronDown, Copy, Minus, Play, Plus } from 'lucide-react';
+import { ArrowUpDown, ChevronDown, Copy, Minus, Play, Plus, Power, RotateCw, Sparkles } from 'lucide-react';
 import { TILE_META as TILE_META_BY_KEY, PROP_NAME, COLOR_HEX, buildTypes, type DeckConfig } from '../../../shared/deckConfig.ts';
 import type { DeckScoring } from '../../../shared/deckScoring.ts';
 import {
@@ -1074,6 +1074,18 @@ function StudyCard({
     // content-visibility: cards scrolled out of view are not laid out or painted, so typing in one card does not make the browser redo the others.
     <div className="rounded-xl bg-[#0C2A1D] border border-white/10" style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 900px' }}>
       <div className="flex flex-wrap items-center gap-2 p-2.5 border-b border-white/10">
+        {/* Points: a bookmark-style tab on the left edge of the card header. */}
+        <label className="flex items-center self-stretch -ml-2.5 -my-2.5 mr-0 pl-2 pr-2 rounded-r-xl bg-[#C48A3F]/25 border-y border-r border-[#C48A3F]/50 text-[#F3EAC2]" title={kind === 'set' ? 'Points (blank = game value)' : 'Points for a hand of this type (added to its score)'}>
+          <DraftText
+            type="number"
+            step="1"
+            value={study.points === undefined ? '' : String(study.points)}
+            placeholder={kind !== 'set' ? '0' : String(Math.max(0, ...(spec.slots[0]?.kinds ?? []).map((k) => (scoring.setBasePoints as Record<string, number>)[k] ?? 0)))}
+            onCommit={(v) => onPatch({ points: v === '' ? undefined : Math.round(Number(v)) })}
+            className="w-14 bg-transparent border-0 outline-none text-lg font-bold font-mono text-center"
+            aria-label={kind === 'set' ? 'Points for this set type' : 'Points for this hand type'}
+          />
+        </label>
         <button type="button" onClick={() => setOpen((o) => !o)} className="p-1 rounded hover:bg-white/10" aria-label="Toggle editor">
           <ChevronDown className={`w-4 h-4 transition-transform ${open ? '' : '-rotate-90'}`} />
         </button>
@@ -1082,7 +1094,7 @@ function StudyCard({
           onCommit={(v) => onPatch({ name: v })}
           // Hand types: the title is as wide as its text, so the description gets the rest of the row, or the next row when the title is long.
           styleFor={(d) => (kind === 'hand' ? { width: `${Math.max(14, d.length + 3)}ch`, maxWidth: '100%' } : undefined)}
-          className={`bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-sm font-medium px-1 py-0.5 min-w-[160px] ${kind === 'hand' ? 'flex-none' : 'flex-1'}`}
+          className={`bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-sm ${kind === 'hand' ? 'font-bold' : 'font-medium'} px-1 py-0.5 min-w-[160px] ${kind === 'hand' ? 'flex-none' : 'flex-1'}`}
           aria-label="Study name"
         />
         <DraftText
@@ -1093,23 +1105,9 @@ function StudyCard({
           className="bg-transparent border-b border-white/15 focus:border-[#C48A3F] outline-none text-[11px] text-[#D0E4D8] px-1 py-0.5 flex-[1_1_260px] min-w-[200px]"
           aria-label="Public description"
         />
-        {(
-          <label className="inline-flex items-center gap-1 text-[11px] text-[#D0E4D8]" title={kind === 'set' ? 'Points (blank = game value)' : 'Points for a hand of this type (added to its score)'}>
-            Points
-            <DraftText
-              type="number"
-              step="1"
-              value={study.points === undefined ? '' : String(study.points)}
-              placeholder={kind !== 'set' ? '0' : String(Math.max(0, ...(spec.slots[0]?.kinds ?? []).map((k) => (scoring.setBasePoints as Record<string, number>)[k] ?? 0)))}
-              onCommit={(v) => onPatch({ points: v === '' ? undefined : Math.round(Number(v)) })}
-              className="w-16 bg-[#12392A] border border-white/15 rounded px-1.5 py-0.5 text-[11px] font-mono"
-              aria-label={kind === 'set' ? 'Points for this set type' : 'Points for this hand type'}
-            />
-          </label>
-        )}
         {kind === 'hand' && (
           <span className="inline-flex items-center gap-1 text-[11px] text-[#D0E4D8]" title="Where this hand type's odds sit among this deck's hand types: 1.00 = the least probable, 0.00 = the most probable (log scale of the odds). Blank until its odds are calculated.">
-            Point Range Value
+            PRV:
             <span className="font-mono text-[#F3EAC2] min-w-[2.2rem]">{rangeValue == null ? '' : rangeValue.toFixed(2)}</span>
             {rangeValue != null && (() => {
               // A suggestion only: whole points from 1 (Point Range 0) rising evenly to 10 (Point Range 1), or to the deck's max points when one is set.
@@ -1118,7 +1116,7 @@ function StudyCard({
               const sug = Math.max(1, Math.round(1 + rangeValue * (top - 1)));
               return (
                 <span className="text-[#BCD6C6]" title={`Suggested points: 1 at Point Range 0 up to ${top} at Point Range 1${(scoring.maxPoints ?? 0) > 0 ? " (the deck's max points)" : ''}. Only a suggestion: it never changes your points.`}>
-                  · suggested <span className="font-mono text-[#F3EAC2]">{sug}</span>
+                  SP:<span className="font-mono text-[#F3EAC2]">{sug}</span>
                 </span>
               );
             })()}
@@ -1163,36 +1161,36 @@ function StudyCard({
             {outdated && <span className="ml-1 text-[10px] font-sans text-red-300" title="Made for earlier tiles or rules. Press Recalculate to update.">odds out of date</span>}
           </span>
         )}
-        <button type="button" title={study.off ? 'Off: not part of the deck. Click to switch on' : 'On: part of the deck. Click to switch off (keeps it, odds still work)'} onClick={() => onChange({ ...study, off: !study.off })} className={`px-2 py-1 rounded-lg text-[11px] border ${study.off ? 'border-white/10 text-[#8DB8A2]' : 'border-emerald-400/50 text-emerald-300'}`}>
-          {study.off ? 'Off' : 'On'}
+        <button type="button" title={study.off ? 'Off: not part of the deck. Click to switch on' : 'On: part of the deck. Click to switch off (keeps it, odds still work)'} onClick={() => onChange({ ...study, off: !study.off })} aria-label={study.off ? 'Off' : 'On'} className={`inline-flex items-center justify-center w-7 h-7 rounded-lg text-[11px] border ${study.off ? 'border-white/10 text-[#8DB8A2]' : 'border-emerald-400/50 text-emerald-300'}`}>
+          <Power className="w-4 h-4" />
         </button>
         <button
           type="button"
           onClick={() => { if (run.status === 'running') { cancelThis(); return; } if (queued) { onCancelQueued?.(study.id); return; } resetExampleBalance(); start(true); }}
-          title={outdated ? 'Out of date: the tiles or rules changed since this was calculated. The old odds and examples are kept until you recalculate.' : 'Calculate this type again from scratch, ignoring the saved result'}
-          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border disabled:opacity-40 ${outdated || stale ? 'border-red-500 bg-red-600/30 text-red-200 font-semibold hover:bg-red-600/45 ring-1 ring-red-500/70' : 'border-white/10 hover:bg-white/10'}`}
+          title={(run.status === 'running' || queued ? 'Cancel. ' : 'Recalculate. ') + (outdated ? 'Out of date: the tiles or rules changed since this was calculated. The old odds and examples are kept until you recalculate.' : 'Calculate this type again from scratch, ignoring the saved result')}
+          aria-label="Recalculate" className={`inline-flex items-center justify-center w-7 h-7 rounded-lg text-[11px] border disabled:opacity-40 ${outdated || stale ? 'border-red-500 bg-red-600/30 text-red-200 font-semibold hover:bg-red-600/45 ring-1 ring-red-500/70' : 'border-white/10 hover:bg-white/10'}`}
         >
-          <Play className="w-3.5 h-3.5" /> {run.status === 'running' || queued ? 'Cancel' : 'Recalculate'}
+          {run.status === 'running' || queued ? <Minus className="w-4 h-4" /> : <RotateCw className="w-4 h-4" />}
         </button>
         {(study.kind ?? 'hand') === 'hand' && (
           <button
             type="button"
             disabled={run.status === 'running' && !genState.busy}
             onClick={() => (genState.busy ? cancelThis() : generateExamples())}
-            title={exStale ? "Some of this type's examples no longer fit its rules (they are in the archive). Press to fill the list again." : noExamples ? 'No examples yet. Press to make some.' : "Build example hands straight from this type's rules (archived hands that fit come first). Quick: it does not count odds."}
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border disabled:opacity-40 ${exStale || noExamples ? 'border-red-500 bg-red-600/30 text-red-200 font-semibold hover:bg-red-600/45 ring-1 ring-red-500/70' : 'border-white/10 hover:bg-white/10'}`}
+            title={'Generate examples. ' + (exStale ? "Some of this type's examples no longer fit its rules (they are in the archive). Press to fill the list again." : noExamples ? 'No examples yet. Press to make some.' : "Build example hands straight from this type's rules (archived hands that fit come first). Quick: it does not count odds.")}
+            aria-label="Generate examples" className={`inline-flex items-center justify-center w-7 h-7 rounded-lg text-[11px] border disabled:opacity-40 ${exStale || noExamples ? 'border-red-500 bg-red-600/30 text-red-200 font-semibold hover:bg-red-600/45 ring-1 ring-red-500/70' : 'border-white/10 hover:bg-white/10'}`}
           >
-            <Plus className="w-3.5 h-3.5" /> {genState.busy ? 'Cancel generating' : 'Generate examples'}
+            {genState.busy ? <Minus className="w-4 h-4" /> : <Sparkles className="w-4 h-4" />}
           </button>
         )}
         {genState.msg && <span className="text-[11px] text-[#BCD6C6]">{genState.msg}</span>}
         {clashes.length > 0 && <span className="text-[10px] font-sans text-amber-300" title={clashes.map((c) => c.text).join('\n')}>settings clash: {clashes[0].text}{clashes.length > 1 ? ` (+${clashes.length - 1} more)` : ''}</span>}
         {exStale && <span className="text-[10px] font-sans text-red-300" title="Some examples no longer fit this type's rules or the deck. Press Generate examples.">examples out of date</span>}
         {open && startExampleBtn}
-        <button type="button" onClick={onDuplicate} title="Duplicate" className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border border-white/10 hover:bg-white/10">
-          <Copy className="w-3.5 h-3.5" /> Duplicate
+        <button type="button" onClick={onDuplicate} title="Duplicate" aria-label="Duplicate" className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-[11px] border border-white/10 hover:bg-white/10">
+          <Copy className="w-4 h-4" />
         </button>
-        <button type="button" onClick={onDelete} title="Delete" className="p-1.5 rounded-lg hover:bg-red-500/20 text-red-300">
+        <button type="button" onClick={onDelete} title="Delete" aria-label="Delete" className="inline-flex items-center justify-center w-7 h-7 rounded-lg hover:bg-red-500/20 text-red-300">
           <Minus className="w-4 h-4" />
         </button>
       </div>
