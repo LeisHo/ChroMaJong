@@ -683,7 +683,7 @@ export function MauveTileView({
 
       {playerColorIndex !== undefined && (
         <span
-          className={`absolute top-1 left-1 w-2 h-2 rounded-full ring-1 ring-white/90 shadow-sm ${getSeatColor(playerColorIndex).swatchClass}`}
+          data-seatdot className={`absolute top-1 left-1 w-2 h-2 rounded-full ring-1 ring-white/90 shadow-sm ${getSeatColor(playerColorIndex).swatchClass}`}
           aria-hidden="true"
         />
       )}

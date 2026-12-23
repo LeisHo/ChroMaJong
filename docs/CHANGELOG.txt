@@ -1242,3 +1242,6 @@ pushed yet when written.
 
 2026-12-23 5:05 AM EST - The sphere's background curves leave the sphere smoothly and bend much less outside it.
 - Files: src/components/sketcher/SketchTile.tsx
+
+2026-12-23 6:21 AM EST - Discard layout: discards can be shown in thrown order in front of each player or all together; the center panel is never dimmed or covered; the claim prompt has a fixed place under the hand; the latest discard is smaller; the "Hand types you can still win" panel can be made wider or narrower by dragging its left edge.
+- Files: src/components/MauveTableArena.tsx, MauveDiscardPool.tsx, MauveTileView.tsx, src/index.css

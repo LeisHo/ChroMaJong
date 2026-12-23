@@ -257,7 +257,6 @@ html, body { max-width: 100%; overflow-x: clip; }
   .mm-overlay button { min-height: 32px !important; padding-top: 4px !important; padding-bottom: 4px !important; }
   .mm-overlay .space-y-2\.5 > * + * { margin-top: 4px !important; }
 }
-.mm-center:has(.mm-overlay) { overflow: visible; }
 /* Dark scrollbars on the guide and lists */
 .mm-main aside { scrollbar-color: #2c5a44 transparent; scrollbar-width: thin; }
 html.dev-mode .mm-main aside[aria-label="Set guide and tile pool"] { padding-bottom: 34px; }
@@ -265,3 +264,9 @@ html.dev-mode .mm-main aside[aria-label="Set guide and tile pool"] { padding-bot
 @media (min-width: 768px) and (min-height: 520px) {
   html.dev-mode .mm-main { padding-bottom: 32px; }
 }
+
+/* Discard pool, compact / by-player layout: one small tile size for the whole round */
+.mm-pool-flat [data-tsize="sm"] { width: var(--pw) !important; height: var(--ph) !important; border-radius: 3px !important; }
+.mm-pool-flat [data-seatdot] { display: none !important; }
+
+.mm-aids [data-ro] { scrollbar-width: thin; scrollbar-color: #2c5a44 transparent; }
