@@ -2,7 +2,7 @@ import { Children, isValidElement, useEffect, useLayoutEffect, useMemo, useRef, 
 import { Lock, LockOpen, Plus, X } from 'lucide-react';
 import { useDevValues } from '../devpanel/devSettings.ts';
 import { BlockHost } from './Blocks.tsx';
-import { solveFit, stillOver } from '../devpanel/tileFit.ts';
+import { fitIsCurrent, solveFit, stillOver } from '../devpanel/tileFit.ts';
 import { useGuides } from '../devpanel/panelGuides.ts';
 import { setPanelLayout, usePanelLayout, usePanelLayoutSettled, type PanelLayout, type PanelRect } from '../devpanel/panelLayout.ts';
 
@@ -452,6 +452,8 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     const need: Mins = {};
     // The height each panel really needs now (smallest the content can squeeze to). A minimum measured earlier (at another width, or before content changed) is replaced by it, so it can go down as well as up.
     const fresh: Record<string, number> = {};
+    // Same for the width: measured only once the tile fit is settled (a reading in between would pin the panel wide for good).
+    const freshW: Record<string, number> = {};
     box.querySelectorAll<HTMLElement>(':scope > [data-panel-id]').forEach((wrap) => {
       const id = wrap.dataset.panelId as string;
       const panel = wrap.querySelector<HTMLElement>(':scope > div > [data-panel-id]');
@@ -459,7 +461,9 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
       // Content wider than the panel: the tile displays scale down first (tileFit.ts); only if they cannot shrink enough does the panel get a minimum width.
       solveFit(wrap);
       const over = () => stillOver(wrap);
-      if (over()) need[id] = { h: 0, w: Math.min(Math.ceil(boxRef.current ? boxRef.current.clientWidth : 4000), Math.ceil(wrap.getBoundingClientRect().width + (panel.scrollWidth - panel.clientWidth))) };
+      const settled = fitIsCurrent(wrap);
+      if (settled) freshW[id] = 0;
+      if (settled && over()) need[id] = { h: 0, w: Math.min(Math.ceil(boxRef.current ? boxRef.current.clientWidth : 4000), Math.ceil(wrap.getBoundingClientRect().width + (panel.scrollWidth - panel.clientWidth))) };
       // Only a panel whose height was dragged squeezes; a panel that just sits on the grid follows its content at full spacing.
       if (wrap.dataset.pgfixed !== 'h') {
         if (wrap.style.getPropertyValue('--pg-sq') !== '1') wrap.style.setProperty('--pg-sq', '1');
@@ -477,17 +481,36 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
       };
       // Cheap check first: when the current scale still fits (and is not needlessly small), nothing changes, so no search runs.
       const cur = parseFloat(wrap.style.getPropertyValue('--pg-sq')) || 1;
-      if ((minsRef.current[id]?.h ?? 0) > 0) fresh[id] = Math.ceil(natural(SQ_MIN));
+      if ((minsRef.current[id]?.h ?? 0) > 0) fresh[id] = Math.ceil(Math.min(natural(SQ_MIN), natural(1)));
       const hc = natural(cur);
       if (hc <= target + 0.5 && (cur >= 0.999 || hc >= target - 6)) return;
       let best = 1;
       if (natural(1) > target + 0.5) {
         // Even fully squeezed it does not fit: the panel must be at least that tall.
-        const floor = natural(SQ_MIN);
+        const floor = Math.min(natural(SQ_MIN), natural(1));
         if (floor > target + 0.5) {
+          // A display slider asking for more than the panel holds must not push the panel: the displays' own scale (--pg-fit) goes down until the content fits.
+          const cap = parseFloat(wrap.style.getPropertyValue('--pg-fit')) || 1;
+          const atFit = (f: number) => {
+            wrap.style.setProperty('--pg-fit', String(f));
+            return natural(SQ_MIN);
+          };
           best = SQ_MIN;
-          need[id] = { h: Math.ceil(floor), w: need[id]?.w ?? 0 };
-          fresh[id] = Math.ceil(floor);
+          const lowest = atFit(FIT_MIN);
+          if (lowest <= target + 0.5) {
+            let lo = FIT_MIN;
+            let hi = cap;
+            for (let i = 0; i < 8; i++) {
+              const mid = (lo + hi) / 2;
+              if (atFit(mid) <= target + 0.5) lo = mid;
+              else hi = mid;
+            }
+            wrap.style.setProperty('--pg-fit', String(lo));
+          } else {
+            // Even at the smallest display scale it does not fit: only then is the panel at least that tall.
+            need[id] = { h: Math.ceil(lowest), w: need[id]?.w ?? 0 };
+            fresh[id] = Math.ceil(lowest);
+          }
         } else {
           let lo = SQ_MIN;
           let hi = 1;
@@ -503,15 +526,16 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
       }
       wrap.style.setProperty('--pg-sq', String(best));
     });
-    const ids = [...new Set([...Object.keys(need), ...Object.keys(fresh)])];
+    for (const id of Object.keys(need)) if (id in freshW) freshW[id] = need[id].w;
+    const ids = [...new Set([...Object.keys(need), ...Object.keys(fresh), ...Object.keys(freshW)])];
     if (ids.length) {
       const prev = minsRef.current;
       const next: Mins = { ...prev };
       let changed = false;
       for (const id of ids) {
         const h = id in fresh ? fresh[id] : Math.max(prev[id]?.h ?? 0, need[id]?.h ?? 0);
-        const w = Math.max(prev[id]?.w ?? 0, need[id]?.w ?? 0);
-        if (Math.abs(h - (prev[id]?.h ?? 0)) > 0.5 || w > (prev[id]?.w ?? 0) + 0.5) {
+        const w = id in freshW ? freshW[id] : Math.max(prev[id]?.w ?? 0, need[id]?.w ?? 0);
+        if (Math.abs(h - (prev[id]?.h ?? 0)) > 0.5 || Math.abs(w - (prev[id]?.w ?? 0)) > 0.5) {
           next[id] = { h, w };
           changed = true;
         }

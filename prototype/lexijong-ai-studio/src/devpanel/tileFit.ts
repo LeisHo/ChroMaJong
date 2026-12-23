@@ -152,6 +152,9 @@ export function solveFit(scope: HTMLElement): void {
   if (changed) window.dispatchEvent(new Event('tilefit'));
 }
 
+/** Has the fit of this scope been solved for what it holds now? (False while a solve is waiting: sizes read then are in between.) */
+export const fitIsCurrent = (scope: HTMLElement): boolean => !held && lastSig.get(scope) === signature(scope);
+
 /** Is anything in the scope still wider than it can be, after scaling? Used to decide a panel's minimum width. */
 export const stillOver = (scope: HTMLElement): boolean => {
   const inner = scope.querySelector<HTMLElement>(':scope > div > [data-panel-id]') ?? scope;

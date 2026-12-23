@@ -1236,3 +1236,6 @@ pushed yet when written.
 
 2026-12-23 4:41 AM EST - Dev panel always opens inside the window, even when its saved position came from a bigger window.
 - Files: public/devpanel/dev-panel.js
+
+2026-12-23 5:03 AM EST - Display size and spacing sliders only change the tiles inside a panel, never the panel's own size.
+- Files: src/components/PanelGrid.tsx, src/devpanel/tileFit.ts
