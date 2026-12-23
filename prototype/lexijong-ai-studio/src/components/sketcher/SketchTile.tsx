@@ -938,6 +938,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
     // A 3D shape: three flat parts, each in its own shade of the tile color (light from the top right).
     // "Always show the solid shape": the tile keeps its own Fill / Hatch pattern and the solid shape is laid over it.
     const fmReal = tile.special ? tile.specialFill ?? 'filled' : tile.fill;
+    if (fmReal === 'none') return <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true" />;
     const solidOn = Boolean(getTileLook().solid3d?.[id3]) && fmReal !== 'filled';
     const fm = solidOn ? fmReal : getTileLook().solid3d?.[id3] ? 'filled' : fmReal;
     const base = (tile.special ? getTileLook().colors[`sp:${tile.color}`] : undefined) ?? getTileLook().colors[tile.color] ?? COLOR_FILL[tile.color] ?? tile.color;
@@ -972,7 +973,16 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
           )}
           {solidOn && (
             <g transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot}) scale(${sl.r * 0.95 * ((sl as { fx?: number }).fx ?? 1)} ${sl.r * 0.95 * ((sl as { fy?: number }).fy ?? 1)})`}>
-              {fm === 'outlined' && !parts.some((q) => q.sym.startsWith('sphere')) && (boundaryEdges(parts).all.map((e, q) => <line key={q} x1={e[0]} y1={e[1]} x2={e[2]} y2={e[3]} stroke={face3} strokeWidth={0.12} strokeLinecap="round" />))}
+              {(() => {
+                const so = getTileLook().solidOut3d?.[id3];
+                if (!so) return null;
+                const col = so.color ?? cols[2];
+                return parts.some((q) => q.sym.startsWith('sphere')) ? (
+                  <circle cx={0} cy={0} r={0.775 * 1.25} fill="none" stroke={col} strokeWidth={so.w * 2} />
+                ) : (
+                  boundaryEdges(parts).all.map((e, q) => <line key={q} x1={e[0]} y1={e[1]} x2={e[2]} y2={e[3]} stroke={col} strokeWidth={so.w * 2} strokeLinecap="round" />)
+                );
+              })()}
               {parts.map((part, p) => (
                 <SymbolUnit key={p} symbol={part.sym} bg={face3} ink={cols[part.shade]} solid />
               ))}
@@ -1167,7 +1177,7 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
   const hbWidth = baseBorder * (bord.mul ?? 1);
   if (isHB) borderStyle = { ...(borderStyle ?? {}), borderWidth: 0 };
   const hbInner = hbL?.inner && hbL.inner !== 'none' ? hbL.inner : undefined;
-  const glyphTile = isHBFill ? { ...tile, specialFill: hbInner } : tile;
+  const glyphTile = isHBFill ? { ...tile, specialFill: hbInner ?? (tile.special && ['cube', 'sphere', 'pyramid'].includes(tile.special) ? 'none' : undefined) } : tile;
   const hbColor = isHBFill ? hbL?.lineColor ?? ownHex : bord.color === 'self' || !bord.color ? ownHex : bord.color;
   const hbStripe = hbScale0 * 2 * (isHBFill ? hbL?.hatchW ?? 1 : bord.hatchW ?? 1);
   const hbPitch = hbStripe + hbScale0 * 3.2 * (isHBFill ? hbL?.hatchPitch ?? 1 : bord.hatchP ?? 1);
@@ -1241,7 +1251,7 @@ export function GameTileFace({ tile, size = 'md' }: { tile: ModelTile; size?: st
   const hbScale0 = styleB ? 1 : hbScale;
   const hbWidth = baseBorder * (bord.mul ?? 1);
   const hbInner = hbL?.inner && hbL.inner !== 'none' ? hbL.inner : undefined;
-  const glyphTile = isHBFill ? { ...tile, specialFill: hbInner } : tile;
+  const glyphTile = isHBFill ? { ...tile, specialFill: hbInner ?? (tile.special && ['cube', 'sphere', 'pyramid'].includes(tile.special) ? 'none' : undefined) } : tile;
   const hbColor = isHBFill ? hbL?.lineColor ?? ownHex : bord.color === 'self' || !bord.color ? ownHex : bord.color;
   const hbStripe = hbScale0 * 2 * (isHBFill ? hbL?.hatchW ?? 1 : bord.hatchW ?? 1);
   const hbPitch = hbStripe + hbScale0 * 3.2 * (isHBFill ? hbL?.hatchPitch ?? 1 : bord.hatchP ?? 1);

@@ -17,6 +17,7 @@ import {
   setBorderEntry,
   setShade3d,
   setSolid3d,
+  setSolidOut3d,
   setInner3d, setShaded3d, setHatchIn3d, setHatchOut3d,
   setRot3d,
   shades3d,
@@ -655,6 +656,24 @@ export function TileLookPanel() {
                   <input type="checkbox" checked={Boolean(look.solid3d?.[shape])} onChange={(e) => setSolid3d(shape, e.target.checked)} />
                   Always show the solid shape (the fill look), whatever the tile's fill
                 </label>
+                {look.solid3d?.[shape] && (
+                  <div className="ml-5 flex flex-col gap-1">
+                    <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title="An outline that follows the outer edge of each solid shape. Separate from the tile's border.">
+                      <input type="checkbox" checked={Boolean(look.solidOut3d?.[shape])} onChange={(e) => setSolidOut3d(shape, e.target.checked ? { w: 0.12 } : undefined)} />
+                      Shape outline (around the solid shape itself)
+                    </label>
+                    {look.solidOut3d?.[shape] && (
+                      <>
+                        <Slider label="Shape outline thickness" scope="this shape" value={look.solidOut3d[shape].w} def={0.12} min={0.02} max={0.6} step={0.01} digits={2} onChange={(v) => setSolidOut3d(shape, { ...look.solidOut3d![shape], w: v })} onReset={() => setSolidOut3d(shape, { ...look.solidOut3d![shape], w: 0.12 })} />
+                        <label className="inline-flex items-center gap-1.5 text-[11px]">
+                          Shape outline color
+                          <input type="color" value={look.solidOut3d[shape].color ?? shades3d(baseHex, look)[2]} onChange={(e) => setSolidOut3d(shape, { ...look.solidOut3d![shape], color: e.target.value })} />
+                          <button type="button" className="underline" onClick={() => setSolidOut3d(shape, { w: look.solidOut3d![shape].w })}>Reset</button>
+                        </label>
+                      </>
+                    )}
+                  </div>
+                )}
                 <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer">
                   <input type="checkbox" checked={look.hatchIn3d?.[shape] !== false} onChange={(e) => setHatchIn3d(shape, e.target.checked)} />
                   Hatch mode: offset lines inside the shape

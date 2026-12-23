@@ -1227,3 +1227,6 @@ pushed yet when written.
 
 2026-12-23 4:24 AM EST - Mirrored Hatch tiles draw their lines out to the tile's edge again.
 - Files: src/components/sketcher/SketchTile.tsx
+
+2026-12-23 4:37 AM EST - With "Always show the solid shape" ticked, a "Shape outline" option appears with thickness and color, off by default, replacing the thin automatic one; 3D specials with the Empty fill show only their hatched border.
+- Files: src/components/sketcher/SketchTile.tsx, TileLookPanel.tsx, tileLook.ts

@@ -85,6 +85,8 @@ export interface TileLook {
   rot3d?: Record<string, [number, number, number]>;
   /** 3D shapes (by shape id) shown as their solid three-shade shape whatever the tile's fill. */
   solid3d?: Record<string, boolean>;
+  /** "Shape outline" on the solid shape shown over a Fill / Hatch tile: present = on. w in symbol units, color default = third (darkest) shade. */
+  solidOut3d?: Record<string, { w: number; color?: string }>;
   /** 3D shapes (by shape id) whose outline mode draws only the outer outline, none between the parts. */
   outer3d?: Record<string, boolean>;
   /** 3D outline mode: also draw the outlines of the parts between them. */
@@ -303,6 +305,12 @@ export function setSolid3d(id: string, on: boolean): void {
   else delete solid3d[id];
   commit({ ...current, solid3d: Object.keys(solid3d).length ? solid3d : undefined });
 }
+export function setSolidOut3d(id: string, v: { w: number; color?: string } | undefined): void {
+  const o = { ...current.solidOut3d };
+  if (v) o[id] = v;
+  else delete o[id];
+  commit({ ...current, solidOut3d: Object.keys(o).length ? o : undefined });
+}
 export function setOuter3d(id: string, on: boolean): void {
   const outer3d = { ...current.outer3d };
   // Outer outline only is the default; the box being off is stored as false.
@@ -388,6 +396,7 @@ export function resetTileLook(): void {
 export const isDefaultLook = (l: TileLook): boolean =>
   Object.keys(l.rot3d ?? {}).length === 0 &&
   Object.keys(l.solid3d ?? {}).length === 0 &&
+  Object.keys(l.solidOut3d ?? {}).length === 0 &&
   Object.keys(l.outer3d ?? {}).length === 0 &&
   Object.keys(l.inner3d ?? {}).length === 0 &&
   Object.keys(l.hatchIn3d ?? {}).length === 0 &&
