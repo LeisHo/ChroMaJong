@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { motion } from 'motion/react';
 import { Bot, SkipForward } from 'lucide-react';
 import { buildRollSteps, type DieFace, type IdentitySettings, type RollStep } from '../../shared/identity.ts';
 import type { MauveRoomState } from '../../shared/mauveTypes.ts';
@@ -7,6 +6,7 @@ import { getSeatColor } from '../utils/playerColors.ts';
 import { soundFX } from '../utils/sound.ts';
 import { IdentityBadge, SharedValuesStrip, ValueIcon } from './IdentityBadge.tsx';
 import { SymbolIcon } from './sketcher/SketchTile.tsx';
+import { Die3D } from './Die3D.tsx';
 
 /** Rolls already shown (or skipped) in this page session, so the animation never plays twice. */
 const PLAYED = new Set<string>();
@@ -32,27 +32,6 @@ function faceOf(step: RollStep, i: number, size: number) {
 }
 const sidesOf = (step: RollStep): number => (step.kind === 'dealer' ? step.sides : step.kind === 'role' ? step.faceValues.length : step.faces.length);
 
-/** The die's outline: a regular polygon with as many sides as the die has faces (a square for 6, a circle past 12). */
-function DieOutline({ sides, size, polygon }: { sides: number; size: number; polygon: boolean }) {
-  const pts: string[] = [];
-  const n = Math.min(12, Math.max(3, sides));
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2 - Math.PI / 2;
-    pts.push(`${(Math.cos(a) * 48 + 50).toFixed(1)},${(Math.sin(a) * 48 + 50).toFixed(1)}`);
-  }
-  return (
-    <svg className="absolute inset-0" width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
-      <defs>
-        <linearGradient id="idDieGrad" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#FBF6EA" />
-          <stop offset="1" stopColor="#D9CFB8" />
-        </linearGradient>
-      </defs>
-      {!polygon || sides === 6 ? <rect x="3" y="3" width="94" height="94" rx="18" fill="url(#idDieGrad)" stroke="#8a7a55" strokeWidth="2.5" /> : sides > 12 || sides < 3 ? <circle cx="50" cy="50" r="47" fill="url(#idDieGrad)" stroke="#8a7a55" strokeWidth="2.5" /> : <polygon points={pts.join(' ')} fill="url(#idDieGrad)" stroke="#8a7a55" strokeWidth="2.5" strokeLinejoin="round" />}
-    </svg>
-  );
-}
-
 /**
  * The roll before a cycle: the dealer die, then one die per player (or per role) thrown in order, with sounds. Only pictures on
  * the dice. Click, Esc, Space or Enter skips it. It is a fixed layer over the table, so nothing underneath moves; the game
@@ -65,7 +44,6 @@ export function IdentityRollOverlay({ state, settings: S }: { state: MauveRoomSt
   const steps = useMemo(() => (st && active ? buildRollSteps(st, S) : []), [st, active, S]);
   const [closed, setClosed] = useState<string | null>(null);
   const [idx, setIdx] = useState(0);
-  const [shown, setShown] = useState(0);
   const [phase, setPhase] = useState<'tumble' | 'hold' | 'gap' | 'end'>('tumble');
   const timers = useRef<number[]>([]);
   const rollId = roll?.id ?? '';
@@ -90,7 +68,6 @@ export function IdentityRollOverlay({ state, settings: S }: { state: MauveRoomSt
     if (!active || steps.length === 0) return;
     setClosed(null);
     let cancelled = false;
-    let t0 = 0;
     const tumble = S.animTumbleMs * k;
     const hold = S.animHoldMs * k;
     const gap = S.animGapMs * k;
@@ -102,34 +79,18 @@ export function IdentityRollOverlay({ state, settings: S }: { state: MauveRoomSt
         return;
       }
       const step = steps[i];
-      const sides = sidesOf(step);
       setIdx(i);
       setPhase('tumble');
-      setShown(Math.floor(Math.random() * sides));
-      soundFX.playDiceRoll({ variant: S.soundVariety ? i + Math.floor(Math.random() * 3) : 0, rate: (S.animSpeed / 100) * (1 + ((Math.random() * 2 - 1) * S.soundRateVar) / 100), vol: S.soundVol / 100 });
-      if (S.soundSecond && tumble >= 1000) at(() => soundFX.playDiceRoll({ variant: i + 1 + Math.floor(Math.random() * 2), rate: 1.1 * (S.animSpeed / 100), vol: (S.soundVol / 100) * 0.7 }), tumble * 0.55);
-      t0 = performance.now();
-      const tick = () => {
-        if (cancelled) return;
-        const el = performance.now() - t0;
-        if (el >= tumble) {
-          setShown(step.face);
-          setPhase('hold');
-          at(() => {
-            setPhase('gap');
-            at(() => runStep(i + 1), gap);
-          }, hold);
-          return;
-        }
-        const p = el / Math.max(1, tumble);
-        setShown((prev) => {
-          let nx = Math.floor(Math.random() * sides);
-          if (sides > 1 && nx === prev) nx = (nx + 1) % sides;
-          return nx;
-        });
-        at(tick, 45 + 230 * p * p);
-      };
-      at(tick, 60);
+      // the die (Die3D) drives its own motion and the impact sounds; here only the timing of the result
+      at(() => {
+        setPhase('hold');
+        if (S.soundSecond) soundFX.playDiceHit({ strength: 0.12, rate: 1.05 * (S.animSpeed / 100), vol: (S.soundVol / 100) * 0.6, pick: i });
+        at(() => {
+          setPhase('gap');
+          at(() => runStep(i + 1), gap);
+        }, hold);
+      }, tumble);
+      void step;
     };
     at(() => runStep(0), 250 * k);
     return () => {
@@ -155,7 +116,10 @@ export function IdentityRollOverlay({ state, settings: S }: { state: MauveRoomSt
   if (!active || closed === rollId || !st || steps.length === 0) return null;
   const step = steps[Math.min(idx, steps.length - 1)];
   const sides = sidesOf(step);
-  const size = S.animDieSize;
+  // the die never outgrows the screen (the stage holds the drop and the bounces)
+  const size = Math.max(40, Math.min(S.animDieSize, Math.floor((window.innerHeight - 230) / 1.9)));
+  const stageW = size * 2.6;
+  const stageH = size * 1.9;
   const doneCount = phase === 'end' ? steps.length : idx + (phase === 'hold' || phase === 'gap' ? 1 : 0);
   const doneSteps = steps.slice(0, doneCount);
   const dealerDone = !steps.some((x) => x.kind === 'dealer') || doneSteps.some((x) => x.kind === 'dealer');
@@ -177,24 +141,18 @@ export function IdentityRollOverlay({ state, settings: S }: { state: MauveRoomSt
       className="fixed inset-0 z-[70] flex flex-col items-center justify-center gap-6 bg-black/60 backdrop-blur-[2px]"
       onClick={() => S.animSkip && finish()}
     >
-      <div className="relative" style={{ width: size, height: size }}>
-        <motion.div
+      <div className="relative" style={{ width: stageW, height: stageH, perspective: size * 6 }}>
+        <Die3D
           key={`${rollId}-${idx}`}
-          className="absolute inset-0"
-          initial={{ y: -size * 0.9, rotate: -260, scale: 0.6, opacity: 0 }}
-          animate={{ y: [-size * 0.9, 0, -size * 0.18, 0, -size * 0.06, 0], rotate: [-260, 0, 200, 420, 560, 720], scale: [0.6, 1, 1, 1, 1, 1], opacity: 1 }}
-          transition={{ duration: Math.max(0.2, (S.animTumbleMs * k) / 1000), ease: 'easeOut' }}
-        >
-          <DieOutline sides={sides} size={size} polygon={S.animPolygon} />
-          <motion.div
-            className="absolute flex items-center justify-center"
-            style={{ inset: size * 0.2 }}
-            animate={phase === 'hold' ? { scale: [1, 1.12, 1] } : { scale: 1 }}
-            transition={{ duration: 0.35 }}
-          >
-            <div className="w-full h-full">{faceOf(step, shown, size * 0.6)}</div>
-          </motion.div>
-        </motion.div>
+          sides={sides}
+          face={step.face}
+          picture={(v, px) => faceOf(step, v, px)}
+          size={size}
+          motion={{ durationMs: S.animTumbleMs * k, bounces: S.animBounces, bounceHeight: S.animBounceHeight, spin: S.animSpin }}
+          onHit={(i, strength) =>
+            soundFX.playDiceHit({ strength, pick: S.soundVariety ? (idx + i) % 3 : 0, rate: (S.animSpeed / 100) * (1 + ((Math.random() * 2 - 1) * S.soundRateVar) / 100), vol: S.soundVol / 100 })
+          }
+        />
       </div>
 
       {st.family === 'roles' && S.animSeats && (

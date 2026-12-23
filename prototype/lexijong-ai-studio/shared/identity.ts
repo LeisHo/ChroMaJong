@@ -126,7 +126,9 @@ export interface IdentitySettings {
   animGapMs: number;
   animEndMs: number;
   animDieSize: number;
-  animPolygon: boolean;
+  animBounces: number;
+  animBounceHeight: number;
+  animSpin: number;
   animSeats: boolean;
   soundVol: number;
   soundVariety: boolean;
@@ -218,8 +220,10 @@ export const ID_DEFAULTS: IdentitySettings = {
   animHoldMs: 900,
   animGapMs: 400,
   animEndMs: 800,
-  animDieSize: 150,
-  animPolygon: true,
+  animDieSize: 170,
+  animBounces: 4,
+  animBounceHeight: 100,
+  animSpin: 100,
   animSeats: true,
   soundVol: 100,
   soundVariety: true,
@@ -324,7 +328,9 @@ export function readIdentitySettings(v: Vals): IdentitySettings {
     animGapMs: Math.max(0, num(v, 'sliderIdAnimGap', D.animGapMs)),
     animEndMs: Math.max(0, num(v, 'sliderIdAnimEnd', D.animEndMs)),
     animDieSize: Math.max(40, num(v, 'sliderIdAnimDieSize', D.animDieSize)),
-    animPolygon: bool(v, 'chkIdAnimPolygon', D.animPolygon),
+    animBounces: num(v, 'sliderIdAnimBounces', D.animBounces),
+    animBounceHeight: num(v, 'sliderIdAnimBounceHeight', D.animBounceHeight),
+    animSpin: num(v, 'sliderIdAnimSpin', D.animSpin),
     animSeats: bool(v, 'chkIdAnimSeats', D.animSeats),
     soundVol: Math.max(0, num(v, 'sliderIdSoundVol', D.soundVol)),
     soundVariety: bool(v, 'chkIdSoundVariety', D.soundVariety),

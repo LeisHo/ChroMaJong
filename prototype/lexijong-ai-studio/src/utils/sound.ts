@@ -308,6 +308,41 @@ class TabletopAudio {
     for (let i = 0; i < 7; i++) this.tile(ctx, t + i * 0.09 + Math.random() * 0.04, { vol: (0.2 + Math.random() * 0.15) * vol, pitch: 1 + Math.random() * 0.5, size: 0.5 });
   }
 
+  /**
+   * One impact of a rolling die (a short slice of the recorded rolls), timed by the animation to a bounce.
+   * `strength` 0..1 picks the slice (hard knocks first, soft rattles last) and the volume; `rate` pitch/speed; `vol` 0..1.5.
+   */
+  public playDiceHit(opts: { strength?: number; rate?: number; vol?: number; pick?: number } = {}): void {
+    const ctx = this.getContext('DiceRoll');
+    if (!ctx) return;
+    const SLICES: Array<[Clip, number, number]> = [
+      ['dice-roll-1', 0.33, 0.2], ['dice-roll-3', 0.07, 0.17], ['dice-roll-2', 0.07, 0.17], ['dice-roll-2', 0.2, 0.15],
+      ['dice-roll-3', 0.27, 0.15], ['dice-roll-3', 0.42, 0.14], ['dice-roll-1', 0.44, 0.22],
+    ];
+    const st = Math.max(0, Math.min(1, opts.strength ?? 1));
+    const i = Math.min(SLICES.length - 1, Math.max(0, Math.round((1 - st) * (SLICES.length - 1)) + (opts.pick ?? 0)));
+    const [name, offset, dur] = SLICES[i];
+    const buf = this.clips[name];
+    if (!buf) {
+      this.loadClip(ctx, name);
+      this.tile(ctx, ctx.currentTime, { vol: (0.25 + 0.3 * st) * (opts.vol ?? 1), pitch: 1 + Math.random() * 0.5, size: 0.5 });
+      return;
+    }
+    const t = ctx.currentTime;
+    const rate = opts.rate ?? 1;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = rate;
+    const g = ctx.createGain();
+    const vol = (opts.vol ?? 1) * (0.35 + 0.65 * Math.pow(st, 0.7));
+    g.gain.setValueAtTime(vol, t);
+    g.gain.setValueAtTime(vol, t + Math.max(0, dur / rate - 0.05));
+    g.gain.linearRampToValueAtTime(0, t + dur / rate);
+    src.connect(g);
+    g.connect(ctx.destination);
+    src.start(t, offset, dur);
+  }
+
   /** Drawing: a tile slides out of the wall and is picked up. */
   public playDraw(): void {
     const ctx = this.getContext('Draw');

@@ -180,15 +180,17 @@
             row(slider('sliderIdAnimHold', 'Hold each result (ms):', 900, 0, 5000, 50), C.anim),
             row(slider('sliderIdAnimGap', 'Pause between dice (ms):', 400, 0, 3000, 50), C.anim),
             row(slider('sliderIdAnimEnd', 'Pause after the last die (ms):', 800, 0, 5000, 50), C.anim),
-            row(slider('sliderIdAnimDieSize', 'Die size (px):', 150, 40, 400, 1), C.anim),
-            row(check('chkIdAnimPolygon', 'Draw each die with as many sides as it has faces:', true), C.anim),
+            row(slider('sliderIdAnimDieSize', 'Die size (px):', 170, 40, 400, 1), C.anim),
+            row(slider('sliderIdAnimBounces', 'Bounces before it settles:', 4, 1, 12, 1), C.anim),
+            row(slider('sliderIdAnimBounceHeight', 'Bounce height (%):', 100, 0, 300, 5), C.anim),
+            row(slider('sliderIdAnimSpin', 'Spin while tumbling (%):', 100, 0, 400, 10), C.anim),
             row(check('chkIdAnimSeats', 'Show the players and their identities under the die:', true), C.anim)
         ] },
         { name: 'Dice roll: sound', rows: [
             row(slider('sliderIdSoundVol', 'Dice volume (%):', 100, 0, 200, 1), C.anim),
-            row(check('chkIdSoundVariety', 'Use the three recorded rolls in turn:', true), C.anim),
+            row(check('chkIdSoundVariety', 'Vary the impact sounds:', true), C.anim),
             row(slider('sliderIdSoundRateVar', 'Random playback speed variation (+/- %):', 8, 0, 50, 1), C.anim),
-            row(check('chkIdSoundSecond', 'Second roll sound in a long tumble (1 s or more):', true), C.anim)
+            row(check('chkIdSoundSecond', 'Soft rattle while the die settles:', true), C.anim)
         ] },
         { name: 'Identity: display', rows: [
             row(check('chkIdShowBadges', 'Show identity badges at the table:', true), C.on),
