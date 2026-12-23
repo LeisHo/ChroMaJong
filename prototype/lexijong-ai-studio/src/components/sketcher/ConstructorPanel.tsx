@@ -821,6 +821,14 @@ function StudyCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [study.spec, deck, allDiff, config]
   );
+  // The basis written before points were left out of it (it also held whether the type had points): the same rules with the same points state
+  // still count as current, so changing what the basis holds does not make every type look out of date once.
+  const exBasisOld = useMemo(
+    () => textHash(JSON.stringify({ spec: study.spec, deck, allDiff, props: config.props, paid: Boolean(study.points) && !study.off })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [study.spec, deck, allDiff, config, study.points, study.off]
+  );
+  const basisIsCurrent = (b: string | undefined): boolean => b !== undefined && (b === exBasis || b === exBasisOld);
   // Examples that no longer fit move to the shared archive (kept, never shown here). The examples are out of date only when some were
   // dropped this way and Generate examples has not refilled the list for the current rules since.
   const resMisfit = ((res as { misfit?: string[][][] } | undefined)?.misfit ?? []) as string[][][];
@@ -839,7 +847,29 @@ function StudyCard({
     const dropped = [...resMisfit, ...genMisfit];
     if (dropped.length) putArchive(dropped.map((g) => ({ g, f: handFacts(g) })));
     const st = getExampleState(study.id);
-    setExStale(dropped.length > 0 && !(st?.done && st.basis === exBasis));
+    // A type that still has at least NEED fitting examples (from its calculated result, its generated list or carried ones) is not out of date because
+    // of older ones that no longer fit: those are in the archive already (nothing is lost), so they leave this type's own list and it counts as current.
+    const fitting = (res?.examples?.length ?? 0) + genFit.length;
+    if (dropped.length > 0 && fitting >= 8 && !(st?.done && basisIsCurrent(st.basis))) {
+      const ownMisfit = genEx.filter((e) => !exampleFits(e, deck, study, allDiff));
+      // Only hands confirmed to be in the archive (read back from it) leave this type's list. If any is not there, nothing is removed and the type stays as it was.
+      const archived = new Set(getArchive().map((a) => exampleSig(a.g)));
+      const allSafe = ownMisfit.every((e) => archived.has(exampleSig(e)));
+      if (allSafe) {
+        if (ownMisfit.length) {
+          const keep = genEx.filter((e) => exampleFits(e, deck, study, allDiff));
+          putGenExamples(study.id, keep);
+          setGenEx(keep);
+        }
+      } else {
+        setExStale(true);
+        return;
+      }
+      putExampleState(study.id, { basis: exBasis, stale: false, done: true });
+      setExStale(false);
+      return;
+    }
+    setExStale(dropped.length > 0 && !(st?.done && basisIsCurrent(st.basis)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [res, genMisfit.length, exBasis, genState.busy, study.points, study.off]);
   /** Odds-or-examples missing: no hands to show for this type at all. */
