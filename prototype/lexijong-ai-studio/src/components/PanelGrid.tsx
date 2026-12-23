@@ -45,6 +45,10 @@ type Mins = Record<string, { h: number; w: number }>;
 const SQ_MIN = 0.35;
 /** The least the tile displays are scaled down to when a panel is narrower than they are. */
 const FIT_MIN = 0.3;
+/** Scale of the phone view (1 otherwise): sizes read from the page are in screen pixels, the layout works in unscaled ones. */
+let measureScale = 1;
+/** Width the desktop arrangement is laid out at on a phone, before the whole area is scaled down to the screen. */
+const PHONE_DESIGN_W = 1280;
 
 type PxRect = { id: string; l: number; r: number; t: number; b: number };
 
@@ -213,12 +217,12 @@ function resolveDrag(base: PanelLayout, drag: Drag, heights: Record<string, numb
 
 /** The height a panel's content needs: a panel with a fixed box is measured with its height released for a moment. */
 function naturalHeight(el: HTMLElement): number {
-  if (!el.dataset.pgfixed) return el.getBoundingClientRect().height;
+  if (!el.dataset.pgfixed) return el.getBoundingClientRect().height / measureScale;
   const inner = el.querySelector<HTMLElement>(':scope > div > [data-panel-id]') ?? el.querySelector<HTMLElement>(':scope > div');
-  if (!inner) return el.getBoundingClientRect().height;
+  if (!inner) return el.getBoundingClientRect().height / measureScale;
   const prev = inner.style.height;
   inner.style.height = 'auto';
-  const h = inner.getBoundingClientRect().height;
+  const h = inner.getBoundingClientRect().height / measureScale;
   inner.style.height = prev;
   return h;
 }
@@ -407,7 +411,10 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idKey, editing, boxW]);
-  const free = enabled && wide && !!L && (editing || !!layout);
+  // Small screens (phones): the desktop arrangement is kept and the whole panel area is scaled down to fit the screen width, instead of stacking the panels.
+  const phone = enabled && !wide && !editing && !!L && !!layout;
+  const free = enabled && (wide || phone) && !!L && (editing || !!layout);
+  measureScale = phone ? Math.min(1, Math.max(0.15, (vw - 2 * EDGE) / PHONE_DESIGN_W)) : 1;
 
   // A panel the saved layout does not know yet (added to the app later) is put into the layout: stacked above the Game rules
   // panel's column (or the right-most panel), pushing what is below it down, with the same x and width, so it is always aligned.
@@ -463,19 +470,19 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
       const over = () => stillOver(wrap);
       const settled = fitIsCurrent(wrap);
       if (settled) freshW[id] = 0;
-      if (settled && over()) need[id] = { h: 0, w: Math.min(Math.ceil(boxRef.current ? boxRef.current.clientWidth : 4000), Math.ceil(wrap.getBoundingClientRect().width + (panel.scrollWidth - panel.clientWidth))) };
+      if (settled && over()) need[id] = { h: 0, w: Math.min(Math.ceil(boxRef.current ? boxRef.current.clientWidth : 4000), Math.ceil(wrap.getBoundingClientRect().width / measureScale + (panel.scrollWidth - panel.clientWidth))) };
       // Only a panel whose height was dragged squeezes; a panel that just sits on the grid follows its content at full spacing.
       if (wrap.dataset.pgfixed !== 'h') {
         if (wrap.style.getPropertyValue('--pg-sq') !== '1') wrap.style.setProperty('--pg-sq', '1');
         if ((minsRef.current[id]?.h ?? 0) > 0) fresh[id] = 0;
         return;
       }
-      const target = wrap.getBoundingClientRect().height;
+      const target = wrap.getBoundingClientRect().height / measureScale;
       const natural = (sc: number) => {
         wrap.style.setProperty('--pg-sq', String(sc));
         const prev = panel.style.height;
         panel.style.height = 'auto';
-        const hh = panel.getBoundingClientRect().height;
+        const hh = panel.getBoundingClientRect().height / measureScale;
         panel.style.height = prev;
         return hh;
       };
@@ -915,9 +922,10 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     </svg>
   );
 
+  const phoneScale = phone ? Math.min(1, Math.max(0.15, (vw - 2 * EDGE) / PHONE_DESIGN_W)) : 1;
   return (
-    <div style={{ width: vw, marginLeft: `calc(50% - ${vw / 2}px)`, paddingLeft: EDGE, paddingRight: EDGE, boxSizing: 'border-box' }}>
-    <div ref={boxRef} className="w-full relative" style={{ height }}>
+    <div style={{ width: vw, marginLeft: `calc(50% - ${vw / 2}px)`, paddingLeft: EDGE, paddingRight: EDGE, boxSizing: 'border-box', ...(phone ? { overflow: 'hidden', height: height * phoneScale } : {}) }}>
+    <div ref={boxRef} className={phone ? 'relative' : 'w-full relative'} style={phone ? { height, width: PHONE_DESIGN_W, transform: `scale(${phoneScale})`, transformOrigin: '0 0' } : { height }}>
       {guideLayer}
       {menuEl}
       {kids.map((k, i) => {

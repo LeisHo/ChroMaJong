@@ -1257,3 +1257,6 @@ pushed yet when written.
 
 2026-12-23 10:21 AM EST - The end-of-round result also stays inside short windows, and the "By order / By player" buttons are no longer clipped.
 - Files: src/components/MauveTableArena.tsx, MauveDiscardPool.tsx
+
+2026-12-23 5:19 PM EST - Phone startup page: under 1024 px wide the startup page keeps the desktop arrangement and is scaled down to the screen width.
+- Files: src/components/PanelGrid.tsx
