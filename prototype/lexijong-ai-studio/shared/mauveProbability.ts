@@ -1110,6 +1110,20 @@ function slotCompare(a: SlotRule, b: SlotRule): { sub: boolean; eq: boolean } {
 }
 const slotCache = new Map<string, { sub: boolean; eq: boolean }>();
 
+/**
+ * How a hand rule really treats its pair. An unset "Pairs Count" is the legacy behaviour (the pair counts in the property / family / specials / no-repeat /
+ * different-groups conditions, and is ignored by the same-property / match-value / repeat / rainbow ones); this folds it and an explicit setting that acts the same
+ * into one value, so versions of one type (e.g. "- S" and "/ S") are not told apart by a box that changes nothing.
+ */
+export function effectivePairs(h: HandRule): 'none' | 'on' | 'off' | 'legacy' {
+  const legacyCounts = Object.values(h.props ?? {}).some((m) => m && m !== 'any') || Boolean(h.family) || Boolean(h.allSpecials) || Boolean(h.noRepeats) || Boolean(h.distinctSets);
+  const newOnly = sharedNeed(h) > 0 || Boolean(h.matchValues) || Boolean(h.matchTypes) || (h.repeatSets ?? 0) > 0 || Boolean(h.rainbow);
+  if (!legacyCounts && !newOnly) return 'none';
+  if (h.pairsCount === true) return 'on';
+  if (h.pairsCount === false) return 'off';
+  if (legacyCounts && newOnly) return 'legacy';
+  return legacyCounts ? 'on' : 'off';
+}
 /** Hand rule `hi` is a stricter version of `lo` (same number of groups; each group rule and the whole-hand conditions of hi imply lo's): it replaces lo instead of adding to it. */
 export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolean {
   if (!hi.conId || !lo.conId || !hi.hand || !lo.hand) return false;
@@ -1136,7 +1150,7 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule): boolea
   if (a.pureMin < b.pureMin || a.pureMax > b.pureMax || a.specialTriplesMin < b.specialTriplesMin) return false;
   if (b.distinctSets && !a.distinctSets) return false;
   if (b.noRepeats && !a.noRepeats) return false;
-  if (a.pairsCount !== b.pairsCount) return false; // different pair handling: no replacing either way
+  if (effectivePairs(a) !== effectivePairs(b)) return false; // different pair handling: no replacing either way (an unset box and an explicit one that act the same are the same)
   // Specials: a type that keeps specials out of its sets and doesn't wave them through is stricter than one that does.
   // Specials, strictest first: not allowed at all (every group leaves them out) < "Specials too" (they must fit the rules like any tile)
   // < "+ Specials" (they are free extras and ignored). A stricter type replaces a looser one; none of them stack.
