@@ -1405,3 +1405,6 @@ pushed yet when written.
 
 2026-12-24 7:52 AM EST - Discard sound: a discard uses the regular tile draw sounds; tile-discard.mp3 and tile-discard-2.mp3 removed.
 - Files: src/utils/sound.ts, public/sounds/LICENSES.txt
+
+2026-12-24 7:54 AM EST - 3D table: optional 10 and 12 sided identity dice (identityDice.ts), identity settings can be overridden by the 3D page while it runs (dev panel values unchanged), 3D chip art additions.
+- Files: src/components/table3d/ (identityDice.ts new; tableScene.ts, tableSettings.ts, Table3DPage.tsx, PlayLayer.tsx, chipArt.tsx), src/devpanel/identitySettings.ts, src/components/MauveTableArena.tsx
