@@ -1390,3 +1390,9 @@ pushed yet when written.
 - When the clock draws for you, the Draw button turns into Discard under the mouse: a click in the next 0.8 seconds no longer discards the new tile. Clicking a raised tile still works right away.
 - A second click on "next round" no longer deals twice.
 - 3D table: the color edge that shows who discarded a tile is half as thick (slider "Player color edge").
+
+2026-12-24 7:07 AM EST - 3D table: turning and moving the camera costs far less
+- Every movement of the mouse made the whole page draw itself again, in gameplay mode the whole game screen too. The camera now moves on its own, and the page takes over its new place once it rests. The page's work per movement is about a tenth of what it was.
+- While only the camera moves, the tiles, chips, dice and shadows are no longer worked out again: they are drawn as they are, from the new side. That is 44% fewer triangles per picture in a game. The picture itself is exactly the same.
+- The blur behind the bar on top is gone in gameplay mode; the bar was nearly solid already.
+- New checkbox "Show the frame rate" under Camera, off by default: pictures per second, the slowest one, the page's own share, the size of the picture and the graphics card in use.

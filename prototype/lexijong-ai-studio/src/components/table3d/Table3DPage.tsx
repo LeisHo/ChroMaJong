@@ -116,7 +116,21 @@ function Panel({ g, s, patch, open, setOpen }: { g: Group; s: Settings; patch: (
 
 export default function Table3DPage({ onBack }: { onBack: () => void }) {
   const [s, setS] = useState<Settings>(loadSettings);
-  const patch = useCallback((p: Partial<Settings>) => setS((v) => ({ ...v, ...p })), []);
+  // Turning the camera changes its settings with every movement of the mouse. The page takes them over once the camera rests: drawing the page
+  // (and in a game the whole game screen) again each time made the camera stutter.
+  const cam = useRef<Partial<Settings>>({});
+  const camTimer = useRef(0);
+  const patch = useCallback((p: Partial<Settings>) => {
+    const c = cam.current;
+    cam.current = {};
+    setS((v) => ({ ...v, ...c, ...p }));
+  }, []);
+  const turned = useCallback((c: Partial<Settings>) => {
+    cam.current = { ...cam.current, ...c };
+    window.clearTimeout(camTimer.current);
+    camTimer.current = window.setTimeout(() => patch({}), 200);
+  }, [patch]);
+  const rate = useRef<HTMLDivElement>(null);
   const [info, setInfo] = useState<Info | null>(null);
   const [error, setError] = useState('');
   const [ready, setReady] = useState(0); // counts the models put in place
@@ -127,8 +141,9 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
   const [anims, setAnims] = useState(() => window.innerWidth >= 900 && !s.play);
   const [testing, setTesting] = useState(false);
   const [dealing, setDealing] = useState(false);
-  const setPlay = (on: boolean) => { patch({ play: on }); setTesting(false); setPanel(!on && wide); setAnims(!on && wide); };
   const [wide, setWide] = useState(() => window.innerWidth >= 900);
+  const setPlay = useCallback((on: boolean) => { patch({ play: on }); setTesting(false); setPanel(!on && wide); setAnims(!on && wide); }, [patch, wide]);
+  const exitPlay = useCallback(() => setPlay(false), [setPlay]);
   useEffect(() => {
     const f = () => setWide(window.innerWidth >= 900);
     window.addEventListener('resize', f);
@@ -169,7 +184,8 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
     try {
       sc = new TableScene(host.current!, live.current, {
         onInfo: setInfo,
-        onCamera: (c) => patch(c),
+        onCamera: turned,
+        onRate: (r) => { if (rate.current) rate.current.textContent = `${r.fps} pictures per second · slowest ${r.slowest} ms · page ${r.own} ms · ${r.pixels} · ${r.card}`; },
         onSound: (kind, strength) => {
           if (!live.current.sound) return;
           // In a game its own sounds play for these; the table adds only what the game has no sound for.
@@ -195,7 +211,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
       .then(([table, tile, chip]) => { if (!dead) { sc.setTable(table); sc.addChip(chip[0]); setSizes(tileKinds(tile, 'Tile')); } })
       .catch((e: unknown) => { if (!dead) setError(`The models could not be loaded: ${e instanceof Error ? e.message : 'unknown error'}`); });
     return () => { dead = true; scene.current = null; sc.dispose(); };
-  }, [patch]);
+  }, [turned]);
 
   // The size of the tiles: one of the sizes in the tile file.
   const kind = sizes.find((k) => k.name === s.tileType) ?? sizes.find((k) => k.name === DEFAULTS.tileType) ?? sizes[0];
@@ -204,12 +220,12 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
     scene.current.setTile(kind.parts);
     setReady((n) => n + 1);
   }, [kind]);
-  useEffect(() => { scene.current?.apply(s); }, [s]);
+  useEffect(() => { scene.current?.setSettings({ ...s, ...cam.current }); }, [s]);
   useEffect(() => {
     const t = window.setTimeout(() => saveSettings(s), 500);
     return () => window.clearTimeout(t);
   }, [s]);
-  useEffect(() => () => saveSettings(live.current), []);
+  useEffect(() => () => { window.clearTimeout(camTimer.current); saveSettings({ ...live.current, ...cam.current }); }, []);
 
   // The tile pictures: painted once, and again when the deck, the tile look or the tile model changes.
   const look = useTileLook();
@@ -276,9 +292,10 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
         {s.play && modelsIn && scene.current && (
           <PlayLayer
             key={deck?.id ?? ''} scene={scene.current} tiles={tiles} deck={deck ?? null} running={running} round={info?.round ?? ''} testing={testing}
-            onExit={() => setPlay(false)} onDealing={setDealing}
+            onExit={exitPlay} onDealing={setDealing}
           />
         )}
+        {s.fps && <div ref={rate} className="absolute left-2 top-[84px] z-[47] rounded bg-black/70 px-2 py-0.5 text-[11px] text-white tabular-nums pointer-events-none whitespace-nowrap max-w-[calc(100%-16px)] overflow-hidden text-ellipsis">Turn the table to measure</div>}
         {s.play && dealing && <button type="button" className={`${btn} absolute left-1/2 -translate-x-1/2 bottom-12`} onClick={() => scene.current?.skipDeal()}>Skip to the dealt hands</button>}
         {testing && (
           <div role="status" className="absolute left-1/2 -translate-x-1/2 top-12 flex items-center gap-2 rounded-lg bg-[#0C2A1D]/90 border border-white/15 px-3 py-1.5 text-xs whitespace-nowrap">
@@ -302,7 +319,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
           </label>
           <div className="flex gap-1.5">
             <button type="button" className={btn} onClick={copySettings}>{copied ? 'Copied' : 'Copy settings'}</button>
-            <button type="button" className={btn} onClick={() => setS({ ...DEFAULTS, deckId: s.deckId, tileType: s.tileType, play: s.play })}>Reset all</button>
+            <button type="button" className={btn} onClick={() => patch({ ...DEFAULTS, deckId: s.deckId, tileType: s.tileType, play: s.play })}>Reset all</button>
             <button type="button" className={`${btn} ml-auto`} onClick={() => setPanel(false)}>Close</button>
           </div>
           <div className="flex gap-1.5">

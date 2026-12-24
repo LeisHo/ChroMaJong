@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { activeDeckGame, isDeckMode, setDeckGame, type DeckGameDef } from '../../../shared/deckGame.ts';
 import { DEFAULT_MAUVE_CLOCK } from '../../../shared/mauveClock.ts';
 import { computeUnseenMauveCounts } from '../../../shared/mauveEngine.ts';
@@ -63,7 +63,8 @@ function starterOf(state: MauveRoomState): string {
 
 let games = 0;
 
-export function PlayLayer({ scene, tiles, deck, running, round, testing, onExit, onDealing }: {
+/** Drawn again only for the game's own changes: the page around it changes often. */
+export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, round, testing, onExit, onDealing }: {
   scene: TableScene; tiles: Array<{ key: string }>; deck: DeckGameDef | null;
   /** From the table: whether it still plays something, and which round lies on it. */
   running: boolean; round: string;
@@ -190,4 +191,4 @@ export function PlayLayer({ scene, tiles, deck, running, round, testing, onExit,
       <MauveRulesModal open={rules} onClose={() => setRules(false)} ruleConfig={shown.ruleConfig} />
     </TileSkinContext.Provider>
   );
-}
+});

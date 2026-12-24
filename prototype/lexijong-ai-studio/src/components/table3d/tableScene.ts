@@ -90,7 +90,9 @@ export interface GameView {
 }
 /** A script pauses for a number of seconds, or until something is true. */
 type Script = Generator<number | (() => boolean), void, void>;
-export interface SceneEvents { onInfo: (i: Info) => void; /** `strength` 0 to 1; for the shuffle, how many seconds the tiles move. */ onSound: (kind: Sound, strength: number) => void; onCamera: (c: Partial<Settings>) => void }
+export interface SceneEvents { onInfo: (i: Info) => void; /** `strength` 0 to 1; for the shuffle, how many seconds the tiles move. */ onSound: (kind: Sound, strength: number) => void; onCamera: (c: Partial<Settings>) => void; onRate?: (r: Rate) => void }
+/** The drawing speed over the last half second; `own` = the page's own work per picture, in ms, `slowest` = the longest time between two pictures. */
+export interface Rate { fps: number; slowest: number; own: number; pixels: string; card: string }
 
 export interface Part { /** The object's name in the file. */ name?: string; /** Names of the layers it is in, from the inside out, as written in the file. */ path?: string[]; geometry: THREE.BufferGeometry; material: THREE.MeshStandardMaterial }
 
@@ -238,6 +240,8 @@ export class TableScene {
   private raf = 0;
   private last = 0;
   private dirty = true;
+  /** Something on the table changed since the last picture. Not set when only the camera moves: then the table is drawn as it is, from the new side. */
+  private stale = true;
   private dead = false;
   private lastInfo = '';
   private ro: ResizeObserver;
@@ -256,6 +260,7 @@ export class TableScene {
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false; // drawn again only when something on the table changed, not when the camera moves
     this.renderer.autoClear = false;
     const el = this.renderer.domElement;
     el.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;outline:none';
@@ -505,6 +510,14 @@ export class TableScene {
 
   // ----- settings -----
 
+  /** New settings from the page. Where only the camera differs, nothing on the table has to be built again. */
+  setSettings(s: Settings): void {
+    const was = this.s, cam = (k: string) => k.startsWith('cam') || k === 'fps';
+    if ((Object.keys(s) as Array<keyof Settings>).some((k) => !cam(k) && s[k] !== was[k])) { this.apply(s); return; }
+    this.s = s;
+    this.keepBehind(was);
+    this.redraw();
+  }
   apply(s: Settings): void {
     const was = this.s;
     this.s = s;
@@ -1607,7 +1620,7 @@ export class TableScene {
   /** A button or finger is down over the hand: a dragged tile stays right under it. */
   private dragging = false;
   /** The game's hand moves on the page: keep drawing for a moment. */
-  touch(ms = 700, dragging?: boolean): void { if (dragging !== undefined) this.dragging = dragging; this.lively = Math.max(this.lively, performance.now() + ms); this.wake(); }
+  touch(ms = 700, dragging?: boolean): void { if (dragging !== undefined) this.dragging = dragging; this.lively = Math.max(this.lively, performance.now() + ms); this.redraw(); }
   /** Your hand as set on this page, in pixels: size of the tiles of a full hand, the space between them, how far it moves over for your exposed sets, and its distance from the bottom. */
   handSpace(): { w: number; h: number; gap: number; shift: number; low: number } {
     const f = this.handFrame(), px = this.host.clientHeight / (2 * f.tan * f.d);
@@ -2071,16 +2084,41 @@ export class TableScene {
   private frame = (now: number) => {
     this.raf = 0;
     if (this.dead) return;
+    const began = this.s.fps ? performance.now() : 0, gap = this.last ? now - this.last : 0;
     const dt = Math.min(0.05, this.last ? (now - this.last) / 1000 : 1 / 60) * Math.max(0.01, this.s.speed / 100);
     this.last = now;
     this.dirty = false;
-    if (this.game && !this.game.paused) { const was = this.slots; this.slots = this.game.slots(); this.smoothMine(was); }
-    const busy = this.tick(dt) || performance.now() < this.lively;
-    this.render();
-    this.info();
-    if (busy || this.dirty) this.raf = requestAnimationFrame(this.frame); else this.last = 0;
+    const lively = performance.now() < this.lively, changed = this.stale;
+    this.stale = false;
+    // Reading the page's own hand is slow, so not while only the camera moves.
+    if (this.game && !this.game.paused && (changed || lively)) { const was = this.slots; this.slots = this.game.slots(); this.smoothMine(was); }
+    const moving = this.tick(dt), full = moving || changed || this.stale;
+    if (moving) this.stale = true; // one more after the last movement
+    this.render(full);
+    if (full) this.info();
+    if (began) this.measure(gap, performance.now() - began);
+    if (moving || lively || this.dirty) this.raf = requestAnimationFrame(this.frame); else this.last = 0;
   };
+  private rate = { n: 0, time: 0, slowest: 0, own: 0, card: '' };
+  private measure(gap: number, own: number): void {
+    const r = this.rate;
+    if (gap <= 0 || gap > 1000) return; // the first picture after a rest
+    r.n++; r.time += gap; r.own += own; r.slowest = Math.max(r.slowest, gap);
+    if (r.time < 500) return;
+    if (!r.card) {
+      const gl = this.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'), name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+      r.card = name.replace(/^ANGLE \((?:[^,]*, )?/, '').replace(/ \(0x.*| Direct3D.*|, .*|\)$/g, '') || 'unknown graphics card';
+    }
+    const c = this.renderer.domElement;
+    this.ev.onRate?.({ fps: Math.round((1000 * r.n) / r.time), slowest: Math.round(r.slowest), own: Math.round((10 * r.own) / r.n) / 10, pixels: `${c.width} × ${c.height}`, card: r.card });
+    this.rate = { n: 0, time: 0, slowest: 0, own: 0, card: r.card };
+  }
   private wake(): void {
+    this.stale = true;
+    this.redraw();
+  }
+  /** The table stays as it is: only the camera or your own hand on the page moved. */
+  private redraw(): void {
     this.dirty = true;
     if (!this.raf && !this.dead) this.raf = requestAnimationFrame(this.frame);
   }
@@ -2098,8 +2136,10 @@ export class TableScene {
     if (sig !== this.lastInfo) { this.lastInfo = sig; this.ev.onInfo(i); }
   }
 
-  private render(): void {
+  /** `full` = something on the table moved. Otherwise only the camera did: the table's tiles, chips, dice and shadows are still right, and only your own hand, which stays in front of the camera, is placed again. */
+  private render(full = true): void {
     this.placeCamera();
+    if (full) this.renderer.shadowMap.needsUpdate = true;
     if (this.sets.length) {
       const k = this.k, art = this.s.artSize / 100, m = new THREE.Matrix4(), one = new THREE.Vector3(k, k, k);
       const none = new THREE.Vector3(0, 0, 0), faceScale = new THREE.Vector3(k * this.size.fw * art, k * this.size.fh * art, k);
@@ -2107,9 +2147,10 @@ export class TableScene {
       let marks = 0;
       const color = new THREE.Color();
       for (const t of this.tiles) {
-        const { p, q } = this.poseOf(t);
         // Your own tiles are drawn over the table; a tile you draw joins them halfway. So is a won hand while it is shown.
         const front = (t.place.at === 'hand' && t.place.seat === 0) || t.place.at === 'show';
+        if (!full && !front) continue;
+        const { p, q } = this.poseOf(t);
         const which = front && !(t.move && !t.move.over && t.move.t < t.move.dur * 0.45) ? 1 : 0;
         const set = this.sets[which], i = n[which]++;
         m.compose(p, q, one);
@@ -2128,16 +2169,19 @@ export class TableScene {
         }
       }
       this.sets.forEach((set, w) => {
+        if (!full && !w) return;
         for (const mesh of [...set.meshes, set.face]) { mesh.count = n[w]; mesh.instanceMatrix.needsUpdate = true; }
         set.face.visible = Boolean(this.faceMat.map);
         set.cell.needsUpdate = true;
       });
       for (const l of this.lines) if ((l.of as THREE.InstancedMesh).isInstancedMesh) (l.mesh as THREE.InstancedMesh).count = (l.of as THREE.InstancedMesh).count;
-      this.marks.count = marks;
-      this.marks.instanceMatrix.needsUpdate = true;
-      if (this.marks.instanceColor) this.marks.instanceColor.needsUpdate = true;
+      if (full) {
+        this.marks.count = marks;
+        this.marks.instanceMatrix.needsUpdate = true;
+        if (this.marks.instanceColor) this.marks.instanceColor.needsUpdate = true;
+      }
     }
-    for (const c of this.chips) {
+    if (full) for (const c of this.chips) {
       c.mesh.visible = c.on && !(c.move && c.move.grow > 0 && c.move.t <= 0);
       if (!c.mesh.visible) continue;
       const { p, q, size: grown } = this.chipPose(c);
@@ -2146,7 +2190,7 @@ export class TableScene {
       c.mesh.scale.setScalar(Math.max(0.001, grown));
     }
     const size = this.dieSize;
-    for (const d of this.dice) {
+    if (full) for (const d of this.dice) {
       if (!d.mesh.visible) continue;
       const m = d.move, part = m ? Math.min(1, Math.max(0, m.t / m.dur)) : 0, u = m?.high ? ease(Math.min(1, Math.max(0, (part - 0.3) / 0.4))) : ease(part);
       d.mesh.position.copy(m ? m.from.p.clone().lerp(m.to.p, u) : d.die.p);
@@ -2322,7 +2366,7 @@ export class TableScene {
     this.s = { ...was, ...round };
     this.ev.onCamera(round);
     this.keepBehind(was);
-    this.wake();
+    this.redraw();
   }
 
   dispose(): void {
