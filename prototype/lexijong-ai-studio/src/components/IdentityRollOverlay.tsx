@@ -82,7 +82,12 @@ export function IdentityRollOverlay({ state, settings: S }: { state: MauveRoomSt
       setIdx(i);
       setPhase('tumble');
       // One recorded roll (random of three) per die, stretched to the tumble; it replaces the per-bounce knocks.
-      soundFX.playDiceRoll({ rate: Math.min(1.5, Math.max(0.7, 1930 / Math.max(300, tumble))), vol: S.soundVol / 100 });
+      // "Vary the impact sounds" on = random one of the 3 recordings, off = always the first; speed variation is +/- soundRateVar %.
+      soundFX.playDiceRoll({
+        variant: S.soundVariety ? undefined : 0,
+        rate: Math.min(1.5, Math.max(0.7, 1930 / Math.max(300, tumble))) * (1 + ((Math.random() * 2 - 1) * S.soundRateVar) / 100),
+        vol: S.soundVol / 100,
+      });
       // the die (Die3D) drives its own motion and the impact sounds; here only the timing of the result
       at(() => {
         setPhase('hold');

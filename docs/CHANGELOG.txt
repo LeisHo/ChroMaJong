@@ -1266,3 +1266,6 @@ pushed yet when written.
 
 2026-12-24 10:25 PM EST - Game sounds: the owner's own clips (shuffle between rounds, tile draw 1-4, discard, claim, two-dice roll 1-3) replace the old draw, discard and claim sounds; similar clips are picked at random.
 - Files: src/utils/sound.ts, src/components/IdentityRollOverlay.tsx, public/sounds/*.mp3, LICENSES.txt
+
+2026-12-24 10:26 PM EST - Dice sound settings "Vary the impact sounds" and "Random playback speed variation" now work with the new dice recordings.
+- Files: src/components/IdentityRollOverlay.tsx
