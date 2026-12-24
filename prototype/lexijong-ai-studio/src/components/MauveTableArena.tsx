@@ -81,8 +81,9 @@ import { soundFX } from '../utils/sound.ts';
 import { useGameSounds } from '../utils/useGameSounds.ts';
 import { MauveMissingTileHint, MauveTileBack, MauveTileView } from './MauveTileView.tsx';
 import { IdentityBadge, SharedValuesStrip } from './IdentityBadge.tsx';
+import { useIdentitySettings } from '../devpanel/identitySettings.ts';
 import { IdentityRollOverlay } from './IdentityRollOverlay.tsx';
-import { readIdentitySettings, ruleForPlayer, type PlayerIdentity } from '../../shared/identity.ts';
+import { ruleForPlayer, type PlayerIdentity } from '../../shared/identity.ts';
 
 
 const SPECIAL_NAME: Record<string, string> = { clover: 'Clover', moon: 'Moon', sun: 'Sun' };
@@ -551,7 +552,7 @@ export function MauveTableArena({
   const aids = useHelperFlags();
   const devVals = useDevValues();
   // Identities (dev panel "Identity & Dealer"): nothing is drawn unless the round carries them and badges are on.
-  const idSettings = readIdentitySettings(devVals);
+  const idSettings = useIdentitySettings();
   // Win, lock and hint checks for the viewer: with "identity bonus counts toward the minimum" on, the same config plus the viewer's identity.
   const vRule = useMemo(
     () => ruleForPlayer(state.ruleConfig, state.identity, state.players.findIndex((p) => p.id === viewer.id)),

@@ -11,7 +11,10 @@ import { MauveRulesModal, MauveTileBagModal } from '../MauveModals.tsx';
 import { MauveTableArena } from '../MauveTableArena.tsx';
 import { buildDeckSkin } from '../sketcher/PlayGame.tsx';
 import { TileSkinContext } from '../tileSkin.ts';
-import type { GameTile, GameView, Slot, TableScene } from './tableScene.ts';
+import { overrideIdentity } from '../../devpanel/identitySettings.ts';
+import type { DieFace } from '../../../shared/identity.ts';
+import { faceKey } from './chipArt.tsx';
+import type { GameTile, GameView, IdPlan, Slot, TableScene } from './tableScene.ts';
 import './play.css';
 
 /**
@@ -26,6 +29,19 @@ const seatOf = (i: number) => (4 - i) % 4;
 const PLAYER_COLORS = ['#fbbf24', '#38bdf8', '#fb7185', '#34d399'];
 const BLANK = { hand: [], sets: [] };
 
+/** Identities rolled on a die, as the table needs them. */
+function idsOf(state: MauveRoomState): GameView['ids'] {
+  const id = state.identity;
+  if (!id || id.family !== 'rolled' || !id.roll) return undefined;
+  const seats: IdPlan['seats'] = [null, null, null, null];
+  id.players.forEach((p, i) => {
+    const value = p.parts.find((x) => x.t === 'value'), part = value ?? p.parts[0];
+    if (!part) return;
+    const rolls = part.t === 'value' || (part.t === 'clover' && part.source === 'rolled');
+    seats[seatOf(i)] = { key: part.t === 'value' ? faceKey({ kind: 'value', prop: part.prop, value: part.value }) : 'clover', rolls };
+  });
+  return { roll: id.roll.id, seats };
+}
 function viewOf(state: MauveRoomState, viewerId: string, typeOf: Map<string, number>, game: number): GameView {
   const show = (t: MauveTile): GameTile => ({ id: t.id, type: typeOf.get(t.key) ?? -1 });
   const seats: GameView['seats'] = [BLANK, BLANK, BLANK, BLANK];
@@ -49,7 +65,7 @@ function viewOf(state: MauveRoomState, viewerId: string, typeOf: Map<string, num
     round: `${game}:${state.roundNumber}`,
     bag: Object.entries(state.initialTileCounts).flatMap(([k, n]) => Array<number>(n).fill(typeOf.get(k) ?? 0)),
     hand: state.ruleConfig.targetTiles - 1, starter: seatOf(state.players.findIndex((p) => p.id === starterOf(state))),
-    seats, discards, win,
+    seats, discards, win, ids: idsOf(state),
     colors: state.colorCodeDiscardsByPlayer ? [0, 1, 2, 3].map((seat) => PLAYER_COLORS[seatOf(seat)]) : null,
   };
 }
@@ -64,12 +80,14 @@ function starterOf(state: MauveRoomState): string {
 let games = 0;
 
 /** Drawn again only for the game's own changes: the page around it changes often. */
-export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, round, testing, onExit, onDealing }: {
+export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, round, testing, idFaces, onExit, onDealing }: {
   scene: TableScene; tiles: Array<{ key: string }>; deck: DeckGameDef | null;
   /** From the table: whether it still plays something, and which round lies on it. */
   running: boolean; round: string;
   /** The animation buttons are being used: the game waits. */
   testing: boolean;
+  /** The sides of the identity dice while they are switched on. */
+  idFaces: DieFace[] | null;
   onExit: () => void; onDealing: (v: boolean) => void;
 }) {
   const [no] = useState(() => ++games);
@@ -77,6 +95,16 @@ export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, 
   const hold = testing || running || round !== now;
   const game = useLocalMauveGame({ hold });
   const { state, viewerId, startLocalMauveGame, resetLocalMauve } = game;
+
+  // The identity dice of this page: the game's own rolled identities, with this die. What a match is worth and everything else stays as set in the dev panel.
+  // Laid over those settings only while this game runs, and before it starts. A change counts from the next round on.
+  useLayoutEffect(() => {
+    overrideIdentity(idFaces && {
+      enabled: true, family: 'rolled', dieColor: true, dieShape: true, dieFill: true, dieCount: false, facesPerValue: 1, cloverFaces: idFaces.filter((f) => f.kind === 'clover').length,
+      animOn: false, // the dice roll on the table
+    });
+  }, [idFaces]);
+  useEffect(() => () => overrideIdentity(null), []);
 
   // The same setup the lobby starts with: its defaults, then the dev panel's game settings. Always four players, for the four sides of the table.
   useEffect(() => {

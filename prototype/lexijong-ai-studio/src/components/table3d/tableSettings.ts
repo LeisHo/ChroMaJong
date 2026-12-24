@@ -11,7 +11,7 @@ export type NumKey =
   | 'handWidth' | 'handGap' | 'handBottom' | 'handTilt' | 'handLift' | 'handLight'
   | 'camHeight' | 'camTurn' | 'camDist' | 'camFov' | 'camX' | 'camZ'
   | 'lightPower' | 'lightTurn' | 'lightHeight' | 'roomLight' | 'exposure' | 'shadowDark' | 'shadowSoft'
-  | 'sweepHand' | 'sweepRoll' | 'icWobble' | 'icWobbleTime' | 'icNear' | 'icNearTime' | 'icDrag'
+  | 'idSides' | 'idSize' | 'idForce' | 'idRead' | 'idArt' | 'sweepHand' | 'sweepRoll' | 'icWobble' | 'icWobbleTime' | 'icNear' | 'icNearTime' | 'icDrag'
   | 'tileShine' | 'tableShine' | 'artSize' | 'markWidth'
   | 'drawTime' | 'raiseTime' | 'raiseUp' | 'thinkMoves' | 'thinkTime' | 'arrangeTime' | 'turnGap'
   | 'shuffleTime' | 'shuffleForce' | 'shuffleHands' | 'shuffleCircle' | 'shuffleReach' | 'shuffleWander' | 'shuffleTosses' | 'shuffleLift' | 'shuffleFlip' | 'shuffleHeap'
@@ -19,7 +19,7 @@ export type NumKey =
   | 'ic1Outer' | 'ic1Inner' | 'ic1Art' | 'ic1Turn' | 'ic2Outer' | 'ic2Inner' | 'ic2Line' | 'ic2Gap' | 'ic2Angle' | 'ic2Icon' | 'ic3Outer' | 'ic3Inner' | 'ic3Art' | 'ic3Turn'
   | 'rowTiles' | 'rowCount' | 'rowDist' | 'rowGap' | 'celSteps' | 'celDark' | 'celLine'
   | 'buildTime' | 'liftTime' | 'dealGap' | 'diceSize' | 'diceForce' | 'dicePause' | 'countTime' | 'breakGap' | 'claimPause' | 'claimTime' | 'openTime' | 'showSize' | 'roundTurns' | 'winner';
-export type BoolKey = 'sound' | 'othersPlay' | 'marks' | 'faceYou' | 'shadows' | 'showWin' | 'rows' | 'cel' | 'icFaceYou' | 'icClear' | 'ic1Flip' | 'ic2Flip' | 'ic3Flip' | 'camLimit' | 'fps' | 'play';
+export type BoolKey = 'idDice' | 'sound' | 'othersPlay' | 'marks' | 'faceYou' | 'shadows' | 'showWin' | 'rows' | 'cel' | 'icFaceYou' | 'icClear' | 'ic1Flip' | 'ic2Flip' | 'ic3Flip' | 'camLimit' | 'fps' | 'play';
 export type ColorKey = 'colFelt' | 'colEdge' | 'colBack' | 'colFront' | 'colRoom' | 'colLine';
 export type Settings = Record<NumKey, number> & Record<BoolKey, boolean> & Record<ColorKey, string> & { deckId: string; /** The size of the tiles: a layer name of the tile file. */ tileType: string };
 
@@ -63,6 +63,17 @@ export const GROUPS: Group[] = [
       n('icNearTime', 'Your chip, held: time to come and go', 0, 2, 0.01, 0.32, { unit: 's', floor: 0 }),
       n('icDrag', 'Your chip, held: turning', 10, 300, 1, 100, { unit: '%', floor: 1, hint: 'How far it turns when you drag' }),
       n('icSink', 'How deep they sit', -3, 6, 0.1, 0, { unit: 'mm', hint: '0 = as in your model' }),
+    ],
+  },
+  {
+    id: 'iddice', title: 'Identity dice',
+    picks: [{ key: 'idSides', label: 'The die has', options: ['10 sides: 1 Clover', '12 sides: 3 Clovers'] }],
+    bools: [{ key: 'idDice', label: 'Everyone rolls for the value on their chip' }],
+    nums: [
+      n('idSize', 'Size', 1, 10, 0.1, 4.6, { unit: 'cm', floor: 0.5 }),
+      n('idArt', 'Picture size', 30, 130, 1, 100, { unit: '%', floor: 10, hint: '100 = as large as fits on a side' }),
+      n('idForce', 'Throw strength', 10, 400, 1, 200, { unit: 'cm/s', floor: 5 }),
+      n('idRead', 'Time to read them', 0, 10, 0.05, 1.6, { unit: 's', floor: 0 }),
     ],
   },
   {
@@ -241,8 +252,8 @@ export const GROUPS: Group[] = [
 /** Colors: an empty string means "as in the model" (or the page's own background). */
 export const DEFAULTS: Settings = {
   ...(Object.fromEntries(GROUPS.flatMap((g) => g.nums.map((d) => [d.key, d.def]))) as Record<NumKey, number>),
-  winner: -1, icStyle: 1, icModel: 2,
-  sound: true, othersPlay: true, marks: false, faceYou: true, shadows: true, showWin: true, rows: false, cel: false, icFaceYou: false, icClear: true, ic1Flip: false, ic2Flip: false, ic3Flip: false, camLimit: true, fps: false,
+  winner: -1, icStyle: 1, icModel: 2, idSides: 1,
+  idDice: false, sound: true, othersPlay: true, marks: false, faceYou: true, shadows: true, showWin: true, rows: false, cel: false, icFaceYou: false, icClear: true, ic1Flip: false, ic2Flip: false, ic3Flip: false, camLimit: true, fps: false,
   play: false, // gameplay mode
   colFelt: '', colEdge: '', colBack: '', colFront: '', colRoom: '', colLine: '',
   deckId: '', tileType: '25X36 - Thin',

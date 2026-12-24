@@ -5,6 +5,10 @@ import { colorHex } from '../IdentityBadge.tsx';
 import { SymbolIcon } from '../sketcher/SketchTile.tsx';
 import { paintSvg } from './tileArt.tsx';
 import type { Settings } from './tableSettings.ts';
+import { dieFaceArt } from '../DieFaceArt.tsx';
+import { VALUE_OPTIONS } from '../../../shared/deckConfig.ts';
+import type { DieFace } from '../../../shared/identity.ts';
+import type { Sides } from './identityDice.ts';
 
 /**
  * The pictures on the four identity chips. Which specials there are and their order around the table come from the Identity & Dealer settings,
@@ -111,5 +115,69 @@ export async function paintChip(kind: ChipKind, i: number, s: Settings, diameter
       c.drawImage(m, -w / 2, -w / 2, w, w);
     }
   }
+  return cv;
+}
+
+// ---------------------------------------------------------------- the 10 and 12 sided dice
+
+export const faceKey = (f: DieFace): string => (f.kind === 'clover' ? 'clover' : `${f.prop}:${f.value}`);
+/** The sides of the die: every color, shape and fill of the deck once, the rest are Clovers. Null if the deck has more values than the die has sides. */
+export function identityFaces(tiles: ModelTile[], sides: Sides): DieFace[] | null {
+  const lists = ['color', 'shape', 'fill'].map((prop) => {
+    const have = new Set(tiles.filter((t) => !t.special && t.props[prop] !== undefined).map((t) => t.props[prop]));
+    const known = (VALUE_OPTIONS[prop] ?? []).map((o) => o.value).filter((v) => have.has(v));
+    return [...known, ...[...have].filter((v) => !known.includes(v))].map((value): DieFace => ({ kind: 'value', prop, value }));
+  });
+  // A color, a shape, a fill in turn, so the same kind is spread over the die, and the Clovers among them.
+  const mixed = Array.from({ length: Math.max(...lists.map((l) => l.length)) }, (_x, i) => lists.flatMap((l) => l.slice(i, i + 1))).flat(), clovers = sides - mixed.length;
+  if (clovers < 0) return null;
+  const every = Math.ceil(sides / Math.max(1, clovers));
+  for (let i = 0; i < clovers; i++) mixed.splice(Math.min(mixed.length, i * every + every - 1), 0, { kind: 'clover' });
+  return mixed;
+}
+export function IdentitySource({ faces, hostRef }: { faces: DieFace[]; hostRef: React.RefObject<HTMLDivElement | null> }) {
+  const once = faces.filter((f, i) => faces.findIndex((x) => faceKey(x) === faceKey(f)) === i);
+  return (
+    <div ref={hostRef} aria-hidden="true" data-no-apptext style={{ position: 'absolute', width: 40, height: 40, left: -9999, top: 0, overflow: 'hidden', pointerEvents: 'none' }}>
+      {once.map((f) => <div key={faceKey(f)} data-idface={faceKey(f)}>{dieFaceArt({ kind: 'die', seat: 0, faces: [f], face: 0 }, 0, 40)}</div>)}
+    </div>
+  );
+}
+/** One picture as the 2D game's dice have it, on nothing. */
+async function facePicture(key: string, size: number, host: HTMLElement): Promise<HTMLCanvasElement> {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = size;
+  const svg = host.querySelector<SVGSVGElement>(`[data-idface="${CSS.escape(key)}"] svg`);
+  if (svg) await paintSvg(cv.getContext('2d')!, svg, size, size, 1, (svg.getAttribute('viewBox') ?? '-1 -1 2 2').split(/[ ,]+/).map(Number));
+  return cv;
+}
+/** All sides next to each other, for the die. */
+export async function paintDie(faces: DieFace[], s: Settings, host: HTMLElement): Promise<HTMLCanvasElement> {
+  const cell = 256, cv = document.createElement('canvas');
+  cv.width = cell * faces.length; cv.height = cell;
+  const c = cv.getContext('2d')!, w = (cell * s.idArt) / 100;
+  await Promise.all(faces.map(async (f, i) => {
+    const pic = await facePicture(faceKey(f), cell, host);
+    c.save(); c.beginPath(); c.rect(i * cell, 0, cell, cell); c.clip();
+    c.drawImage(pic, (i + 0.5) * cell - w / 2, (cell - w) / 2, w, w);
+    c.restore();
+  }));
+  return cv;
+}
+/** The chip of a player who rolled this: the borders of the chip style in use, in the color it stands for (dark for a shape or fill), the picture inside. */
+export async function paintValueChip(f: DieFace, s: Settings, diameter: number, host: HTMLElement): Promise<HTMLCanvasElement> {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = SIZE;
+  const c = cv.getContext('2d')!, R = SIZE / 2, mm = SIZE / (diameter * 10), L = lookOf(s, Math.round(s.icStyle)), ivory = s.colFront || '#fdfdfd';
+  const ink = f.kind === 'clover' ? colorHex('green', true) : f.prop === 'color' ? colorHex(f.value) : '#1F2937';
+  const outer = Math.min(R, L.outer * mm), inner = Math.min(R - outer, Math.min(L.inner, L.outer * 0.95) * mm), left = R - outer - inner;
+  const disc = (r: number, color: string) => { c.fillStyle = color; c.beginPath(); c.arc(0, 0, Math.max(0, r), 0, Math.PI * 2); c.fill(); };
+  c.translate(R, R);
+  disc(R, L.flip ? ivory : ink);
+  disc(R - outer, L.flip ? ink : ivory);
+  disc(left, ivory);
+  if (f.kind === 'value' && f.prop === 'color') { disc(left * 0.8, ink); return cv; }
+  const w = 2 * left * (f.kind === 'clover' ? 0.86 : 0.68);
+  c.drawImage(await facePicture(faceKey(f), SIZE, host), -w / 2, -w / 2, w, w);
   return cv;
 }

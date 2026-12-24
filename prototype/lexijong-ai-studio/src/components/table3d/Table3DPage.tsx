@@ -8,7 +8,7 @@ import { soundFX } from '../../utils/sound.ts';
 import { STUDY_DECK_ID } from '../sketcher/oneTimeFixes.ts';
 import { activeDeckGame } from '../../../shared/deckGame.ts';
 import { useTileLook } from '../sketcher/tileLook.ts';
-import { ChipSource, paintChip, useChipKinds } from './chipArt.tsx';
+import { ChipSource, faceKey, IdentitySource, identityFaces, paintChip, paintDie, paintValueChip, useChipKinds } from './chipArt.tsx';
 import { ArtSource, buildAtlas } from './tileArt.tsx';
 import { PlayLayer } from './PlayLayer.tsx';
 import { readModel, SEATS, TableScene, type Info, type Step } from './tableScene.ts';
@@ -250,6 +250,23 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
       .catch(() => { if (!dead) setError('The pictures on the chips could not be drawn.'); });
     return () => { dead = true; };
   }, [ready, tiles, look, kinds, chipSig]);
+  // The 10 or 12 sided identity dice and the chips with their values.
+  const idHost = useRef<HTMLDivElement>(null);
+  const sides = Math.round(s.idSides) === 2 ? 12 : 10;
+  const allFaces = useMemo(() => identityFaces(tiles, sides), [tiles, sides]);
+  const idFaces = s.idDice ? allFaces : null;
+  useEffect(() => {
+    const sc = scene.current, size = sc?.chipFace ?? 0;
+    if (!ready || !sc) return;
+    if (!idFaces) { sc.setIdentityDice(null); return; }
+    if (!size || !idHost.current) return;
+    let dead = false;
+    const host = idHost.current, keys = idFaces.map(faceKey), once = idFaces.filter((_f, i) => keys.indexOf(keys[i]) === i);
+    Promise.all([paintDie(idFaces, live.current, host), ...once.map((f) => paintValueChip(f, live.current, size, host))])
+      .then(([pictures, ...chips]) => { if (!dead) sc.setIdentityDice({ sides, keys, pictures, chips: new Map(once.map((f, i) => [faceKey(f), chips[i]])) }); })
+      .catch(() => { if (!dead) setError('The pictures on the identity dice could not be drawn.'); });
+    return () => { dead = true; };
+  }, [ready, idFaces, sides, look, chipSig, s.idArt]);
   const modelsIn = ready > 0;
   // Leaving gameplay mode gives the page its own table back.
   useEffect(() => { if (modelsIn) scene.current?.setDeck(bag, check); }, [modelsIn, bag, check, s.play]);
@@ -281,6 +298,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
     <div className="fixed inset-0 flex text-[#F2F7F4] bg-[#13211b] overflow-hidden">
       <ArtSource tiles={tiles} hostRef={artHost} />
       <ChipSource kinds={kinds} hostRef={chipHost} />
+      <IdentitySource faces={allFaces ?? []} hostRef={idHost} />
       <div className="relative flex-1 min-w-0">
         <div ref={host} className="absolute inset-0" />
         {!s.play && (
@@ -291,7 +309,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
         )}
         {s.play && modelsIn && scene.current && (
           <PlayLayer
-            key={deck?.id ?? ''} scene={scene.current} tiles={tiles} deck={deck ?? null} running={running} round={info?.round ?? ''} testing={testing}
+            key={deck?.id ?? ''} scene={scene.current} tiles={tiles} deck={deck ?? null} running={running} round={info?.round ?? ''} testing={testing} idFaces={idFaces}
             onExit={exitPlay} onDealing={setDealing}
           />
         )}
@@ -387,6 +405,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
           {step('winDraw', 'Win: self-draw', 'Wins with the next tile of the wall')}
           {step('winDiscard', 'Win: discard', 'Wins on another player’s discard')}
           {step('chips', 'Move chips', 'The identity chips go to the next holes clockwise, as after a round')}
+          <button type="button" className={btn} disabled={off || !idFaces} title={!allFaces ? `This deck has more than ${sides} values, too many for this die` : idFaces ? 'Everyone rolls a die for the value on their chip' : 'Switch it on first: Settings, Identity dice'} onClick={() => { if (s.play) setTesting(true); scene.current?.run('idDice', seat); }}>Identity dice</button>
           {step('newGame', 'New game', 'The chips leave the table and you are the dealer again')}
           {step('many', '10 fast', 'Ten quick discards, to see many tiles bump')}
         </aside>
