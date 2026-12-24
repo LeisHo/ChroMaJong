@@ -7,7 +7,7 @@ export interface NumDef { key: NumKey; label: string; hint?: string; min: number
 export type NumKey =
   | 'strength' | 'arc' | 'flips' | 'spin' | 'bounce' | 'tableGrip' | 'speed' | 'messy' | 'lean'
   | 'nudge' | 'hitBounce' | 'scrape' | 'landGap'
-  | 'discards' | 'wallDist' | 'wallGap' | 'handDist' | 'exposed' | 'setGap' | 'setEdge' | 'tileSize'
+  | 'discards' | 'wallAngle' | 'wallX' | 'wallY' | 'wallAngleRandom' | 'wallShiftRandom' | 'wallGap' | 'handDist' | 'exposed' | 'setGap' | 'setEdge' | 'tileSize'
   | 'handWidth' | 'handGap' | 'handBottom' | 'handTilt' | 'handLift' | 'handLight'
   | 'camHeight' | 'camTurn' | 'camDist' | 'camFov' | 'camX' | 'camZ'
   | 'lightPower' | 'lightTurn' | 'lightHeight' | 'roomLight' | 'exposure' | 'shadowDark' | 'shadowSoft'
@@ -197,7 +197,11 @@ export const GROUPS: Group[] = [
       n('exposed', 'Exposed sets per player', 0, 4, 1, 0, { floor: 0, whole: true, hint: 'Used for a new table' }),
       n('setGap', 'Gap between exposed sets', 0, 5, 0.05, 0.6, { unit: 'cm' }),
       n('setEdge', 'Exposed sets: distance from the rim', 0, 15, 0.1, 0, { unit: 'cm' }),
-      n('wallDist', 'Wall distance', 10, 32, 0.1, 22.6, { unit: 'cm', floor: 5, hint: 'From the middle of the table. Larger tiles push the wall out by themselves' }),
+      n('wallAngle', 'Wall angle', -45, 45, 0.1, 0, { unit: '°', hint: 'Every wall turns around its own middle. Above 0 its right end moves toward the middle of the table' }),
+      n('wallX', 'Wall shift: left / right', -20, 20, 0.1, 0, { unit: 'cm', hint: 'As its player sees it: below 0 = left, above 0 = right' }),
+      n('wallY', 'Wall shift: away / toward', -15, 15, 0.1, 0, { unit: 'cm', hint: 'Below 0 = away from its player, above 0 = toward its player' }),
+      n('wallAngleRandom', 'Random angle per wall', 0, 20, 0.1, 0, { unit: '°', floor: 0, hint: 'Each wall turns up to this much more or less. New values each time walls are built' }),
+      n('wallShiftRandom', 'Random shift per wall', 0, 10, 0.1, 0, { unit: 'cm', floor: 0, hint: 'Each wall moves up to this much in both directions. New values each time walls are built' }),
       n('wallGap', 'Gap between wall tiles', 0, 1, 0.01, 0.04, { unit: 'cm' }),
       n('handDist', 'Other hands: distance', 20, 45, 0.1, 30.5, { unit: 'cm' }),
       n('tileSize', 'Tile scale', 50, 150, 1, 100, { unit: '%', floor: 10, hint: '100 = the size in your model' }),
@@ -234,6 +238,8 @@ export function loadSettings(): Settings {
   const out: Record<string, unknown> = { ...DEFAULTS };
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown>;
+    // Until 12-24 this was the distance from the middle of the table (22.6 = no shift).
+    if (typeof v.wallDist === 'number' && v.wallY === undefined) v.wallY = Math.round((v.wallDist - 22.6) * 10) / 10;
     for (const k of Object.keys(DEFAULTS)) {
       const d = (DEFAULTS as Record<string, unknown>)[k];
       if (typeof v[k] === typeof d && (typeof d !== 'number' || Number.isFinite(v[k]))) out[k] = v[k];

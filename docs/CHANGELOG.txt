@@ -1326,3 +1326,8 @@ pushed yet when written.
 
 2026-12-24 3:56 AM EST - Sounds: the recordings are fetched and decoded as soon as the app opens, so the first sounds are no longer delayed.
 - Files: src/utils/sound.ts, src/App.tsx
+
+2026-12-24 4:05 AM EST - 3D Table: wall angle, shift and random sliders (thread "Build 3D mahjong table view")
+- Table and wall group: Wall angle (each wall turns around its own middle), Wall shift left / right and away / toward (as its player sees it), Random angle per wall, Random shift per wall (0 = none; new values only when walls are built). "Wall distance" is replaced by the away / toward shift; a saved distance is carried over.
+- Discards, rows, other hands and dice keep clear of turned walls; a note says when walls overlap at the corners.
+- Files: src/components/table3d/tableScene.ts, tableSettings.ts
