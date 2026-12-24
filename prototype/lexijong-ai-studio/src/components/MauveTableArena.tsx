@@ -2104,7 +2104,7 @@ export function MauveTableArena({
               // The result covers the finished hand (nothing else moves): winner and sets on the left, scoring on the right. Only the
               // scoring lines and the set rows scroll; the standings and the Deal button are pinned and can never be cut off.
               return (
-                <div data-ro="1" className="mm-overlay absolute inset-1 z-50 rounded-xl bg-[#14402F] border border-[#C48A3F]/60 p-3 shadow-2xl flex flex-row gap-4 text-left overflow-hidden">
+                <div data-ro="1" data-tx={typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches ? 'round-end' : undefined} className="mm-overlay absolute inset-1 z-50 rounded-xl bg-[#14402F] border border-[#C48A3F]/60 p-3 shadow-2xl flex flex-row gap-4 text-left overflow-hidden">
                   <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-2">
                     <div className="shrink-0 text-lg font-bold text-[#F5F0E1] text-center">
                       {won ? (

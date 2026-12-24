@@ -1297,3 +1297,6 @@ pushed yet when written.
 
 2026-12-24 11:37 PM EST - Game screen: the hand types list is a tab on the right edge (closed by default), the round-end panel is compact on phones, and opponents' tiles are bigger on phones.
 - Files: src/components/MauveTableArena.tsx, src/index.css
+
+2026-12-24 11:40 PM EST - Phone round-end panel: saved text sizes no longer spread it out (desktop keeps them).
+- Files: src/components/MauveTableArena.tsx, src/index.css
