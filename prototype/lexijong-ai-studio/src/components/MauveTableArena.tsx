@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
+import { createPortal } from 'react-dom';
 import { analyzeMarkedGroups, getMarkOptions } from '../../shared/mauveMarks.ts';
 import type { MarkedPair } from '../../shared/mauveMarks.ts';
 import { handSetsLabel, type TileTypeKey } from '../../shared/mauveTypes.ts';
@@ -175,54 +176,93 @@ const SORT_AXIS_META: Record<
   },
 };
 
-function HandTypesColumn({ items, open, onToggle }: { items: Array<{ id: string; name: string; points: number; extraOnly: boolean }>; open: boolean; onToggle: () => void }) {
-  const boxRef = useRef<HTMLElement | null>(null);
-  const listRef = useRef<HTMLUListElement | null>(null);
-  // The box is as tall as its lines; when there is room the lines get a little air between them.
-  useLayoutEffect(() => {
-    const box = boxRef.current;
-    const ul = listRef.current;
-    if (!box || !ul) return;
-    const fit = () => {
-      ul.style.setProperty('--typesgap', '0px');
-      const max = parseFloat(getComputedStyle(box).maxHeight) || 0;
-      const free = max - box.offsetHeight;
-      ul.style.setProperty('--typesgap', `${Math.max(0, Math.min(6, Math.floor(free / Math.max(1, items.length))))}px`);
+/**
+ * The hand types that can still be won, as a tab on the right edge of the screen (like the sketcher's general notes). Closed on every load.
+ * Opening it slides a panel over the top of the game, so nothing underneath moves or resizes. Drag its left edge to change the width (remembered).
+ */
+function HandTypesTab({ items, width, setWidth }: { items: Array<{ id: string; name: string; points: number; extraOnly: boolean }>; width: number; setWidth: (w: number) => void }) {
+  const [open, setOpen] = useState(false);
+  // On a phone the tab sits level with the discard area, where the right edge is free (the hand and its buttons run to the edge).
+  const [phoneTop, setPhoneTop] = useState<number | null>(null);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const measure = () => {
+      const c = document.querySelector('.mm-center') as HTMLElement | null;
+      setPhoneTop(mq.matches && c ? Math.round(c.getBoundingClientRect().top + 32) : null);
     };
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(box.parentElement ?? box);
-    return () => ro.disconnect();
-  }, [items, open]);
-  if (items.length === 0) return null;
-  if (!open) {
-    return (
-      <button type="button" onClick={onToggle} title="Show the hand types you can still win" aria-label="Show hand types you can still win" aria-expanded={false} className="mm-types w-full rounded-xl bg-[#0C2A1D]/80 hover:bg-[#12392A] border border-white/10 text-[#8DB8A2] text-[11px] font-semibold flex flex-col items-center justify-start gap-2 pt-2" style={{ height: 'var(--typesh, 200px)' }}>
-        <span aria-hidden="true">‹</span>
-        <span style={{ writingMode: 'vertical-rl' }}>Hand types</span>
-      </button>
-    );
-  }
+    measure();
+    const ro = new ResizeObserver(measure);
+    const c = document.querySelector('.mm-center');
+    if (c) ro.observe(c);
+    ro.observe(document.body);
+    window.addEventListener('resize', measure);
+    return () => { ro.disconnect(); window.removeEventListener('resize', measure); };
+  }, []);
+  if (items.length === 0 || typeof document === 'undefined') return null;
+  const plain = items.filter((h) => !h.extraOnly);
+  const extra = items.filter((h) => h.extraOnly);
   const row = (h: { id: string; name: string; points: number }) => (
-    <li key={h.id} className="flex items-baseline justify-between gap-2 break-inside-avoid text-[#F5F0E1] leading-[14px]" style={{ paddingBlock: 'calc(0.5px + var(--typesgap, 0px) / 2)' }}>
+    <li key={h.id} className="flex items-baseline justify-between gap-3 text-[#F5F0E1] leading-snug py-[2px]">
       <span className="font-semibold min-w-0 break-words">{h.name}</span>
       <span className="font-mono tabular-nums text-[#C48A3F] whitespace-nowrap">{h.points} pts</span>
     </li>
   );
-  const plain = items.filter((h) => !h.extraOnly);
-  const extra = items.filter((h) => h.extraOnly);
-  return (
-    <aside ref={boxRef} aria-label="Hand types you can still win" className="mm-types self-start min-h-0 overflow-y-auto overflow-x-hidden rounded-xl bg-[#0C2A1D]/80 border border-white/10 px-2 py-1.5 text-[11px]" style={{ maxHeight: 'var(--typesh, 200px)', width: '100%', scrollbarWidth: 'thin', scrollbarColor: '#2c5a44 transparent' }}>
-      <button type="button" onClick={onToggle} title="Hide this list" aria-expanded={true} className="w-full flex items-center justify-between text-[11px] font-semibold text-[#8DB8A2] mb-1 leading-[14px] hover:text-[#BCD6C6]"><span>Hand types you can still win</span><span aria-hidden="true">›</span></button>
-      <ul ref={listRef} style={{ columnCount: 'var(--typescols, 1)' as unknown as number, columnGap: 8 }}>
-        {plain.map(row)}
-        {extra.length > 0 && (
-          <li className="break-inside-avoid break-after-avoid mt-1 text-[8px] font-bold leading-[11px] tracking-wide uppercase text-amber-300 border-t border-amber-300/30 pt-0.5">Only with extra points</li>
-        )}
-        {extra.map(row)}
-      </ul>
+  const body = !open ? (
+    <button
+      type="button"
+      onClick={() => setOpen(true)}
+      title="Show the hand types you can still win"
+      aria-expanded={false}
+      style={phoneTop !== null ? { top: phoneTop } : undefined}
+      className="fixed right-0 top-[38%] z-[45] inline-flex flex-col items-center gap-1 rounded-l-xl border border-r-0 border-[#C48A3F]/50 bg-[#0A2418] px-1.5 py-3 text-[11px] text-[#E8B86A] hover:bg-[#12392A]"
+    >
+      <span aria-hidden="true">‹</span>
+      <span style={{ writingMode: 'vertical-rl' }}>Hand types</span>
+    </button>
+  ) : (
+    <aside
+      aria-label="Hand types you can still win"
+      className="mm-types-tab fixed right-0 top-16 bottom-3 z-[45] flex rounded-l-xl border border-r-0 border-[#C48A3F]/40 bg-[#0A2418] shadow-2xl"
+      style={{ width: Math.min(width, typeof window !== 'undefined' ? window.innerWidth - 12 : width) }}
+    >
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Drag to resize the hand types panel"
+        title="Drag to resize"
+        className="w-2 shrink-0 cursor-col-resize rounded-l-xl bg-white/10 hover:bg-[#C48A3F]/60 touch-none"
+        onPointerDown={(e) => {
+          e.preventDefault();
+          const x0 = e.clientX;
+          const w0 = width;
+          let last = w0;
+          const move = (ev: PointerEvent) => {
+            last = Math.max(200, Math.min(560, Math.round(w0 + (x0 - ev.clientX))));
+            setWidth(last);
+          };
+          const up = () => {
+            window.removeEventListener('pointermove', move);
+            window.removeEventListener('pointerup', up);
+            try { localStorage.setItem('chromajong.typesPx', String(last)); } catch { /* ignore */ }
+          };
+          window.addEventListener('pointermove', move);
+          window.addEventListener('pointerup', up);
+        }}
+      />
+      <div className="flex-1 min-w-0 flex flex-col p-3 text-xs" style={{ scrollbarWidth: 'thin', scrollbarColor: '#2c5a44 transparent' }}>
+        <div className="flex items-center gap-2 mb-1.5">
+          <div className="text-[10px] uppercase tracking-wide text-[#C48A3F] font-semibold">Hand types you can still win</div>
+          <button type="button" onClick={() => setOpen(false)} title="Close" aria-expanded={true} className="ml-auto px-1.5 rounded hover:bg-white/10 text-[#BCD6C6]">›</button>
+        </div>
+        <ul className="overflow-y-auto min-h-0">
+          {plain.map(row)}
+          {extra.length > 0 && <li className="mt-2 mb-0.5 text-[9px] font-bold tracking-wide uppercase text-amber-300 border-t border-amber-300/30 pt-1">Only with extra points</li>}
+          {extra.map(row)}
+        </ul>
+      </div>
     </aside>
   );
+  return createPortal(body, document.body);
 }
 
 function MauveOpponentSeat({
@@ -864,12 +904,12 @@ export function MauveTableArena({
       const rackExtra = 46;
       // Hand-type list: one column of about 260px, or two when the height is short. Lines are 13px.
       const LINE = 13;
-      const colW = (c: number) => (typesOpen ? c * (typesPx - 14) + (c - 1) * 8 + 14 : 34);
+      const colW = (_c: number) => 0; // the hand types list is a slide-over tab now, it takes no room beside the hand
       // the list is capped at about 15 lines; a longer list (only when many types are still possible) scrolls inside its box, so the central panel keeps its height
-      const listNeed = (c: number) => (typesWeight > 0 && typesOpen ? Math.min(Math.ceil(typesWeight / c) + 26, 236) : 0);
+      const listNeed = (_c: number) => 0;
       const solveW = (c: number) => Math.floor((W - colW(c) - GAP * 2 - 40 - (n - 1) * 6 - 10) / (n + 2.4));
       let best = { cols: 1, rw: -1 };
-      for (let c = 1; c <= 2; c++) {
+      for (let c = 1; c <= 1; c++) {
         const rwW = solveW(c);
         const ok = listNeed(c) <= avail;
         // the hand body has to fit beside the list
@@ -878,7 +918,7 @@ export function MauveTableArena({
       }
       void LINE;
       const cols = best.cols;
-      const rw = Math.max(20, Math.min(58, best.rw));
+      const rw = Math.max(20, Math.min(42, best.rw));
       const rh = Math.round(rw * 1.31);
       const xw = Math.round(rw * 0.6);
       const xh = Math.round(xw * 1.25);
@@ -2881,38 +2921,8 @@ export function MauveTableArena({
             </div>
             </div>
 
-            {/* The hand types that can still be won: a column on the right */}
-            <div className="mm-side relative shrink-0 flex min-w-0" style={{ width: 'var(--typesw, 280px)', height: 'var(--bodyh, 200px)' }}>
-              {typesOpen && typesLeft.length > 0 && (
-                <div
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label="Drag to resize the hand types list"
-                  title="Drag to resize"
-                  className="absolute -left-2 top-0 bottom-0 w-3 z-10 cursor-col-resize group"
-                  onPointerDown={(e) => {
-                    e.preventDefault();
-                    const x0 = e.clientX;
-                    const w0 = typesPx;
-                    let last = w0;
-                    const move = (ev: PointerEvent) => {
-                      last = Math.max(200, Math.min(560, Math.round(w0 + (x0 - ev.clientX))));
-                      setTypesPx(last);
-                    };
-                    const up = () => {
-                      window.removeEventListener('pointermove', move);
-                      window.removeEventListener('pointerup', up);
-                      try { localStorage.setItem('chromajong.typesPx', String(last)); } catch { /* ignore */ }
-                    };
-                    window.addEventListener('pointermove', move);
-                    window.addEventListener('pointerup', up);
-                  }}
-                >
-                  <div className="mx-auto h-full w-[3px] rounded bg-white/0 group-hover:bg-[#C48A3F]/70" />
-                </div>
-              )}
-              <HandTypesColumn items={typesLeft} open={typesOpen} onToggle={() => setTypesOpen((v) => { const nv = !v; try { localStorage.setItem('chromajong.typesOpen', nv ? '1' : '0'); } catch { /* ignore */ } return nv; })} />
-            </div>
+            {/* The hand types that can still be won: a tab on the right edge of the screen that slides over the game */}
+            <HandTypesTab items={typesLeft} width={typesPx} setWidth={setTypesPx} />
             </div>
           </section>
           </div>

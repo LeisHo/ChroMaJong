@@ -297,3 +297,34 @@ html.dev-mode .mm-main aside[aria-label="Set guide and tile pool"] { padding-bot
 .mm-pool-flat [data-seatdot] { display: none !important; }
 
 .mm-aids [data-ro] { scrollbar-width: thin; scrollbar-color: #2c5a44 transparent; }
+
+/* Phone (portrait): bigger opponent tiles, and a small round-end panel that keeps the next-round button in view */
+@media (max-width: 767px) {
+  .mm-seat .mm-backs { height: auto !important; flex-wrap: wrap; row-gap: 1px; align-content: flex-start; overflow: visible !important; }
+  .mm-seat [data-tback] { width: 11px !important; height: 16px !important; border-radius: 2px !important; }
+  .mm-seat .mm-exposed { min-height: 46px !important; gap: 3px !important; }
+  .mm-seat .mm-exposed > div { height: auto !important; padding: 1px 2px !important; }
+  .mm-seat [data-tsize="ex"] { width: 17px !important; height: 23px !important; }
+  .mm-seat .mm-exposed > div > span { font-size: 10px !important; }
+  [data-ro] { position: fixed !important; inset: auto 6px 40px 6px !important; width: auto !important; max-width: none !important; max-height: 43vh !important; padding: 6px 8px !important; z-index: 60 !important; font-size: 12px; line-height: 1.25; flex-direction: column !important; gap: 4px !important; overflow-y: auto !important; scrollbar-width: thin; }
+  [data-ro] > * { flex-shrink: 0 !important; }
+  [data-ro] > div:first-child > * { flex-shrink: 0 !important; min-height: auto !important; }
+  [data-ro] > div:first-child > div > * { flex-shrink: 0 !important; }
+  [data-ro] > div:first-child > div.flex-1 { flex: 0 1 auto !important; justify-content: flex-start !important; }
+  [data-ro] > div:first-child { flex: 0 0 auto !important; gap: 4px !important; }
+  [data-ro] > div:first-child > div { flex-shrink: 0 !important; }
+  [data-ro] > div:first-child, [data-ro] > div:first-child > div.shrink-0.flex-col.items-center { display: contents !important; }
+  [data-ro] button { align-self: center; order: -3; }
+  [data-ro] > div:first-child > div.text-lg { order: -2; }
+  [data-ro] > div:first-child > div.flex-1 { overflow: visible !important; }
+  [data-ro] ul { overflow: visible !important; }
+  [data-ro] .gap-2, [data-ro] .gap-1\.5 { gap: 3px !important; }
+  [data-ro] .text-lg { font-size: 14px !important; line-height: 18px !important; }
+  [data-ro] .text-base { font-size: 12px !important; }
+  [data-ro] .mm-score { order: -1; width: 100% !important; flex: 0 0 auto !important; padding: 4px 8px !important; }
+  [data-ro] .mm-score ul { font-size: 12px !important; line-height: 15px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; margin: 0; }
+  [data-ro] .mm-score ul > * + * { margin-top: 0 !important; }
+  [data-ro] .mm-score .text-sm { margin-bottom: 2px !important; }
+  [data-ro] .mm-score .mt-2 { margin-top: 2px !important; padding-top: 2px !important; }
+  [data-ro] button { min-height: 34px !important; padding-top: 4px !important; padding-bottom: 4px !important; }
+}

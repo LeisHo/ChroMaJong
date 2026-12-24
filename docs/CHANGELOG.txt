@@ -1294,3 +1294,6 @@ pushed yet when written.
 
 2026-12-24 11:24 PM EST - Claim sound: the same recording under a new name (tile-claim-a.mp3) so browsers cannot play an old cached copy; tile-claim-1.mp3 removed.
 - Files: src/utils/sound.ts, public/sounds/LICENSES.txt, public/sounds/tile-claim-a.mp3
+
+2026-12-24 11:37 PM EST - Game screen: the hand types list is a tab on the right edge (closed by default), the round-end panel is compact on phones, and opponents' tiles are bigger on phones.
+- Files: src/components/MauveTableArena.tsx, src/index.css
