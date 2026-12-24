@@ -35,8 +35,8 @@ export function throwDice(count: number, size: number, force: number, turn = 0):
   return dice;
 }
 
-/** `half` = half size of a die, `room` = how far from the middle its edge may go. Returns whether a die still moves. */
-export function stepDice(dice: Die[], half: number, room: number, dt: number): boolean {
+/** `half` = half size of a die, `pit` = the walls around the middle: how far a die may go in each direction. Returns whether a die still moves. */
+export function stepDice(dice: Die[], half: number, pit: Array<{ x: number; z: number; d: number }>, dt: number): boolean {
   const G = 981, inertia = (2 / 3) * half * half, bounce = 0.38, grip = 0.32;
   const r = new THREE.Vector3(), vel = new THREE.Vector3(), n = new THREE.Vector3(), t = new THREE.Vector3(), rn = new THREE.Vector3(), jv = new THREE.Vector3();
   const hit = (d: Die, normal: THREE.Vector3, depth: number) => {
@@ -67,25 +67,22 @@ export function stepDice(dice: Die[], half: number, room: number, dt: number): b
       r.set(i & 1 ? half : -half, i & 2 ? half : -half, i & 4 ? half : -half).applyQuaternion(d.q);
       if (d.p.y + r.y < 0) hit(d, n.copy(UP), -(d.p.y + r.y));
       // The walls of tiles around the middle keep the dice in.
-      if (d.p.x + r.x > room) hit(d, n.set(-1, 0, 0), d.p.x + r.x - room);
-      if (d.p.x + r.x < -room) hit(d, n.set(1, 0, 0), -room - d.p.x - r.x);
-      if (d.p.z + r.z > room && d.v.z > 0) hit(d, n.set(0, 0, -1), d.p.z + r.z - room);
-      if (d.p.z + r.z < -room) hit(d, n.set(0, 0, 1), -room - d.p.z - r.z);
+      for (const w of pit) { const over = (d.p.x + r.x) * w.x + (d.p.z + r.z) * w.z - w.d; if (over > 0) hit(d, n.set(-w.x, 0, -w.z), over); }
     }
     // A die that wobbles on for seconds is calmed down, and in the end laid on the face it leans to.
     d.w.multiplyScalar(1 - (d.t > 2 ? 6 : 0.6) * dt);
     const calm = d.v.lengthSq() < 9 && d.w.lengthSq() < 9 && topFace(d.q).dir.clone().applyQuaternion(d.q).y > 0.985;
     d.still = calm ? d.still + dt : 0;
-    if (d.still > 0.12 || d.t > 4) d.asleep = true;
+    if (d.still > 0.12 || d.t > 4.5) d.asleep = true;
   }
   for (let i = 0; i < dice.length; i++) for (let j = i + 1; j < dice.length; j++) {
-    const a = dice[i], b = dice[j], gap = half * 2.7;
+    const a = dice[i], b = dice[j], gap = half * 2.9;
     n.copy(b.p).sub(a.p);
     const dist = n.length();
     if (dist >= gap || dist === 0) continue;
     n.multiplyScalar(1 / dist);
     const vn = b.v.dot(n) - a.v.dot(n), push = (gap - dist) * 0.3;
-    if (a.asleep && b.asleep) continue;
+    if ((a.asleep && b.asleep) || Math.max(a.t, b.t) > 5) continue;
     a.asleep = b.asleep = false; a.still = b.still = 0;
     a.p.addScaledVector(n, -push / 2); b.p.addScaledVector(n, push / 2);
     if (vn < 0) { a.v.addScaledVector(n, vn * 0.7); b.v.addScaledVector(n, -vn * 0.7); }
@@ -97,6 +94,13 @@ export function stepDice(dice: Die[], half: number, room: number, dt: number): b
 export function flatten(q: THREE.Quaternion): THREE.Quaternion {
   const { dir } = topFace(q);
   return new THREE.Quaternion().setFromUnitVectors(dir.clone().applyQuaternion(q).normalize(), UP).multiply(q);
+}
+
+/** A flat die turned so that its sides run along the edges of the table. */
+export function square(q: THREE.Quaternion): THREE.Quaternion {
+  const side = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)].map((v) => v.applyQuaternion(q)).find((v) => Math.abs(v.y) < 0.5)!;
+  const turn = Math.atan2(-side.z, side.x), step = Math.PI / 2;
+  return new THREE.Quaternion().setFromAxisAngle(UP, Math.round(turn / step) * step - turn).multiply(q);
 }
 
 /** A white cube with large dots, no numbers. One and four are red, as on mahjong dice. Size 1. */

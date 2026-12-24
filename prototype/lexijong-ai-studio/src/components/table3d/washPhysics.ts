@@ -48,7 +48,7 @@ export class Wash {
     const world = this.world = new lib.World({ x: 0, y: -gravity, z: 0 });
     world.lengthUnit = size.h;
     world.timestep = RATE;
-    const wide = Math.max(felt, ...start.map((s) => Math.max(Math.abs(s.p.x), Math.abs(s.p.z)) + size.h));
+    const wide = felt; // the rim of the table
     world.createCollider(lib.ColliderDesc.cuboid(wide * 2, 5, wide * 2).setTranslation(0, -5, 0).setFriction(0.2));
     for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) world.createCollider(lib.ColliderDesc.cuboid(x ? 5 : wide * 2, 100, z ? 5 : wide * 2).setTranslation(x * (wide + 5), 0, z * (wide + 5)).setFriction(0.1));
     const round = Math.min(size.w, size.h, size.t) * 0.12;

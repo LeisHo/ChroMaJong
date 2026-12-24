@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { overlap, step, type Body, type SlideRules } from './slide.ts';
+import { intoPit, overlap, step, type Body, type SlideRules } from './slide.ts';
 import type { Atlas } from './tileArt.tsx';
-import { dieMesh, flatten, stepDice, throwDice, topFace, type Die } from './diceRoll.ts';
+import { dieMesh, flatten, square, stepDice, throwDice, topFace, type Die } from './diceRoll.ts';
 import { planWin, splitHand, type SetCheck } from './tableHands.ts';
 import { addAround, outlineMaterial, stepsTexture, toonOf } from './celLook.ts';
 import { loadPhysics, Wash, type WashRules } from './washPhysics.ts';
@@ -22,6 +22,22 @@ const GRAVITY = 981;
 const FLAT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2); // face up, top away from you
 const FACE_DOWN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
 const UP = new THREE.Vector3(0, 1, 0);
+/** The rim of the table is about this high; tiles that move over it stay above it, everything lower stays inside it. */
+const RIM = 2.05;
+
+/** A rectangle on the table: its two directions and its corners. */
+interface Box { axes: number[][]; points: number[][] }
+function boxAt(x: number, z: number, a: number, hx: number, hz: number): Box {
+  const u = [Math.cos(a), -Math.sin(a)], v = [Math.sin(a), Math.cos(a)];
+  return { axes: [u, v], points: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([p, q]) => [x + p * hx * u[0] + q * hz * v[0], z + p * hx * u[1] + q * hz * v[1]]) };
+}
+/** `slack` = overlapping by this much still counts as apart; negative = that much room has to be between them. */
+function boxesApart(A: Box, B: Box, slack = 0): boolean {
+  return [...A.axes, ...B.axes].some(([x, z]) => {
+    const p = A.points.map((o) => o[0] * x + o[1] * z), q = B.points.map((o) => o[0] * x + o[1] * z);
+    return Math.min(...p) > Math.max(...q) - slack || Math.min(...q) > Math.max(...p) - slack;
+  });
+}
 
 interface Pose { p: THREE.Vector3; q: THREE.Quaternion }
 type Place =
@@ -139,7 +155,7 @@ export class TableScene {
   private feltHalf = 35;
   /** The stack (counted clockwise from your right end) that is dealt first, and the gap the break leaves next to it. */
   private breakAt = 0;
-  private dice: Array<{ mesh: THREE.Group; die: Die; move?: { from: Pose; to: Pose; t: number; dur: number } }> = [];
+  private dice: Array<{ mesh: THREE.Group; die: Die; move?: { from: Pose; to: Pose; t: number; dur: number; /** Lifted this high on the way. */ high?: number; /** Taken off the table. */ gone?: boolean } }> = [];
   private rolling = false;
   /** Identity chips: the first is the dealer's, the others follow clockwise. `on` = on the table (before a game the holes are empty). */
   private chips: Array<{ mesh: THREE.Group; face: THREE.MeshStandardMaterial; on: boolean; seat: number; move?: { from: Pose; t: number; dur: number; flips: number; grow: -1 | 0 | 1; heard?: boolean } }> = [];
@@ -409,6 +425,7 @@ export class TableScene {
     const was = this.s;
     this.s = s;
     this.refit();
+    if (this.parked && !this.dice.some((d) => d.move)) this.parkDice(false);
     this.keepBehind(was);
     if (s.rows !== this.inRows) { this.resume(); this.sortDiscards(s.rows); }
     if (this.wash) this.wash.rules = { ...this.washRules(1), time: this.wash.rules.time };
@@ -518,32 +535,28 @@ export class TableScene {
    */
   private get fit() { return this.fitAt(this.bend); }
   /** `bend` = how much of their angle and shift the walls have (see below). */
-  private fitAt(bend: number): { wall: number; hand: number; gap: number; row: number; rowGap: number; room: number; low: boolean; dice: number; over: number; small: boolean } {
+  private fitAt(bend: number): { wall: number; hand: number; gap: number; row: number; rowGap: number; low: boolean; over: number; small: boolean } {
     const s = this.s, k = this.k, W = this.size.w * k, H = this.size.h * k, T = this.size.t * k, R = this.feltHalf;
     const half = (Math.ceil(this.wallStacks / 4) * (W + s.wallGap)) / 2 + 0.02;
     // The gap at the break is kept where there is room for it behind the wall.
-    const auto = Math.max(WALL_DIST, half, Math.min(half + s.breakGap, R - s.setEdge - 1.5 * H)), wall = auto + s.wallY * bend;
+    const auto = this.wallAuto, wall = auto + s.wallY * bend;
     const per = Math.max(1, Math.round(s.rowTiles)), rows = Math.max(1, Math.round(s.rowCount)), rowHalf = (per * (W + s.rowGap) - s.rowGap) / 2;
     // How far the walls reach in and out, turned as they are; the one that reaches farthest counts for all.
-    let inner = Infinity, front = Infinity, outer = 0, back = 0, left = 0, right = 0;
+    let front = Infinity, outer = 0, back = 0, left = 0;
     for (let seat = 0; seat < 4; seat++) {
       const t = this.turnOfWall(seat, bend), sin = Math.sin(t.a), z = wall + t.z, deep = (H / 2) * Math.abs(Math.cos(t.a)), off = Math.abs(t.x - H / 2), all = half * Math.abs(sin);
-      inner = Math.min(inner, z - deep - all);
       front = Math.min(front, z - deep - Math.min(half, rowHalf + off) * Math.abs(sin));
       outer = Math.max(outer, z + deep + all);
       back = Math.max(back, z + deep + Math.min(half, 6.5 * W + off) * Math.abs(sin));
       left = Math.max(left, z + deep + half * Math.max(0, sin));
-      if (seat === 0) right = z + deep + half * Math.max(0, -sin);
     }
     // Rows of discards keep clear of the wall and of the rows of the neighbors.
     const most = front - H - (rows - 1) * (H + s.rowGap) - rowHalf - 0.05;
-    const hand = Math.max(s.handDist, Math.min(back + T / 2 + 0.3, R - T / 2)), die = this.dieSize, rowGap = Math.min(s.rowDist, Math.max(0.1, most));
+    const hand = Math.max(s.handDist, Math.min(back + T / 2 + 0.3, R - T / 2)), rowGap = Math.min(s.rowDist, Math.max(0.1, most));
     return {
       wall, hand, rowGap, row: front - H / 2 - rowGap,
       gap: Math.max(0, Math.min(s.breakGap, auto - half)),
-      room: inner,
       low: outer + H + 0.4 <= R,
-      dice: Math.max((wall + hand) / 2 + 0.4, Math.min(right + die / 2 + 0.1, R - die / 2)),
       over: left - (R - s.setEdge - H), small: auto + H / 2 > R - s.setEdge - H + 0.005,
     };
   }
@@ -553,25 +566,33 @@ export class TableScene {
   /** A different little turn and shift for every wall, as parts (-1 to 1) of what the settings allow. Drawn anew when walls are built. */
   private jitter: Array<{ a: number; x: number; z: number }> = [];
   private newJitter(): void { const r = () => Math.random() * 2 - 1; this.jitter = SEATS.map(() => ({ a: r(), x: r(), z: r() })); }
-  /** How a player's wall is turned (around its own middle) and shifted, seen by that player: x = to the right, z = toward them. */
+  /** Half the length of a wall. */
+  private get wallHalf(): number { return (Math.ceil(this.wallStacks / 4) * (this.size.w * this.k + this.s.wallGap)) / 2 + 0.02; }
+  /** How far from the middle the walls stand before they are shifted. The gap at the break is kept where there is room for it behind the wall. */
+  private get wallAuto(): number {
+    const s = this.s, half = this.wallHalf;
+    return Math.max(WALL_DIST, half, Math.min(half + s.breakGap, this.feltHalf - s.setEdge - 1.5 * this.size.h * this.k));
+  }
+  /**
+   * How a player's wall is turned (around its own middle) and shifted, seen by that player: x = to the right, z = toward them.
+   * However large the settings are, a wall stops at the edge of the table.
+   */
   private turnOfWall(seat: number, bend = this.bend): { a: number; x: number; z: number } {
-    const s = this.s, j = this.jitter[seat] ?? { a: 0, x: 0, z: 0 };
-    return { a: (bend * (s.wallAngle + j.a * s.wallAngleRandom) * Math.PI) / 180, x: bend * (s.wallX + j.x * s.wallShiftRandom), z: bend * j.z * s.wallShiftRandom };
+    const s = this.s, j = this.jitter[seat] ?? { a: 0, x: 0, z: 0 }, H = this.size.h * this.k, long = this.wallHalf + s.breakGap / 2, wall = this.wallAuto + s.wallY * bend;
+    const a = (bend * (s.wallAngle + j.a * s.wallAngleRandom) * Math.PI) / 180, sin = Math.abs(Math.sin(a)), cos = Math.abs(Math.cos(a));
+    const side = Math.max(0, this.feltHalf - long * cos - (H / 2) * sin), out = this.feltHalf - long * sin - (H / 2) * cos - wall;
+    const x = bend * (s.wallX + j.x * s.wallShiftRandom) - H / 2, z = bend * j.z * s.wallShiftRandom;
+    return { a, x: Math.max(-side, Math.min(side, x)) + H / 2, z: Math.min(out, z) };
   }
   /** Whether complete walls would run into each other at the corners. */
   private wallsCross(): boolean {
     const H = this.size.h * this.k, wall = this.fitAt(1).wall, pitch = this.size.w * this.k + this.s.wallGap;
     const base = Math.floor(this.wallStacks / 4), extra = this.wallStacks % 4;
     const box = SEATS.map((_n, side) => {
-      const seat = (4 - side) % 4, t = this.turnOfWall(seat, 1), c = this.seatPoint(seat, t.x - H / 2, 0, wall + t.z), a = t.a + (seat * Math.PI) / 2;
-      const hx = ((base + (side < extra ? 1 : 0)) * pitch) / 2, u = [Math.cos(a), -Math.sin(a)], v = [Math.sin(a), Math.cos(a)];
-      return { axes: [u, v], points: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([p, q]) => [c.x + p * hx * u[0] + (q * H * v[0]) / 2, c.z + p * hx * u[1] + (q * H * v[1]) / 2]) };
+      const seat = (4 - side) % 4, t = this.turnOfWall(seat, 1), c = this.seatPoint(seat, t.x - H / 2, 0, wall + t.z);
+      return boxAt(c.x, c.z, t.a + (seat * Math.PI) / 2, ((base + (side < extra ? 1 : 0)) * pitch) / 2, H / 2);
     });
-    const apart = (A: (typeof box)[number], B: (typeof box)[number]) => [...A.axes, ...B.axes].some(([x, z]) => {
-      const p = A.points.map((o) => o[0] * x + o[1] * z), q = B.points.map((o) => o[0] * x + o[1] * z);
-      return Math.min(...p) > Math.max(...q) - 0.1 || Math.min(...q) > Math.max(...p) - 0.1;
-    });
-    return box.some((A, i) => box.some((B, n) => n > i && !apart(A, B)));
+    return box.some((A, i) => box.some((B, n) => n > i && !boxesApart(A, B, 0.1)));
   }
   private fitted = { w: 0, h: 0, t: 0 };
   /** After a change of the tile size: what already lies loose on the table spreads out (or moves together) with it. */
@@ -580,8 +601,8 @@ export class TableScene {
     if (now.w === was.w && now.h === was.h && now.t === was.t) {
       // Walls moved or turned into the discards push them along.
       const r = this.rules, bodies = this.discards.filter((t) => t.body && !t.fly).map((t) => t.body!);
-      const caught = this.inRows ? [] : bodies.filter((b) => Math.max(Math.abs(b.x), Math.abs(b.z)) > r.room + 0.01);
-      for (const b of caught) { b.x = Math.max(-r.room, Math.min(r.room, b.x)); b.z = Math.max(-r.room, Math.min(r.room, b.z)); b.awake = true; b.t = 0; }
+      const caught = this.inRows ? [] : bodies.filter((b) => intoPit(b, r));
+      for (const b of caught) { b.awake = true; b.t = 0; }
       if (caught.length) for (let q = 0; q < 900 && step(bodies, r, 1 / 240); q++);
       return;
     }
@@ -597,14 +618,14 @@ export class TableScene {
       if (t.place.at === 'show') t.place = { ...t.place, x: t.place.x * (now.w / was.w), raise: t.place.raise * (now.w / was.w), width: t.place.width * (now.w / was.w) };
     }
     const bodies = this.discards.filter((t) => t.body && !t.fly).map((t) => t.body!), r = this.rules;
-    for (const b of bodies) { b.x = Math.max(-r.room, Math.min(r.room, b.x * f)); b.z = Math.max(-r.room, Math.min(r.room, b.z * f)); b.awake = true; b.t = 0; }
+    for (const b of bodies) { b.x *= f; b.z *= f; intoPit(b, r); b.awake = true; b.t = 0; }
     if (!this.inRows) for (let q = 0; q < 900 && step(bodies, r, 1 / 240); q++);
   }
   private get rules(): SlideRules {
     const k = this.k;
     return {
       hw: (this.size.w * k) / 2, hd: (this.size.h * k) / 2, thick: this.size.t * k,
-      room: Math.max(this.size.h * k, this.fit.room - 0.3),
+      pit: this.pit(),
       grip: Math.max(0.01, this.s.tableGrip), gravity: GRAVITY, bounce: Math.min(0.95, this.s.bounce), nudge: this.s.nudge / 100, hitBounce: this.s.hitBounce, scrape: this.s.scrape,
     };
   }
@@ -635,7 +656,7 @@ export class TableScene {
     this.phase = 'walls';
     this.hideDice();
   }
-  private hideDice(): void { this.rolling = false; for (const d of this.dice) { d.mesh.visible = false; d.move = undefined; } }
+  private hideDice(): void { this.rolling = false; this.parked = false; for (const d of this.dice) { d.mesh.visible = false; d.move = undefined; } }
 
   /**
    * The break, by the usual Hong Kong rule: count the players from the dealer (= 1) in turn order up to the total of the three dice;
@@ -893,12 +914,45 @@ export class TableScene {
   }
 
   private poseOf(t: Tile3): Pose {
-    if (t.fly) return this.flyPose(t.fly);
+    const mine = (t.place.at === 'hand' && t.place.seat === 0) || t.place.at === 'show';
+    if (t.fly) return this.overDice(this.keepClear(this.flyPose(t.fly), Math.min(1, (3 * t.fly.t) / t.fly.tf)), t.fly.t / t.fly.tf);
     const home = this.homeOf(t);
     const m = t.move;
-    if (!m) return home;
+    if (!m) return mine ? home : this.keepClear(home, 1);
     const part = Math.min(1, Math.max(0, m.t / Math.max(0.001, m.dur))), u = m.slide ? 1 - (1 - part) ** 2 : ease(part);
-    return { p: m.from.p.clone().lerp(home.p, u).add(new THREE.Vector3(0, Math.sin(Math.PI * u) * m.arc, 0)), q: m.from.q.clone().slerp(home.q, u) };
+    const pose = { p: m.from.p.clone().lerp(home.p, u).add(new THREE.Vector3(0, Math.sin(Math.PI * u) * m.arc, 0)), q: m.from.q.clone().slerp(home.q, u) };
+    if (m.over) return pose;
+    // Tiles on their way from or to the front of the camera are not on the table yet, or not any more.
+    const out = Math.max(Math.abs(m.from.p.x), Math.abs(m.from.p.z)) > this.feltHalf;
+    return this.overDice(this.keepClear(pose, Math.min(1, out ? 3 * u : 1, mine ? 3 * (1 - u) : 1)), u);
+  }
+  /** A tile that passes the waiting dice (`u` = how far along it is) goes over them. */
+  private overDice(o: Pose, u: number): Pose {
+    if (!this.parked || u <= 0 || u >= 1) return o;
+    const size = this.dieSize, k = this.k / 2, half = Math.hypot(this.size.w, this.size.h, this.size.t) * k;
+    let near = Infinity;
+    for (const d of this.dice) if (d.mesh.visible) near = Math.min(near, Math.hypot(o.p.x - d.die.p.x, o.p.z - d.die.p.z) - half - size * 0.71);
+    const up = size + 0.3 + half - o.p.y, part = Math.min(1, Math.max(0, 1 - near / 2.5), 60 * u, 30 * (1 - u));
+    if (up > 0 && part > 0) o.p.y += up * part;
+    return o;
+  }
+  /**
+   * Keeps a tile out of the table: never below the felt, and never into the rim, however it is turned on its way. A tile coming over the rim from
+   * outside is guided in while it is still above it, so nothing jumps.
+   */
+  private keepClear(o: Pose, part: number): Pose {
+    const k = this.k / 2, w = this.size.w * k, h = this.size.h * k, d = this.size.t * k, R = this.feltHalf;
+    const m = new THREE.Matrix4().makeRotationFromQuaternion(o.q).elements;
+    const reach = (i: number) => Math.abs(m[i]) * w + Math.abs(m[i + 4]) * h + Math.abs(m[i + 8]) * d;
+    const y = reach(1), p = o.p;
+    if (p.y < y) p.y += (y - p.y) * part;
+    const low = Math.min(1, Math.max(0, (RIM + 6 - (p.y - y)) / 6)) * part;
+    if (low > 0) {
+      const ex = Math.abs(p.x) + reach(0) - R, ez = Math.abs(p.z) + reach(2) - R;
+      if (ex > 0) p.x -= Math.sign(p.x) * ex * low;
+      if (ez > 0) p.z -= Math.sign(p.z) * ez * low;
+    }
+    return o;
   }
 
   /** Changes who holds what; every tile that has to make room glides there instead of jumping. */
@@ -1004,7 +1058,7 @@ export class TableScene {
       if (pl.at === 'hand' && pl.seat === 0) return { p: new THREE.Vector3((mine.indexOf(t) - (mine.length - 1) / 2) * W * 1.02, H / 2, this.fit.hand - H / 2 - T * 1.2), q: new THREE.Quaternion() };
       if (pl.at === 'show') return { p: new THREE.Vector3(pl.x, T * 3.5, this.fit.hand - H - 0.5), q: FLAT.clone() };
       return from[i];
-    });
+    }).map((o) => this.keepClear({ p: o.p.clone(), q: o.q }, 1));
     this.tiles.forEach((t, i) => {
       const held = (t.place.at === 'hand' && t.place.seat === 0) || t.place.at === 'show';
       t.move = held ? { from: from[i], t: 0, dur: 0.45, arc: 0 } : undefined;
@@ -1076,9 +1130,14 @@ export class TableScene {
     if (this.phase !== 'walls') { this.wallsNow(); yield 0.3; }
     this.caption = 'Rolling the dice';
     const size = this.dieSize;
-    const thrown = throwDice(3, size, Math.max(5, this.s.diceForce), (this.dealer * Math.PI) / 2);
+    const pit = this.pit(), thrown = throwDice(3, size, Math.max(5, this.s.diceForce), (this.dealer * Math.PI) / 2);
+    // They leave the hand above the pit, already inside the walls.
+    for (const d of thrown) {
+      const part = Math.min(1, ...pit.map((w) => { const at = d.p.x * w.x + d.p.z * w.z; return at > 0 ? Math.max(0, w.d - size * 0.9) / at : 1; }));
+      d.p.x *= part; d.p.z *= part;
+    }
     this.dice.forEach((d, i) => { d.die = thrown[i]; d.move = undefined; d.mesh.visible = true; });
-    this.rolling = true;
+    this.rolling = true; this.parked = false;
     this.ev.onSound('dice', 1);
     yield () => !this.rolling;
     const total = this.dice.reduce((n, d) => n + topFace(d.die.q).value, 0);
@@ -1096,14 +1155,57 @@ export class TableScene {
     const from = this.wall.map((t) => ({ t, pose: this.poseOf(t) }));
     this.breakWall(total);
     for (const { t, pose } of from) if (this.homeOf(t).p.distanceTo(pose.p) > 0.02) t.move = { from: pose, t: 0, dur: 0.3, arc: 0 };
-    // The dice make room for the discards: they wait on your right, between the wall and your tiles.
-    this.dice.forEach((d, i) => { d.move = { from: { p: d.die.p.clone().setY(size / 2), q: flatten(d.die.q) }, to: { p: new THREE.Vector3(this.fit.wall - 3 - size / 2 - i * size * 1.3, size / 2, this.fit.dice), q: flatten(d.die.q) }, t: 0, dur: 0.55 }; });
+    this.parkDice(true);
     yield this.settled;
     yield* this.chipsIn();
     yield 0.4;
     this.caption = '';
   }
-  private get dieSize(): number { return Math.max(0.2, this.s.diceSize); }
+  /** The dice are only smaller than asked for when they would not fit between the walls. */
+  private get dieSize(): number { return Math.max(0.2, Math.min(this.s.diceSize, Math.min(...this.pit().map((w) => w.d)) / 3)); }
+  /** The space between the walls, as the walls really stand: along x and z it goes on up to d, on all four sides. */
+  private pit(): Array<{ x: number; z: number; d: number }> {
+    const H = this.size.h * this.k, wall = this.wallAuto + this.s.wallY * this.bend;
+    const walls = SEATS.map((_n, seat) => {
+      const t = this.turnOfWall(seat), a = t.a + (seat * Math.PI) / 2, c = this.seatPoint(seat, t.x - H / 2, 0, wall + t.z), x = Math.sin(a), z = Math.cos(a);
+      return { x, z, d: Math.max(0.5, c.x * x + c.z * z - H / 2 - 0.3) };
+    });
+    // Between steeply turned walls the way is open up to the rim.
+    return [...walls, ...[[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, z]) => ({ x, z, d: this.feltHalf - 0.2 }))];
+  }
+  /**
+   * After the roll the dice are lifted over the wall and wait on your right, where no wall, hand, exposed set or won hand ever reaches.
+   * If the table has no such place left, they are taken away.
+   */
+  private parkDice(lift: boolean): void {
+    const k = this.k, W = this.size.w * k, H = this.size.h * k, T = this.size.t * k, s = this.s, R = this.feltHalf, fit = this.fit, size = this.dieSize;
+    const taken: Box[] = [];
+    for (let seat = 0; seat < 4; seat++) {
+      const t = this.turnOfWall(seat), turn = (seat * Math.PI) / 2;
+      const add = (x: number, z: number, a: number, hx: number, hz: number) => { const c = this.seatPoint(seat, x, 0, z); taken.push(boxAt(c.x, c.z, turn + a, hx, hz)); };
+      add(t.x - H / 2, fit.wall + t.z, t.a, this.wallHalf + fit.gap, H / 2);
+      if (seat) add(W / 2 + 0.3, fit.hand, 0, 7 * W + 0.3, T / 2);
+      const sets = 16 * W + 3 * s.setGap;
+      add(-R + s.setEdge + sets / 2, R - s.setEdge - H / 2, 0, sets / 2, H / 2);
+      add(0, Math.min(fit.hand, R - H / 2), 0, 7 * W + 2, H / 2);
+    }
+    const p = size * 1.3, forms = [[[0, 0], [-p, 0], [-2 * p, 0]], [[0, 0], [0, -p], [0, -2 * p]], [[0, 0], [-p, 0], [0, -p]]];
+    let best: number[][] | null = null, cost = Infinity;
+    for (let x = 0; x < R; x += 0.5) for (let z = 0; z < R; z += 0.5) for (const f of forms) {
+      const c = Math.hypot(x - fit.wall + 3, z - (fit.wall + fit.hand) / 2);
+      if (c >= cost || x + size / 2 > R - 0.3 || z + size / 2 > R - 0.3) continue;
+      if (f.every(([dx, dz]) => { const b = boxAt(x + dx, z + dz, 0, size / 2, size / 2); return taken.every((o) => boxesApart(b, o, -0.2)); })) { cost = c; best = f.map(([dx, dz]) => [x + dx, z + dz]); }
+    }
+    const high = 2 * T + size * 0.9 + 1.5;
+    this.dice.forEach((d, i) => {
+      const from = { p: d.die.p.clone().setY(size / 2), q: flatten(d.die.q) }, q = square(from.q), at = best?.[i];
+      if (!lift) { d.mesh.visible = !!at; if (at) d.die.p.set(at[0], size / 2, at[1]); d.die.q.copy(q); return; }
+      d.move = { from, to: { p: at ? new THREE.Vector3(at[0], size / 2, at[1]) : from.p.clone(), q }, t: -i * 0.09, dur: 0.75, high: high + i * size * 1.2, gone: !at };
+    });
+    this.parked = true;
+  }
+  /** The dice lie in their waiting place (or are on the way there). */
+  private parked = false;
 
   /** After a deal on its own, the others play until it is your turn. */
   private *dealStep(): Script {
@@ -1349,19 +1451,23 @@ export class TableScene {
     const s = this.s, r = this.rules;
     const away = new THREE.Vector2(...[[0, 1], [1, 0], [0, -1], [-1, 0]][seat] as [number, number]);
     const lean = s.lean / 100;
-    const reach = Math.max(1, r.room - r.hd);
+    const reach = Math.max(1, Math.min(...r.pit.map((w) => w.d)) - r.hd);
     const slide = (s.strength * s.strength) / (2 * r.grip * r.gravity);
     const others = this.discards.map((d) => d.fly?.to ?? d.body!);
     let best = Infinity, bx = 0, bz = 0, ba = 0, tx = 0, tz = 0;
     const deg = Math.PI / 180;
     for (let c = 0; c < 70 && !this.inRows; c++) {
-      const x = (Math.random() * 2 - 1) * reach, z = (Math.random() * 2 - 1) * reach;
       const a = (s.faceYou ? 0 : (seat * Math.PI) / 2) + (Math.random() * 2 - 1) * s.messy * deg;
+      const spot = { x: (Math.random() * 2 - 1) * reach * 1.15, z: (Math.random() * 2 - 1) * reach * 1.15, a };
+      intoPit(spot, r);
+      const { x, z } = spot;
       let dx = x - from.p.x, dz = z - from.p.z;
       const len = Math.hypot(dx, dz) || 1;
       dx /= len; dz /= len;
       const back = Math.min(slide, len * 0.8);
-      const lx = Math.max(-reach, Math.min(reach, x - dx * back)), lz = Math.max(-reach, Math.min(reach, z - dz * back));
+      const first = { x: x - dx * back, z: z - dz * back, a };
+      intoPit(first, r);
+      const lx = first.x, lz = first.z;
       // Near the middle first; your own side when asked; not on top of others.
       const side = x * away.x + z * away.y;
       let cost = Math.hypot(x, z) / reach * 0.9 + lean * Math.max(0, 0.35 * reach - side) / reach * 5 + Math.random() * 0.35;
@@ -1483,8 +1589,8 @@ export class TableScene {
     if (this.wash) { busy = true; this.wash.step(dt); }
     if (this.rolling) {
       busy = true;
-      const size = this.dieSize, n = Math.max(1, Math.ceil(dt * 900));
-      for (let i = 0; i < n && this.rolling; i++) this.rolling = stepDice(this.dice.map((d) => d.die), size / 2, Math.max(size * 2, this.fit.room - 0.4), dt / n);
+      const size = this.dieSize, pit = this.pit(), n = Math.max(1, Math.ceil(dt * 900));
+      for (let i = 0; i < n && this.rolling; i++) this.rolling = stepDice(this.dice.map((d) => d.die), size / 2, pit, dt / n);
     }
     for (const c of this.chips) if (c.move) {
       busy = true;
@@ -1492,7 +1598,7 @@ export class TableScene {
       if (!c.move.heard && c.move.grow >= 0 && c.move.t > c.move.dur * 0.93) { c.move.heard = true; this.ev.onSound('place', 0.6); }
       if (c.move.t >= c.move.dur) { if (c.move.grow < 0) c.on = false; c.move = undefined; }
     }
-    for (const d of this.dice) if (d.move) { busy = true; d.move.t += dt; if (d.move.t >= d.move.dur) { d.die.p.copy(d.move.to.p); d.die.q.copy(d.move.to.q); d.move = undefined; } }
+    for (const d of this.dice) if (d.move) { busy = true; d.move.t += dt; if (d.move.t >= d.move.dur) { d.die.p.copy(d.move.to.p); d.die.q.copy(d.move.to.q); if (d.move.gone) d.mesh.visible = false; d.move = undefined; } }
     if (this.script) {
       busy = true;
       if (typeof this.wait === 'number') this.wait -= dt;
@@ -1578,10 +1684,12 @@ export class TableScene {
     const size = this.dieSize;
     for (const d of this.dice) {
       if (!d.mesh.visible) continue;
-      const u = d.move ? ease(d.move.t / d.move.dur) : 0;
-      d.mesh.position.copy(d.move ? d.move.from.p.clone().lerp(d.move.to.p, u) : d.die.p);
+      const m = d.move, part = m ? Math.min(1, Math.max(0, m.t / m.dur)) : 0, u = m?.high ? ease(Math.min(1, Math.max(0, (part - 0.3) / 0.4))) : ease(part);
+      d.mesh.position.copy(m ? m.from.p.clone().lerp(m.to.p, u) : d.die.p);
+      // Straight up, across above everything, straight down.
+      if (m?.high) d.mesh.position.y += m.high * ease(Math.min(1, part / 0.3, (1 - part) / 0.3));
       d.mesh.quaternion.copy(d.move ? d.move.from.q.clone().slerp(d.move.to.q, u) : d.die.q);
-      d.mesh.scale.setScalar(size);
+      d.mesh.scale.setScalar(m?.gone ? size * (1 - u) || 0.001 : size);
     }
     if (this.s.cel) {
       const px = this.renderer.getSize(new THREE.Vector2());

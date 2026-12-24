@@ -19,8 +19,8 @@ export interface SlideRules {
   hw: number; hd: number;
   /** Tiles higher than this pass over the others. */
   thick: number;
-  /** Half size of the square the discards stay in. */
-  room: number;
+  /** The walls around the discards: how far a tile may reach in each direction. */
+  pit: Array<{ x: number; z: number; d: number }>;
   grip: number; gravity: number; bounce: number; nudge: number; hitBounce: number; scrape: number;
 }
 
@@ -33,6 +33,21 @@ const inside = (p: Corner, b: Body, hw: number, hd: number) => {
   const c = Math.cos(b.a), s = Math.sin(b.a), dx = p[0] - b.x, dz = p[1] - b.z;
   return Math.abs(dx * c - dz * s) <= hw + 0.02 && Math.abs(dx * s + dz * c) <= hd + 0.02;
 };
+
+/** Moves a tile back between the walls. Returns whether it stuck out by more than a hair. */
+export function intoPit(b: Pick<Body, 'x' | 'z' | 'a'> & Partial<Body>, r: SlideRules): boolean {
+  const c = Math.cos(b.a), s = Math.sin(b.a);
+  let out = false;
+  for (const w of r.pit) {
+    const over = b.x * w.x + b.z * w.z + r.hw * Math.abs(c * w.x - s * w.z) + r.hd * Math.abs(s * w.x + c * w.z) - w.d;
+    if (over <= 0) continue;
+    if (over > 0.01) out = true;
+    b.x -= w.x * over; b.z -= w.z * over;
+    const v = (b.vx ?? 0) * w.x + (b.vz ?? 0) * w.z;
+    if (v > 0) { b.vx! -= 1.3 * v * w.x; b.vz! -= 1.3 * v * w.z; }
+  }
+  return out;
+}
 
 /** How far two tiles overlap (0 = apart), the direction from A to B, and where they touch. */
 export function overlap(A: Body, B: Body, hw: number, hd: number): { depth: number; nx: number; nz: number; px: number; pz: number } | null {
@@ -111,17 +126,14 @@ export function step(bodies: Body[], r: SlideRules, dt: number, onHit?: (speed: 
       const move = Math.min(Math.max(0, o.depth - 0.01) * 0.25, 45 * dt) / sum;
       A.x -= nx * move * ia; A.z -= nz * move * ia; B.x += nx * move * ib; B.z += nz * move * ib;
       if (o.depth > 0.03 || vn < -1) {
-        for (const q of [A, B]) if (inv(q) > 0) { pressed.add(q); if (!q.awake) { q.awake = true; q.t = 0; } }
+        for (const q of [A, B]) if (inv(q) > 0) { pressed.add(q); if (!q.awake && (vn < -1 || q.t <= 4)) { q.awake = true; if (vn < -1) q.t = 0; } }
       }
     }
   }
   let moving = false;
   for (const b of bodies) {
     if (!b.awake) continue;
-    const c = Math.abs(Math.cos(b.a)), s = Math.abs(Math.sin(b.a));
-    const mx = Math.max(0, r.room - (r.hw * c + r.hd * s)), mz = Math.max(0, r.room - (r.hw * s + r.hd * c));
-    if (Math.abs(b.x) > mx) { b.x = Math.sign(b.x) * mx; if (b.vx * b.x > 0) b.vx *= -0.3; }
-    if (Math.abs(b.z) > mz) { b.z = Math.sign(b.z) * mz; if (b.vz * b.z > 0) b.vz *= -0.3; }
+    intoPit(b, r);
     const still = Math.hypot(b.vx, b.vz) < 0.6 && Math.abs(b.w) < 0.08 && b.h <= 0 && b.vh <= 0;
     // A crammed table may never find room for everyone: after a while a tile simply stays where it is.
     if ((still && !pressed.has(b)) || b.t > 4) { b.awake = false; b.thrown = false; b.vx = b.vz = b.w = b.h = b.vh = 0; } else moving = true;

@@ -1341,3 +1341,9 @@ pushed yet when written.
 2026-12-24 4:43 AM EST - 3D Table: walls are built straight, then angled (thread "Build 3D mahjong table view")
 - Walls go up straight and unshifted; once all are two tiles high, all four take their angle and shift (random part included) in one move. New slider in the Round group: Time to angle and shift the walls.
 - Files: src/components/table3d/tableScene.ts, tableSettings.ts
+
+2026-12-24 5:06 AM EST - 3D table: tiles and dice no longer go through anything
+- Tiles stay out of the table rim and the felt in every movement (shuffle, building, deal, draw, throw, claim, exposed sets, won hands), for every tile size.
+- The shuffle is kept in by the real rim. Before, tiles lying near the edge pushed that limit outward.
+- Walls stop at the rim, however large their angle and shift are set.
+- Dice are thrown between the walls as they really stand (angle and shift included). Afterwards they are lifted over the wall to a free place on your right, clear of hands, exposed sets and the rim. Tiles passing by go over them. Dice only get smaller when they would not fit between the walls.
