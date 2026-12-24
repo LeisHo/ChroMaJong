@@ -1,0 +1,172 @@
+/**
+ * Every setting of the 3D table test page. Saved under a chromajong.* key, so it travels with the other saves.
+ * Lengths are centimeters on the table (a tile is 2.5 x 3.6 x 1.8), angles are degrees.
+ * min/max only size the slider: a number typed next to it can go past them, except where `floor` says a smaller value makes no sense.
+ */
+export interface NumDef { key: NumKey; label: string; hint?: string; min: number; max: number; step: number; def: number; unit?: string; floor?: number; whole?: boolean }
+export type NumKey =
+  | 'strength' | 'arc' | 'flips' | 'spin' | 'bounce' | 'tableGrip' | 'speed' | 'messy' | 'lean'
+  | 'nudge' | 'hitBounce' | 'scrape' | 'landGap'
+  | 'discards' | 'wallDist' | 'wallGap' | 'handDist' | 'exposed' | 'tileSize'
+  | 'handWidth' | 'handGap' | 'handBottom' | 'handTilt' | 'handLift' | 'handLight'
+  | 'camHeight' | 'camTurn' | 'camDist' | 'camFov' | 'camX' | 'camZ'
+  | 'lightPower' | 'lightTurn' | 'lightHeight' | 'roomLight' | 'exposure' | 'shadowDark' | 'shadowSoft'
+  | 'tileShine' | 'tableShine' | 'artSize' | 'markWidth'
+  | 'drawTime' | 'turnGap'
+  | 'gatherTime' | 'shuffleTime' | 'shuffleForce' | 'buildTime' | 'liftTime' | 'dealGap' | 'diceSize' | 'diceForce' | 'dicePause' | 'countTime' | 'breakGap' | 'claimPause' | 'claimTime' | 'openTime' | 'showSize' | 'roundTurns' | 'winner';
+export type BoolKey = 'sound' | 'othersPlay' | 'marks' | 'faceYou' | 'shadows' | 'showWin';
+export type ColorKey = 'colFelt' | 'colEdge' | 'colBack' | 'colFront' | 'colRoom';
+export type Settings = Record<NumKey, number> & Record<BoolKey, boolean> & Record<ColorKey, string> & { deckId: string };
+
+export interface Group { id: string; title: string; nums: NumDef[]; bools?: Array<{ key: BoolKey; label: string }>; colors?: Array<{ key: ColorKey; label: string }> }
+
+const n = (key: NumKey, label: string, min: number, max: number, step: number, def: number, extra: Partial<NumDef> = {}): NumDef => ({ key, label, min, max, step, def, ...extra });
+
+export const GROUPS: Group[] = [
+  {
+    id: 'round', title: 'Round',
+    nums: [
+      n('speed', 'Animation speed', 5, 300, 1, 100, { unit: '%', floor: 1, hint: 'Everything at once, like slow motion' }),
+      n('roundTurns', 'Turns before someone wins', 1, 30, 1, 10, { floor: 1, whole: true }),
+      n('gatherTime', 'Shuffle: gather time', 0, 3, 0.01, 0.6, { unit: 's', floor: 0 }),
+      n('shuffleTime', 'Shuffle: time', 0, 15, 0.1, 6, { unit: 's', floor: 0 }),
+      n('shuffleForce', 'Shuffle: strength', 0, 200, 1, 62, { unit: 'cm/s', floor: 0 }),
+      n('buildTime', 'Walls: time to lay the rows', 0, 10, 0.1, 2.6, { unit: 's', floor: 0 }),
+      n('liftTime', 'Walls: time to lift the top row', 0, 3, 0.01, 0.55, { unit: 's', floor: 0 }),
+      n('diceSize', 'Dice: size', 0.5, 6, 0.1, 2.4, { unit: 'cm', floor: 0.2 }),
+      n('diceForce', 'Dice: throw strength', 10, 300, 1, 95, { unit: 'cm/s', floor: 5 }),
+      n('dicePause', 'Dice: time to read them', 0, 5, 0.05, 1, { unit: 's', floor: 0 }),
+      n('countTime', 'Dice: counting the stacks', 0, 0.6, 0.01, 0.09, { unit: 's', floor: 0, hint: 'Per stack' }),
+      n('breakGap', 'Gap where the wall breaks', 0, 3, 0.05, 0.8, { unit: 'cm', floor: 0 }),
+      n('dealGap', 'Deal: pause between players', 0, 2, 0.01, 0.2, { unit: 's', floor: 0 }),
+      n('drawTime', 'Draw: time', 0, 2, 0.01, 0.5, { unit: 's', floor: 0 }),
+      n('claimPause', 'Claim: pause before it', 0, 3, 0.05, 0.45, { unit: 's', floor: 0 }),
+      n('claimTime', 'Claim: time', 0, 3, 0.01, 0.55, { unit: 's', floor: 0 }),
+      n('openTime', 'Win: time to open the hand', 0, 3, 0.01, 0.6, { unit: 's', floor: 0 }),
+      n('showSize', 'Win: size of the shown hand', 20, 100, 1, 78, { unit: '%', floor: 5, hint: 'Share of the window width' }),
+      n('turnGap', 'Pause between turns', 0, 4, 0.05, 0.5, { unit: 's', floor: 0 }),
+    ],
+    bools: [
+      { key: 'sound', label: 'Sounds' },
+      { key: 'othersPlay', label: 'The others play after your discard' },
+      { key: 'showWin', label: 'Show the winning hand up close' },
+    ],
+  },
+  {
+    id: 'throw', title: 'Throw',
+    nums: [
+      n('strength', 'Throw strength', 0, 200, 1, 62, { unit: 'cm/s', floor: 0, hint: 'How fast the tile slides after it lands' }),
+      n('arc', 'Throw height', 0, 60, 0.5, 9, { unit: 'cm', floor: 0, hint: 'How high the tile rises above the walls or above where it starts' }),
+      n('flips', 'Flips in the air', 0, 5, 0.5, 1, { hint: 'A half flip starts it face down' }),
+      n('spin', 'Spin', -20, 20, 0.5, 5, { hint: 'How fast it turns like a frisbee' }),
+      n('bounce', 'Bounce on the table', 0, 0.9, 0.01, 0.22, { floor: 0 }),
+      n('tableGrip', 'Table grip', 0.05, 1.5, 0.01, 0.42, { floor: 0.01, hint: 'Low = slides far, high = stops at once' }),
+      n('messy', 'Messy angle', 0, 180, 1, 22, { unit: '°', floor: 0, hint: 'How crooked a tile may land' }),
+      n('lean', 'Stay on the thrower’s side', 0, 100, 1, 60, { unit: '%', floor: 0 }),
+    ],
+    bools: [{ key: 'faceYou', label: 'Thrown tiles land upright for you' }],
+  },
+  {
+    id: 'nudge', title: 'Nudge',
+    nums: [
+      n('nudge', 'Nudge', 0, 300, 1, 70, { unit: '%', floor: 0, hint: '0 = other tiles never move, 100 = they weigh the same as the thrown tile' }),
+      n('hitBounce', 'Bounce off other tiles', 0, 1, 0.01, 0.25, { floor: 0 }),
+      n('scrape', 'Turn from off-center hits', 0, 1, 0.01, 0.3, { floor: 0, hint: 'Friction between tiles that touch' }),
+      n('landGap', 'Room between discards', 0, 5, 0.1, 1, { unit: 'cm', floor: 0, hint: 'Throws aim for spots with this much room' }),
+    ],
+  },
+  {
+    id: 'camera', title: 'Camera',
+    nums: [
+      n('camHeight', 'Camera angle', 5, 90, 0.5, 54, { unit: '°', hint: '90 = straight down' }),
+      n('camTurn', 'Turn around the table', -180, 180, 1, 0, { unit: '°' }),
+      n('camDist', 'Distance', 30, 250, 1, 112, { unit: 'cm', floor: 5 }),
+      n('camFov', 'Lens', 10, 90, 1, 36, { unit: '°', floor: 2, hint: 'Small = flat like a photo from far away, large = strong perspective' }),
+      n('camX', 'Look left / right', -45, 45, 0.5, 0, { unit: 'cm' }),
+      n('camZ', 'Look far / near', -45, 45, 0.5, 9, { unit: 'cm' }),
+    ],
+  },
+  {
+    id: 'light', title: 'Light',
+    nums: [
+      n('lightPower', 'Lamp', 0, 8, 0.05, 2.3, { floor: 0 }),
+      n('lightTurn', 'Lamp direction', -180, 180, 1, -38, { unit: '°' }),
+      n('lightHeight', 'Lamp height', 10, 90, 1, 58, { unit: '°' }),
+      n('roomLight', 'Room light', 0, 3, 0.01, 0.62, { floor: 0 }),
+      n('exposure', 'Overall brightness', 0.1, 3, 0.01, 1, { floor: 0 }),
+      n('shadowDark', 'Shadow darkness', 0, 1, 0.01, 0.85, { floor: 0 }),
+      n('shadowSoft', 'Shadow softness', 0, 15, 0.1, 3, { floor: 0 }),
+    ],
+    bools: [{ key: 'shadows', label: 'Shadows' }],
+  },
+  {
+    id: 'hand', title: 'Your hand',
+    nums: [
+      n('handWidth', 'Hand size', 20, 100, 1, 66, { unit: '%', floor: 5, hint: 'Share of the window width a full hand takes' }),
+      n('handGap', 'Gap between tiles', 0, 1.5, 0.01, 0.1, { unit: 'cm' }),
+      n('handBottom', 'Distance from the bottom', -10, 50, 0.5, 7, { unit: '%' }),
+      n('handTilt', 'Lean', -60, 60, 1, -6, { unit: '°' }),
+      n('handLift', 'Lift under the mouse', 0, 2, 0.05, 0.4, { unit: 'cm' }),
+      n('handLight', 'Hand brightness', 0, 4, 0.05, 1, { floor: 0 }),
+    ],
+  },
+  {
+    id: 'table', title: 'Table and wall',
+    nums: [
+      n('discards', 'Discards after a deal', 0, 68, 1, 16, { floor: 0, whole: true, hint: 'Used for a new table' }),
+      n('exposed', 'Exposed sets per player', 0, 4, 1, 0, { floor: 0, whole: true, hint: 'Used for a new table' }),
+      n('wallDist', 'Wall distance', 10, 32, 0.1, 22.6, { unit: 'cm', floor: 5, hint: 'From the middle of the table' }),
+      n('wallGap', 'Gap between wall tiles', 0, 1, 0.01, 0.04, { unit: 'cm' }),
+      n('handDist', 'Other hands: distance', 20, 45, 0.1, 30.5, { unit: 'cm' }),
+      n('tileSize', 'Tile size', 50, 150, 1, 100, { unit: '%', floor: 10, hint: '100 = the size in your model' }),
+    ],
+  },
+  {
+    id: 'looks', title: 'Materials and colors',
+    nums: [
+      n('artSize', 'Picture size on the tile', 40, 130, 1, 100, { unit: '%', floor: 1, hint: '100 = the whole flat part of the face' }),
+      n('tileShine', 'Tile shine', 0, 100, 1, 42, { unit: '%', floor: 0 }),
+      n('tableShine', 'Table shine', 0, 100, 1, 12, { unit: '%', floor: 0 }),
+      n('markWidth', 'Player color edge', 0, 1, 0.01, 0.14, { unit: 'cm', floor: 0 }),
+    ],
+    bools: [{ key: 'marks', label: 'Show who threw a tile (color edge)' }],
+    colors: [
+      { key: 'colFelt', label: 'Tabletop' }, { key: 'colEdge', label: 'Table edge' }, { key: 'colFront', label: 'Tile front' },
+      { key: 'colBack', label: 'Tile back' }, { key: 'colRoom', label: 'Background' },
+    ],
+  },
+];
+
+/** Colors: an empty string means "as in the model" (or the page's own background). */
+export const DEFAULTS: Settings = {
+  ...(Object.fromEntries(GROUPS.flatMap((g) => g.nums.map((d) => [d.key, d.def]))) as Record<NumKey, number>),
+  winner: -1,
+  sound: true, othersPlay: true, marks: false, faceYou: true, shadows: true, showWin: true,
+  colFelt: '', colEdge: '', colBack: '', colFront: '', colRoom: '',
+  deckId: '',
+};
+
+const KEY = 'chromajong.table3d.v1';
+/** Only what differs from the defaults is stored, so a better default later reaches everything Leis has not touched. */
+export function loadSettings(): Settings {
+  const out: Record<string, unknown> = { ...DEFAULTS };
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown>;
+    for (const k of Object.keys(DEFAULTS)) {
+      const d = (DEFAULTS as Record<string, unknown>)[k];
+      if (typeof v[k] === typeof d && (typeof d !== 'number' || Number.isFinite(v[k]))) out[k] = v[k];
+    }
+  } catch {
+    // unreadable: the defaults
+  }
+  return out as Settings;
+}
+export function saveSettings(s: Settings): void {
+  const diff = Object.fromEntries(Object.entries(s).filter(([k, v]) => v !== (DEFAULTS as Record<string, unknown>)[k]));
+  const text = JSON.stringify(diff);
+  try {
+    if ((localStorage.getItem(KEY) ?? '{}') !== text) localStorage.setItem(KEY, text);
+  } catch {
+    // storage full: the page keeps working with the values on screen
+  }
+}

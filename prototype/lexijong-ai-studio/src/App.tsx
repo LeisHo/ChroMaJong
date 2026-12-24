@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { computeUnseenLetterCounts } from '../shared/gameEngine.ts';
 import { computeUnseenMauveCounts } from '../shared/mauveEngine.ts';
 import type { LexiconThemeId } from '../shared/types.ts';
@@ -15,6 +15,7 @@ import { TableArena } from './components/TableArena.tsx';
 import { SetSketcher } from './components/sketcher/SetSketcher.tsx';
 import { HandVisualizer } from './components/viz/HandVisualizer.tsx';
 import { Sketchpad } from './components/pad/Sketchpad.tsx';
+import { goPage } from './components/DevPageButtons.tsx';
 import { useLocalGame } from './hooks/useLocalGame.ts';
 import { TileSkinContext } from './components/tileSkin.ts';
 import { isDeckMode } from '../shared/deckGame.ts';
@@ -22,6 +23,9 @@ import { buildDeckSkin } from './components/sketcher/PlayGame.tsx';
 import { useLocalMauveGame } from './hooks/useLocalMauveGame.ts';
 import { useOnlineGame } from './hooks/useOnlineGame.ts';
 import { soundFX } from './utils/sound.ts';
+
+// The 3D table test page and its models load only when the page is opened.
+const Table3DPage = lazy(() => import('./components/table3d/Table3DPage.tsx'));
 
 export default function App() {
   const initialRoomCode = useMemo(() => {
@@ -66,6 +70,14 @@ export default function App() {
   );
   useEffect(() => {
     const onHash = () => setShowPad(devMode && window.location.hash === '#sketchpad');
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  const [showTable3d, setShowTable3d] = useState(
+    () => devMode && typeof window !== 'undefined' && window.location.hash === '#table3d'
+  );
+  useEffect(() => {
+    const onHash = () => setShowTable3d(devMode && window.location.hash === '#table3d');
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -230,6 +242,13 @@ export default function App() {
   }
   if (showPad) {
     return <Sketchpad />;
+  }
+  if (showTable3d) {
+    return (
+      <Suspense fallback={<div className="fixed inset-0 grid place-items-center bg-[#13211b] text-sm text-[#BCD6C6]">Loading the 3D table…</div>}>
+        <Table3DPage onBack={() => goPage('main')} />
+      </Suspense>
+    );
   }
 
   return (

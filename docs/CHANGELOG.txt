@@ -1272,3 +1272,9 @@ pushed yet when written.
 
 2026-12-24 10:33 PM EST - Identity dice faces redrawn as clean icons with no numbers or text.
 - Files: src/components/DieFaceArt.tsx (new), IdentityRollOverlay.tsx, Die3D.tsx, IdentityBadge.tsx
+
+2026-12-23 10:45 PM EST - 3D Table test page, dev mode only (thread "Build 3D mahjong table view")
+- New page #table3d, opened with the 3D TABLE button beside DEV. It shows shuffle, wall building, dice roll, deal, draw, discard, claim, exposed set and won hand on Leis's own table and tile models. The main game is unchanged.
+- Shuffle, throws and dice are physics; wall building and dealing follow a fixed path. Wall break: dealer rolls three dice, counts players counterclockwise from the dealer, counts that many stacks from the right end of that wall, deals clockwise from the next stack.
+- Every value has a slider; saved as chromajong.table3d.v1.
+- Files: src/components/table3d/ (new), public/models/ (new), src/App.tsx, src/components/DevPageButtons.tsx

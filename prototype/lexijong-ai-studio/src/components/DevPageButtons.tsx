@@ -1,17 +1,17 @@
 import { useEffect, useState } from 'react';
 
 /**
- * Dev mode only: "Set sketcher", "Hand visualizer", "Sketchpad" and "Save" buttons on every page, left of the DEV button (same look and size).
+ * Dev mode only: "Set sketcher", "Hand visualizer", "Sketchpad", "3D table" and "Save" buttons on every page, left of the DEV button (same look and size).
  * The button of the page being shown becomes "Main page", so a page never offers a button to itself.
- * Pages are the hash of the address (#sketcher, #visualizer, #sketchpad); the game state lives in App, so switching pages loses nothing.
+ * Pages are the hash of the address (#sketcher, #visualizer, #sketchpad, #table3d); the game state lives in App, so switching pages loses nothing.
  */
-type Page = 'sketcher' | 'viz' | 'pad' | 'main';
-const page = (): Page => (window.location.hash === '#sketcher' ? 'sketcher' : window.location.hash === '#visualizer' ? 'viz' : window.location.hash === '#sketchpad' ? 'pad' : 'main');
+type Page = 'sketcher' | 'viz' | 'pad' | 'table3d' | 'main';
+const page = (): Page => (window.location.hash === '#sketcher' ? 'sketcher' : window.location.hash === '#visualizer' ? 'viz' : window.location.hash === '#sketchpad' ? 'pad' : window.location.hash === '#table3d' ? 'table3d' : 'main');
 export const goPage = (p: Page) => {
   if (p === 'main') {
     history.pushState('', document.title, window.location.pathname + window.location.search);
     window.dispatchEvent(new HashChangeEvent('hashchange'));
-  } else window.location.hash = p === 'sketcher' ? 'sketcher' : p === 'pad' ? 'sketchpad' : 'visualizer';
+  } else window.location.hash = p === 'sketcher' ? 'sketcher' : p === 'pad' ? 'sketchpad' : p === 'table3d' ? 'table3d' : 'visualizer';
 };
 
 /** What public/devpanel/dev-panel.js reports about loading and saving its settings. */
@@ -96,6 +96,7 @@ export function DevPageButtons() {
       {cur === 'sketcher' ? b('MAIN PAGE', 'main', 'Back to the main page') : b('SET SKETCHER', 'sketcher', 'Open the set sketcher')}
       {cur === 'viz' ? b('MAIN PAGE', 'main', 'Back to the main page') : b('HAND VISUALIZER', 'viz', 'Open the 3D hand visualizer')}
       {cur === 'pad' ? b('MAIN PAGE', 'main', 'Back to the main page') : b('SKETCHPAD', 'pad', 'Open the sketchpad')}
+      {cur === 'table3d' ? b('MAIN PAGE', 'main', 'Back to the main page') : b('3D TABLE', 'table3d', 'Open the 3D table test page')}
       <SaveButton style={style} />
     </div>
   );

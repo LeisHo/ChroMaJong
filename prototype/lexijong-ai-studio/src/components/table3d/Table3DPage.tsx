@@ -1,0 +1,245 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, ChevronDown, RotateCcw } from 'lucide-react';
+import { buildTypes, DEFAULT_CONFIG } from '../../../shared/deckConfig.ts';
+import { DEFAULT_DECK } from '../../../shared/mauveProbability.ts';
+import { loadPlayableDecks, resolveMainDeck } from '../../deckPlay.ts';
+import { getDevValues } from '../../devpanel/devSettings.ts';
+import { soundFX } from '../../utils/sound.ts';
+import { STUDY_DECK_ID } from '../sketcher/oneTimeFixes.ts';
+import { useTileLook } from '../sketcher/tileLook.ts';
+import { ArtSource, buildAtlas } from './tileArt.tsx';
+import { readModel, SEATS, TableScene, type Info, type Step } from './tableScene.ts';
+import { setChecker } from './tableHands.ts';
+import { DEFAULTS, GROUPS, loadSettings, saveSettings, type Group, type NumDef, type Settings } from './tableSettings.ts';
+
+/**
+ * Dev mode page "3D table" (#table3d): a test bench for how the game could look on a real table. It plays no rules and touches nothing of the game;
+ * tiles, wall and discards are only there to look at. Loaded (with the models) only when the page is opened.
+ */
+const btn = 'px-2.5 py-1 rounded-lg text-xs border border-white/15 bg-[#0C2A1D]/85 hover:bg-white/10 disabled:opacity-40 disabled:cursor-default';
+const btnGo = 'px-2.5 py-1 rounded-lg text-xs border border-emerald-400/50 text-emerald-300 bg-[#0C2A1D]/85 hover:bg-white/10 disabled:opacity-40 disabled:cursor-default';
+
+/** A slider with a number box. The box takes any number, also past the ends of the slider, which then stretches to it. */
+function Row({ d, value, onChange }: { d: NumDef; value: number; onChange: (v: number) => void }) {
+  const [text, setText] = useState<string | null>(null);
+  const put = (v: number) => onChange(d.floor !== undefined ? Math.max(d.floor, v) : v);
+  const changed = value !== d.def;
+  return (
+    <div className="text-[11px]" title={d.hint}>
+      <div className="flex items-center gap-1.5">
+        <span className="flex-1 text-[#DCEBE2]">{d.label}</span>
+        {changed && <button type="button" className="p-0.5 rounded text-[#8DB8A2] hover:bg-white/10" aria-label={`Reset ${d.label}`} title={`Back to ${d.def}`} onClick={() => put(d.def)}><RotateCcw className="w-3 h-3" /></button>}
+        <input
+          type="text" inputMode="decimal" aria-label={d.label} value={text ?? String(value)}
+          onChange={(e) => { setText(e.target.value); const v = Number(e.target.value.replace(',', '.')); if (e.target.value.trim() && Number.isFinite(v)) put(v); }}
+          onBlur={() => setText(null)}
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+          className="w-14 text-right tabular-nums rounded bg-[#12392A] border border-white/10 px-1 py-0.5"
+        />
+        <span className="w-9 text-[10px] text-[#8DB8A2]">{d.unit ?? ''}</span>
+      </div>
+      <input type="range" aria-label={`${d.label} slider`} min={Math.min(d.min, value)} max={Math.max(d.max, value)} step={d.step} value={value} onChange={(e) => { setText(null); put(Number(e.target.value)); }} className="w-full h-4 accent-[#F4B942]" />
+    </div>
+  );
+}
+
+function Panel({ g, s, patch }: { g: Group; s: Settings; patch: (p: Partial<Settings>) => void }) {
+  const [open, setOpen] = useState(g.id === 'round' || g.id === 'throw' || g.id === 'nudge');
+  const keys = [...g.nums.map((d) => d.key), ...(g.bools ?? []).map((b) => b.key), ...(g.colors ?? []).map((c) => c.key)];
+  return (
+    <section className="rounded-xl bg-[#0C2A1D] border border-white/10">
+      <div className="flex items-center gap-1 px-2 py-1.5">
+        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex items-center gap-1 flex-1 text-left">
+          <ChevronDown className={`w-4 h-4 transition-transform ${open ? '' : '-rotate-90'}`} />
+          <h2 className="font-semibold text-xs">{g.title}</h2>
+        </button>
+        {keys.some((k) => s[k] !== DEFAULTS[k]) && <button type="button" className="text-[10px] text-[#8DB8A2] hover:underline" onClick={() => patch(Object.fromEntries(keys.map((k) => [k, DEFAULTS[k]])))}>Reset</button>}
+      </div>
+      {open && (
+        <div className="px-2 pb-2 space-y-1.5">
+          {(g.bools ?? []).map((b) => (
+            <label key={b.key} className="flex items-center gap-1.5 text-[11px] cursor-pointer">
+              <input type="checkbox" checked={s[b.key]} onChange={(e) => patch({ [b.key]: e.target.checked })} className="accent-[#F4B942]" /> {b.label}
+            </label>
+          ))}
+          {g.nums.map((d) => <Row key={d.key} d={d} value={s[d.key]} onChange={(v) => patch({ [d.key]: d.whole ? Math.round(v) : v })} />)}
+          {(g.colors ?? []).map((c) => (
+            <div key={c.key} className="flex items-center gap-1.5 text-[11px]">
+              <span className="flex-1">{c.label}</span>
+              {s[c.key] ? <button type="button" className="text-[10px] text-[#8DB8A2] hover:underline" onClick={() => patch({ [c.key]: '' })}>{c.key === 'colRoom' ? 'Reset' : 'As in the model'}</button> : <span className="text-[10px] text-[#8DB8A2]">{c.key === 'colRoom' ? '' : 'as in the model'}</span>}
+              <input type="color" aria-label={c.label} value={s[c.key] || (c.key === 'colFelt' ? '#0d5200' : c.key === 'colEdge' ? '#763b02' : c.key === 'colBack' ? '#0a5100' : c.key === 'colFront' ? '#fdfdfd' : '#13211b')} onChange={(e) => patch({ [c.key]: e.target.value })} className="w-9 h-6 bg-transparent" />
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export default function Table3DPage({ onBack }: { onBack: () => void }) {
+  const [s, setS] = useState<Settings>(loadSettings);
+  const patch = useCallback((p: Partial<Settings>) => setS((v) => ({ ...v, ...p })), []);
+  const [info, setInfo] = useState<Info | null>(null);
+  const [error, setError] = useState('');
+  const [ready, setReady] = useState(0); // counts the models put in place
+  const [names, setNames] = useState({ tile: 'Tile Test.glb', table: 'Table Test.glb', size: '' });
+  const [panel, setPanel] = useState(() => window.innerWidth >= 900);
+  const [copied, setCopied] = useState(false);
+  const host = useRef<HTMLDivElement>(null);
+  const artHost = useRef<HTMLDivElement>(null);
+  const scene = useRef<TableScene | null>(null);
+  const live = useRef(s);
+  live.current = s;
+
+  // The deck: its tiles and how many of each. Read without activating it, so a game in progress keeps its own deck.
+  const [decks] = useState(() => loadPlayableDecks());
+  const deck = useMemo(() => decks.find((d) => d.id === s.deckId) ?? decks.find((d) => d.id === STUDY_DECK_ID) ?? resolveMainDeck(decks, getDevValues()), [decks, s.deckId]);
+  const { tiles, bag, check } = useMemo(() => {
+    const spec = deck?.deck ?? DEFAULT_DECK;
+    const all = buildTypes(deck?.cfg ?? DEFAULT_CONFIG).map((t) => ({ t, n: spec.perTile?.[t.key] ?? (t.special ? spec.specialCopies : spec.copiesPerTile) })).filter((x) => x.n > 0);
+    const list = all.map((x) => x.t);
+    return { tiles: list, check: setChecker(list, deck?.cfg.props ?? DEFAULT_CONFIG.props), bag: all.flatMap((x, i) => Array<number>(x.n).fill(i)) };
+  }, [deck]);
+
+  useEffect(() => {
+    let sc: TableScene;
+    try {
+      sc = new TableScene(host.current!, live.current, {
+        onInfo: setInfo,
+        onCamera: (c) => patch(c),
+        onSize: (size) => setNames((n) => ({ ...n, size })),
+        onSound: (kind) => {
+          if (!live.current.sound) return;
+          if (kind === 'land') soundFX.playDiscard();
+          else if (kind === 'draw') soundFX.playDraw();
+          else if (kind === 'shuffle') soundFX.playRoundStart();
+          else if (kind === 'dice') soundFX.playDiceRoll();
+          else if (kind === 'claim') soundFX.playClaim(true, false);
+          else if (kind === 'win') soundFX.playWinChord();
+          else soundFX.playTileClack(kind === 'place' ? 1 : kind === 'count' ? 1.4 : 1.25);
+        },
+      });
+    } catch {
+      setError('This browser could not start 3D graphics.');
+      return;
+    }
+    scene.current = sc;
+    let dead = false;
+    const base = import.meta.env.BASE_URL;
+    Promise.all([readModel(`${base}models/table.glb`), readModel(`${base}models/tile.glb`)])
+      .then(([table, tile]) => { if (!dead) { sc.setTable(table); sc.setTile(tile); setReady((n) => n + 1); } })
+      .catch((e: unknown) => { if (!dead) setError(`The models could not be loaded: ${e instanceof Error ? e.message : 'unknown error'}`); });
+    return () => { dead = true; scene.current = null; sc.dispose(); };
+  }, [patch]);
+
+  useEffect(() => { scene.current?.apply(s); }, [s]);
+  useEffect(() => {
+    const t = window.setTimeout(() => saveSettings(s), 500);
+    return () => window.clearTimeout(t);
+  }, [s]);
+  useEffect(() => () => saveSettings(live.current), []);
+
+  // The tile pictures: painted once, and again when the deck, the tile look or the tile model changes.
+  const look = useTileLook();
+  useEffect(() => {
+    if (!ready || !artHost.current || !scene.current) return;
+    let dead = false;
+    buildAtlas(artHost.current, tiles, scene.current.faceAspect)
+      .then((a) => { if (!dead) scene.current?.setAtlas(a); })
+      .catch(() => { if (!dead) setError('The tile pictures could not be drawn.'); });
+    return () => { dead = true; };
+  }, [ready, tiles, look]);
+  const modelsIn = ready > 0;
+  useEffect(() => { if (modelsIn) scene.current?.setDeck(bag, check); }, [modelsIn, bag, check]);
+
+  const tryModel = async (kind: 'tile' | 'table', f: File | undefined) => {
+    if (!f) return;
+    try {
+      const parts = await readModel(await f.arrayBuffer());
+      if (kind === 'tile') scene.current?.setTile(parts); else scene.current?.setTable(parts);
+      setNames((n) => ({ ...n, [kind]: f.name }));
+      setReady((n) => n + 1);
+      setError('');
+    } catch (e) {
+      setError(`${f.name} could not be opened: ${e instanceof Error ? e.message : 'unknown error'}`);
+    }
+  };
+  const copySettings = () => {
+    const diff = Object.fromEntries(Object.entries(s).filter(([k, v]) => v !== (DEFAULTS as Record<string, unknown>)[k]));
+    void navigator.clipboard.writeText(JSON.stringify(diff, null, 1)).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1500); }).catch(() => setError('The browser did not allow copying.'));
+  };
+
+  const [seat, setSeat] = useState(1);
+  const running = Boolean(info?.running);
+  const off = !modelsIn || running;
+  const step = (what: Step, label: string, title: string, cls = btn) => (
+    <button key={what} type="button" className={cls} title={title} disabled={off} onClick={() => scene.current?.run(what, seat)}>{label}</button>
+  );
+  return (
+    <div className="fixed inset-0 flex text-[#F2F7F4] bg-[#13211b] overflow-hidden">
+      <ArtSource tiles={tiles} hostRef={artHost} />
+      <div className="relative flex-1 min-w-0">
+        <div ref={host} className="absolute inset-0" />
+        <div className="absolute left-2 top-2 right-2 flex flex-wrap items-center gap-1.5 pointer-events-none [&>*]:pointer-events-auto">
+          <button type="button" className={btn} onClick={onBack} aria-label="Back to the main page"><ArrowLeft className="w-4 h-4" /></button>
+          <strong className="text-sm mr-1">3D table</strong>
+          {running ? <button type="button" className={btnGo} onClick={() => scene.current?.stop()} title="Stops a whole round after the step that is playing">Stop</button> : step('round', 'Play a whole round', 'Shuffle, walls, deal, turns, claims, a win', btnGo)}
+          {step('shuffle', 'Shuffle', 'Wash all tiles face down on the table')}
+          {step('build', 'Build walls', 'Four walls, two tiles high')}
+          {step('dice', 'Roll dice', 'The dice decide where the wall breaks')}
+          {step('deal', 'Deal', 'From the break, four tiles at a time, starting with you')}
+          <select aria-label="Player for the next steps" title="Who does the next steps" value={seat} onChange={(e) => setSeat(Number(e.target.value))} className="px-1.5 py-1 rounded-lg text-xs border border-[#F4B942]/50 bg-[#0C2A1D]">
+            {SEATS.map((n, i) => <option key={n} value={i}>{n}</option>)}
+          </select>
+          {step('draw', 'Draw', 'Takes the next tile of the wall')}
+          {step('discard', 'Discard', 'Throws a tile to the middle')}
+          {step('claim', 'Claim', 'Someone discards a tile this player can use, and it is claimed')}
+          {step('expose', 'Expose a set', 'Puts down a set from the hand')}
+          {step('winDraw', 'Win: self-draw', 'Wins with the next tile of the wall')}
+          {step('winDiscard', 'Win: discard', 'Wins on another player’s discard')}
+          {step('many', '10 fast', 'Ten quick discards, to see many tiles bump')}
+          {!panel && <button type="button" className={`${btn} ml-auto`} onClick={() => setPanel(true)}>Settings</button>}
+        </div>
+        {(error || !modelsIn || info?.caption) && (
+          <div role="status" className="absolute left-2 top-20 rounded-lg bg-[#0C2A1D]/90 border border-white/15 px-3 py-1.5 text-sm pointer-events-none whitespace-nowrap">
+            {error || (!modelsIn ? 'Loading the table…' : info?.caption)}
+          </div>
+        )}
+        {info && <div className="absolute left-2 bottom-2 text-[11px] text-[#BCD6C6] tabular-nums pointer-events-none">Wall {info.wall} · Discards {info.discards}</div>}
+      </div>
+      {panel && (
+        <aside aria-label="3D table settings" className="w-[270px] max-w-[80vw] shrink-0 h-full overflow-y-auto p-2 pb-14 space-y-2 bg-[#0f2a1c] border-l border-white/10">
+          <div className="flex gap-1.5">
+            <button type="button" className={btn} onClick={copySettings}>{copied ? 'Copied' : 'Copy settings'}</button>
+            <button type="button" className={btn} onClick={() => setS({ ...DEFAULTS, deckId: s.deckId })}>Reset all</button>
+            <button type="button" className={`${btn} ml-auto`} onClick={() => setPanel(false)}>Hide</button>
+          </div>
+          <label className="flex items-center gap-1.5 text-[11px]">
+            <span className="flex-1">Winner of a whole round</span>
+            <select value={s.winner} onChange={(e) => patch({ winner: Number(e.target.value) })} className="rounded bg-[#12392A] border border-white/10 px-1 py-0.5">
+              <option value={-1}>Random</option>
+              {SEATS.map((n, i) => <option key={n} value={i}>{n}</option>)}
+            </select>
+          </label>
+          {GROUPS.map((g) => <Panel key={g.id} g={g} s={s} patch={patch} />)}
+          <section className="rounded-xl bg-[#0C2A1D] border border-white/10 p-2 space-y-1.5 text-[11px]">
+            <h2 className="font-semibold text-xs">Deck and models</h2>
+            <select aria-label="Deck" value={deck?.id ?? ''} onChange={(e) => patch({ deckId: e.target.value })} className="w-full rounded bg-[#12392A] border border-white/10 px-1 py-1">
+              {!deck && <option value="">Default tiles</option>}
+              {(deck && !decks.some((d) => d.id === deck.id) ? [deck, ...decks] : decks).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+            {(['tile', 'table'] as const).map((k) => (
+              <label key={k} className="flex items-center gap-1.5 cursor-pointer">
+                <span className="flex-1 min-w-0 truncate" title={names[k]}>{k === 'tile' ? 'Tile' : 'Table'}: {names[k]}</span>
+                <span className="text-emerald-300 hover:underline">Try another .glb</span>
+                <input type="file" accept=".glb" className="sr-only" onChange={(e) => { void tryModel(k, e.target.files?.[0]); e.target.value = ''; }} />
+              </label>
+            ))}
+            {names.size && <div className="text-[#8DB8A2]">The tile measures {names.size}.</div>}
+            <div className="text-[#8DB8A2]">A file you try here is only shown until you leave the page.</div>
+          </section>
+        </aside>
+      )}
+    </div>
+  );
+}
