@@ -1361,3 +1361,7 @@ pushed yet when written.
 - Gameplay mode: the first click raises a tile, a click on another tile raises that one instead, a second click on the raised tile discards it. No time limit; dragging a tile is not a click. Nothing is raised by itself after a draw. The Discard button still works.
 - The other players raise the tile in their standing hand before they throw it. New sliders: "Raise before discarding: time" and "height".
 - MauveTableArena has an optional clickTwiceToDiscard, used only by the 3D table page. The 2D game plays as before.
+
+2026-12-24 6:21 AM EST - 3D table: new table model (TABLE-4.fbx)
+- public/models/table-4.glb, converted from Leis's TABLE-4.fbx (Rhino layer "Table - 3"), replaces table-1.glb. Same size, felt and rim; new are the chip holes: round, narrower and with a softly rounded edge, 6.35 mm deep instead of 7.6.
+- The FBX has no colors and no chips. Colors come from the model before it (felt green, wood brown); the chips too, made smaller to fit the new holes (25.4 mm instead of 34.2, same thickness and rounded edge).

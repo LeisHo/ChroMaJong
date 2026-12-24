@@ -191,7 +191,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
     scene.current = sc;
     let dead = false;
     const base = import.meta.env.BASE_URL;
-    Promise.all([readModel(`${base}models/table-1.glb`), readModel(`${base}models/tile-types.glb`)])
+    Promise.all([readModel(`${base}models/table-4.glb`), readModel(`${base}models/tile-types.glb`)])
       .then(([table, tile]) => { if (!dead) { sc.setTable(table); setSizes(tileKinds(tile, 'Tile')); } })
       .catch((e: unknown) => { if (!dead) setError(`The models could not be loaded: ${e instanceof Error ? e.message : 'unknown error'}`); });
     return () => { dead = true; scene.current = null; sc.dispose(); };
