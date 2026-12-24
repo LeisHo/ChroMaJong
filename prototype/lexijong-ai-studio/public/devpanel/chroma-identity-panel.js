@@ -188,9 +188,8 @@
         ] },
         { name: 'Dice roll: sound', rows: [
             row(slider('sliderIdSoundVol', 'Dice volume (%):', 100, 0, 200, 1), C.anim),
-            row(check('chkIdSoundVariety', 'Vary the impact sounds:', true), C.anim),
-            row(slider('sliderIdSoundRateVar', 'Random playback speed variation (+/- %):', 8, 0, 50, 1), C.anim),
-            row(check('chkIdSoundSecond', 'Soft rattle while the die settles:', true), C.anim)
+            row(check('chkIdSoundVariety', 'Pick a random roll sound:', true), C.anim),
+            row(slider('sliderIdSoundRateVar', 'Random playback speed variation (+/- %):', 8, 0, 50, 1), C.anim)
         ] },
         { name: 'Identity: display', rows: [
             row(check('chkIdShowBadges', 'Show identity badges at the table:', true), C.on),

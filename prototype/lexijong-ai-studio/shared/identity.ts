@@ -133,7 +133,6 @@ export interface IdentitySettings {
   soundVol: number;
   soundVariety: boolean;
   soundRateVar: number;
-  soundSecond: boolean;
 }
 
 export const ID_DEFAULTS: IdentitySettings = {
@@ -228,7 +227,6 @@ export const ID_DEFAULTS: IdentitySettings = {
   soundVol: 100,
   soundVariety: true,
   soundRateVar: 8,
-  soundSecond: true,
 };
 
 type Vals = Record<string, string | number | boolean>;
@@ -335,7 +333,6 @@ export function readIdentitySettings(v: Vals): IdentitySettings {
     soundVol: Math.max(0, num(v, 'sliderIdSoundVol', D.soundVol)),
     soundVariety: bool(v, 'chkIdSoundVariety', D.soundVariety),
     soundRateVar: Math.max(0, num(v, 'sliderIdSoundRateVar', D.soundRateVar)),
-    soundSecond: bool(v, 'chkIdSoundSecond', D.soundSecond),
   };
 }
 

@@ -1281,3 +1281,6 @@ pushed yet when written.
 
 2026-12-24 10:54 PM EST - Sounds: only the owner's own recordings play for shuffle (shuffle-mj), dice, draw, discard and claim; the synthesized fallbacks, tile-claim-2 and the older shuffle and dice-roll files are removed.
 - Files: src/utils/sound.ts, src/components/IdentityRollOverlay.tsx, public/sounds/
+
+2026-12-24 10:55 PM EST - Identity dice settings: an unused dice sound setting removed and another renamed.
+- Files: shared/identity.ts, public/devpanel/chroma-identity-panel.js
