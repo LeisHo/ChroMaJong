@@ -1356,3 +1356,8 @@ pushed yet when written.
 2026-12-24 5:48 AM EST - 3D table: four identical walls, hands rearrange on the table
 - All four walls now have the same number of tiles (31 each with 124 tiles: 15 stacks and one single tile at the left end), so they look the same to every player. Before, 62 stacks were split 16, 16, 15, 15. Only a deck that cannot be divided by four still has walls of different length.
 - Gameplay mode: a tile you let go of glides to its place on the 3D table too; the other players put their hands in order after the deal and move a drawn tile into their hand. Where it goes is random, so it tells nothing about the tile. New slider "Rearranging a hand: time" (0 = off for the others).
+
+2026-12-24 5:52 AM EST - 3D table: click to raise a tile, click again to discard it
+- Gameplay mode: the first click raises a tile, a click on another tile raises that one instead, a second click on the raised tile discards it. No time limit; dragging a tile is not a click. Nothing is raised by itself after a draw. The Discard button still works.
+- The other players raise the tile in their standing hand before they throw it. New sliders: "Raise before discarding: time" and "height".
+- MauveTableArena has an optional clickTwiceToDiscard, used only by the 3D table page. The 2D game plays as before.

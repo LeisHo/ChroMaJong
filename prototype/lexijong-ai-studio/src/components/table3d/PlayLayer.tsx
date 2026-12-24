@@ -182,6 +182,7 @@ export function PlayLayer({ scene, tiles, deck, running, round, testing, onExit,
           onClaimWin={() => game.claimWin(viewerId)} onClaimMeld={(kind, ids) => game.claimMeld(viewerId, kind, ids)} onPassClaim={() => game.passClaim(viewerId)}
           onReorderHand={(ids, breaks) => game.reorderHand(viewerId, ids, breaks)}
           onNextRound={game.nextRound} onLeave={onExit} onOpenTiles={() => setPool(true)} onOpenRules={() => setRules(true)}
+          clickTwiceToDiscard
         />
       </div>
       {unseen && <MauveTileBagModal open={pool} onClose={() => setPool(false)} initialCounts={shown.initialTileCounts} unseenCounts={unseen} wallCount={shown.wallCount} />}

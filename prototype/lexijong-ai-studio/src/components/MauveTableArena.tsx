@@ -124,6 +124,8 @@ interface MauveTableArenaProps {
   onLeave: () => void;
   onOpenTiles: () => void;
   onOpenRules: () => void;
+  /** Gameplay mode of the 3D table: a click only raises a tile, and a second click on the raised tile discards it. Nothing is raised by itself. */
+  clickTwiceToDiscard?: boolean;
 }
 
 const RACK_LAYOUT_TRANSITION = { duration: 0.3, ease: [0.22, 0.8, 0.3, 1] as [number, number, number, number] };
@@ -462,6 +464,7 @@ export function MauveTableArena({
   onLeave,
   onOpenTiles,
   onOpenRules,
+  clickTwiceToDiscard = false,
 }: MauveTableArenaProps) {
   const [selectedTileId, setSelectedTileId] = useState<string | null>(null);
   const [lockOnDiscard, setLockOnDiscard] = useState(false);
@@ -1201,7 +1204,9 @@ export function MauveTableArena({
     return () => window.removeEventListener('resize', place);
   }, [state.phase, state.roundNumber]);
 
-  const effectiveSelectedId = selectedTileId ?? (isMyDiscardTurn ? newTile?.id ?? null : null);
+  /** What the discard button takes: the selected tile, or the new one as long as none is selected. */
+  const discardId = selectedTileId ?? (isMyDiscardTurn ? newTile?.id ?? null : null);
+  const effectiveSelectedId = clickTwiceToDiscard ? selectedTileId : discardId;
 
   // Drawn tile check: if no discard keeps the hand winnable while keeping this tile, say so (it was still winnable before the draw).
   const keepSig = `${newTile?.id ?? ''}#${viewer.concealedHand.map((t) => t.key).sort().join(',')}#${meldsSig(viewer.exposedMelds)}#${unseenSig(unseenCounts)}`;
@@ -1423,7 +1428,7 @@ export function MauveTableArena({
 
     if (absDx < 10) {
       soundFX.playTileClack(1);
-      setSelectedTileId((cur) => (cur === tileId ? null : tileId));
+      if (!clickedRaised(tileId)) setSelectedTileId((cur) => (cur === tileId ? null : tileId));
       return;
     }
 
@@ -1670,12 +1675,20 @@ export function MauveTableArena({
   useEffect(() => {
     if (!isMyDiscardTurn) setLockOnDiscard(false);
   }, [isMyDiscardTurn]);
-  const selectedCanLock = Boolean(effectiveSelectedId && lockableIds.includes(effectiveSelectedId));
+  const selectedCanLock = Boolean(discardId && lockableIds.includes(discardId));
   const willLockNow = lockOnDiscard && selectedCanLock;
 
+  /** A click on the tile that is already raised discards it (only with `clickTwiceToDiscard`, on your discard step). */
+  const clickedRaised = (tileId: string): boolean => {
+    if (!clickTwiceToDiscard || !isMyDiscardTurn || selectedTileId !== tileId) return false;
+    if (lockedForcedId && lockedForcedId !== tileId) return false; // a locked hand keeps this one: it goes down again
+    stepLockUntil.current = 0; // that pause is for the button, where drawing and discarding share one place
+    handleDiscard(false);
+    return true;
+  };
   const handleDiscard = (lockConfirmed = false) => {
     if (!isMyDiscardTurn || Date.now() < stepLockUntil.current) return;
-    const id = lockedForcedId ?? effectiveSelectedId;
+    const id = lockedForcedId ?? discardId;
     if (!id) return;
     if (willLockNow && !lockConfirmed) {
       const plan = lockPlans.get(id);
@@ -2312,7 +2325,7 @@ export function MauveTableArena({
                 {/* One button for both steps: Draw on the draw step, Discard after. A click right after drawing is ignored, so a fast double click can't discard. */}
                 <button
                   type="button"
-                  disabled={isMyDrawTurn ? isPrivacyLocked || drawPaused : !isMyDiscardTurn || (!lockedForcedId && !effectiveSelectedId)}
+                  disabled={isMyDrawTurn ? isPrivacyLocked || drawPaused : !isMyDiscardTurn || (!lockedForcedId && !discardId)}
                   onClick={() => {
                     if (isMyDrawTurn) {
                       stepLockUntil.current = Date.now() + 800;
@@ -2322,7 +2335,7 @@ export function MauveTableArena({
                     }
                   }}
                   className={`min-h-[36px] w-[236px] px-3 py-2 rounded-xl font-bold text-sm whitespace-nowrap overflow-hidden text-ellipsis transition-colors ${
-                    (isMyDrawTurn && !isPrivacyLocked && !drawPaused) || (isMyDiscardTurn && (lockedForcedId || effectiveSelectedId))
+                    (isMyDrawTurn && !isPrivacyLocked && !drawPaused) || (isMyDiscardTurn && (lockedForcedId || discardId))
                       ? 'bg-[#C82828] hover:bg-[#DB3A3A] text-[#F5F0E1]'
                       : 'bg-white/10 text-white/35 cursor-not-allowed'
                   }`}
@@ -2335,9 +2348,9 @@ export function MauveTableArena({
                         ? 'Locked: discard the drawn tile'
                         : willLockNow
                           ? 'Discard & Lock Hand'
-                          : effectiveSelectedId && effectiveSelectedId === newTile?.id
+                          : discardId && discardId === newTile?.id
                             ? 'Discard New Tile'
-                            : effectiveSelectedId
+                            : discardId
                               ? 'Discard Selected Tile'
                               : 'Tap a Tile to Discard'}
                 </button>
@@ -2688,7 +2701,7 @@ export function MauveTableArena({
                         data-slot={`${viewer.id}:new`}
                         onClick={() => {
                           soundFX.playTileClack(1);
-                          setSelectedTileId(newTile.id);
+                          if (!clickedRaised(newTile.id)) setSelectedTileId(newTile.id);
                         }}
                         title="Newly drawn tile"
                         onContextMenu={(e) => {

@@ -168,6 +168,8 @@ export class TableScene {
   private wallTiles = 0;
   private parts: WallPart[] = [];
   private hover = -1;
+  /** The tile another player has raised and is about to throw. */
+  private raised: Tile3 | null = null;
   private bag: number[] = [];
   private check: SetCheck = () => -1;
   /** loose = shuffled on the table, walls = built, broken = the dice chose where to start, play = dealt, won = a hand is open. */
@@ -674,7 +676,7 @@ export class TableScene {
   }
 
   /** Ends whatever is playing at once. */
-  private halt(): void { this.script = null; this.wait = 0; this.wash?.free(); this.wash = null; this.frozen = false; this.caption = ''; }
+  private halt(): void { this.script = null; this.raised = null; this.wait = 0; this.wash?.free(); this.wash = null; this.frozen = false; this.caption = ''; }
 
   /** The whole deck in walls, without showing how. */
   private wallsNow(): void {
@@ -715,6 +717,7 @@ export class TableScene {
     this.melds = [[], [], [], []];
     this.discards = [];
     this.hover = -1;
+    this.raised = null;
   }
 
   /** A dealt table without showing the deal, with the exposed sets and discards the settings ask for. */
@@ -884,7 +887,7 @@ export class TableScene {
         // The row keeps its place while tiles come and go: it is laid out for a full hand, and makes way when the exposed sets reach it.
         const full = this.handSize - sets.length * 3, hand = this.hands[pl.seat], i = hand.indexOf(t), drawn = hand.length % 3 === 2 && i === hand.length - 1 && i >= full;
         const left = Math.max((-full * W) / 2, sets.length ? start(sets.length) + 0.5 : -Infinity);
-        return { p: this.seatPoint(pl.seat, left + (i + 0.5) * W + (drawn ? 0.6 : 0), H / 2, fit.hand), q: this.seatQuat(pl.seat) };
+        return { p: this.seatPoint(pl.seat, left + (i + 0.5) * W + (drawn ? 0.6 : 0), H / 2 + t.lift * s.raiseUp, fit.hand), q: this.seatQuat(pl.seat) };
       }
       const g = sets.findIndex((x) => x.includes(t));
       return { p: this.seatPoint(pl.seat, start(g) + (sets[g].indexOf(t) + 0.5) * W, T / 2, R - H / 2), q: this.seatQuat(pl.seat).multiply(FLAT) };
@@ -1304,7 +1307,12 @@ export class TableScene {
   }
   private *discard(seat: number, i = this.spare(seat)): Script {
     this.caption = seat === 0 ? 'You discard' : `${SEATS[seat]} discards`;
+    if (seat !== 0 && this.s.raiseTime > 0) {
+      this.raised = this.hands[seat][i] ?? null;
+      yield this.s.raiseTime;
+    }
     this.throwTile(seat, i);
+    this.raised = null;
     const t = this.discards[this.discards.length - 1];
     yield () => !t.fly;
     yield 0.25;
@@ -1935,7 +1943,7 @@ export class TableScene {
         t.fly.t += dt;
         if (t.fly.t >= t.fly.tf) this.touchDown(t, true);
       }
-      const want = t.place.at === 'hand' && t.place.seat === 0 && this.hands[0].indexOf(t) === this.hover ? 1 : 0;
+      const want = t.place.at === 'hand' && (t === this.raised || (t.place.seat === 0 && this.hands[0].indexOf(t) === this.hover)) ? 1 : 0;
       if (Math.abs(t.lift - want) > 0.01) { t.lift += (want - t.lift) * Math.min(1, dt * 18); busy = true; } else t.lift = want;
     }
     if (this.frozen) return busy;

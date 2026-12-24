@@ -12,7 +12,7 @@ export type NumKey =
   | 'camHeight' | 'camTurn' | 'camDist' | 'camFov' | 'camX' | 'camZ'
   | 'lightPower' | 'lightTurn' | 'lightHeight' | 'roomLight' | 'exposure' | 'shadowDark' | 'shadowSoft'
   | 'tileShine' | 'tableShine' | 'artSize' | 'markWidth'
-  | 'drawTime' | 'arrangeTime' | 'turnGap'
+  | 'drawTime' | 'raiseTime' | 'raiseUp' | 'arrangeTime' | 'turnGap'
   | 'shuffleTime' | 'shuffleForce' | 'shuffleHands' | 'shuffleCircle' | 'shuffleReach' | 'shuffleWander' | 'shuffleTosses' | 'shuffleLift' | 'shuffleFlip' | 'shuffleHeap'
   | 'icStyle' | 'icTime' | 'icStagger' | 'icLift' | 'icFlips' | 'icSink'
   | 'ic1Outer' | 'ic1Inner' | 'ic1Art' | 'ic1Turn' | 'ic2Outer' | 'ic2Inner' | 'ic2Line' | 'ic2Gap' | 'ic2Angle' | 'ic2Icon' | 'ic3Outer' | 'ic3Inner' | 'ic3Art' | 'ic3Turn'
@@ -122,6 +122,8 @@ export const GROUPS: Group[] = [
       n('dealGap', 'Deal: pause between players', 0, 2, 0.01, 0.2, { unit: 's', floor: 0 }),
       n('drawTime', 'Draw: time', 0, 2, 0.01, 0.5, { unit: 's', floor: 0 }),
       n('arrangeTime', 'Rearranging a hand: time', 0, 3, 0.01, 0.35, { unit: 's', floor: 0, hint: 'Gameplay mode: how long the others take to move a tile to another place in their hand. 0 = they leave their tiles as drawn' }),
+      n('raiseTime', 'Raise before discarding: time', 0, 3, 0.01, 0.6, { unit: 's', floor: 0, hint: 'The others raise the tile this long before they throw it. 0 = not at all' }),
+      n('raiseUp', 'Raise before discarding: height', 0, 4, 0.05, 1.2, { unit: 'cm', floor: 0, hint: 'In the hands of the others' }),
       n('claimPause', 'Claim: pause before it', 0, 3, 0.05, 0.45, { unit: 's', floor: 0 }),
       n('claimTime', 'Claim: time', 0, 3, 0.01, 0.55, { unit: 's', floor: 0 }),
       n('openTime', 'Win: time to open the hand', 0, 3, 0.01, 0.6, { unit: 's', floor: 0 }),
