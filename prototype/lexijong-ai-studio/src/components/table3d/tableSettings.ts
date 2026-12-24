@@ -11,6 +11,7 @@ export type NumKey =
   | 'handWidth' | 'handGap' | 'handBottom' | 'handTilt' | 'handLift' | 'handLight'
   | 'camHeight' | 'camTurn' | 'camDist' | 'camFov' | 'camX' | 'camZ'
   | 'lightPower' | 'lightTurn' | 'lightHeight' | 'roomLight' | 'exposure' | 'shadowDark' | 'shadowSoft'
+  | 'sweepHand' | 'sweepRoll' | 'icWobble' | 'icWobbleTime' | 'icNear' | 'icNearTime' | 'icDrag'
   | 'tileShine' | 'tableShine' | 'artSize' | 'markWidth'
   | 'drawTime' | 'raiseTime' | 'raiseUp' | 'thinkMoves' | 'thinkTime' | 'arrangeTime' | 'turnGap'
   | 'shuffleTime' | 'shuffleForce' | 'shuffleHands' | 'shuffleCircle' | 'shuffleReach' | 'shuffleWander' | 'shuffleTosses' | 'shuffleLift' | 'shuffleFlip' | 'shuffleHeap'
@@ -56,6 +57,11 @@ export const GROUPS: Group[] = [
       n('icStagger', 'Pause between two chips', 0, 3, 0.01, 0.3, { unit: 's', floor: 0 }),
       n('icLift', 'How high they jump', 0, 40, 0.5, 7, { unit: 'cm', floor: 0 }),
       n('icFlips', 'Flips on the way', 0, 5, 1, 1, { floor: 0, whole: true }),
+      n('icWobble', 'Your chip, clicked: wobble', 0, 40, 0.5, 11, { unit: '°', floor: 0 }),
+      n('icWobbleTime', 'Your chip, clicked: time', 0.1, 5, 0.05, 1.1, { unit: 's', floor: 0.05 }),
+      n('icNear', 'Your chip, held: size', 5, 90, 1, 42, { unit: '%', floor: 2, hint: 'Share of the window height' }),
+      n('icNearTime', 'Your chip, held: time to come and go', 0, 2, 0.01, 0.32, { unit: 's', floor: 0 }),
+      n('icDrag', 'Your chip, held: turning', 10, 300, 1, 100, { unit: '%', floor: 1, hint: 'How far it turns when you drag' }),
       n('icSink', 'How deep they sit', -3, 6, 0.1, 0, { unit: 'mm', hint: '0 = as in your model' }),
     ],
   },
@@ -117,6 +123,8 @@ export const GROUPS: Group[] = [
       n('diceSize', 'Dice: size', 0.5, 6, 0.1, 2.4, { unit: 'cm', floor: 0.2 }),
       n('diceForce', 'Dice: throw strength', 10, 300, 1, 95, { unit: 'cm/s', floor: 5 }),
       n('dicePause', 'Dice: time to read them', 0, 5, 0.05, 1, { unit: 's', floor: 0 }),
+      n('sweepHand', 'Sweeping dice: size of your hand', 0.5, 15, 0.1, 3.4, { unit: 'cm', floor: 0.1, hint: 'Drag on the dice to sweep them: every die within this distance is taken along' }),
+      n('sweepRoll', 'Sweeping dice: tumbling', 0, 100, 1, 45, { unit: '%', floor: 0, hint: '0 = they only slide, 100 = they roll over all the time' }),
       n('countTime', 'Dice: counting the stacks', 0, 0.6, 0.01, 0.09, { unit: 's', floor: 0, hint: 'Per stack' }),
       n('breakGap', 'Gap where the wall breaks', 0, 3, 0.05, 0.8, { unit: 'cm', floor: 0 }),
       n('dealGap', 'Deal: pause between players', 0, 2, 0.01, 0.2, { unit: 's', floor: 0 }),

@@ -35,25 +35,29 @@ export function throwDice(count: number, size: number, force: number, turn = 0):
   return dice;
 }
 
+const vel = new THREE.Vector3(), along = new THREE.Vector3(), arm = new THREE.Vector3(), push = new THREE.Vector3();
+/** A die hits something that doesn't give way, at the point `r` from its middle: it bounces, and rubs along it. */
+export function bump(d: Die, r: THREE.Vector3, normal: THREE.Vector3, depth: number, inertia: number, bounce = 0.38, grip = 0.32): void {
+  vel.crossVectors(d.w, r).add(d.v);
+  const vn = vel.dot(normal);
+  if (vn < 0) {
+    const eff = (dir: THREE.Vector3) => 1 + arm.crossVectors(r, dir).lengthSq() / inertia;
+    const jn = (-(1 + (vn < -14 ? bounce : 0)) * vn) / eff(normal);
+    along.copy(vel).addScaledVector(normal, -vn);
+    const vt = along.length();
+    push.copy(normal).multiplyScalar(jn);
+    if (vt > 0.001) { along.multiplyScalar(1 / vt); push.addScaledVector(along, -Math.min(grip * jn, vt / eff(along))); }
+    d.v.add(push);
+    d.w.addScaledVector(arm.crossVectors(r, push), 1 / inertia);
+  }
+  d.p.addScaledVector(normal, Math.max(0, depth - 0.005) * 0.3);
+}
+
 /** `half` = half size of a die, `pit` = the walls around the middle: how far a die may go in each direction. Returns whether a die still moves. */
 export function stepDice(dice: Die[], half: number, pit: Array<{ x: number; z: number; d: number }>, dt: number): boolean {
-  const G = 981, inertia = (2 / 3) * half * half, bounce = 0.38, grip = 0.32;
-  const r = new THREE.Vector3(), vel = new THREE.Vector3(), n = new THREE.Vector3(), t = new THREE.Vector3(), rn = new THREE.Vector3(), jv = new THREE.Vector3();
-  const hit = (d: Die, normal: THREE.Vector3, depth: number) => {
-    vel.crossVectors(d.w, r).add(d.v);
-    const vn = vel.dot(normal);
-    if (vn < 0) {
-      const eff = (dir: THREE.Vector3) => 1 + rn.crossVectors(r, dir).lengthSq() / inertia;
-      const jn = (-(1 + (vn < -14 ? bounce : 0)) * vn) / eff(normal);
-      t.copy(vel).addScaledVector(normal, -vn);
-      const vt = t.length();
-      jv.copy(normal).multiplyScalar(jn);
-      if (vt > 0.001) { t.multiplyScalar(1 / vt); jv.addScaledVector(t, -Math.min(grip * jn, vt / eff(t))); }
-      d.v.add(jv);
-      d.w.addScaledVector(rn.crossVectors(r, jv), 1 / inertia);
-    }
-    d.p.addScaledVector(normal, Math.max(0, depth - 0.005) * 0.3);
-  };
+  const G = 981, inertia = (2 / 3) * half * half;
+  const r = new THREE.Vector3(), n = new THREE.Vector3(), rn = new THREE.Vector3();
+  const hit = (d: Die, normal: THREE.Vector3, depth: number) => bump(d, r, normal, depth, inertia);
   let moving = false;
   for (const d of dice) {
     if (d.asleep) continue;

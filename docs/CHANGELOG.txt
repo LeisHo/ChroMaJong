@@ -1396,3 +1396,9 @@ pushed yet when written.
 - While only the camera moves, the tiles, chips, dice and shadows are no longer worked out again: they are drawn as they are, from the new side. That is 44% fewer triangles per picture in a game. The picture itself is exactly the same.
 - The blur behind the bar on top is gone in gameplay mode; the bar was nearly solid already.
 - New checkbox "Show the frame rate" under Camera, off by default: pictures per second, the slowest one, the page's own share, the size of the picture and the graphics card in use.
+
+2026-12-24 7:37 AM EST - 3D table: sweep the dice, play with your chip
+- Drag on the dice to sweep them over the table, like tiles in a shuffle: every die near your hand is taken along, they slide, tip over and push each other, and keep going a little when you let go. Tiles stay where they are, and no die goes through or over a tile or the rim. The roll the game has used does not change. When a tile needs the spot where a die lies, the die makes way, or goes back to its place beside the walls.
+- Your own chip (in the hole on your left): a short click makes it wobble in its hole; hold it and it comes up to you, drag to turn it any way; let go and it returns, the right way up.
+- The camera stands still during both and turns as usual when a drag starts anywhere else. Both also work by touch and in gameplay mode, and never touch the game itself.
+- New settings: under Round "Sweeping dice" (size of your hand, tumbling), under Identity chips "Your chip" (wobble, time, size when held, time to come and go, turning).

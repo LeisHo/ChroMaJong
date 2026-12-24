@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sweepStep, touches, type Block, type Hand } from './diceSweep.ts';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -218,6 +219,10 @@ export class TableScene {
   private breakAt = 0;
   private dice: Array<{ mesh: THREE.Group; die: Die; move?: { from: Pose; to: Pose; t: number; dur: number; /** Lifted this high on the way. */ high?: number; /** Taken off the table. */ gone?: boolean } }> = [];
   private rolling = false;
+  /** Dice you sweep over the table: your hand, if it is on them, and where it goes; `on` = they still move, `moved` = they left the place where the break put them. */
+  private sweep: { hand: Hand | null; to: { x: number; z: number }; on: boolean; moved: boolean; /** Seconds since you let go of them. */ t: number; /** Tiles moved: look once more when they lie still. */ look: boolean } = { hand: null, to: { x: 0, z: 0 }, on: false, moved: false, t: 0, look: false };
+  /** Your own chip while you play with it: `u` = how far it has come toward you (0 = in its hole), `turn` = how you turned it, `shakes` = wobbles from clicks. */
+  private fiddle: { i: number; down: number; held: boolean; out: boolean; u: number; turn: THREE.Quaternion; shakes: Array<{ t: number; way: number; dir: number; twist: number; x: number; z: number }> } | null = null;
   /** Identity chips: the first is the dealer's, the others follow clockwise. `on` = on the table (before a game the holes are empty). */
   private chips: Array<{ mesh: THREE.Group; face: THREE.MeshStandardMaterial; on: boolean; seat: number; move?: { from: Pose; t: number; dur: number; flips: number; grow: -1 | 0 | 1; heard?: boolean } }> = [];
   /** Middle of the hole at a corner of the table, as measured on the chips of the model. */
@@ -523,7 +528,7 @@ export class TableScene {
     this.s = s;
     if (s.icModel !== this.chipModel && this.tableChip) { this.dropLooks(); this.makeChips(); }
     this.refit();
-    if (this.parked && !this.dice.some((d) => d.move)) this.parkDice(false);
+    if (this.parked && !this.dice.some((d) => d.move)) { if (this.sweep.moved) this.sweep.on = true; else this.parkDice(false); }
     this.keepBehind(was);
     if (s.rows !== this.inRows) { this.resume(); this.sortDiscards(s.rows); }
     if (this.wash) this.wash.rules = { ...this.washRules(1), time: this.wash.rules.time };
@@ -755,7 +760,7 @@ export class TableScene {
     this.phase = 'walls';
     this.hideDice();
   }
-  private hideDice(): void { this.rolling = false; this.parked = false; for (const d of this.dice) { d.mesh.visible = false; d.move = undefined; } }
+  private hideDice(): void { this.rolling = false; this.parked = false; this.sweep = { ...this.sweep, hand: null, on: false, moved: false }; for (const d of this.dice) { d.mesh.visible = false; d.move = undefined; } }
 
   /**
    * The break, by the usual Hong Kong rule: count the players from the dealer (= 1) in turn order up to the total of the three dice;
@@ -1044,6 +1049,158 @@ export class TableScene {
     return this.overDice(this.keepClear(pose, Math.min(1, out ? 3 * u : 1, mine ? 3 * (1 - u) : 1)), u);
   }
   /** A tile that passes the waiting dice (`u` = how far along it is) goes over them. */
+  // ----- sweeping the dice -----
+
+  /** The tiles the dice can run into, as they lie on the table now. `moving` = only those on their way, and where they go. */
+  private tileBlocks(moving: boolean): Block[] {
+    const k = this.k / 2, dims = [this.size.w * k, this.size.h * k, this.size.t * k], size = this.dieSize, out: Block[] = [];
+    const add = (o: Pose, soft?: boolean) => {
+      const m = new THREE.Matrix4().makeRotationFromQuaternion(o.q).elements;
+      const low = o.p.y - dims[0] * Math.abs(m[1]) - dims[1] * Math.abs(m[5]) - dims[2] * Math.abs(m[9]);
+      if (low > size * 1.05 || !this.dice.some((d) => Math.hypot(d.die.p.x - o.p.x, d.die.p.z - o.p.z) < 9 + size)) return;
+      // The side that points up the most is the height; the other two are its outline.
+      const up = [1, 5, 9].reduce((b, i, n) => (Math.abs(m[i]) > Math.abs(m[1 + 4 * b]) ? n : b), 0), [u, v] = [0, 1, 2].filter((i) => i !== up);
+      out.push({ x: o.p.x, z: o.p.z, a: Math.atan2(-m[4 * u + 2], m[4 * u]), hx: dims[u], hz: dims[v], soft });
+    };
+    for (const t of this.tiles) {
+      const goes = Boolean(t.move || t.fly || (t.body?.awake && !this.inRows));
+      const mine = (t.place.at === 'hand' && t.place.seat === 0) || t.place.at === 'show';
+      if (moving && !goes) continue;
+      if (!mine || goes) add(this.poseOf(t));
+      if (!goes || mine) continue;
+      if (t.fly) add({ p: new THREE.Vector3(t.fly.to.x, dims[2], t.fly.to.z), q: new THREE.Quaternion().setFromAxisAngle(UP, t.fly.to.a).multiply(FLAT) }, true);
+      else if (t.move) add(this.homeOf(t), true);
+    }
+    return out;
+  }
+  /** Returns whether a die moved. */
+  private sweepTick(dt: number): boolean {
+    const w = this.sweep, half = this.dieSize / 2;
+    if (!this.parked || this.dice.some((d) => d.move && d.move.t < d.move.dur)) return false;
+    const seen = this.dice.filter((d) => d.mesh.visible).map((d) => d.die);
+    if (!seen.length) return false;
+    if (!w.on && !w.hand) {
+      // A tile comes along: the dice only care if it touches them.
+      const goes = this.tiles.some((t) => t.move || t.fly || t.body?.awake);
+      if (!goes && !w.look) return false;
+      w.look = goes;
+      const blocks = this.tileBlocks(goes);
+      if (!blocks.length || !seen.some((d) => touches(d, half, blocks, goes ? 0 : 0.12))) return false;
+      w.on = true;
+    }
+    w.moved = true;
+    w.t = w.hand ? 0 : w.t + dt;
+    const blocks = this.tileBlocks(false), rim = this.feltHalf - 0.05, n = Math.max(1, Math.ceil(dt * 600)), from = w.hand && { x: w.hand.x, z: w.hand.z };
+    // Wedged in between tiles with no way out: up over them, back to their place beside the walls.
+    const back = () => { w.on = false; w.moved = false; w.t = 0; this.parkDice(true); return true; };
+    if (w.t > 0.3 && seen.some((d) => touches(d, half, blocks.filter((b) => !b.soft), 0.12))) return back();
+    let on = false;
+    for (let i = 1; i <= n; i++) {
+      if (w.hand && from) { w.hand.x = from.x + ((w.to.x - from.x) * i) / n; w.hand.z = from.z + ((w.to.z - from.z) * i) / n; }
+      on = sweepStep(seen, half, rim, blocks, w.hand, dt / n);
+    }
+    if (on && w.t < 6) { w.on = true; return true; }
+    if (w.hand) return false;
+    w.on = false; w.t = 0; w.look = true;
+    // They lie still: flat on the side they came to rest on. Should one be wedged in between tiles, all go back to their place.
+    const flat = seen.map((d) => ({ ...d, p: d.p.clone().setY(half), q: flatten(d.q) }));
+    if (flat.some((d) => touches(d, half, blocks, 0.12))) return back();
+    for (const d of this.dice) {
+      if (!d.mesh.visible) continue;
+      const to = { p: d.die.p.clone().setY(half), q: flatten(d.die.q) };
+      if (this.frozen) { d.die.p.copy(to.p); d.die.q.copy(to.q); } // stopped: nothing else moves on the table
+      else d.move = { from: { p: d.die.p.clone(), q: d.die.q.clone() }, to, t: 0, dur: 0.1 };
+    }
+    return true;
+  }
+  /** Where the pointer is on the table, at this height. */
+  private onTable(e: PointerEvent, y: number): THREE.Vector3 | null {
+    const r = this.renderer.domElement.getBoundingClientRect(), ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), this.camera);
+    return ray.ray.intersectPlane(new THREE.Plane(UP, -y), new THREE.Vector3());
+  }
+  private dieUnder(e: PointerEvent): THREE.Vector3 | null {
+    if (!this.parked || this.dice.some((d) => d.move)) return null;
+    const size = this.dieSize, near = size * (e.pointerType === 'touch' ? 1.2 : 0.8), at = this.onTable(e, size * 0.6);
+    return at && this.dice.some((d) => d.mesh.visible && Math.hypot(d.die.p.x - at.x, d.die.p.z - at.z) < near) ? at : null;
+  }
+  private sweepTo(e: PointerEvent): void {
+    const at = this.onTable(e, this.dieSize * 0.6), R = this.feltHalf - this.dieSize / 2;
+    if (at) this.sweep.to = { x: Math.max(-R, Math.min(R, at.x)), z: Math.max(-R, Math.min(R, at.z)) };
+    this.wake();
+  }
+
+  // ----- playing with your own chip -----
+
+  /** Your chip is the one in the hole on your left. */
+  private chipUnder(e: PointerEvent): number {
+    const i = this.chips.findIndex((c) => c.on && !c.move && c.seat === 0), home = this.holeOf(0).p;
+    if (i < 0) return -1;
+    const at = this.onTable(e, home.y);
+    return at && Math.hypot(at.x - home.x, at.z - home.z) < (this.chipWide(i) / 2) * (e.pointerType === 'touch' ? 1.6 : 1.1) ? i : -1;
+  }
+  private chipWide(i: number): number {
+    const g = (this.chips[i].mesh.children[0] as THREE.Mesh).geometry;
+    if (!g.boundingBox) g.computeBoundingBox();
+    return g.boundingBox!.max.x - g.boundingBox!.min.x;
+  }
+  private takeChip(i: number): void {
+    const f = this.fiddle?.i === i ? this.fiddle : null;
+    this.fiddle = { i, down: performance.now(), held: true, out: false, u: f?.u ?? 0, turn: f && f.u > 0 ? f.turn : new THREE.Quaternion(), shakes: f?.shakes ?? [] };
+    this.wake();
+  }
+  private turnChip(dx: number, dy: number): void {
+    const f = this.fiddle, len = Math.hypot(dx, dy);
+    if (!f || !len) return;
+    f.out = true;
+    f.turn.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(dy / len, dx / len, 0), (len * 0.01 * this.s.icDrag) / 100)).normalize();
+    this.wake();
+  }
+  private letGoOfChip(clicked: boolean): void {
+    const f = this.fiddle;
+    if (!f?.held) return;
+    f.held = false;
+    if (!f.out && clicked) {
+      const some = () => Math.random() * 2 - 1;
+      f.shakes = [...f.shakes.slice(-3), { t: 0, way: Math.random() * Math.PI * 2, dir: Math.random() < 0.5 ? -1 : 1, twist: some(), x: some(), z: some() }];
+    }
+    f.out = false;
+    this.wake();
+  }
+  private chipTick(dt: number): boolean {
+    const f = this.fiddle;
+    if (!f) return false;
+    const c = this.chips[f.i];
+    if (!c?.on) { this.fiddle = null; return true; }
+    if (c.move) { f.held = f.out = false; }
+    if (f.held && !f.out && performance.now() - f.down > 180) f.out = true;
+    const to = f.out ? 1 : 0, was = f.u, s = this.s;
+    f.u = s.icNearTime > 0 ? Math.max(0, Math.min(1, f.u + (Math.sign(to - f.u) * Math.min(Math.abs(to - f.u) * s.icNearTime, dt)) / s.icNearTime)) : to;
+    for (const w of f.shakes) w.t += dt / Math.max(0.05, s.icWobbleTime);
+    f.shakes = f.shakes.filter((w) => w.t < 1);
+    if (!f.held && f.u === 0 && !f.shakes.length) { this.fiddle = null; return true; }
+    return f.u !== was || f.shakes.length > 0 || (f.held && !f.out);
+  }
+  /** Your chip as you left it in its hole, or as you hold it. */
+  private fiddled(home: Pose, i: number): Pose {
+    const f = this.fiddle!, s = this.s, p = home.p.clone(), q = home.q.clone(), wide = this.chipWide(i);
+    for (const w of f.shakes) {
+      // It rocks around its edge like a coin, slower and flatter until it lies still.
+      const fade = Math.min(1, w.t / 0.08) * (1 - w.t) ** 2, tilt = ((s.icWobble * Math.PI) / 180) * fade, way = w.way + w.dir * 15 * (w.t + w.t * w.t * 0.8);
+      q.premultiply(new THREE.Quaternion().setFromAxisAngle(UP, w.twist * 0.6 * Math.min(1, s.icWobble / 11) * fade));
+      q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(Math.cos(way), 0, Math.sin(way)), tilt));
+      p.y += (Math.sin(tilt) * wide) / 2; // the low side stays on the bottom of the hole
+      p.x += w.x * 0.04 * fade; p.z += w.z * 0.04 * fade;
+    }
+    if (f.u <= 0) return { p, q };
+    const tan = Math.tan((this.camera.fov * Math.PI) / 360), part = Math.min(Math.max(0.02, s.icNear / 100), 0.8 * this.camera.aspect), d = Math.max(this.camera.near * 1.5 + wide, wide / (part * 2 * tan)), u = ease(f.u);
+    const near = new THREE.Vector3(0, 0.12 * d * tan, -d).applyMatrix4(this.camera.matrixWorld);
+    const up = this.camera.quaternion.clone().multiply(f.turn).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
+    p.lerp(near, u);
+    p.y += Math.sin(Math.PI * Math.min(1, u * 2)) * (u < 0.5 ? wide * 0.25 : 0); // straight up out of the hole first
+    return { p, q: q.slerp(up, u) };
+  }
+
   private overDice(o: Pose, u: number): Pose {
     if (!this.parked || u <= 0 || u >= 1) return o;
     const size = this.dieSize, k = this.k / 2, half = Math.hypot(this.size.w, this.size.h, this.size.t) * k;
@@ -1259,6 +1416,7 @@ export class TableScene {
     }
     this.dice.forEach((d, i) => { d.die = thrown[i]; d.move = undefined; d.mesh.visible = true; });
     this.rolling = true; this.parked = false;
+    this.sweep = { ...this.sweep, hand: null, on: false, moved: false };
     this.ev.onSound('dice', 1);
     yield () => !this.rolling;
     const total = this.dice.reduce((n, d) => n + topFace(d.die.q).value, 0);
@@ -2092,7 +2250,7 @@ export class TableScene {
     this.stale = false;
     // Reading the page's own hand is slow, so not while only the camera moves.
     if (this.game && !this.game.paused && (changed || lively)) { const was = this.slots; this.slots = this.game.slots(); this.smoothMine(was); }
-    const moving = this.tick(dt), full = moving || changed || this.stale;
+    const swept = this.sweepTick(dt), chip = this.chipTick(dt), moving = this.tick(dt) || swept || chip, full = moving || changed || this.stale;
     if (moving) this.stale = true; // one more after the last movement
     this.render(full);
     if (full) this.info();
@@ -2184,7 +2342,7 @@ export class TableScene {
     if (full) for (const c of this.chips) {
       c.mesh.visible = c.on && !(c.move && c.move.grow > 0 && c.move.t <= 0);
       if (!c.mesh.visible) continue;
-      const { p, q, size: grown } = this.chipPose(c);
+      const { size: grown, ...at } = this.chipPose(c), { p, q } = this.fiddle && this.chips[this.fiddle.i] === c ? this.fiddled(at, this.fiddle.i) : at;
       c.mesh.position.copy(p);
       c.mesh.quaternion.copy(q);
       c.mesh.scale.setScalar(Math.max(0.001, grown));
@@ -2310,21 +2468,39 @@ export class TableScene {
   private listen(el: HTMLCanvasElement): void {
     const on = <K extends keyof HTMLElementEventMap>(k: K, f: (e: HTMLElementEventMap[K]) => void, o?: AddEventListenerOptions) => { el.addEventListener(k, f, o); this.unlisten.push(() => el.removeEventListener(k, f, o)); };
     const down = new Map<number, { x: number; y: number }>();
-    let onTile = -1, moved = false, pan = false, grip = 0;
+    let onTile = -1, moved = false, pan = false, grip = 0, on3d: '' | 'chip' | 'dice' = '';
     on('pointerdown', (e) => {
       down.set(e.pointerId, { x: e.clientX, y: e.clientY });
       el.setPointerCapture(e.pointerId);
       if (down.size === 1) { onTile = e.button === 0 ? this.handAt(e) : -1; moved = false; pan = e.button === 2 || e.shiftKey; }
+      if (down.size > 1 || e.button !== 0 || onTile >= 0 || e.shiftKey) return;
+      const chip = this.chipUnder(e), die = chip < 0 ? this.dieUnder(e) : null;
+      if (chip >= 0) { on3d = 'chip'; this.takeChip(chip); }
+      if (die) {
+        on3d = 'dice';
+        this.sweep.hand = { x: die.x, z: die.z, reach: Math.max(this.s.sweepHand, this.dieSize * 0.8), high: this.s.sweepRoll / 100, under: new Map() };
+        this.sweepTo(e);
+      }
     });
     on('pointermove', (e) => {
       const was = down.get(e.pointerId);
       if (!was) {
         const h = e.pointerType === 'mouse' ? this.handAt(e) : -1;
-        el.style.cursor = h >= 0 ? 'pointer' : 'grab';
+        el.style.cursor = h >= 0 || (e.pointerType === 'mouse' && (this.chipUnder(e) >= 0 || this.dieUnder(e))) ? 'pointer' : 'grab';
         if (h !== this.hover) { this.hover = h; this.wake(); }
         return;
       }
       const dx = e.clientX - was.x, dy = e.clientY - was.y;
+      if (on3d) {
+        // Something is in your hand: the camera stays where it is.
+        if ([...down.keys()][0] !== e.pointerId) return;
+        if (on3d === 'dice') this.sweepTo(e);
+        if (on3d === 'chip' && !moved && Math.hypot(dx, dy) < 5) return;
+        if (on3d === 'chip') this.turnChip(dx, dy);
+        moved = true;
+        down.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        return;
+      }
       if (!moved && Math.hypot(dx, dy) < 5) return;
       if (!moved && onTile >= 0 && down.size === 1 && this.hands[0][onTile]) {
         const t = this.hands[0][onTile];
@@ -2349,7 +2525,18 @@ export class TableScene {
       down.set(e.pointerId, { x: e.clientX, y: e.clientY });
     });
     const up = (e: PointerEvent) => {
+      const first = [...down.keys()][0] === e.pointerId;
       if (!down.delete(e.pointerId)) return;
+      if (on3d && first) {
+        if (on3d === 'chip') this.letGoOfChip(e.type === 'pointerup' && !moved);
+        this.sweep.hand = null;
+        on3d = '';
+        onTile = -1;
+        moved = true;
+        down.clear();
+        this.wake();
+        return;
+      }
       if (e.type === 'pointerup' && !moved && onTile >= 0 && this.handAt(e) === onTile) this.throwMine(onTile);
       this.dropHeld();
       if (!down.size) onTile = -1;
@@ -2366,7 +2553,7 @@ export class TableScene {
     this.s = { ...was, ...round };
     this.ev.onCamera(round);
     this.keepBehind(was);
-    this.redraw();
+    if (this.fiddle) this.wake(); else this.redraw();
   }
 
   dispose(): void {
