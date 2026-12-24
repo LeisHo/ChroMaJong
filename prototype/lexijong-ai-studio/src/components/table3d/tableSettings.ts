@@ -11,7 +11,7 @@ export type NumKey =
   | 'handWidth' | 'handGap' | 'handBottom' | 'handTilt' | 'handLift' | 'handLight'
   | 'camHeight' | 'camTurn' | 'camDist' | 'camFov' | 'camX' | 'camZ'
   | 'lightPower' | 'lightTurn' | 'lightHeight' | 'roomLight' | 'exposure' | 'shadowDark' | 'shadowSoft'
-  | 'idSides' | 'idSize' | 'idForce' | 'idRead' | 'idArt' | 'sweepHand' | 'sweepRoll' | 'icWobble' | 'icWobbleTime' | 'icNear' | 'icNearTime' | 'icDrag'
+  | 'idSides' | 'idSize' | 'idForce' | 'idRead' | 'idArt' | 'sweepHand' | 'sweepRoll' | 'sweepGlide' | 'dieFlick' | 'holdTime' | 'icWobble' | 'icWobbleTime' | 'icNear' | 'icNearTime' | 'icDrag'
   | 'tileShine' | 'tableShine' | 'artSize' | 'markWidth'
   | 'drawTime' | 'raiseTime' | 'raiseUp' | 'thinkMoves' | 'thinkTime' | 'arrangeTime' | 'turnGap'
   | 'shuffleTime' | 'shuffleForce' | 'shuffleHands' | 'shuffleCircle' | 'shuffleReach' | 'shuffleWander' | 'shuffleTosses' | 'shuffleLift' | 'shuffleFlip' | 'shuffleHeap'
@@ -19,7 +19,7 @@ export type NumKey =
   | 'ic1Outer' | 'ic1Inner' | 'ic1Art' | 'ic1Turn' | 'ic2Outer' | 'ic2Inner' | 'ic2Line' | 'ic2Gap' | 'ic2Angle' | 'ic2Icon' | 'ic3Outer' | 'ic3Inner' | 'ic3Art' | 'ic3Turn'
   | 'rowTiles' | 'rowCount' | 'rowDist' | 'rowGap' | 'celSteps' | 'celDark' | 'celLine'
   | 'buildTime' | 'liftTime' | 'dealGap' | 'diceSize' | 'diceForce' | 'dicePause' | 'countTime' | 'breakGap' | 'claimPause' | 'claimTime' | 'openTime' | 'showSize' | 'roundTurns' | 'winner';
-export type BoolKey = 'idDice' | 'sound' | 'othersPlay' | 'marks' | 'faceYou' | 'shadows' | 'showWin' | 'rows' | 'cel' | 'icFaceYou' | 'icClear' | 'ic1Flip' | 'ic2Flip' | 'ic3Flip' | 'camLimit' | 'fps' | 'play';
+export type BoolKey = 'idDice' | 'diceColor' | 'sound' | 'othersPlay' | 'marks' | 'faceYou' | 'shadows' | 'showWin' | 'rows' | 'cel' | 'icFaceYou' | 'icClear' | 'ic1Flip' | 'ic2Flip' | 'ic3Flip' | 'camLimit' | 'fps' | 'play';
 export type ColorKey = 'colFelt' | 'colEdge' | 'colBack' | 'colFront' | 'colRoom' | 'colLine';
 export type Settings = Record<NumKey, number> & Record<BoolKey, boolean> & Record<ColorKey, string> & { deckId: string; /** The size of the tiles: a layer name of the tile file. */ tileType: string };
 
@@ -57,12 +57,18 @@ export const GROUPS: Group[] = [
       n('icStagger', 'Pause between two chips', 0, 3, 0.01, 0.3, { unit: 's', floor: 0 }),
       n('icLift', 'How high they jump', 0, 40, 0.5, 7, { unit: 'cm', floor: 0 }),
       n('icFlips', 'Flips on the way', 0, 5, 1, 1, { floor: 0, whole: true }),
-      n('icWobble', 'Your chip, clicked: wobble', 0, 40, 0.5, 11, { unit: '°', floor: 0 }),
-      n('icWobbleTime', 'Your chip, clicked: time', 0.1, 5, 0.05, 1.1, { unit: 's', floor: 0.05 }),
-      n('icNear', 'Your chip, held: size', 5, 90, 1, 42, { unit: '%', floor: 2, hint: 'Share of the window height' }),
-      n('icNearTime', 'Your chip, held: time to come and go', 0, 2, 0.01, 0.32, { unit: 's', floor: 0 }),
-      n('icDrag', 'Your chip, held: turning', 10, 300, 1, 100, { unit: '%', floor: 1, hint: 'How far it turns when you drag' }),
+      n('icWobble', 'A chip you click: wobble', 0, 40, 0.5, 11, { unit: '°', floor: 0 }),
+      n('icWobbleTime', 'A chip you click: time', 0.1, 5, 0.05, 1.1, { unit: 's', floor: 0.05 }),
       n('icSink', 'How deep they sit', -3, 6, 0.1, 0, { unit: 'mm', hint: '0 = as in your model' }),
+    ],
+  },
+  {
+    id: 'closeup', title: 'Holding something to look at it',
+    nums: [
+      n('icNear', 'Largest size', 5, 90, 1, 42, { unit: '%', floor: 2, hint: 'Share of the window height. It is shown beside the game, so it gets smaller when there is less room' }),
+      n('holdTime', 'How long to hold', 0.05, 1, 0.01, 0.25, { unit: 's', floor: 0, hint: 'Hold a chip, a die or an exposed set to look at it; hold the empty table to sweep the dice' }),
+      n('icNearTime', 'Time to come and go', 0, 2, 0.01, 0.32, { unit: 's', floor: 0 }),
+      n('icDrag', 'Turning', 10, 300, 1, 100, { unit: '%', floor: 1, hint: 'How far it turns when you drag' }),
     ],
   },
   {
@@ -134,7 +140,9 @@ export const GROUPS: Group[] = [
       n('diceSize', 'Dice: size', 0.5, 6, 0.1, 2.4, { unit: 'cm', floor: 0.2 }),
       n('diceForce', 'Dice: throw strength', 10, 300, 1, 95, { unit: 'cm/s', floor: 5 }),
       n('dicePause', 'Dice: time to read them', 0, 5, 0.05, 1, { unit: 's', floor: 0 }),
-      n('sweepHand', 'Sweeping dice: size of your hand', 0.5, 15, 0.1, 3.4, { unit: 'cm', floor: 0.1, hint: 'Drag on the dice to sweep them: every die within this distance is taken along' }),
+      n('sweepHand', 'Sweeping dice: size of your hand', 0.5, 15, 0.1, 3.4, { unit: 'cm', floor: 0.1, hint: 'Hold the empty table until the ring appears, then drag through the dice: every die inside the ring is taken along' }),
+      n('sweepGlide', 'Sweeping dice: how far they go on', 20, 600, 5, 200, { unit: '%', floor: 5, hint: 'After you let go. 100 = as at first, 200 = twice as far' }),
+      n('dieFlick', 'Clicking a die: flick', 0, 150, 1, 38, { unit: 'cm/s', floor: 0 }),
       n('sweepRoll', 'Sweeping dice: tumbling', 0, 100, 1, 45, { unit: '%', floor: 0, hint: '0 = they only slide, 100 = they roll over all the time' }),
       n('countTime', 'Dice: counting the stacks', 0, 0.6, 0.01, 0.09, { unit: 's', floor: 0, hint: 'Per stack' }),
       n('breakGap', 'Gap where the wall breaks', 0, 3, 0.05, 0.8, { unit: 'cm', floor: 0 }),
@@ -152,6 +160,7 @@ export const GROUPS: Group[] = [
       n('turnGap', 'Pause between turns', 0, 4, 0.05, 0.5, { unit: 's', floor: 0 }),
     ],
     bools: [
+      { key: 'diceColor', label: 'The fill and shape dice take the color rolled (off = black and white)' },
       { key: 'sound', label: 'Sounds' },
       { key: 'othersPlay', label: 'The others play after your discard' },
       { key: 'showWin', label: 'Show the winning hand up close' },
@@ -253,7 +262,7 @@ export const GROUPS: Group[] = [
 export const DEFAULTS: Settings = {
   ...(Object.fromEntries(GROUPS.flatMap((g) => g.nums.map((d) => [d.key, d.def]))) as Record<NumKey, number>),
   winner: -1, icStyle: 1, icModel: 2, idSides: 1,
-  idDice: false, sound: true, othersPlay: true, marks: false, faceYou: true, shadows: true, showWin: true, rows: false, cel: false, icFaceYou: false, icClear: true, ic1Flip: false, ic2Flip: false, ic3Flip: false, camLimit: true, fps: false,
+  idDice: false, diceColor: true, sound: true, othersPlay: true, marks: false, faceYou: true, shadows: true, showWin: true, rows: false, cel: false, icFaceYou: false, icClear: true, ic1Flip: false, ic2Flip: false, ic3Flip: false, camLimit: true, fps: false,
   play: false, // gameplay mode
   colFelt: '', colEdge: '', colBack: '', colFront: '', colRoom: '', colLine: '',
   deckId: '', tileType: '25X36 - Thin',

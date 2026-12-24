@@ -107,35 +107,60 @@ export function square(q: THREE.Quaternion): THREE.Quaternion {
   return new THREE.Quaternion().setFromAxisAngle(UP, Math.round(turn / step) * step - turn).multiply(q);
 }
 
-/** A white cube with large dots, no numbers. One and four are red, as on mahjong dice. Size 1. */
-export function dieMesh(): THREE.Group {
+/** The three dice of the wall break: one for the color, one for the fill, one for the shape. Every value is on two opposite sides. */
+export type DieKind = 'color' | 'fill' | 'shape';
+export const DIE_KINDS: DieKind[] = ['color', 'fill', 'shape'];
+/** Which of its three values the die shows on top: 0 = Red, Hatch, Dot; 1 = Blue, Solid, Face; 2 = Yellow, Fill, Line. */
+export const valueOf = (q: THREE.Quaternion): number => { const v = topFace(q).value; return Math.min(v, 7 - v) - 1; };
+/** The pictures of the six sides next to each other. Fills and shapes are white here and get their color from the material. */
+export function paintSides(kind: DieKind, colors: string[]): THREE.CanvasTexture {
   const cell = 256, cv = document.createElement('canvas');
   cv.width = cell * 6; cv.height = cell;
-  const c = cv.getContext('2d')!;
-  const L = 0.25, M = 0.5, R = 0.75;
-  const dots: Record<number, Array<[number, number]>> = {
-    1: [[M, M]], 2: [[L, L], [R, R]], 3: [[L, L], [M, M], [R, R]], 4: [[L, L], [R, L], [L, R], [R, R]],
-    5: [[L, L], [R, L], [M, M], [L, R], [R, R]], 6: [[L, L], [L, M], [L, R], [R, L], [R, M], [R, R]],
-  };
+  const c = cv.getContext('2d')!, M = cell / 2;
+  for (let value = 1; value <= 6; value++) {
+    const n = Math.min(value, 7 - value) - 1;
+    c.save();
+    c.translate((value - 1) * cell, 0);
+    c.fillStyle = c.strokeStyle = '#fff';
+    const disc = (r: number) => { c.beginPath(); c.arc(M, M, r * cell, 0, Math.PI * 2); c.fill(); };
+    const box = (from: number, round: number) => { c.beginPath(); c.roundRect(from * cell, from * cell, (1 - 2 * from) * cell, (1 - 2 * from) * cell, round * cell); };
+    if (kind === 'color') { c.fillStyle = '#1f2937'; disc(0.37); c.fillStyle = colors[n]; disc(0.335); }
+    if (kind === 'fill') {
+      // The whole side: striped, solid, or empty with a border.
+      box(0.15, 0.05);
+      if (n === 1) c.fill();
+      c.lineWidth = 0.07 * cell;
+      c.stroke();
+      if (n === 0) { c.clip(); c.lineWidth = 0.075 * cell; for (let o = -1; o < 1.01; o += 0.2) { c.beginPath(); c.moveTo(o * cell, cell); c.lineTo((o + 1) * cell, 0); c.stroke(); } }
+    }
+    if (kind === 'shape') {
+      if (n === 0) disc(0.17);
+      if (n === 1) { box(0.25, 0.02); c.fill(); }
+      if (n === 2) { c.lineWidth = 0.17 * cell; c.lineCap = 'round'; c.beginPath(); c.moveTo(0.27 * cell, 0.73 * cell); c.lineTo(0.73 * cell, 0.27 * cell); c.stroke(); }
+    }
+    c.restore();
+  }
+  const map = new THREE.CanvasTexture(cv);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  return map;
+}
+/** A white cube with a picture on every side. Size 1. */
+export function dieMesh(kind: DieKind, colors: string[]): THREE.Group {
   const pos: number[] = [], uv: number[] = [], normal: number[] = [];
   for (const [dir, value] of FACES) {
-    c.fillStyle = value === 1 || value === 4 ? '#d3202a' : '#15181c';
-    for (const [x, y] of dots[value]) { c.beginPath(); c.arc((value - 1 + x) * cell, y * cell, (value === 1 ? 0.19 : 0.115) * cell, 0, Math.PI * 2); c.fill(); }
     const g = new THREE.PlaneGeometry(1, 1).translate(0, 0, 0.503).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir)).toNonIndexed();
     pos.push(...g.getAttribute('position').array); normal.push(...g.getAttribute('normal').array);
     const u = g.getAttribute('uv');
     for (let i = 0; i < u.count; i++) uv.push((value - 1 + u.getX(i)) / 6, u.getY(i));
   }
-  const map = new THREE.CanvasTexture(cv);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 8;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   const body = new THREE.Mesh(new RoundedBoxGeometry(1, 1, 1, 5, 0.13), new THREE.MeshStandardMaterial({ color: '#fbfaf5', roughness: 0.3 }));
   body.castShadow = body.receiveShadow = true;
-  const pips = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 0.4 }));
+  const pips = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: paintSides(kind, colors), transparent: true, depthWrite: false, roughness: 0.4 }));
   pips.renderOrder = 2;
   return new THREE.Group().add(body, pips);
 }

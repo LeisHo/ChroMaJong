@@ -8,6 +8,8 @@ import { bump, topFace, type Die } from './diceRoll.ts';
 export interface Block { x: number; z: number; /** Turned around the vertical axis. */ a: number; hx: number; hz: number; /** Something is about to be put here: the dice make way slowly instead of being hit. */ soft?: boolean }
 export interface Hand { x: number; z: number; /** Dice within this distance are taken along. */ reach: number; /** How far above its middle a die is pushed, 0 to 1: the higher, the more it tumbles. */ high: number; /** The dice under the hand, and where under it. */ under: Map<Die, { x: number; z: number }> }
 
+/** No die goes faster than this, in cm/s: at this speed it still can't skip over a tile. */
+const FASTEST = 420;
 const UP = new THREE.Vector3(0, 1, 0);
 type Shape = { points: Array<[number, number]>; axes: Array<[number, number]> };
 
@@ -45,8 +47,8 @@ export function touches(d: Die, half: number, blocks: Block[], slack = 0): boole
   return blocks.some((b) => overlap(o, shapeOf(b)));
 }
 
-/** One small step. `rim` = how far from the middle of the table a die may reach. Returns whether a die still moves. */
-export function sweepStep(dice: Die[], half: number, rim: number, blocks: Block[], hand: Hand | null, dt: number): boolean {
+/** One small step. `rim` = how far from the middle of the table a die may reach. `glide` = how far they go on by themselves (2 = twice as far). Returns whether a die still moves. */
+export function sweepStep(dice: Die[], half: number, rim: number, blocks: Block[], hand: Hand | null, dt: number, glide = 1): boolean {
   const inertia = (2 / 3) * half * half, r = new THREE.Vector3(), n = new THREE.Vector3(), f = new THREE.Vector3(), turn = new THREE.Quaternion();
   const near = blocks.map((b) => ({ b, shape: shapeOf(b), far: Math.hypot(b.hx, b.hz) + half * 1.75 }));
   if (hand) {
@@ -54,7 +56,7 @@ export function sweepStep(dice: Die[], half: number, rim: number, blocks: Block[
       const x = d.p.x - hand.x, z = d.p.z - hand.z, dist = Math.hypot(x, z), at = hand.under.get(d);
       if (!at && dist < hand.reach) hand.under.set(d, { x, z });
       // Held back by a tile, it slips out from under the hand.
-      else if (at && Math.hypot(x - at.x, z - at.z) > hand.reach + 2 * half) hand.under.delete(d);
+      else if (at && Math.hypot(x - at.x, z - at.z) > 2 * hand.reach + 4 * half) hand.under.delete(d);
     }
   }
   let moving = false;
@@ -68,24 +70,24 @@ export function sweepStep(dice: Die[], half: number, rim: number, blocks: Block[
     d.v.y -= 981 * dt;
     if (at && hand) {
       // The hand pulls it along, the harder the farther it lags behind.
-      f.set((hand.x + at.x - d.p.x) * 1100 - d.v.x * 62, 0, (hand.z + at.z - d.p.z) * 1100 - d.v.z * 62).clampLength(0, 14000);
+      f.set((hand.x + at.x - d.p.x) * 1100 - d.v.x * 62, 0, (hand.z + at.z - d.p.z) * 1100 - d.v.z * 62).clampLength(0, 28000);
       d.v.addScaledVector(f, dt);
       d.w.addScaledVector(r.set(0, half * hand.high, 0).cross(f), dt / inertia);
       d.w.multiplyScalar(1 - 7 * dt);
     }
-    d.v.x = Math.max(-260, Math.min(260, d.v.x)); d.v.z = Math.max(-260, Math.min(260, d.v.z));
+    d.v.x = Math.max(-FASTEST, Math.min(FASTEST, d.v.x)); d.v.z = Math.max(-FASTEST, Math.min(FASTEST, d.v.z));
     d.w.clampLength(0, 60);
     d.p.addScaledVector(d.v, dt);
     const spin = d.w.length();
     if (spin > 0) d.q.premultiply(turn.setFromAxisAngle(r.copy(d.w).multiplyScalar(1 / spin), spin * dt)).normalize();
     for (let i = 0; i < 8; i++) {
       r.set(i & 1 ? half : -half, i & 2 ? half : -half, i & 4 ? half : -half).applyQuaternion(d.q);
-      if (d.p.y + r.y < 0) bump(d, r, UP, -(d.p.y + r.y), inertia);
+      if (d.p.y + r.y < 0) bump(d, r, UP, -(d.p.y + r.y), inertia, 0.38, 0.32 / glide);
     }
-    d.w.multiplyScalar(1 - (d.t > 2 ? 6 : 0.8) * dt);
+    d.w.multiplyScalar(1 - (d.t > 2.5 ? 6 : 0.8 / glide) * dt);
     const calm = d.v.lengthSq() < 9 && d.w.lengthSq() < 9 && topFace(d.q).dir.clone().applyQuaternion(d.q).y > 0.985;
     d.still = calm ? d.still + dt : 0;
-    if (d.still > 0.12 || d.t > 4.5) { d.asleep = true; d.v.set(0, 0, 0); d.w.set(0, 0, 0); }
+    if (d.still > 0.12 || d.t > 5) { d.asleep = true; d.v.set(0, 0, 0); d.w.set(0, 0, 0); }
   }
   // The dice among themselves.
   for (let i = 0; i < dice.length; i++) for (let j = i + 1; j < dice.length; j++) {
@@ -132,6 +134,29 @@ export function sweepStep(dice: Die[], half: number, rim: number, blocks: Block[
     // Squeezed in where it doesn't fit: it stays where it was before this step, if it was clear of everything there.
     if (stuck && again === 3 && !touches({ ...d, ...was[i] }, half, blocks.filter((b) => !b.soft), 0.03)) { d.p.copy(was[i].p); d.q.copy(was[i].q); d.v.multiplyScalar(0.2); d.w.set(0, 0, 0); }
     if (!hit) break;
+  }
+  // Pressed together between the hand and a tile, dice can still be in each other: they are eased apart, and the tiles have the last word again.
+  for (let round = 0; round < 5; round++) {
+    let tight = false;
+    for (let i = 0; i < dice.length; i++) for (let j = i + 1; j < dice.length; j++) {
+      const a = dice[i], b = dice[j];
+      if (Math.hypot(a.p.x - b.p.x, a.p.z - b.p.z) > half * 3.5) continue;
+      const o = overlap(outline(a, half), outline(b, half));
+      if (!o || o.depth < 0.02) continue;
+      tight = true;
+      n.set(o.x, 0, o.z);
+      a.p.addScaledVector(n, o.depth / 2); b.p.addScaledVector(n, -o.depth / 2);
+    }
+    if (!tight) break;
+    for (const d of dice) {
+      for (const { b, shape, far } of near) {
+        if (b.soft || Math.hypot(b.x - d.p.x, b.z - d.p.z) > far) continue;
+        const o = overlap(outline(d, half), shape);
+        if (o) d.p.addScaledVector(n.set(o.x, 0, o.z), o.depth);
+      }
+      const mine = outline(d, half).points;
+      for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) d.p.addScaledVector(n.set(-x, 0, -z), Math.max(0, Math.max(...mine.map((q) => q[0] * x + q[1] * z)) - rim));
+    }
   }
   return moving;
 }

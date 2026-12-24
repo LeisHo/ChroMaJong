@@ -1407,4 +1407,17 @@ pushed yet when written.
 - Files: src/utils/sound.ts, public/sounds/LICENSES.txt
 
 2026-12-24 7:54 AM EST - 3D table: optional 10 and 12 sided identity dice (identityDice.ts), identity settings can be overridden by the 3D page while it runs (dev panel values unchanged), 3D chip art additions.
+- New checkbox "Everyone rolls for the value on their chip" (Settings, Identity dice), with a choice of 10 sides (3 colors, 3 shapes, 3 fills, 1 Clover) or 12 sides (3 Clovers). Off by default.
+- After the wall is broken all four players throw one real 3D die each, at the same time, from their own side. The dice bounce, tumble and push each other, never go through tiles, and have pictures only. Then each player's chip rises from their die and goes to their hole, showing the value rolled.
+- In gameplay mode these are the game's own identities ("rolled" in the dev panel's Identity & Dealer group): the bonus, the badges and the bots use the same value. While the box is ticked it takes the place of that group's on/off, type and sides for this table only; points and when to roll again stay as set there. The dev panel's values and the 2D game are not changed.
+- The chips stay with their players until the next roll. Ticking or unticking takes effect with the next round (unticking brings the special chips back at once).
+- New animation button "Identity dice". Settings: size, picture size, throw strength, time to read them.
 - Files: src/components/table3d/ (identityDice.ts new; tableScene.ts, tableSettings.ts, Table3DPage.tsx, PlayLayer.tsx, chipArt.tsx), src/devpanel/identitySettings.ts, src/components/MauveTableArena.tsx
+
+2026-12-24 8:18 AM EST - 3D table: look at chips, dice and exposed sets beside the game, property dice, flick and longer sweep
+- Hold any of the four chips, any die or an exposed set (the whole set at once) to look at it up close. It is shown in the free room beside the table, never over the felt, a hand, a chip, a panel, a button or the clock, as large as fits there. Drag to turn it, let go and it returns. Only in a window with no free room (a phone) it gets small or takes a little of the edge.
+- The three dice show property values instead of numbers, each value on two opposite sides: Red, Blue, Yellow / Hatch, Solid, Fill (a white side with a border) / Dot, Line, Face. The break of the wall still uses the hidden numbers 1 to 6 behind them.
+- New checkbox under Round: the fill and shape dice take the color that lies on top of the color die once the dice lie still; off = black and white.
+- Click a die to flick it. To sweep, hold the empty table for a quarter second until a ring appears, then drag through the dice. Dragging right away still turns the camera.
+- Swept dice go twice as far after you let go, and a fast swipe no longer loses them. They no longer sink into each other when pressed against tiles.
+- Settings: new group "Holding something to look at it" (size, how long to hold, time, turning; three of them moved there from Identity chips), under Round "how far they go on" and "flick".
