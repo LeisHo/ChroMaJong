@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { activeDeckGame, isDeckMode, setDeckGame, type DeckGameDef } from '../../../shared/deckGame.ts';
 import { DEFAULT_MAUVE_CLOCK } from '../../../shared/mauveClock.ts';
 import { computeUnseenMauveCounts } from '../../../shared/mauveEngine.ts';
@@ -139,13 +139,13 @@ export function PlayLayer({ scene, tiles, deck, running, round, testing, onExit,
     return out;
   }, [scene]);
 
-  // Every change of the game goes to the table, which plays it. Only moving tiles around in your hand is not worth waiting for.
+  // Every change of the game goes to the table, which plays it. Tiles moved around in your own hand are followed through `slots` alone.
   const typeOf = useMemo(() => new Map(tiles.map((t, i) => [t.key, i])), [tiles]);
   const sent = useRef('');
   useLayoutEffect(() => {
     if (!state || !viewerId) return;
     const v = viewOf(state, viewerId, typeOf, no);
-    const sig = JSON.stringify({ ...v, bag: 0, seats: v.seats.map((x) => ({ hand: x.hand.map((t) => t.id).sort(), sets: x.sets })) });
+    const sig = JSON.stringify({ ...v, bag: 0, seats: v.seats.map((x, seat) => ({ hand: seat ? x.hand.map((t) => t.id) : x.hand.map((t) => t.id).sort(), sets: x.sets })) });
     scene.touch();
     if (sig === sent.current) return;
     if (!sent.current) scene.enterGame(v, slots); else scene.show(v);
@@ -165,12 +165,13 @@ export function PlayLayer({ scene, tiles, deck, running, round, testing, onExit,
   const shown = useMemo(() => (state && hold ? { ...state, drawUnlockAt: Date.now() + 3_600_000 } : state), [state, hold]);
   if (!shown || !viewerId) return null;
   const touch = () => scene.touch();
+  const press = (e: PointerEvent) => scene.touch(700, e.buttons > 0);
   return (
     <TileSkinContext.Provider value={skin}>
       <div
         ref={root}
         className={`t3-play ${dealing ? 't3-dealing' : ''} ${testing ? 't3-testing' : ''}`}
-        onPointerMove={touch} onPointerDown={touch} onPointerUp={touch} onPointerOut={touch} onTransitionEnd={touch}
+        onPointerMove={press} onPointerDown={press} onPointerUp={press} onPointerCancel={press} onPointerOut={touch} onTransitionEnd={touch}
       >
         <MauveTableArena
           state={shown} viewerId={viewerId} privacyLockedForId={null} muted={muted}

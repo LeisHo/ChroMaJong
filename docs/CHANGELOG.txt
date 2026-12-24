@@ -1352,3 +1352,7 @@ pushed yet when written.
 - Checkbox "Gameplay mode" in the settings of the 3D table test page: a real local game (the main game's rules, main deck, bots, scoring, claim order, locks, buttons) played on the 3D table. This page's own controls are hidden; dev panel, dev buttons and annotations stay.
 - Settings and animation test buttons are two panels with a tab each on the right edge; both start closed in gameplay mode. Animation buttons pause the running game; "Back to the game" puts the table back.
 - useLocalMauveGame has an optional pause (hold), used only by this page: bots and clock wait while the table is still moving. Without it nothing changes for the 2D game.
+
+2026-12-24 5:48 AM EST - 3D table: four identical walls, hands rearrange on the table
+- All four walls now have the same number of tiles (31 each with 124 tiles: 15 stacks and one single tile at the left end), so they look the same to every player. Before, 62 stacks were split 16, 16, 15, 15. Only a deck that cannot be divided by four still has walls of different length.
+- Gameplay mode: a tile you let go of glides to its place on the 3D table too; the other players put their hands in order after the deal and move a drawn tile into their hand. Where it goes is random, so it tells nothing about the tile. New slider "Rearranging a hand: time" (0 = off for the others).
