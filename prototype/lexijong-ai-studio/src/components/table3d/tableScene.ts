@@ -6,7 +6,9 @@ import { overlap, step, type Body, type SlideRules } from './slide.ts';
 import type { Atlas } from './tileArt.tsx';
 import { dieMesh, flatten, stepDice, throwDice, topFace, type Die } from './diceRoll.ts';
 import { planWin, splitHand, type SetCheck } from './tableHands.ts';
-import type { Settings } from './tableSettings.ts';
+import { addAround, outlineMaterial, stepsTexture, toonOf } from './celLook.ts';
+import { loadPhysics, Wash, type WashRules } from './washPhysics.ts';
+import { DEFAULTS, type Settings } from './tableSettings.ts';
 
 /**
  * The 3D table: Leis's table and tile models with the wall, the four hands, the exposed sets and the discards.
@@ -32,9 +34,11 @@ interface Tile3 {
   type: number;
   place: Place;
   /** Moving to its place: from this pose, with this duration (t below 0 = still waiting). `over`: it stays in front of the table (your own hand). */
-  move?: { from: Pose; t: number; dur: number; arc: number; over?: boolean; sound?: Sound };
+  move?: { from: Pose; t: number; dur: number; arc: number; over?: boolean; /** Fast first, then slowing down, like something sliding. */ slide?: boolean; sound?: Sound };
   fly?: { from: Pose; t: number; tf: number; vy: number; to: Body; dirX: number; dirZ: number; hit: number };
   body?: Body;
+  /** Loose on the table: how it lies there once the shuffle is over. */
+  pose?: Pose;
   by?: number;
   tiltAxis?: THREE.Vector3;
   lift: number;
@@ -124,16 +128,20 @@ export class TableScene {
   private wait: number | (() => boolean) = 0;
   private stopping = false;
   private caption = '';
-  /** Seconds the shuffle still goes on, and how long it has been going. */
-  private wash = 0;
-  private washT = 0;
+  /** The shuffle that is going on, and which tile is which in it. */
+  private wash: Wash | null = null;
+  private washed = new Map<Tile3, number>();
   private feltHalf = 35;
   /** The stack (counted clockwise from your right end) that is dealt first, and the gap the break leaves next to it. */
   private breakAt = 0;
   private dice: Array<{ mesh: THREE.Group; die: Die; move?: { from: Pose; to: Pose; t: number; dur: number } }> = [];
   private rolling = false;
-  /** How the eight hands move in this shuffle: different every time. */
-  private washers: Array<{ phase: number; dir: number; pace: number; x: number; z: number; circle: number; drift: number }> = [];
+  private toons = new Map<THREE.MeshStandardMaterial, THREE.MeshToonMaterial>();
+  private steps: THREE.DataTexture | null = null;
+  private line = outlineMaterial();
+  private lines: Array<{ mesh: THREE.Mesh; of: THREE.Mesh }> = [];
+  private ambient = new THREE.AmbientLight('#ffffff', 0);
+  private inRows = false;
   private raf = 0;
   private last = 0;
   private dirty = true;
@@ -168,7 +176,7 @@ export class TableScene {
     Object.assign(this.sun.shadow.camera, { left: -52, right: 52, top: 52, bottom: -52, near: 10, far: 260 });
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.03;
-    this.scene.add(this.sun, this.sun.target, this.tableGroup);
+    this.scene.add(this.sun, this.sun.target, this.ambient, this.tableGroup);
     this.handScene.add(this.handSun, this.handSun.target, this.handFill);
 
     this.faceMat = new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, roughness: 0.4 });
@@ -190,12 +198,14 @@ export class TableScene {
     this.listen(el);
     this.resize();
     this.apply(s);
+    void loadPhysics().catch(() => undefined); // ready before the first shuffle
   }
 
   // ----- models -----
 
   /** Puts a table model in place: centered, with its playing surface at height 0. */
   setTable(parts: Part[]): void {
+    this.dropLooks();
     this.tableGroup.clear();
     this.tableMats = [];
     const box = boxOf(parts);
@@ -220,6 +230,7 @@ export class TableScene {
   }
 
   setTile(parts: Part[]): void {
+    this.dropLooks();
     const box = boxOf(parts);
     const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
     for (const p of parts) p.geometry.translate(-c.x, -c.y, -c.z);
@@ -273,6 +284,7 @@ export class TableScene {
     this.faceMat.map = tex;
     this.faceMat.needsUpdate = true;
     this.faceUniform.value.set(1 / a.cols, 1 / a.rows);
+    this.skin();
     this.wake();
   }
 
@@ -280,13 +292,15 @@ export class TableScene {
 
   apply(s: Settings): void {
     this.s = s;
+    if (s.rows !== this.inRows) this.sortDiscards(s.rows);
+    if (this.wash) this.wash.rules = { ...this.washRules(1), time: this.wash.rules.time };
     const shine = (v: number) => Math.min(1, Math.max(0.02, 1 - v / 100));
     this.sun.intensity = s.lightPower;
     const a = (s.lightTurn * Math.PI) / 180, e = (s.lightHeight * Math.PI) / 180;
     this.sun.position.set(Math.sin(a) * Math.cos(e) * 120, Math.sin(e) * 120, -Math.cos(a) * Math.cos(e) * 120);
     this.sun.castShadow = s.shadows;
     this.sun.shadow.intensity = Math.min(1, s.shadowDark);
-    this.sun.shadow.radius = s.shadowSoft;
+    this.sun.shadow.radius = s.cel ? 0.4 : s.shadowSoft;
     this.scene.environmentIntensity = s.roomLight;
     this.handScene.environmentIntensity = 0.45 * s.handLight;
     this.handSun.intensity = 1.5 * s.handLight;
@@ -306,6 +320,7 @@ export class TableScene {
       p.mat.roughness = shine(s.tileShine);
     }
     this.faceMat.roughness = shine(s.tileShine);
+    this.skin();
     const k = this.k, w = (this.size.w * k) / 2 + s.markWidth, h = (this.size.h * k) / 2 + s.markWidth, r = 0.35 * k + s.markWidth;
     const sh = new THREE.Shape();
     sh.moveTo(-w + r, -h).lineTo(w - r, -h).absarc(w - r, -h + r, r, -Math.PI / 2, 0).lineTo(w, h - r).absarc(w - r, h - r, r, 0, Math.PI / 2).lineTo(-w + r, h).absarc(-w + r, h - r, r, Math.PI / 2, Math.PI).lineTo(-w, -h + r).absarc(-w + r, -h + r, r, Math.PI, Math.PI * 1.5);
@@ -315,6 +330,61 @@ export class TableScene {
   }
 
   // ----- the deal -----
+
+  /** Normal or cel shaded: the same shapes, colors and pictures with other materials, so it can change at any moment. */
+  private skin(): void {
+    const s = this.s, on = s.cel;
+    if (on) {
+      const n = Math.max(1, Math.round(s.celSteps));
+      if (this.steps?.image.width !== Math.min(64, n)) { this.steps?.dispose(); this.steps = stepsTexture(n); }
+      // Lamp and darkest step add up to the full color; the light sliders still count, measured against where they start.
+      const dark = Math.min(1, Math.max(0, s.celDark / 100)), sun = (s.lightPower / DEFAULTS.lightPower) * s.exposure, room = (s.roomLight / DEFAULTS.roomLight) * s.exposure;
+      this.sun.intensity = Math.PI * dark * sun;
+      this.ambient.intensity = Math.PI * (1 - dark) * room;
+      this.handSun.intensity = Math.PI * dark * s.handLight;
+      this.handFill.intensity = Math.PI * (1 - dark) * s.handLight;
+      (this.line.uniforms.color.value as THREE.Color).set(s.colLine || '#0b0f0d');
+    } else this.ambient.intensity = 0;
+    const outline = on && s.celLine > 0;
+    if (outline && !this.lines.length) this.drawLines();
+    for (const l of this.lines) l.mesh.visible = outline;
+    for (const sc of [this.scene, this.handScene]) sc.traverse((o) => {
+      const mesh = o as THREE.Mesh, own = (mesh.userData.own ?? mesh.material) as THREE.MeshStandardMaterial | undefined;
+      if (!mesh.isMesh || !own?.isMeshStandardMaterial) return;
+      mesh.userData.own = own;
+      if (!on) { mesh.material = own; return; }
+      let toon = this.toons.get(own);
+      if (!toon) { toon = toonOf(own); this.toons.set(own, toon); }
+      if (toon.map !== own.map || !toon.gradientMap) toon.needsUpdate = true;
+      toon.map = own.map; toon.gradientMap = this.steps;
+      // In the normal look the lamp and the gloss lift every color a little: the same lift here, so nothing changes color when you switch.
+      const light = own.color.r + own.color.g + own.color.b > 1.5;
+      toon.color.copy(own.color).multiplyScalar(light ? 1.1 : 1.45);
+      toon.emissive.setScalar(0.02 * (s.roomLight / DEFAULTS.roomLight) * s.exposure);
+      mesh.material = toon;
+    });
+  }
+  /** The outlines follow their shapes: a tile's line shares the places of all tiles, a die's line hangs on the die. */
+  private drawLines(): void {
+    const add = (of: THREE.Mesh, to: THREE.Object3D) => {
+      addAround(of.geometry);
+      let mesh: THREE.Mesh;
+      if ((of as THREE.InstancedMesh).isInstancedMesh) { const i = new THREE.InstancedMesh(of.geometry, this.line, 1); i.instanceMatrix = (of as THREE.InstancedMesh).instanceMatrix; mesh = i; } else mesh = new THREE.Mesh(of.geometry, this.line);
+      mesh.frustumCulled = false;
+      to.add(mesh);
+      this.lines.push({ mesh, of });
+    };
+    for (const m of [...this.tableGroup.children] as THREE.Mesh[]) add(m, this.tableGroup);
+    this.sets.forEach((set, i) => set.meshes.forEach((m) => add(m, i ? this.handScene : this.scene)));
+    for (const d of this.dice) add(d.mesh.children[0] as THREE.Mesh, d.mesh);
+  }
+  /** New models need new lines and materials. */
+  private dropLooks(): void {
+    for (const l of this.lines) l.mesh.removeFromParent();
+    this.lines = [];
+    for (const t of this.toons.values()) t.dispose();
+    this.toons.clear();
+  }
 
   private get k(): number { return Math.max(0.01, this.s.tileSize / 100); }
   private get rules(): SlideRules {
@@ -335,7 +405,7 @@ export class TableScene {
   }
 
   /** Ends whatever is playing at once. */
-  private halt(): void { this.script = null; this.wait = 0; this.wash = 0; this.stopping = false; this.caption = ''; }
+  private halt(): void { this.script = null; this.wait = 0; this.wash?.free(); this.wash = null; this.stopping = false; this.caption = ''; }
 
   /** The whole deck in walls, without showing how. */
   private wallsNow(): void {
@@ -402,6 +472,7 @@ export class TableScene {
       const t = this.wall.shift()!, seat = i % 4;
       this.aim(t, seat, { p: this.seatPoint(seat, 0, 5, this.s.handDist), q: FLAT.clone() });
       this.touchDown(t, false);
+      if (this.inRows) { t.move = undefined; continue; }
       const bodies = this.discards.map((d) => d.body!);
       for (let q = 0; q < 900 && step(bodies, this.rules, 1 / 240); q++);
     }
@@ -515,27 +586,42 @@ export class TableScene {
     }
     if (pl.at === 'hand' && pl.seat === 0) return this.handPose(this.hands[0].indexOf(t), t.lift);
     if (pl.at === 'hand' || pl.at === 'set') {
-      const sets = this.melds[pl.seat], tiles = sets.reduce((n, g) => n + g.length, 0);
-      // The row keeps its place while tiles come and go: it is laid out for a full hand.
-      const full = pl.seat === 0 ? 0 : 13 - sets.length * 3;
-      const setsW = tiles * W + Math.max(0, sets.length - 1) * 0.6, all = full * W + (full && tiles ? W + 1.2 : 0) + setsW;
+      const sets = this.melds[pl.seat], R = this.feltHalf - s.setEdge;
+      // Exposed sets lie against the rim on their owner's side, from the owner's left corner on.
+      const start = (g: number) => -R + sets.slice(0, g).reduce((n, x) => n + x.length * W + s.setGap, 0);
       if (pl.at === 'hand') {
-        const hand = this.hands[pl.seat], i = hand.indexOf(t), drawn = hand.length % 3 === 2 && i === hand.length - 1 && i >= full;
-        return { p: this.seatPoint(pl.seat, -all / 2 + (i + 0.5) * W + (drawn ? 0.6 : 0), H / 2, s.handDist), q: this.seatQuat(pl.seat) };
+        // The row keeps its place while tiles come and go: it is laid out for a full hand, and makes way when the exposed sets reach it.
+        const full = 13 - sets.length * 3, hand = this.hands[pl.seat], i = hand.indexOf(t), drawn = hand.length % 3 === 2 && i === hand.length - 1 && i >= full;
+        const left = Math.max((-full * W) / 2, sets.length ? start(sets.length) + 0.5 : -Infinity);
+        return { p: this.seatPoint(pl.seat, left + (i + 0.5) * W + (drawn ? 0.6 : 0), H / 2, s.handDist), q: this.seatQuat(pl.seat) };
       }
       const g = sets.findIndex((x) => x.includes(t));
-      const i = sets.slice(0, g).reduce((n, x) => n + x.length, 0) + sets[g].indexOf(t);
-      return { p: this.seatPoint(pl.seat, all / 2 - setsW + (i + 0.5) * W + g * 0.6, T / 2, s.handDist), q: this.seatQuat(pl.seat).multiply(FLAT) };
+      return { p: this.seatPoint(pl.seat, start(g) + (sets[g].indexOf(t) + 0.5) * W, T / 2, R - H / 2), q: this.seatQuat(pl.seat).multiply(FLAT) };
     }
     if (pl.at === 'won') return { p: this.seatPoint(pl.seat, pl.x, T / 2, s.handDist), q: this.seatQuat(pl.seat).multiply(FLAT) };
     if (pl.at === 'show') {
       const tan = Math.tan((this.camera.fov * Math.PI) / 360), d = pl.width / (Math.max(0.05, s.showSize / 100) * 2 * tan * this.camera.aspect);
       return { p: new THREE.Vector3(pl.x, 0.1 * d * tan + pl.raise, -d).applyMatrix4(this.camera.matrixWorld), q: this.camera.quaternion.clone() };
     }
+    if (pl.at === 'loose') return this.wash ? this.wash.pose(this.washed.get(t)!) : { p: t.pose!.p.clone(), q: t.pose!.q.clone() };
+    if (pl.at === 'discard' && this.inRows) return this.rowPose(t);
     const b = t.body!;
-    const q = new THREE.Quaternion().setFromAxisAngle(UP, b.a).multiply(pl.at === 'loose' ? FACE_DOWN : FLAT);
+    const q = new THREE.Quaternion().setFromAxisAngle(UP, b.a).multiply(FLAT);
     if (b.h > 0 && t.tiltAxis) q.premultiply(new THREE.Quaternion().setFromAxisAngle(t.tiltAxis, Math.asin(Math.min(0.5, (b.h / (H / 2)) * 0.8))));
     return { p: new THREE.Vector3(b.x, T / 2 + b.h, b.z), q };
+  }
+
+  /**
+   * Discards kept apart: each player's lie in rows in front of them, in the order thrown and the right way up for that player. The first row is the one
+   * nearest to the middle; when all rows are full, the last one grows on to the right.
+   */
+  private rowPose(t: Tile3): Pose {
+    const s = this.s, k = this.k, W = this.size.w * k, H = this.size.h * k, seat = t.by ?? 0;
+    let nth = 0;
+    for (const d of this.discards) { if (d === t) break; if ((d.by ?? 0) === seat) nth++; }
+    const per = Math.max(1, Math.round(s.rowTiles)), rows = Math.max(1, Math.round(s.rowCount)), row = Math.min(rows - 1, Math.floor(nth / per)), i = nth - row * per;
+    const z = s.wallDist - H - s.rowDist - (rows - 1 - row) * (H + s.rowGap);
+    return { p: this.seatPoint(seat, (i - (per - 1) / 2) * (W + s.rowGap), (this.size.t * k) / 2, z), q: this.seatQuat(seat).multiply(FLAT) };
   }
 
   /** Your hand hangs in front of the camera, so it always looks flat and sits at the bottom. */
@@ -545,12 +631,21 @@ export class TableScene {
     const pitch = W + s.handGap, full = pitch * 14 + W * 0.5;
     // Far enough away that a full hand takes its share of the width, and never more than 40% of the height.
     const d = Math.max(full / (Math.max(0.05, s.handWidth / 100) * 2 * tan * this.camera.aspect), H / (0.4 * 2 * tan));
-    return { d, tan, W, H, pitch, y: -d * tan + (s.handBottom / 100) * 2 * d * tan + H / 2 };
+    const y = -d * tan + (s.handBottom / 100) * 2 * d * tan + H / 2;
+    // Where your own exposed sets would be hidden behind it, the hand moves over to the right, as far as the window allows.
+    let shift = 0;
+    const sets = this.melds[0];
+    if (sets.length) {
+      const R = this.feltHalf - s.setEdge, half = tan * this.camera.aspect * d, w = (14 - sets.length * 3) * pitch + W * 0.5;
+      const end = new THREE.Vector3(-R + sets.reduce((n, g) => n + g.length * W, 0) + (sets.length - 1) * s.setGap, this.size.t * k, R).project(this.camera);
+      if (end.x < 0 && end.x > -1 && end.y * tan * d < y + H / 2) shift = Math.max(0, Math.min(half - w / 2 - W * 0.1, end.x * half + W * 0.25 + w / 2));
+    }
+    return { d, tan, W, H, pitch, shift, y };
   }
-  private handX(i: number, n: number, f: { pitch: number; W: number }): number {
+  private handX(i: number, n: number, f: { pitch: number; W: number; shift: number }): number {
     const drawn = n % 3 === 2; // the tile just drawn stands a little apart
     const len = n * f.pitch + (drawn ? f.W * 0.5 : 0);
-    return -len / 2 + (i + 0.5) * f.pitch + (drawn && i === n - 1 ? f.W * 0.5 : 0);
+    return f.shift - len / 2 + (i + 0.5) * f.pitch + (drawn && i === n - 1 ? f.W * 0.5 : 0);
   }
   private handPose(i: number, lift: number): Pose {
     const f = this.handFrame();
@@ -564,7 +659,7 @@ export class TableScene {
     const home = this.homeOf(t);
     const m = t.move;
     if (!m) return home;
-    const u = ease(m.t / Math.max(0.001, m.dur));
+    const part = Math.min(1, Math.max(0, m.t / Math.max(0.001, m.dur))), u = m.slide ? 1 - (1 - part) ** 2 : ease(part);
     return { p: m.from.p.clone().lerp(home.p, u).add(new THREE.Vector3(0, Math.sin(Math.PI * u) * m.arc, 0)), q: m.from.q.clone().slerp(home.q, u) };
   }
 
@@ -585,7 +680,7 @@ export class TableScene {
     this.relayout(place);
     t.move = { from, t: -delay, dur: Math.max(0.01, dur), arc, sound };
   }
-  private settled = (): boolean => !this.tiles.some((t) => t.fly || t.move || (t.body?.awake && t.place.at === 'discard'));
+  private settled = (): boolean => !this.tiles.some((t) => t.fly || t.move || (!this.inRows && t.body?.awake && t.place.at === 'discard'));
 
   // ----- the steps -----
 
@@ -630,37 +725,57 @@ export class TableScene {
   /** Stops the round after the step that is playing now. */
   stop(): void { this.stopping = true; this.wake(); }
 
-  private *shuffle(): Script {
-    const s = this.s;
+  private washRules(time: number): WashRules {
+    const s = this.s, n = this.tiles.length, area = this.size.w * this.size.h * this.k * this.k;
+    return {
+      time: Math.max(0.05, time), hands: s.shuffleHands, circle: s.shuffleCircle, reach: s.shuffleReach, speed: s.shuffleForce, wander: s.shuffleWander / 100,
+      tosses: s.shuffleTosses, lift: s.shuffleLift, flip: s.shuffleFlip / 100, heap: 0.5 * Math.sqrt(n * area * 1.5) * (s.shuffleHeap / 100),
+    };
+  }
+  /**
+   * The shuffle starts from wherever every tile is at that moment; nothing is laid out first. From there it is all physics (washPhysics.ts):
+   * walls and standing tiles topple as the hands reach them, and every tile gets turned face down along the way.
+   */
+  private *shuffle(time = this.s.shuffleTime): Script {
+    const s = this.s, k = this.k, W = this.size.w * k, H = this.size.h * k, T = this.size.t * k;
     this.caption = 'Shuffling';
-    const from = new Map(this.tiles.map((t) => [t, this.poseOf(t)]));
-    // Everything is pushed to the middle, face down, on a loose grid.
-    const n = this.tiles.length, cols = Math.ceil(Math.sqrt(n * 1.35)), k = this.k, px = this.size.w * k * 1.35, pz = this.size.h * k * 1.25;
+    let lib: Awaited<ReturnType<typeof loadPhysics>> | null = null, failed = false;
+    loadPhysics().then((l) => { lib = l; }, () => { failed = true; });
+    yield () => lib !== null || failed;
+    if (!lib) { this.caption = 'The shuffle could not be loaded. Reload the page to try again.'; yield 4; return; }
+    const from = this.tiles.map((t) => this.poseOf(t)), mine = this.hands[0];
+    const start = this.tiles.map((t, i): Pose => {
+      const pl = t.place;
+      // Tiles held up to the camera come down to the table right below where they are seen, and join in.
+      if (pl.at === 'hand' && pl.seat === 0) return { p: new THREE.Vector3((mine.indexOf(t) - (mine.length - 1) / 2) * W * 1.02, H / 2, s.handDist - H / 2 - T * 1.2), q: new THREE.Quaternion() };
+      if (pl.at === 'show') return { p: new THREE.Vector3(pl.x, T * 3.5, s.handDist - H - 0.5), q: FLAT.clone() };
+      return from[i];
+    });
+    this.tiles.forEach((t, i) => {
+      const held = (t.place.at === 'hand' && t.place.seat === 0) || t.place.at === 'show';
+      t.move = held ? { from: from[i], t: 0, dur: 0.45, arc: 0 } : undefined;
+      t.place = { at: 'loose' };
+      t.pose = undefined; t.body = undefined; t.fly = undefined; t.by = undefined; t.lift = 0; t.tiltAxis = undefined;
+    });
     this.clearSeats();
     this.hideDice();
     this.wall = [];
     this.breakAt = 0;
     this.phase = 'loose';
-    const spots = this.tiles.map((_t, i) => i).sort(() => Math.random() - 0.5);
-    this.tiles.forEach((t, i) => {
-      const c = spots[i] % cols, r = Math.floor(spots[i] / cols), rows = Math.ceil(n / cols);
-      t.place = { at: 'loose' };
-      t.fly = undefined; t.by = undefined; t.lift = 0; t.tiltAxis = undefined;
-      t.body = { x: (c - (cols - 1) / 2) * px + (Math.random() - 0.5), z: (r - (rows - 1) / 2) * pz + (Math.random() - 0.5), a: (Math.random() - 0.5) * 0.9, vx: 0, vz: 0, w: 0, h: 0, vh: 0, thrown: true, awake: false, t: 0 };
-      t.move = { from: from.get(t)!, t: -Math.random() * 0.25, dur: Math.max(0.01, s.gatherTime), arc: 4 };
-    });
-    yield this.settled;
+    this.washed = new Map(this.tiles.map((t, i) => [t, i]));
+    const wash = this.wash = new Wash(lib, start, { w: W, h: H, t: T }, this.washRules(time), this.feltHalf, GRAVITY);
     this.ev.onSound('shuffle', 1);
-    this.newWashers();
-    this.washT = 0;
-    this.wash = Math.max(0.01, s.shuffleTime);
-    yield () => this.wash <= 0;
-    yield 0.45;
+    yield () => wash.done;
+    this.tiles.forEach((t, i) => { t.pose = wash.pose(i); });
+    wash.free();
+    this.wash = null;
+    yield 0.2;
     this.caption = '';
   }
 
   private *build(): Script {
-    if (this.phase !== 'loose') { this.scatter(); yield 0.25; }
+    // Built on its own, the walls still need mixed tiles: a short shuffle comes first.
+    if (this.phase !== 'loose') yield* this.shuffle(Math.min(1.8, this.s.shuffleTime));
     const s = this.s;
     this.caption = 'Building the walls';
     this.wallStacks = Math.ceil(this.tiles.length / 2);
@@ -677,7 +792,7 @@ export class TableScene {
       const t = best!;
       free.delete(t);
       t.place = probe.place;
-      t.body = undefined;
+      t.body = undefined; t.pose = undefined;
       const nth = q.len - 1 - q.i + (q.top ? longest : 0);
       t.move = { from: from.get(t)!, t: -nth * gap, dur: 0.38, arc: 1.6, sound: q.seat === 0 ? 'place' : undefined };
       order[q.slot] = t;
@@ -697,18 +812,6 @@ export class TableScene {
     this.caption = '';
     yield 0.35;
   }
-  /** Loose tiles without the shuffle, for building the walls on their own. */
-  private scatter(): void {
-    const sh = this.shuffle();
-    sh.next();
-    this.tiles.forEach((t) => { t.move = undefined; t.body!.awake = true; });
-    this.wash = 0;
-    this.newWashers();
-    const bodies = this.tiles.map((t) => t.body!), r = { ...this.rules, room: this.feltHalf - 2, nudge: 1 };
-    for (let i = 0; i < 40; i++) { this.push(bodies, 1 / 60, i / 60); for (let q = 0; q < 3; q++) step(bodies, r, 1 / 180); }
-    bodies.forEach((b) => { b.awake = false; });
-  }
-
   /** Three dice are thrown for real; what they show decides where the wall breaks. */
   private *rollDice(): Script {
     if (this.phase !== 'walls') { this.wallsNow(); yield 0.3; }
@@ -734,8 +837,8 @@ export class TableScene {
     const from = this.wall.map((t) => ({ t, pose: this.poseOf(t) }));
     this.breakWall(total);
     for (const { t, pose } of from) if (this.homeOf(t).p.distanceTo(pose.p) > 0.02) t.move = { from: pose, t: 0, dur: 0.3, arc: 0 };
-    // The dice make room for the discards: they wait in the corner on your right.
-    this.dice.forEach((d, i) => { const c = this.feltHalf - 3 - size / 2; d.move = { from: { p: d.die.p.clone().setY(size / 2), q: flatten(d.die.q) }, to: { p: new THREE.Vector3(c - (i === 1 ? size * 1.3 : 0), size / 2, c - (i === 2 ? size * 1.3 : 0)), q: flatten(d.die.q) }, t: 0, dur: 0.55 }; });
+    // The dice make room for the discards: they wait on your right, between the wall and your tiles.
+    this.dice.forEach((d, i) => { d.move = { from: { p: d.die.p.clone().setY(size / 2), q: flatten(d.die.q) }, to: { p: new THREE.Vector3(this.s.wallDist - 3 - size / 2 - i * size * 1.3, size / 2, (this.s.wallDist + this.s.handDist) / 2 + 0.4), q: flatten(d.die.q) }, t: 0, dur: 0.55 }; });
     yield this.settled;
     yield 0.4;
     this.caption = '';
@@ -982,7 +1085,7 @@ export class TableScene {
     const others = this.discards.map((d) => d.fly?.to ?? d.body!);
     let best = Infinity, bx = 0, bz = 0, ba = 0, tx = 0, tz = 0;
     const deg = Math.PI / 180;
-    for (let c = 0; c < 70; c++) {
+    for (let c = 0; c < 70 && !this.inRows; c++) {
       const x = (Math.random() * 2 - 1) * reach, z = (Math.random() * 2 - 1) * reach;
       const a = (s.faceYou ? 0 : (seat * Math.PI) / 2) + (Math.random() * 2 - 1) * s.messy * deg;
       let dx = x - from.p.x, dz = z - from.p.z;
@@ -1001,6 +1104,14 @@ export class TableScene {
         if (e) cost += 0.25 + e.depth * 0.9;
       }
       if (cost < best) { best = cost; bx = x; bz = z; ba = a; tx = lx; tz = lz; }
+    }
+    if (this.inRows) {
+      this.discards.push(t);
+      const end = this.rowPose(t).p;
+      this.discards.pop();
+      // From the thrower's side straight into the row.
+      const back = Math.min(slide, Math.max(0, s.rowDist) + 0.6, 4);
+      bx = end.x; bz = end.z; ba = (seat * Math.PI) / 2; tx = bx + away.x * back; tz = bz + away.y * back;
     }
     const dx = bx - tx, dz = bz - tz, dl = Math.hypot(dx, dz);
     const travel = Math.hypot(bx - from.p.x, bz - from.p.z) || 1;
@@ -1031,11 +1142,38 @@ export class TableScene {
     return { p, q: f.from.q.clone().slerp(q, ease(u / 0.4)) };
   }
 
+  /** Kept apart or loosely in the middle: the tiles already on the table glide to their new places. */
+  private sortDiscards(rows: boolean): void {
+    const list = this.discards.filter((t) => t.place.at === 'discard'), from = list.map((t) => this.poseOf(t));
+    this.inRows = rows;
+    if (!rows) {
+      // Everybody's tiles go back to a loose heap, each to a spot a throw could have reached.
+      const all = this.discards;
+      this.discards = [];
+      for (const t of all) {
+        if (t.fly) { this.discards.push(t); continue; }
+        this.aim(t, t.by ?? 0, { p: this.seatPoint(t.by ?? 0, 0, 5, this.s.handDist), q: FLAT.clone() });
+        this.touchDown(t, false);
+        const bodies = this.discards.filter((d) => !d.fly).map((d) => d.body!);
+        for (let q = 0; q < 900 && step(bodies, this.rules, 1 / 240); q++);
+      }
+    }
+    list.forEach((t, i) => { t.move = { from: from[i], t: -i * 0.012, dur: 0.5, arc: 2.5 }; });
+  }
+
   private touchDown(t: Tile3, loud: boolean): void {
     const f = t.fly!;
+    f.t = f.tf;
+    const at = this.flyPose(f);
     t.fly = undefined;
     t.place = { at: 'discard' };
     t.body = { ...f.to, vh: f.hit * this.rules.bounce };
+    if (this.inRows) {
+      // It lands a little short and slides into its place in the row.
+      const len = this.rowPose(t).p.distanceTo(at.p), v = Math.max(20, this.s.strength);
+      Object.assign(t.body, { vx: 0, vz: 0, w: 0, h: 0, vh: 0, awake: false });
+      t.move = { from: at, t: 0, dur: Math.max(0.08, (2 * len) / v), arc: 0, slide: true };
+    }
     if (loud) this.ev.onSound('land', Math.min(1, f.hit / 260));
   }
 
@@ -1057,7 +1195,7 @@ export class TableScene {
       const want = t.place.at === 'hand' && t.place.seat === 0 && this.hands[0].indexOf(t) === this.hover ? 1 : 0;
       if (Math.abs(t.lift - want) > 0.01) { t.lift += (want - t.lift) * Math.min(1, dt * 18); busy = true; } else t.lift = want;
     }
-    const bodies = this.discards.filter((d) => d.body && !d.fly).map((d) => d.body!);
+    const bodies = (this.inRows ? [] : this.discards).filter((d) => d.body && !d.fly).map((d) => d.body!);
     if (bodies.some((b) => b.awake)) {
       const r = this.rules, n = Math.max(1, Math.ceil(dt * 300));
       let hit = 0;
@@ -1066,26 +1204,13 @@ export class TableScene {
       if (hit > 12 && this.hitClock <= 0) { this.hitClock = 0.05; this.ev.onSound('hit', Math.min(1, hit / 80)); }
       busy = true;
     }
-    if (this.wash > 0) {
-      busy = true;
-      this.wash -= dt;
-      this.washT += dt;
-    }
+    if (this.wash) { busy = true; this.wash.step(dt); }
     if (this.rolling) {
       busy = true;
       const size = this.dieSize, n = Math.max(1, Math.ceil(dt * 900));
       for (let i = 0; i < n && this.rolling; i++) this.rolling = stepDice(this.dice.map((d) => d.die), size / 2, Math.max(size * 2, this.s.wallDist - (this.size.h * this.k) / 2 - 0.4), dt / n);
     }
     for (const d of this.dice) if (d.move) { busy = true; d.move.t += dt; if (d.move.t >= d.move.dur) { d.die.p.copy(d.move.to.p); d.die.q.copy(d.move.to.q); d.move = undefined; } }
-    if (this.phase === 'loose') {
-      const loose = this.tiles.filter((t) => t.place.at === 'loose' && !t.move).map((t) => t.body!);
-      if (this.wash > 0) this.push(loose, dt, this.washT);
-      if (loose.some((b) => b.awake)) {
-        const r = { ...this.rules, room: this.feltHalf - 2, nudge: 1 }, n = Math.max(1, Math.ceil(dt * 180));
-        for (let i = 0; i < n; i++) step(loose, r, dt / n);
-        busy = true;
-      }
-    }
     if (this.script) {
       busy = true;
       if (typeof this.wait === 'number') this.wait -= dt;
@@ -1095,28 +1220,6 @@ export class TableScene {
       }
     }
     return busy;
-  }
-
-  private newWashers(): void {
-    const about = (v: number, by: number) => v + (Math.random() * 2 - 1) * by;
-    this.washers = Array.from({ length: 8 }, (_x, h) => ({ phase: Math.random() * 7, dir: (h % 2 ? 1 : -1) * (Math.random() < 0.8 ? 1 : -1), pace: about(1, 0.3), x: about(h % 2 ? 9 : -9, 3), z: about(15, 4), circle: about(8, 2), drift: about(1.4, 0.6) }));
-  }
-  /** Shuffling: eight hands, two per player, move in circles and drag the tiles near them along. */
-  private push(bodies: Body[], dt: number, t: number): void {
-    const speed = this.s.shuffleForce, reach = 8;
-    for (let h = 0; h < this.washers.length; h++) {
-      const m = this.washers[h], seat = Math.floor(h / 2), turn = (speed / m.circle) * m.dir * m.pace, a = turn * t + m.phase;
-      const at = this.seatPoint(seat, m.x + Math.cos(a) * m.circle, 0, m.z + 5 * Math.sin(t * m.drift + m.phase) + Math.sin(a) * m.circle);
-      const v = this.seatPoint(seat, -Math.sin(a) * m.circle * turn, 0, Math.cos(a) * m.circle * turn);
-      for (const b of bodies) {
-        const d = Math.hypot(b.x - at.x, b.z - at.z);
-        if (d > reach) continue;
-        const k = Math.min(1, dt * 14) * (1 - (d / reach) * 0.6);
-        b.vx += (v.x - b.vx) * k; b.vz += (v.z - b.vz) * k;
-        b.w += (turn * 0.5 - b.w) * k * 0.4;
-        b.awake = true; b.thrown = true; b.t = 0;
-      }
-    }
   }
 
   private frame = (now: number) => {
@@ -1160,8 +1263,8 @@ export class TableScene {
         set.face.setMatrixAt(i, m.compose(p, q, faceScale));
         set.cell.setXY(i, t.type % cols, rows - 1 - Math.floor(t.type / cols));
         if (this.s.marks && t.place.at === 'discard' && t.body && t.by !== undefined) {
-          const flat = new THREE.Vector3(t.body.x, 0.03, t.body.z);
-          this.marks.setMatrixAt(marks, m.compose(flat, new THREE.Quaternion().setFromAxisAngle(UP, t.body.a).multiply(FLAT), new THREE.Vector3(1, 1, 1)));
+          const flat = new THREE.Vector3(p.x, 0.03, p.z);
+          this.marks.setMatrixAt(marks, m.compose(flat, new THREE.Quaternion().setFromAxisAngle(UP, this.inRows ? (t.by * Math.PI) / 2 : t.body.a).multiply(FLAT), new THREE.Vector3(1, 1, 1)));
           this.marks.setColorAt(marks++, color.set(SEAT_COLORS[t.by]));
         }
       }
@@ -1170,6 +1273,7 @@ export class TableScene {
         set.face.visible = Boolean(this.faceMat.map);
         set.cell.needsUpdate = true;
       });
+      for (const l of this.lines) if ((l.of as THREE.InstancedMesh).isInstancedMesh) (l.mesh as THREE.InstancedMesh).count = (l.of as THREE.InstancedMesh).count;
       this.marks.count = marks;
       this.marks.instanceMatrix.needsUpdate = true;
       if (this.marks.instanceColor) this.marks.instanceColor.needsUpdate = true;
@@ -1181,6 +1285,10 @@ export class TableScene {
       d.mesh.position.copy(d.move ? d.move.from.p.clone().lerp(d.move.to.p, u) : d.die.p);
       d.mesh.quaternion.copy(d.move ? d.move.from.q.clone().slerp(d.move.to.q, u) : d.die.q);
       d.mesh.scale.setScalar(size);
+    }
+    if (this.s.cel) {
+      const px = this.renderer.getSize(new THREE.Vector2());
+      (this.line.uniforms.grow.value as THREE.Vector2).set((2 * this.s.celLine) / px.x, (2 * this.s.celLine) / px.y);
     }
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
@@ -1274,10 +1382,15 @@ export class TableScene {
 
   dispose(): void {
     this.dead = true;
+    this.wash?.free();
+    this.wash = null;
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
     this.unlisten.forEach((f) => f());
-    for (const sc of [this.scene, this.handScene]) sc.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
+    for (const sc of [this.scene, this.handScene]) sc.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); (m.userData.own as THREE.Material | undefined)?.dispose(); } });
+    for (const t of this.toons.values()) t.dispose();
+    this.steps?.dispose();
+    this.line.dispose();
     this.faceMat.map?.dispose();
     this.env.dispose();
     this.sun.shadow.map?.dispose();

@@ -1284,3 +1284,10 @@ pushed yet when written.
 
 2026-12-24 10:55 PM EST - Identity dice settings: an unused dice sound setting removed and another renamed.
 - Files: shared/identity.ts, public/devpanel/chroma-identity-panel.js
+
+2026-12-23 11:08 PM EST - 3D Table: real shuffle, discards per player, cel shading, exposed sets (thread "Build 3D mahjong table view")
+- The shuffle is now full 3D physics (Rapier, loaded only on this page): eight hands wash the heap in circles, tiles topple, slide over each other and are turned face down. It starts from wherever every tile is. 7 seconds, with sliders for hands, speed, circles, tosses, flips and heap size.
+- Checkbox "Discards in rows in front of each player" (tiles per row, rows, distance, gap). Tiles on the table move over when it is switched.
+- Checkbox "Cel shaded" (steps, darkness, outline thickness and color), same colors as the normal look.
+- Exposed sets lie against the rim, from their owner's left corner on. The dice now wait between your wall and your tiles.
+- Files: src/components/table3d/ (washPhysics.ts and celLook.ts new; tableScene.ts, tableSettings.ts, Table3DPage.tsx), package.json, package-lock.json, bun.lock

@@ -7,15 +7,17 @@ export interface NumDef { key: NumKey; label: string; hint?: string; min: number
 export type NumKey =
   | 'strength' | 'arc' | 'flips' | 'spin' | 'bounce' | 'tableGrip' | 'speed' | 'messy' | 'lean'
   | 'nudge' | 'hitBounce' | 'scrape' | 'landGap'
-  | 'discards' | 'wallDist' | 'wallGap' | 'handDist' | 'exposed' | 'tileSize'
+  | 'discards' | 'wallDist' | 'wallGap' | 'handDist' | 'exposed' | 'setGap' | 'setEdge' | 'tileSize'
   | 'handWidth' | 'handGap' | 'handBottom' | 'handTilt' | 'handLift' | 'handLight'
   | 'camHeight' | 'camTurn' | 'camDist' | 'camFov' | 'camX' | 'camZ'
   | 'lightPower' | 'lightTurn' | 'lightHeight' | 'roomLight' | 'exposure' | 'shadowDark' | 'shadowSoft'
   | 'tileShine' | 'tableShine' | 'artSize' | 'markWidth'
   | 'drawTime' | 'turnGap'
-  | 'gatherTime' | 'shuffleTime' | 'shuffleForce' | 'buildTime' | 'liftTime' | 'dealGap' | 'diceSize' | 'diceForce' | 'dicePause' | 'countTime' | 'breakGap' | 'claimPause' | 'claimTime' | 'openTime' | 'showSize' | 'roundTurns' | 'winner';
-export type BoolKey = 'sound' | 'othersPlay' | 'marks' | 'faceYou' | 'shadows' | 'showWin';
-export type ColorKey = 'colFelt' | 'colEdge' | 'colBack' | 'colFront' | 'colRoom';
+  | 'shuffleTime' | 'shuffleForce' | 'shuffleHands' | 'shuffleCircle' | 'shuffleReach' | 'shuffleWander' | 'shuffleTosses' | 'shuffleLift' | 'shuffleFlip' | 'shuffleHeap'
+  | 'rowTiles' | 'rowCount' | 'rowDist' | 'rowGap' | 'celSteps' | 'celDark' | 'celLine'
+  | 'buildTime' | 'liftTime' | 'dealGap' | 'diceSize' | 'diceForce' | 'dicePause' | 'countTime' | 'breakGap' | 'claimPause' | 'claimTime' | 'openTime' | 'showSize' | 'roundTurns' | 'winner';
+export type BoolKey = 'sound' | 'othersPlay' | 'marks' | 'faceYou' | 'shadows' | 'showWin' | 'rows' | 'cel';
+export type ColorKey = 'colFelt' | 'colEdge' | 'colBack' | 'colFront' | 'colRoom' | 'colLine';
 export type Settings = Record<NumKey, number> & Record<BoolKey, boolean> & Record<ColorKey, string> & { deckId: string };
 
 export interface Group { id: string; title: string; nums: NumDef[]; bools?: Array<{ key: BoolKey; label: string }>; colors?: Array<{ key: ColorKey; label: string }> }
@@ -24,13 +26,45 @@ const n = (key: NumKey, label: string, min: number, max: number, step: number, d
 
 export const GROUPS: Group[] = [
   {
+    id: 'rows', title: 'Discards per player',
+    bools: [{ key: 'rows', label: 'Discards in rows in front of each player' }],
+    nums: [
+      n('rowTiles', 'Tiles per row', 1, 15, 1, 6, { floor: 1, whole: true }),
+      n('rowCount', 'Rows', 1, 6, 1, 3, { floor: 1, whole: true, hint: 'When they are full, the last row grows on to the right' }),
+      n('rowDist', 'Distance from the player’s wall', -5, 20, 0.1, 2.2, { unit: 'cm' }),
+      n('rowGap', 'Gap between the tiles', 0, 3, 0.01, 0.12, { unit: 'cm' }),
+    ],
+  },
+  {
+    id: 'cel', title: 'Cel shading',
+    bools: [{ key: 'cel', label: 'Cel shaded' }],
+    nums: [
+      n('celSteps', 'Shading steps', 1, 10, 1, 3, { floor: 1, whole: true, hint: '1 = no shading at all' }),
+      n('celDark', 'Darkness of the darkest step', 0, 100, 1, 45, { unit: '%', floor: 0 }),
+      n('celLine', 'Outline thickness', 0, 8, 0.1, 1.5, { unit: 'px', floor: 0 }),
+    ],
+    colors: [{ key: 'colLine', label: 'Outline color' }],
+  },
+  {
+    id: 'shuffle', title: 'Shuffle',
+    nums: [
+      n('shuffleTime', 'Shuffle: length', 0, 20, 0.1, 7, { unit: 's', floor: 0 }),
+      n('shuffleHands', 'Number of hands', 0, 16, 1, 8, { floor: 0, whole: true }),
+      n('shuffleForce', 'Hand speed', 0, 300, 1, 110, { unit: 'cm/s', floor: 0 }),
+      n('shuffleCircle', 'Circle size', 1, 30, 0.5, 10, { unit: 'cm', floor: 0.5, hint: 'Radius of the circles the hands make' }),
+      n('shuffleReach', 'Hand size', 1, 20, 0.5, 7, { unit: 'cm', floor: 0.5, hint: 'How far around its middle a hand moves tiles' }),
+      n('shuffleWander', 'Wandering over the heap', 0, 200, 1, 100, { unit: '%', floor: 0, hint: '0 = all hands stay in the middle' }),
+      n('shuffleTosses', 'How often tiles are tossed up', 0, 6, 0.05, 0.6, { unit: '/s', floor: 0, hint: 'For each tile under a hand' }),
+      n('shuffleLift', 'How high they are tossed', 0, 200, 1, 62, { unit: 'cm/s', floor: 0 }),
+      n('shuffleFlip', 'How much they flip', 0, 400, 1, 100, { unit: '%', floor: 0 }),
+      n('shuffleHeap', 'Size of the heap', 30, 200, 1, 100, { unit: '%', floor: 10, hint: 'Smaller = more tiles on top of each other' }),
+    ],
+  },
+  {
     id: 'round', title: 'Round',
     nums: [
       n('speed', 'Animation speed', 5, 300, 1, 100, { unit: '%', floor: 1, hint: 'Everything at once, like slow motion' }),
       n('roundTurns', 'Turns before someone wins', 1, 30, 1, 10, { floor: 1, whole: true }),
-      n('gatherTime', 'Shuffle: gather time', 0, 3, 0.01, 0.6, { unit: 's', floor: 0 }),
-      n('shuffleTime', 'Shuffle: time', 0, 15, 0.1, 6, { unit: 's', floor: 0 }),
-      n('shuffleForce', 'Shuffle: strength', 0, 200, 1, 62, { unit: 'cm/s', floor: 0 }),
       n('buildTime', 'Walls: time to lay the rows', 0, 10, 0.1, 2.6, { unit: 's', floor: 0 }),
       n('liftTime', 'Walls: time to lift the top row', 0, 3, 0.01, 0.55, { unit: 's', floor: 0 }),
       n('diceSize', 'Dice: size', 0.5, 6, 0.1, 2.4, { unit: 'cm', floor: 0.2 }),
@@ -115,6 +149,8 @@ export const GROUPS: Group[] = [
     nums: [
       n('discards', 'Discards after a deal', 0, 68, 1, 16, { floor: 0, whole: true, hint: 'Used for a new table' }),
       n('exposed', 'Exposed sets per player', 0, 4, 1, 0, { floor: 0, whole: true, hint: 'Used for a new table' }),
+      n('setGap', 'Gap between exposed sets', 0, 5, 0.05, 0.6, { unit: 'cm' }),
+      n('setEdge', 'Exposed sets: distance from the rim', 0, 15, 0.1, 0, { unit: 'cm' }),
       n('wallDist', 'Wall distance', 10, 32, 0.1, 22.6, { unit: 'cm', floor: 5, hint: 'From the middle of the table' }),
       n('wallGap', 'Gap between wall tiles', 0, 1, 0.01, 0.04, { unit: 'cm' }),
       n('handDist', 'Other hands: distance', 20, 45, 0.1, 30.5, { unit: 'cm' }),
@@ -141,8 +177,8 @@ export const GROUPS: Group[] = [
 export const DEFAULTS: Settings = {
   ...(Object.fromEntries(GROUPS.flatMap((g) => g.nums.map((d) => [d.key, d.def]))) as Record<NumKey, number>),
   winner: -1,
-  sound: true, othersPlay: true, marks: false, faceYou: true, shadows: true, showWin: true,
-  colFelt: '', colEdge: '', colBack: '', colFront: '', colRoom: '',
+  sound: true, othersPlay: true, marks: false, faceYou: true, shadows: true, showWin: true, rows: false, cel: false,
+  colFelt: '', colEdge: '', colBack: '', colFront: '', colRoom: '', colLine: '',
   deckId: '',
 };
 

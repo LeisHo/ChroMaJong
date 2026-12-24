@@ -44,7 +44,7 @@ function Row({ d, value, onChange }: { d: NumDef; value: number; onChange: (v: n
 }
 
 function Panel({ g, s, patch }: { g: Group; s: Settings; patch: (p: Partial<Settings>) => void }) {
-  const [open, setOpen] = useState(g.id === 'round' || g.id === 'throw' || g.id === 'nudge');
+  const [open, setOpen] = useState(['rows', 'cel', 'shuffle', 'round'].includes(g.id));
   const keys = [...g.nums.map((d) => d.key), ...(g.bools ?? []).map((b) => b.key), ...(g.colors ?? []).map((c) => c.key)];
   return (
     <section className="rounded-xl bg-[#0C2A1D] border border-white/10">
@@ -66,8 +66,8 @@ function Panel({ g, s, patch }: { g: Group; s: Settings; patch: (p: Partial<Sett
           {(g.colors ?? []).map((c) => (
             <div key={c.key} className="flex items-center gap-1.5 text-[11px]">
               <span className="flex-1">{c.label}</span>
-              {s[c.key] ? <button type="button" className="text-[10px] text-[#8DB8A2] hover:underline" onClick={() => patch({ [c.key]: '' })}>{c.key === 'colRoom' ? 'Reset' : 'As in the model'}</button> : <span className="text-[10px] text-[#8DB8A2]">{c.key === 'colRoom' ? '' : 'as in the model'}</span>}
-              <input type="color" aria-label={c.label} value={s[c.key] || (c.key === 'colFelt' ? '#0d5200' : c.key === 'colEdge' ? '#763b02' : c.key === 'colBack' ? '#0a5100' : c.key === 'colFront' ? '#fdfdfd' : '#13211b')} onChange={(e) => patch({ [c.key]: e.target.value })} className="w-9 h-6 bg-transparent" />
+              {s[c.key] ? <button type="button" className="text-[10px] text-[#8DB8A2] hover:underline" onClick={() => patch({ [c.key]: '' })}>{c.key === 'colRoom' || c.key === 'colLine' ? 'Reset' : 'As in the model'}</button> : <span className="text-[10px] text-[#8DB8A2]">{c.key === 'colRoom' || c.key === 'colLine' ? '' : 'as in the model'}</span>}
+              <input type="color" aria-label={c.label} value={s[c.key] || (c.key === 'colFelt' ? '#0d5200' : c.key === 'colEdge' ? '#763b02' : c.key === 'colBack' ? '#0a5100' : c.key === 'colFront' ? '#fdfdfd' : c.key === 'colLine' ? '#0b0f0d' : '#13211b')} onChange={(e) => patch({ [c.key]: e.target.value })} className="w-9 h-6 bg-transparent" />
             </div>
           ))}
         </div>
@@ -184,7 +184,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
           <button type="button" className={btn} onClick={onBack} aria-label="Back to the main page"><ArrowLeft className="w-4 h-4" /></button>
           <strong className="text-sm mr-1">3D table</strong>
           {running ? <button type="button" className={btnGo} onClick={() => scene.current?.stop()} title="Stops a whole round after the step that is playing">Stop</button> : step('round', 'Play a whole round', 'Shuffle, walls, deal, turns, claims, a win', btnGo)}
-          {step('shuffle', 'Shuffle', 'Wash all tiles face down on the table')}
+          {step('shuffle', 'Shuffle', 'Wash all tiles on the table, from wherever they are now')}
           {step('build', 'Build walls', 'Four walls, two tiles high')}
           {step('dice', 'Roll dice', 'The dice decide where the wall breaks')}
           {step('deal', 'Deal', 'From the break, four tiles at a time, starting with you')}
