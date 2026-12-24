@@ -6,17 +6,19 @@ import { loadPlayableDecks, resolveMainDeck } from '../../deckPlay.ts';
 import { getDevValues } from '../../devpanel/devSettings.ts';
 import { soundFX } from '../../utils/sound.ts';
 import { STUDY_DECK_ID } from '../sketcher/oneTimeFixes.ts';
+import { activeDeckGame } from '../../../shared/deckGame.ts';
 import { useTileLook } from '../sketcher/tileLook.ts';
 import { ChipSource, paintChip, useChipKinds } from './chipArt.tsx';
 import { ArtSource, buildAtlas } from './tileArt.tsx';
+import { PlayLayer } from './PlayLayer.tsx';
 import { readModel, SEATS, TableScene, type Info, type Step } from './tableScene.ts';
 import { tileKinds, type TileKind } from './tileKinds.ts';
 import { setChecker } from './tableHands.ts';
 import { DEFAULTS, GROUPS, loadSettings, saveSettings, type Group, type NumDef, type Settings } from './tableSettings.ts';
 
 /**
- * Dev mode page "3D table" (#table3d): a test bench for how the game could look on a real table. It plays no rules and touches nothing of the game;
- * tiles, wall and discards are only there to look at. Loaded (with the models) only when the page is opened.
+ * Dev mode page "3D table" (#table3d): a test bench for how the game could look on a real table. The animation buttons play no rules, they only show
+ * how things look; gameplay mode plays a real local game of its own (PlayLayer.tsx). Loaded (with the models) only when the page is opened.
  */
 const btn = 'px-2.5 py-1 rounded-lg text-xs border border-white/15 bg-[#0C2A1D]/85 hover:bg-white/10 disabled:opacity-40 disabled:cursor-default';
 const btnStop = 'px-2.5 py-1 rounded-lg text-xs border border-red-400/50 text-red-300 bg-[#0C2A1D]/85 hover:bg-white/10';
@@ -43,6 +45,19 @@ function Row({ d, value, onChange }: { d: NumDef; value: number; onChange: (v: n
       </div>
       <input type="range" aria-label={`${d.label} slider`} min={Math.min(d.min, value)} max={Math.max(d.max, value)} step={d.step} value={value} onChange={(e) => { setText(null); put(Number(e.target.value)); }} className="w-full h-4 accent-[#F4B942]" />
     </div>
+  );
+}
+
+/** A panel's tab on the right edge of the table picture. It stays in its place whether its panel is open or not. */
+function EdgeTab({ label, open, top, onClick }: { label: string; open: boolean; top: number; onClick: () => void }) {
+  return (
+    <button
+      type="button" onClick={onClick} aria-expanded={open} title={open ? `Close ${label}` : `Open ${label}`} style={{ top }}
+      className="absolute right-0 z-[44] inline-flex flex-col items-center gap-1 rounded-l-xl border border-r-0 border-[#C48A3F]/50 bg-[#0A2418] px-1.5 py-2 text-[11px] text-[#E8B86A] hover:bg-[#12392A]"
+    >
+      <span aria-hidden="true">{open ? '›' : '‹'}</span>
+      <span style={{ writingMode: 'vertical-rl' }}>{label}</span>
+    </button>
   );
 }
 
@@ -107,7 +122,12 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
   const [ready, setReady] = useState(0); // counts the models put in place
   const [names, setNames] = useState({ tile: 'Tile Types.glb', table: 'Table - 1.glb' });
   const [sizes, setSizes] = useState<TileKind[]>([]);
-  const [panel, setPanel] = useState(() => window.innerWidth >= 900);
+  // Both panels are open on the test page and closed in gameplay mode; a phone starts with both closed.
+  const [panel, setPanel] = useState(() => window.innerWidth >= 900 && !s.play);
+  const [anims, setAnims] = useState(() => window.innerWidth >= 900 && !s.play);
+  const [testing, setTesting] = useState(false);
+  const [dealing, setDealing] = useState(false);
+  const setPlay = (on: boolean) => { patch({ play: on }); setTesting(false); setPanel(!on && wide); setAnims(!on && wide); };
   const [wide, setWide] = useState(() => window.innerWidth >= 900);
   useEffect(() => {
     const f = () => setWide(window.innerWidth >= 900);
@@ -117,16 +137,26 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
   const [open, setOpen] = useState(loadOpen);
   useEffect(() => { try { localStorage.setItem(OPEN_KEY, JSON.stringify(open)); } catch { /* storage full: only not remembered */ } }, [open]);
   const toggle = (id: string, on: boolean) => setOpen((l) => (on ? [...l.filter((x) => x !== id), id] : l.filter((x) => x !== id)));
+  // Panels beside the table: whatever hangs on the right edge of the window during a game keeps clear of them.
+  const dock = (panel ? 270 : 0) + (anims ? 150 : 0);
+  useEffect(() => {
+    document.body.style.setProperty('--t3dock', `${dock}px`);
+    return () => { document.body.style.removeProperty('--t3dock'); };
+  }, [dock]);
   const [copied, setCopied] = useState(false);
   const host = useRef<HTMLDivElement>(null);
   const artHost = useRef<HTMLDivElement>(null);
   const scene = useRef<TableScene | null>(null);
   const live = useRef(s);
   live.current = s;
+  const quiet = useRef(testing), busy = useRef(dealing);
+  quiet.current = testing; busy.current = dealing;
 
   // The deck: its tiles and how many of each. Read without activating it, so a game in progress keeps its own deck.
   const [decks] = useState(() => loadPlayableDecks());
-  const deck = useMemo(() => decks.find((d) => d.id === s.deckId) ?? decks.find((d) => d.id === STUDY_DECK_ID) ?? resolveMainDeck(decks, getDevValues()), [decks, s.deckId]);
+  const [waiting] = useState(() => activeDeckGame()); // a game on the main page: gameplay mode plays with its deck too, there can only be one
+  const chosen = useMemo(() => decks.find((d) => d.id === s.deckId) ?? decks.find((d) => d.id === STUDY_DECK_ID) ?? resolveMainDeck(decks, getDevValues()), [decks, s.deckId]);
+  const deck = (s.play ? waiting : null) ?? chosen;
   const { tiles, bag, check } = useMemo(() => {
     const spec = deck?.deck ?? DEFAULT_DECK;
     const all = buildTypes(deck?.cfg ?? DEFAULT_CONFIG).map((t) => ({ t, n: spec.perTile?.[t.key] ?? (t.special ? spec.specialCopies : spec.copiesPerTile) })).filter((x) => x.n > 0);
@@ -142,6 +172,8 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
         onCamera: (c) => patch(c),
         onSound: (kind, strength) => {
           if (!live.current.sound) return;
+          // In a game its own sounds play for these; the table adds only what the game has no sound for.
+          if (live.current.play && !quiet.current && (kind === 'land' || kind === 'claim' || kind === 'win' || (kind === 'draw' && !busy.current))) return;
           if (kind === 'land') soundFX.playDiscard();
           else if (kind === 'draw') soundFX.playDraw();
           else if (kind === 'shuffle') soundFX.playRoundStart(strength);
@@ -203,7 +235,8 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
     return () => { dead = true; };
   }, [ready, tiles, look, kinds, chipSig]);
   const modelsIn = ready > 0;
-  useEffect(() => { if (modelsIn) scene.current?.setDeck(bag, check); }, [modelsIn, bag, check]);
+  // Leaving gameplay mode gives the page its own table back.
+  useEffect(() => { if (modelsIn) scene.current?.setDeck(bag, check); }, [modelsIn, bag, check, s.play]);
 
   const tryModel = async (what: 'tile' | 'table', f: File | undefined) => {
     if (!f) return;
@@ -226,7 +259,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
   const running = Boolean(info?.running);
   const off = !modelsIn;
   const step = (what: Step, label: string, title: string, cls = btn) => (
-    <button key={what} type="button" className={cls} title={title} disabled={off} onClick={() => scene.current?.run(what, seat)}>{label}</button>
+    <button key={what} type="button" className={cls} title={title} disabled={off} onClick={() => { if (s.play) setTesting(true); scene.current?.run(what, seat); }}>{label}</button>
   );
   return (
     <div className="fixed inset-0 flex text-[#F2F7F4] bg-[#13211b] overflow-hidden">
@@ -234,43 +267,43 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
       <ChipSource kinds={kinds} hostRef={chipHost} />
       <div className="relative flex-1 min-w-0">
         <div ref={host} className="absolute inset-0" />
-        {/* As wide with the settings open as without them, so that no button ever moves. */}
-        <div className={`absolute left-2 top-2 flex flex-wrap items-center gap-1.5 pointer-events-none [&>*]:pointer-events-auto ${wide ? 'pr-2' : 'right-2 pr-20'}`} style={wide ? { width: 'calc(100vw - 278px)' } : undefined}>
-          <button type="button" className={btn} onClick={onBack} aria-label="Back to the main page"><ArrowLeft className="w-4 h-4" /></button>
-          <strong className="text-sm mr-1">3D table</strong>
-          {step('round', 'Play a whole round', 'Shuffle, walls, deal, turns, claims, a win', btnGo)}
-          <button type="button" className={btnStop} onClick={() => scene.current?.stop()} title="Stops whatever is playing, at once. The next step goes on from there">Stop</button>
-          {step('shuffle', 'Shuffle', 'Wash all tiles on the table, from wherever they are now')}
-          {step('build', 'Build walls', 'Four walls, two tiles high')}
-          {step('dice', 'Roll dice', 'The dice decide where the wall breaks')}
-          {step('deal', 'Deal', 'From the break, four tiles at a time, starting with you')}
-          <select aria-label="Player for the next steps" title="Who does the next steps" value={seat} onChange={(e) => setSeat(Number(e.target.value))} className="px-1.5 py-1 rounded-lg text-xs border border-[#F4B942]/50 bg-[#0C2A1D]">
-            {SEATS.map((n, i) => <option key={n} value={i}>{n}</option>)}
-          </select>
-          {step('draw', 'Draw', 'Takes the next tile of the wall')}
-          {step('discard', 'Discard', 'Throws a tile to the middle')}
-          {step('claim', 'Claim', 'Someone discards a tile this player can use, and it is claimed')}
-          {step('expose', 'Expose a set', 'Puts down a set from the hand')}
-          {step('winDraw', 'Win: self-draw', 'Wins with the next tile of the wall')}
-          {step('winDiscard', 'Win: discard', 'Wins on another player’s discard')}
-          {step('chips', 'Move chips', 'The identity chips go to the next holes clockwise, as after a round')}
-          {step('newGame', 'New game', 'The chips leave the table and you are the dealer again')}
-          {step('many', '10 fast', 'Ten quick discards, to see many tiles bump')}
-        </div>
-        {!panel && <button type="button" className={`${btn} absolute right-2 top-2`} onClick={() => setPanel(true)}>Settings</button>}
-        {(error || !modelsIn || info?.caption) && (
-          <div role="status" className="absolute left-2 top-20 rounded-lg bg-[#0C2A1D]/90 border border-white/15 px-3 py-1.5 text-sm pointer-events-none whitespace-nowrap">
+        {!s.play && (
+          <div className="absolute left-2 top-2 flex items-center gap-1.5">
+            <button type="button" className={btn} onClick={onBack} aria-label="Back to the main page"><ArrowLeft className="w-4 h-4" /></button>
+            <strong className="text-sm mr-1">3D table</strong>
+          </div>
+        )}
+        {s.play && modelsIn && scene.current && (
+          <PlayLayer
+            key={deck?.id ?? ''} scene={scene.current} tiles={tiles} deck={deck ?? null} running={running} round={info?.round ?? ''} testing={testing}
+            onExit={() => setPlay(false)} onDealing={setDealing}
+          />
+        )}
+        {s.play && dealing && <button type="button" className={`${btn} absolute left-1/2 -translate-x-1/2 bottom-12`} onClick={() => scene.current?.skipDeal()}>Skip to the dealt hands</button>}
+        {testing && (
+          <div role="status" className="absolute left-1/2 -translate-x-1/2 top-12 flex items-center gap-2 rounded-lg bg-[#0C2A1D]/90 border border-white/15 px-3 py-1.5 text-xs whitespace-nowrap">
+            Your game is paused.
+            <button type="button" className={btnGo} onClick={() => { setTesting(false); scene.current?.resumeGame(); }}>Back to the game</button>
+          </div>
+        )}
+        <EdgeTab label="Settings" open={panel} top={44} onClick={() => { setPanel(!panel); if (!wide) setAnims(false); }} />
+        <EdgeTab label="Animations" open={anims} top={136} onClick={() => { setAnims(!anims); if (!wide) setPanel(false); }} />
+        {(error || !modelsIn || (!s.play && info?.caption)) && (
+          <div role="status" className="absolute left-2 top-12 rounded-lg bg-[#0C2A1D]/90 border border-white/15 px-3 py-1.5 text-sm pointer-events-none whitespace-nowrap">
             {error || (!modelsIn ? 'Loading the table…' : info?.caption)}
           </div>
         )}
-        {info && <div className="absolute left-2 bottom-2 text-[11px] text-[#BCD6C6] tabular-nums pointer-events-none">Wall {info.wall} · Discards {info.discards}</div>}
+        {info && !s.play && <div className="absolute left-2 bottom-2 text-[11px] text-[#BCD6C6] tabular-nums pointer-events-none">Wall {info.wall} · Discards {info.discards}</div>}
       </div>
       {panel && (
-        <aside aria-label="3D table settings" className="w-[270px] max-w-[80vw] shrink-0 h-full overflow-y-auto p-2 pb-14 space-y-2 bg-[#0f2a1c] border-l border-white/10">
+        <aside aria-label="3D table settings" className={`w-[270px] max-w-[80vw] shrink-0 h-full overflow-y-auto p-2 pb-14 space-y-2 bg-[#0f2a1c] border-l border-white/10 z-[46] ${wide ? 'relative' : 'absolute right-0 top-0'}`}>
+          <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer" title="Play a real game on the 3D table: the main game's rules, bots and controls. This page's own controls are hidden">
+            <input type="checkbox" checked={s.play} onChange={(e) => setPlay(e.target.checked)} className="accent-[#F4B942]" /> Gameplay mode
+          </label>
           <div className="flex gap-1.5">
             <button type="button" className={btn} onClick={copySettings}>{copied ? 'Copied' : 'Copy settings'}</button>
-            <button type="button" className={btn} onClick={() => setS({ ...DEFAULTS, deckId: s.deckId, tileType: s.tileType })}>Reset all</button>
-            <button type="button" className={`${btn} ml-auto`} onClick={() => setPanel(false)}>Hide</button>
+            <button type="button" className={btn} onClick={() => setS({ ...DEFAULTS, deckId: s.deckId, tileType: s.tileType, play: s.play })}>Reset all</button>
+            <button type="button" className={`${btn} ml-auto`} onClick={() => setPanel(false)}>Close</button>
           </div>
           <div className="flex gap-1.5">
             <button type="button" className={`${btn} flex-1`} onClick={() => setOpen([])}>Collapse all</button>
@@ -312,6 +345,32 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
             <div className="text-[#8DB8A2]">A file you try here is only shown until you leave the page.</div>
             </div>}
           </section>
+        </aside>
+      )}
+      {anims && (
+        <aside aria-label="Animation tests" className={`w-[150px] shrink-0 h-full overflow-y-auto p-2 pb-14 flex flex-col gap-1.5 bg-[#0f2a1c] border-l border-white/10 z-[46] ${wide ? 'relative' : 'absolute right-0 top-0'}`}>
+          <div className="flex items-center">
+            <h2 className="font-semibold text-xs flex-1">Animations</h2>
+            <button type="button" className={btn} onClick={() => setAnims(false)}>Close</button>
+          </div>
+          {step('round', 'Play a whole round', 'Shuffle, walls, deal, turns, claims, a win', btnGo)}
+          <button type="button" className={btnStop} onClick={() => { if (s.play) setTesting(true); scene.current?.stop(); }} title="Stops whatever is playing, at once. The next step goes on from there">Stop</button>
+          {step('shuffle', 'Shuffle', 'Wash all tiles on the table, from wherever they are now')}
+          {step('build', 'Build walls', 'Four walls, two tiles high')}
+          {step('dice', 'Roll dice', 'The dice decide where the wall breaks')}
+          {step('deal', 'Deal', 'From the break, four tiles at a time, starting with you')}
+          <select aria-label="Player for the next steps" title="Who does the next steps" value={seat} onChange={(e) => setSeat(Number(e.target.value))} className="px-1.5 py-1 rounded-lg text-xs border border-[#F4B942]/50 bg-[#0C2A1D]">
+              {SEATS.map((n, i) => <option key={n} value={i}>{n}</option>)}
+            </select>
+          {step('draw', 'Draw', 'Takes the next tile of the wall')}
+          {step('discard', 'Discard', 'Throws a tile to the middle')}
+          {step('claim', 'Claim', 'Someone discards a tile this player can use, and it is claimed')}
+          {step('expose', 'Expose a set', 'Puts down a set from the hand')}
+          {step('winDraw', 'Win: self-draw', 'Wins with the next tile of the wall')}
+          {step('winDiscard', 'Win: discard', 'Wins on another player’s discard')}
+          {step('chips', 'Move chips', 'The identity chips go to the next holes clockwise, as after a round')}
+          {step('newGame', 'New game', 'The chips leave the table and you are the dealer again')}
+          {step('many', '10 fast', 'Ten quick discards, to see many tiles bump')}
         </aside>
       )}
     </div>

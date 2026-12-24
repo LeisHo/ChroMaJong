@@ -48,6 +48,12 @@ type Place =
   | { at: 'loose' } | { at: 'air' } | { at: 'discard' };
 interface Tile3 {
   type: number;
+  /** Which tile of the game it is, once the game has given it to somebody. */
+  id?: string;
+  /** You have seen its face. */
+  seen?: boolean;
+  /** Your own tile in gameplay mode: where the game's hand last showed it. */
+  slot?: Slot;
   place: Place;
   /** Moving to its place: from this pose, with this duration (t below 0 = still waiting). `over`: it stays in front of the table (your own hand). */
   move?: { from: Pose; t: number; dur: number; arc: number; over?: boolean; /** Fast first, then slowing down, like something sliding. */ slide?: boolean; sound?: Sound };
@@ -61,7 +67,24 @@ interface Tile3 {
 }
 export type Sound = 'land' | 'hit' | 'draw' | 'place' | 'shuffle' | 'claim' | 'win' | 'dice' | 'count' | 'hush';
 export type Step = 'round' | 'shuffle' | 'build' | 'dice' | 'deal' | 'draw' | 'discard' | 'claim' | 'expose' | 'winDraw' | 'winDiscard' | 'many' | 'chips' | 'newGame';
-export interface Info { wall: number; discards: number; running: boolean; caption: string; canThrow: boolean; /** What does not fit on the table with these tiles, or empty. */ tight: string }
+export interface Info { wall: number; discards: number; running: boolean; caption: string; canThrow: boolean; /** What does not fit on the table with these tiles, or empty. */ tight: string; /** The round of the game that is dealt on the table. */ round: string }
+/** A place on the page, in pixels from the corner of the table picture. */
+export interface Slot { x: number; y: number; w: number; h: number }
+/** A tile of the game; type -1 = you cannot know what it is. */
+export interface GameTile { id: string; type: number }
+/** What the table has to show of a game. Seats as everywhere here. */
+export interface GameView {
+  round: string;
+  /** Every tile type of the game's deck, as often as it is in there. */
+  bag: number[];
+  /** Tiles dealt to each player, and who starts. */
+  hand: number; starter: number;
+  seats: Array<{ hand: GameTile[]; sets: GameTile[][] }>;
+  discards: Array<GameTile & { by: number }>;
+  win: { seat: number; groups: GameTile[][]; /** The tile it was won with. */ last: string } | null;
+  /** Colors under the discards, one per seat. */
+  colors: string[] | null;
+}
 /** A script pauses for a number of seconds, or until something is true. */
 type Script = Generator<number | (() => boolean), void, void>;
 export interface SceneEvents { onInfo: (i: Info) => void; /** `strength` 0 to 1; for the shuffle, how many seconds the tiles move. */ onSound: (kind: Sound, strength: number) => void; onCamera: (c: Partial<Settings>) => void }
@@ -179,6 +202,12 @@ export class TableScene {
   private ro: ResizeObserver;
   private unlisten: Array<() => void> = [];
   private hitClock = 0;
+  /** The game being shown: what it looks like now, and what the table still has to play. */
+  private game: { now: GameView; queue: GameView[]; round: string; dealing: boolean; paused: boolean; slots: () => Map<string, Slot> } | null = null;
+  private slots = new Map<string, Slot>();
+  private lively = 0;
+  /** Tiles dealt to a player. */
+  private handSize = 13;
 
   constructor(private host: HTMLElement, private s: Settings, private ev: SceneEvents) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -337,13 +366,13 @@ export class TableScene {
     yield 0.25;
   }
   /** After a round every chip goes one hole on, clockwise, and with it the deal. */
-  private *chipsOn(): Script {
+  private *chipsOn(to = (this.dealer + 3) % 4): Script {
     const s = this.s;
     if (!this.chips.length) return;
     if (!this.chips[0].on) { yield* this.chipsIn(); return; }
     this.caption = 'The identity chips move on';
     const from = this.chips.map((c) => this.holeOf(c.seat));
-    this.dealer = (this.dealer + 3) % 4;
+    this.dealer = to;
     this.chips.forEach((c, i) => {
       c.seat = (this.dealer + 3 * i) % 4;
       c.move = { from: from[i], t: -i * s.icStagger, dur: Math.max(0.05, s.icTime), flips: Math.round(s.icFlips), grow: 0 };
@@ -609,7 +638,7 @@ export class TableScene {
     this.fitted = now;
     if (!was.w || !this.tiles.length) return;
     // In the middle of a shuffle or of showing a won hand there is no sensible in-between: a fresh table.
-    if (this.script && (this.wash || this.phase === 'won')) { this.halt(); this.dealNow(); return; }
+    if (this.script && (this.wash || this.phase === 'won')) { this.halt(); if (this.game && !this.game.paused) this.placeAll(this.lastView()); else this.dealNow(); return; }
     const f = Math.max(now.w / was.w, now.h / was.h), R = this.feltHalf - Math.hypot(now.w, now.h) / 2;
     const at = (v: number) => Math.max(-R, Math.min(R, v * f));
     for (const t of this.tiles) {
@@ -631,8 +660,10 @@ export class TableScene {
   }
 
   setDeck(types: number[], check: SetCheck): void {
-    this.bag = types.slice(0, MAX);
     this.check = check;
+    if (this.game) return; // the game brings its own tiles
+    this.bag = types.slice(0, MAX);
+    this.handSize = 13;
     this.halt();
     this.tiles = [];
     this.dealNow();
@@ -693,7 +724,7 @@ export class TableScene {
     this.wallsNow();
     this.breakWall(3 + [0, 0, 0].reduce((n) => n + Math.floor(Math.random() * 6), 0));
     this.arrange();
-    for (let i = 0; i < 13; i++) for (let seat = 0; seat < 4; seat++) { const t = this.wall.shift(); if (t) this.toHand(t, seat); }
+    for (let i = 0; i < this.handSize; i++) for (let seat = 0; seat < 4; seat++) { const t = this.wall.shift(); if (t) this.toHand(t, seat); }
     this.phase = 'play';
     for (let r = 0; r < Math.min(4, Math.round(this.s.exposed)); r++) for (let seat = 0; seat < 4; seat++) {
       const set = this.findOwnSet(seat);
@@ -725,7 +756,7 @@ export class TableScene {
   private arrange(): void {
     // Your tiles: one block of four in each of the first three rounds, then the first single one.
     const mine = this.dealOrder().filter((d) => d.seat === 0).slice(0, 12).map((d) => this.wall[d.i]).filter(Boolean);
-    if (mine.length < 12) return;
+    if (mine.length < 12 || this.handSize < 13) return;
     const want: number[] = [];
     const pool = this.countOf(this.wall);
     const take = (t: number) => { pool.set(t, pool.get(t)! - 1); want.push(t); };
@@ -747,14 +778,15 @@ export class TableScene {
   /** The order tiles leave the wall in: four at a time three times around, one each, and one more for the dealer, who also starts. */
   private dealOrder(): Array<{ i: number; seat: number; block: number }> {
     const out: Array<{ i: number; seat: number; block: number }> = [];
+    const fours = Math.floor(this.handSize / 4), rounds = fours + (this.handSize % 4);
     let block = 0;
-    for (let r = 0; r < 4; r++) for (let n = 0; n < 4; n++, block++) for (let q = 0; q < (r < 3 ? 4 : 1); q++) out.push({ i: out.length, seat: (this.dealer + n) % 4, block });
+    for (let r = 0; r < rounds; r++) for (let n = 0; n < 4; n++, block++) for (let q = 0; q < (r < fours ? 4 : 1); q++) out.push({ i: out.length, seat: (this.dealer + n) % 4, block });
     out.push({ i: out.length, seat: this.dealer, block });
     return out;
   }
 
   private toHand(t: Tile3, seat: number): void { t.place = { at: 'hand', seat }; t.body = undefined; t.fly = undefined; this.hands[seat].push(t); }
-  private sortHand(): void { this.hands[0].sort((a, b) => a.type - b.type); }
+  private sortHand(): void { if (!this.game || this.game.paused) this.hands[0].sort((a, b) => a.type - b.type); }
 
   // ----- hidden tiles that fit the scene -----
 
@@ -827,6 +859,8 @@ export class TableScene {
         q: new THREE.Quaternion().setFromAxisAngle(UP, (seat * Math.PI) / 2 + turn.a).multiply(FACE_DOWN),
       };
     }
+    const slot = pl.at === 'hand' && pl.seat === 0 ? this.slotOf(t) : undefined;
+    if (slot) return this.slotPose(slot);
     if (pl.at === 'hand' && pl.seat === 0) return this.handPose(this.hands[0].indexOf(t), t.lift);
     if (pl.at === 'hand' || pl.at === 'set') {
       const sets = this.melds[pl.seat], R = this.feltHalf - s.setEdge;
@@ -834,7 +868,7 @@ export class TableScene {
       const start = (g: number) => -R + sets.slice(0, g).reduce((n, x) => n + x.length * W + s.setGap, 0);
       if (pl.at === 'hand') {
         // The row keeps its place while tiles come and go: it is laid out for a full hand, and makes way when the exposed sets reach it.
-        const full = 13 - sets.length * 3, hand = this.hands[pl.seat], i = hand.indexOf(t), drawn = hand.length % 3 === 2 && i === hand.length - 1 && i >= full;
+        const full = this.handSize - sets.length * 3, hand = this.hands[pl.seat], i = hand.indexOf(t), drawn = hand.length % 3 === 2 && i === hand.length - 1 && i >= full;
         const left = Math.max((-full * W) / 2, sets.length ? start(sets.length) + 0.5 : -Infinity);
         return { p: this.seatPoint(pl.seat, left + (i + 0.5) * W + (drawn ? 0.6 : 0), H / 2, fit.hand), q: this.seatQuat(pl.seat) };
       }
@@ -963,6 +997,7 @@ export class TableScene {
     change();
     for (const [t, from] of was) {
       if (t.fly || t.move || (t.place.at !== 'hand' && t.place.at !== 'set')) continue;
+      if (t.place.at === 'hand' && t.place.seat === 0 && this.slotOf(t)) continue; // the game's own hand moves these
       const home = this.homeOf(t);
       if (home.p.distanceTo(from.p) > 0.02) t.move = { from, t: 0, dur, arc: 0, over: mine.has(t) && t.place.at === 'hand' };
     }
@@ -978,7 +1013,7 @@ export class TableScene {
 
   /** Your click on a tile of your hand. */
   throwMine(i: number): void {
-    if (this.script || this.phase !== 'play' || this.hands[0].length % 3 !== 2 || !this.hands[0][i]) return;
+    if (this.game || this.script || this.phase !== 'play' || this.hands[0].length % 3 !== 2 || !this.hands[0][i]) return;
     this.resume();
     this.play(this.s.othersPlay ? this.aroundTheTable(i) : this.justMine(i));
   }
@@ -1006,6 +1041,7 @@ export class TableScene {
   /** Plays one step for a seat. Whatever has to come before it (a dealt table, a drawn tile) is put in place first. */
   run(what: Step, seat: number): void {
     if (!this.tiles.length) return;
+    if (this.game) this.game.paused = true; // the game waits until resumeGame
     if (this.script) this.stop(); // another step can start at any time
     if (what === 'chips') this.play(this.chipsOn());
     else if (what === 'newGame') this.play(this.newGame());
@@ -1015,7 +1051,7 @@ export class TableScene {
     else if (what === 'deal') this.play(this.dealStep());
     else if (what === 'round') this.play(this.round());
     else {
-      if (this.phase !== 'play' || this.wall.length < 14 || this.melds[seat].length >= 4) this.dealNow();
+      if (this.phase !== 'play' || this.wall.length < 14 || this.melds[seat].length >= this.setsToWin) this.dealNow();
       if (what === 'many') this.play(this.many(10));
       else if (what === 'draw') this.play(this.drawStep(seat));
       else if (what === 'discard') this.play(this.discardStep(seat));
@@ -1026,6 +1062,7 @@ export class TableScene {
   }
   /** Stops at once, whatever is playing. The next step goes on from there. */
   stop(): void {
+    if (this.game) this.game.paused = true;
     const wash = this.wash;
     if (wash) { for (const [t, i] of this.washed) t.pose = wash.pose(i); this.ev.onSound('hush', 0); }
     this.halt();
@@ -1237,12 +1274,13 @@ export class TableScene {
     yield this.settled;
   }
 
-  private *draw(seat: number, fromEnd = false): Script {
+  private *draw(seat: number, fromEnd = false, as?: GameTile): Script {
     // An extra tile comes from the other end of the wall, the upper one of the last stack first.
     const n = this.wall.length, last = this.wall[n - 1];
     const at = fromEnd && n > 1 ? (last.place.at === 'wall' && last.place.slot % 2 === 1 && this.wall[n - 2].place.at === 'wall' && (this.wall[n - 2].place as { slot: number }).slot === last.place.slot - 1 ? n - 2 : n - 1) : 0;
     const t = this.wall.splice(at, 1)[0];
     if (!t) return;
+    if (as) { this.reveal(t, as.type); t.id = as.id; t.slot = undefined; }
     this.caption = seat === 0 ? 'You draw' : `${SEATS[seat]} draws`;
     this.ev.onSound('draw', 0.6);
     this.go(t, () => { if (seat === 0) this.sortHand(); this.toHand(t, seat); }, this.s.drawTime, 5);
@@ -1364,7 +1402,7 @@ export class TableScene {
     if (this.hands[seat].length % 3 === 2) { yield* this.discard(seat); yield this.s.turnGap; }
     if (by !== null && this.hands[by].length % 3 === 1) { yield* this.draw(by); yield this.s.turnGap * 0.5; }
     const hand = [...this.hands[seat]], pool = this.hidden().filter((t) => !hand.includes(t));
-    const plan = planWin(hand.map((t) => t.type), 4 - this.melds[seat].length, this.check, this.countOf(pool));
+    const plan = planWin(hand.map((t) => t.type), this.setsToWin - this.melds[seat].length, this.check, this.countOf(pool));
     if (!plan) return;
     const need = plan.needed[plan.needed.length - 1];
     const swap = (own: Tile3, type: number) => { const o = pool.find((t) => t.type === type && t !== own)!; if (own.type !== type) [own.type, o.type] = [o.type, own.type]; return own; };
@@ -1380,14 +1418,19 @@ export class TableScene {
     this.caption = `${seat === 0 ? 'You win' : `${SEATS[seat]} wins`} ${by === null ? 'by self-draw' : `on ${SEATS[by]}’s discard`}`;
     this.ev.onSound('win', 1);
     if (by !== null) this.discards.splice(this.discards.indexOf(source), 1);
-    const groups = [...this.melds[seat], ...plan.groups.map((g) => g.map((x) => (typeof x === 'number' ? hand[x] : x.need === plan.needed.length - 1 ? source : reserved[x.need])))];
+    yield* this.openHand(seat, [...this.melds[seat], ...plan.groups.map((g) => g.map((x) => (typeof x === 'number' ? hand[x] : x.need === plan.needed.length - 1 ? source : reserved[x.need])))], source);
+    // The round is over: the chips move on. Before a game has started there are none on the table.
+    if (this.chips[0]?.on) { yield 0.5; yield* this.chipsOn(); }
+  }
+  /** A won hand opens in front of its owner, set by set, and is then shown to you. */
+  private *openHand(seat: number, groups: Tile3[][], source: Tile3 | undefined, now = false): Script {
     const all = groups.flat(), W = this.size.w * this.k, gap = 0.8, width = all.length * W + (groups.length - 1) * gap;
     const xs = new Map<Tile3, number>();
     let x = -width / 2;
     for (const g of groups) { for (const t of g) { xs.set(t, x + W / 2); x += W; } x += gap; }
     const go = (place: (t: Tile3) => Place, dur: number, arc: number, stagger: number) => {
       const from = all.map((t) => this.poseOf(t));
-      all.forEach((t, i) => { t.place = place(t); t.body = undefined; t.fly = undefined; t.lift = 0; t.move = { from: from[i], t: -i * stagger, dur: Math.max(0.01, dur), arc }; });
+      all.forEach((t, i) => { t.place = place(t); t.body = undefined; t.fly = undefined; t.lift = 0; t.move = now ? undefined : { from: from[i], t: -i * stagger, dur: Math.max(0.01, dur), arc }; });
     };
     this.phase = 'won';
     go((t) => ({ at: 'won', seat, x: xs.get(t)! }), this.s.openTime, 2.5, 0.035);
@@ -1403,8 +1446,261 @@ export class TableScene {
       all.forEach((t, i) => { t.move = { from: from[i], t: -i * 0.045, dur: 0.32, arc: W * 0.45, over: true }; });
       yield this.settled;
     }
-    // The round is over: the chips move on. Before a game has started there are none on the table.
-    if (this.chips[0]?.on) { yield 0.5; yield* this.chipsOn(); }
+  }
+  private get setsToWin(): number { return Math.max(1, Math.floor(this.handSize / 3)); }
+
+  // ----- gameplay mode: the table follows a real game -----
+
+  /**
+   * From here on the table shows a game. `slots` tells where the game's own hand has its tiles on the page right now: your tiles stand exactly there,
+   * so clicks, drags and marks are the game's own.
+   */
+  enterGame(v: GameView, slots: () => Map<string, Slot>): void {
+    this.halt();
+    this.game = { now: v, queue: [], round: '', dealing: false, paused: false, slots };
+    this.handSize = v.hand;
+    const same = [...v.bag].sort((a, b) => a - b).join() === this.tiles.map((t) => t.type).sort((a, b) => a - b).join();
+    this.bag = v.bag.slice(0, MAX);
+    if (!same) this.wallsNow();
+    this.hideDice();
+    for (const c of this.chips) { c.on = false; c.move = undefined; }
+    this.dealer = v.starter;
+    this.show(v);
+  }
+  leaveGame(): void {
+    if (!this.game) return;
+    this.halt();
+    this.game = null;
+    this.slots.clear();
+    this.ev.onSound('hush', 0);
+  }
+  /** The game went on: the table plays what changed, after whatever it is still playing. */
+  show(v: GameView): void {
+    const g = this.game;
+    if (!g) return;
+    g.queue.push(v);
+    if (g.paused) { g.queue = [v]; return; }
+    this.touch();
+    if (!this.script) this.play(this.follow());
+  }
+  /** Back from the animation tests: the table is put as the game has it. */
+  resumeGame(): void {
+    if (!this.game?.paused) return;
+    this.game.paused = false;
+    this.halt();
+    this.hideDice();
+    this.ev.onSound('hush', 0);
+    this.placeAll(this.lastView());
+  }
+  /** The shuffle, the walls and the deal are over at once. */
+  skipDeal(): void {
+    if (!this.game?.dealing || this.game.paused) return;
+    this.halt();
+    this.hideDice();
+    this.ev.onSound('hush', 0);
+    this.placeAll(this.lastView());
+  }
+  /** The game's hand moves on the page: keep drawing for a moment. */
+  touch(ms = 700): void { this.lively = Math.max(this.lively, performance.now() + ms); this.wake(); }
+  /** Your hand as set on this page, in pixels: size of the tiles of a full hand, the space between them, how far it moves over for your exposed sets, and its distance from the bottom. */
+  handSpace(): { w: number; h: number; gap: number; shift: number; low: number } {
+    const f = this.handFrame(), px = this.host.clientHeight / (2 * f.tan * f.d);
+    return { w: f.W * px, h: f.H * px, gap: this.s.handGap * px, shift: f.shift * px, low: (this.s.handBottom / 100) * this.host.clientHeight };
+  }
+
+  private lastView(): GameView { const g = this.game!; return g.queue.length ? g.queue[g.queue.length - 1] : g.now; }
+  private slotOf(t: Tile3): Slot | undefined {
+    if (!this.game || this.game.paused) return undefined;
+    // While the tiles are dealt they fill the hand from the left; then everyone goes to its own place.
+    if (this.game.dealing) return [...this.slots.values()].sort((a, b) => a.x - b.x)[this.hands[0].indexOf(t)] ?? t.slot;
+    const at = this.slots.get(t.id ?? '');
+    if (at) t.slot = at;
+    return t.slot;
+  }
+  private slotPose(r: Slot): Pose {
+    const w = Math.max(1, this.host.clientWidth), h = Math.max(1, this.host.clientHeight), tan = Math.tan((this.camera.fov * Math.PI) / 360);
+    const near = (this.size.w * this.k * h) / (Math.max(1, r.w) * 2 * tan), x = ((r.x + r.w / 2) / w) * 2 - 1, y = 1 - ((r.y + r.h / 2) / h) * 2;
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (this.s.handTilt * Math.PI) / 180);
+    const d = near + (this.size.t * this.k) / 2;
+    return { p: new THREE.Vector3(x * tan * this.camera.aspect * near, y * tan * near, -d).applyMatrix4(this.camera.matrixWorld), q: q.premultiply(this.camera.quaternion) };
+  }
+
+  private *follow(): Script {
+    const g = this.game;
+    while (g && g === this.game && g.queue.length) {
+      const v = g.queue[0];
+      if (v.round !== g.round) {
+        // Joining a round that is already going on.
+        if (v.discards.length || v.seats.some((x) => x.sets.length)) { this.placeAll(v); return; }
+        yield* this.openRound(v);
+      }
+      yield* this.catchUp(v);
+      if (g.queue[0] === v) g.queue.shift();
+      g.now = v;
+    }
+  }
+  private find(x: GameTile): Tile3 | undefined { return this.tiles.find((t) => t.id === x.id); }
+  /**
+   * You get to see a tile. Until then the picture on every hidden tile is just any of those left in the deck, so nothing on the table can give away
+   * more than the game does; now it trades pictures with another hidden tile.
+   */
+  private reveal(t: Tile3, type: number): void {
+    if (type < 0) return;
+    t.seen = true;
+    if (t.type === type) return;
+    const other = this.hidden().find((o) => !o.seen && o.type === type);
+    if (other) other.type = t.type;
+    t.type = type;
+  }
+
+  private *openRound(v: GameView): Script {
+    const g = this.game!;
+    g.dealing = true;
+    this.handSize = v.hand;
+    if (this.chips[0]?.on && this.dealer !== v.starter) yield* this.chipsOn(v.starter);
+    this.dealer = v.starter;
+    yield* this.shuffle();
+    for (const t of this.tiles) { t.id = undefined; t.seen = undefined; t.slot = undefined; }
+    yield* this.build();
+    yield* this.rollDice();
+    this.caption = 'Dealing';
+    const nth = [0, 0, 0, 0];
+    let last = -1;
+    for (const d of this.dealOrder().slice(0, 4 * v.hand)) {
+      const t = this.wall[0], x = v.seats[d.seat].hand[nth[d.seat]++];
+      if (!t || !x) break;
+      if (d.block !== last) { if (last >= 0) yield Math.max(0, this.s.dealGap); last = d.block; this.ev.onSound('draw', 0.5); }
+      this.reveal(t, x.type);
+      this.wall.shift();
+      this.go(t, () => { t.id = x.id; this.toHand(t, d.seat); }, this.s.drawTime, 6, (d.i % 4) * 0.04);
+    }
+    yield this.settled;
+    yield 0.15;
+    this.caption = '';
+    const from = this.hands[0].map((t) => this.poseOf(t));
+    this.phase = 'play';
+    g.dealing = false;
+    this.hands[0].forEach((t, i) => { t.move = { from: from[i], t: 0, dur: 0.45, arc: 0, over: true }; });
+    yield this.settled;
+    g.round = v.round;
+  }
+
+  /** Plays what is different in `v` from what lies on the table. */
+  private *catchUp(v: GameView): Script {
+    const lost = () => { this.placeAll(v); };
+    for (let seat = 0; seat < 4 && this.phase !== 'won'; seat++) {
+      const want = v.seats[seat];
+      let extra = false;
+      for (const set of want.sets) {
+        const tiles = set.map((x) => this.find(x));
+        if (tiles.some((t) => !t)) { lost(); return; }
+        const own = tiles as Tile3[], at = this.melds[seat].findIndex((m) => m.some((t) => own.includes(t)));
+        own.forEach((t, i) => this.reveal(t, set[i].type));
+        if (at < 0) {
+          const taken = own.find((t) => this.discards.includes(t));
+          if (taken) {
+            yield this.settled;
+            this.discards.splice(this.discards.indexOf(taken), 1);
+            // The claimed tile lies between the others.
+            own.splice(own.indexOf(taken), 1);
+            own.splice(1, 0, taken);
+          }
+          yield* this.layDown(seat, own);
+          extra ||= own.length > 3;
+        } else if (own.length > this.melds[seat][at].length) {
+          const add = own.filter((t) => !this.melds[seat][at].includes(t)), from = add.map((t) => this.poseOf(t));
+          this.relayout(() => {
+            this.hands[seat] = this.hands[seat].filter((t) => !add.includes(t));
+            this.melds[seat][at].push(...add);
+            for (const t of add) t.place = { at: 'set', seat };
+          }, 0.35);
+          add.forEach((t, i) => { t.move = { from: from[i], t: 0, dur: Math.max(0.01, this.s.claimTime), arc: 3, sound: 'place' }; });
+          yield this.settled;
+          extra = true;
+        }
+      }
+      for (const x of want.hand) {
+        const t = this.find(x);
+        if (t && !this.hands[seat].includes(t)) { lost(); return; }
+        // A replacement for a set of four comes from the other end of the wall.
+        if (!t) yield* this.draw(seat, extra, x);
+      }
+    }
+    for (const x of v.discards) {
+      const t = this.find(x);
+      if (t && this.discards.includes(t)) continue;
+      const at = t ? this.hands[x.by].indexOf(t) : -1;
+      if (!t || at < 0) { lost(); return; }
+      this.reveal(t, x.type);
+      yield* this.discard(x.by, at);
+    }
+    if (v.win) {
+      if (this.phase === 'won') return;
+      const groups = this.groupsOf(v.win);
+      if (!groups) { lost(); return; }
+      yield this.settled;
+      yield Math.max(0, this.s.claimPause);
+      const source = this.find({ id: v.win.last, type: -1 }), at = source ? this.discards.indexOf(source) : -1;
+      if (at >= 0) this.discards.splice(at, 1);
+      yield* this.openHand(v.win.seat, groups, source);
+      return;
+    }
+    if (this.phase === 'won') { lost(); return; }
+    // A claimed or taken back tile the table missed, or a tile too many: put right at once.
+    if (this.discards.length !== v.discards.length || v.seats.some((x, i) => x.hand.length !== this.hands[i].length || x.sets.length !== this.melds[i].length)) lost();
+    else this.hands[0] = v.seats[0].hand.map((x) => this.find(x)!);
+  }
+  /** The tiles of a won hand by set, their faces up; tiles that belong to none come last. */
+  private groupsOf(win: NonNullable<GameView['win']>): Tile3[][] | null {
+    const groups = win.groups.map((g) => g.map((x) => { const t = this.find(x); if (t) this.reveal(t, x.type); return t; }));
+    if (groups.some((g) => g.some((t) => !t))) return null;
+    return groups as Tile3[][];
+  }
+
+  /** The table as the game has it, without showing how it got there. */
+  private placeAll(v: GameView): void {
+    const g = this.game!;
+    g.queue = [];
+    g.now = v; g.round = v.round; g.dealing = false;
+    this.handSize = v.hand;
+    this.caption = '';
+    this.wallsNow();
+    this.breakWall(3 + [0, 0, 0].reduce((n) => n + Math.floor(Math.random() * 6), 0));
+    this.phase = 'play';
+    this.dealer = v.starter;
+    this.chips.forEach((c, i) => { c.on = true; c.move = undefined; c.seat = (this.dealer + 3 * i) % 4; });
+    const won = v.win, shown = new Set(won?.groups.flat().map((x) => x.id));
+    // What you can see is picked out first, while everything else is still in the wall.
+    const taken = new Map<string, Tile3>();
+    const take = (x: GameTile) => {
+      const had = taken.get(x.id);
+      if (had) return had;
+      const t = this.wall[0];
+      if (!t) return undefined;
+      this.reveal(t, x.type);
+      this.wall.shift();
+      t.id = x.id;
+      t.place = { at: 'air' };
+      taken.set(x.id, t);
+      return t;
+    };
+    const all = [...(won?.groups.flat() ?? []), ...v.seats.flatMap((x) => [...x.sets.flat(), ...x.hand]), ...v.discards];
+    for (const x of all) if (x.type >= 0) take(x);
+    for (const x of all) take(x);
+    v.seats.forEach((x, seat) => {
+      this.melds[seat] = x.sets.map((set) => set.map((y) => { const t = taken.get(y.id)!; t.place = { at: 'set', seat }; return t; }));
+      for (const y of x.hand) if (!(won && won.seat === seat && shown.has(y.id))) this.toHand(taken.get(y.id)!, seat);
+    });
+    for (const x of v.discards) {
+      const t = taken.get(x.id)!;
+      this.aim(t, x.by, { p: this.seatPoint(x.by, 0, 5, this.fit.hand), q: FLAT.clone() });
+      this.touchDown(t, false);
+      if (this.inRows) { t.move = undefined; continue; }
+      const bodies = this.discards.map((d) => d.body!);
+      for (let q = 0; q < 900 && step(bodies, this.rules, 1 / 240); q++);
+    }
+    if (won) for (const _ of this.openHand(won.seat, won.groups.map((x) => x.map((y) => taken.get(y.id)!)), taken.get(won.last), true)) void _;
+    this.touch();
   }
 
   /** One whole round, from the shuffle to a won hand, played by itself. */
@@ -1616,7 +1912,8 @@ export class TableScene {
     const dt = Math.min(0.05, this.last ? (now - this.last) / 1000 : 1 / 60) * Math.max(0.01, this.s.speed / 100);
     this.last = now;
     this.dirty = false;
-    const busy = this.tick(dt);
+    if (this.game && !this.game.paused) this.slots = this.game.slots();
+    const busy = this.tick(dt) || performance.now() < this.lively;
     this.render();
     this.info();
     if (busy || this.dirty) this.raf = requestAnimationFrame(this.frame); else this.last = 0;
@@ -1634,7 +1931,7 @@ export class TableScene {
     return out.join(' ');
   }
   private info(): void {
-    const i: Info = { wall: this.wall.length, discards: this.discards.length, running: Boolean(this.script), caption: this.caption, canThrow: !this.script && this.phase === 'play' && this.hands[0].length % 3 === 2, tight: this.misfit() };
+    const i: Info = { wall: this.wall.length, discards: this.discards.length, running: Boolean(this.script) || Boolean(this.game?.queue.length), caption: this.caption, canThrow: !this.script && this.phase === 'play' && this.hands[0].length % 3 === 2, tight: this.misfit(), round: this.game?.round ?? '' };
     const sig = JSON.stringify(i);
     if (sig !== this.lastInfo) { this.lastInfo = sig; this.ev.onInfo(i); }
   }
@@ -1657,10 +1954,13 @@ export class TableScene {
         for (const mesh of set.meshes) mesh.setMatrixAt(i, m);
         set.face.setMatrixAt(i, m.compose(p, q, faceScale));
         set.cell.setXY(i, t.type % cols, rows - 1 - Math.floor(t.type / cols));
-        if (this.s.marks && t.place.at === 'discard' && t.body && t.by !== undefined) {
-          const flat = new THREE.Vector3(p.x, 0.03, p.z);
-          this.marks.setMatrixAt(marks, m.compose(flat, new THREE.Quaternion().setFromAxisAngle(UP, this.inRows ? (t.by * Math.PI) / 2 : t.body.a).multiply(FLAT), new THREE.Vector3(1, 1, 1)));
-          this.marks.setColorAt(marks++, color.set(SEAT_COLORS[t.by]));
+        const colors = this.game && !this.game.paused ? this.game.now.colors : this.s.marks ? SEAT_COLORS : null;
+        const newest = Boolean(this.game && !this.game.paused) && t === this.discards[this.discards.length - 1];
+        if ((colors || newest) && t.place.at === 'discard' && t.body && t.by !== undefined) {
+          const turn = new THREE.Quaternion().setFromAxisAngle(UP, this.inRows ? (t.by * Math.PI) / 2 : t.body.a).multiply(FLAT);
+          // The latest discard of a game stands out with a white rim.
+          if (newest) { this.marks.setMatrixAt(marks, m.compose(new THREE.Vector3(p.x, 0.02, p.z), turn, new THREE.Vector3(1.16, 1.11, 1))); this.marks.setColorAt(marks++, color.set('#ffffff')); }
+          if (colors) { this.marks.setMatrixAt(marks, m.compose(new THREE.Vector3(p.x, 0.03, p.z), turn, new THREE.Vector3(1, 1, 1))); this.marks.setColorAt(marks++, color.set(colors[t.by])); }
         }
       }
       this.sets.forEach((set, w) => {
@@ -1744,10 +2044,12 @@ export class TableScene {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.keepBehind(this.s);
+    if (this.game) this.touch();
     this.wake();
   }
 
   private handAt(e: PointerEvent | MouseEvent): number {
+    if (this.game && !this.game.paused) return -1;
     const r = this.renderer.domElement.getBoundingClientRect(), f = this.handFrame();
     const x = (((e.clientX - r.left) / r.width) * 2 - 1) * f.tan * this.camera.aspect * f.d, y = (1 - ((e.clientY - r.top) / r.height) * 2) * f.tan * f.d;
     if (y > f.y + f.H / 2 || y < f.y - f.H / 2 - this.s.handLift) return -1;

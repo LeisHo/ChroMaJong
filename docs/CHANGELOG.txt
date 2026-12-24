@@ -1347,3 +1347,8 @@ pushed yet when written.
 - The shuffle is kept in by the real rim. Before, tiles lying near the edge pushed that limit outward.
 - Walls stop at the rim, however large their angle and shift are set.
 - Dice are thrown between the walls as they really stand (angle and shift included). Afterwards they are lifted over the wall to a free place on your right, clear of hands, exposed sets and the rim. Tiles passing by go over them. Dice only get smaller when they would not fit between the walls.
+
+2026-12-24 5:36 AM EST - 3D table: gameplay mode
+- Checkbox "Gameplay mode" in the settings of the 3D table test page: a real local game (the main game's rules, main deck, bots, scoring, claim order, locks, buttons) played on the 3D table. This page's own controls are hidden; dev panel, dev buttons and annotations stay.
+- Settings and animation test buttons are two panels with a tab each on the right edge; both start closed in gameplay mode. Animation buttons pause the running game; "Back to the game" puts the table back.
+- useLocalMauveGame has an optional pause (hold), used only by this page: bots and clock wait while the table is still moving. Without it nothing changes for the 2D game.

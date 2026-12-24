@@ -1,0 +1,87 @@
+/* Gameplay mode of the 3D table page: the main game's own screen laid over the table. Everything here only counts inside .t3-play, so the main game
+   is never touched. What the table shows itself (walls, hands, discards, exposed sets, your tiles) is hidden here; texts and buttons stay. */
+.t3-play { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.t3-play .mm-root { position: static; display: block; min-height: 0 !important; height: auto !important; background: none !important; overflow: visible; }
+.t3-play .mm-main, .t3-play .mm-col, .t3-play .mm-opps { display: contents !important; }
+.t3-play .mm-header { position: absolute; left: 0; right: 0; top: 0; min-height: 36px !important; padding: 2px 10px !important; pointer-events: auto; }
+.t3-play .mm-title { font-size: 20px !important; }
+.t3-play .mm-strip { position: absolute; left: 0; right: 0; top: 36px; }
+.t3-play .mm-main > aside { position: absolute; right: 34px; top: 44px; bottom: 268px; max-height: none; pointer-events: auto; z-index: 46; }
+.t3-play .mm-guide { position: absolute !important; left: 8px; top: 44px; bottom: 44px; width: 420px; max-width: calc(100% - 16px); overflow-y: auto; pointer-events: auto; z-index: 46; background: #0c2a1d !important; }
+.t3-play .mm-center { position: absolute !important; left: 40%; top: 30%; width: 20%; height: 100px !important; visibility: hidden; }
+.t3-play .fixed.z-\[80\] { display: none; } /* the flat flying tile: here the real one flies */
+
+/* The other players: name, points, turn, lock and last discard at their side of the table. */
+.t3-play .mm-seat { position: absolute; width: 196px; padding: 5px 8px !important; gap: 2px !important; pointer-events: auto; container-type: normal; }
+.t3-play .mm-seat:nth-child(1) { left: 8px; top: 110px; }
+.t3-play .mm-seat:nth-child(2) { left: 50%; top: 42px; width: 320px; margin-left: -160px; display: grid !important; grid-template-columns: 1fr auto; align-items: center; }
+.t3-play .mm-seat:nth-child(3) { right: 36px; top: 110px; }
+.t3-play .mm-seat .mm-backs { height: 31px !important; overflow: visible !important; }
+.t3-play .mm-seat .mm-backs > [data-slot] { display: none; }
+.t3-play .mm-seat .mm-backs > span { margin-left: 0; padding-left: 0; }
+.t3-play .mm-seat .mm-exposed { height: auto !important; min-height: 0 !important; border: 0; padding: 0 !important; flex-wrap: wrap !important; grid-column: 1 / -1; }
+.t3-play .mm-seat .mm-exposed > div { height: auto !important; }
+.t3-play .mm-seat .mm-exposed > div:not(:has(> span)), .t3-play .mm-exp > div:not(:has(> span)) { display: none; }
+.t3-play .mm-seat .mm-exposed [data-tsize], .t3-play .mm-exp [data-tsize] { display: none; }
+
+/* Your side: who you are and the hand tools on the left, the turn buttons on the right, your tiles in the middle. */
+.t3-play .mm-hand { position: absolute; left: 0; right: 0; bottom: 0; height: 262px; margin: 0; padding: 0 !important; background: none !important; border: 0; box-shadow: none; --tw-ring-shadow: 0 0 #0000; }
+.t3-play .mm-hand > * { margin: 0 !important; }
+.t3-play .mm-hand button, .t3-play .mm-hand [role='group'], .t3-play .mm-hand [role='alertdialog'], .t3-play .mm-rack > *, .t3-play .mm-rack [data-slot], .t3-play .mm-aids > *, .t3-play [data-mark-picker], .t3-play .mm-overlay { pointer-events: auto; }
+.t3-play .mm-aids > div:first-child { pointer-events: none; }
+.t3-play .mm-hand-head, .t3-play .mm-hand-head > .grid { display: contents !important; }
+.t3-play .mm-hand-head > .grid > div, .t3-play .mm-hand-head > div:last-child { position: absolute; }
+.t3-play .mm-hand-head > .grid > div:nth-child(1) { left: 8px; top: 0; width: 244px; flex-wrap: wrap; gap: 6px; padding: 6px 8px; border-radius: 12px 12px 0 0; background: rgb(12 42 29 / 0.88); pointer-events: auto; }
+.t3-play .mm-hand-head > .grid > div:nth-child(1) > span { width: 100% !important; }
+.t3-play .mm-hand-head > .grid > div:nth-child(1) .text-2xl { font-size: 20px; line-height: 24px; min-width: 0; }
+.t3-play .mm-hand-head > div:last-child { left: 8px; top: 82px; width: 244px; padding: 4px 8px 8px; border-radius: 0 0 12px 12px; background: rgb(12 42 29 / 0.88); pointer-events: auto; }
+.t3-play .mm-hand-head > div:last-child > div { justify-content: flex-start !important; gap: 5px; }
+.t3-play .mm-hand-head > div:last-child [role='group'] button { padding: 0 6px; gap: 3px; }
+.t3-play .mm-hand-head > .grid > div:nth-child(3) { right: 8px; top: 62px; width: 236px; justify-content: flex-end; }
+.t3-play .mm-hand-head > .grid > div:nth-child(2) { right: 8px; top: 110px; }
+.t3-play .mm-hand-head > .grid > div:nth-child(2) > button:disabled { background: rgb(12 42 29 / 0.8); }
+.t3-play .mm-fit { position: absolute; left: 260px; right: 252px; bottom: var(--t3low, 40px); min-height: 0 !important; display: block; }
+.t3-play .mm-fit > .flex-1 { display: flex; flex-direction: column; }
+.t3-play .mm-exp { position: absolute; left: 0; bottom: 100%; width: auto !important; height: auto !important; padding: 0 !important; flex-direction: row !important; flex-wrap: wrap; }
+.t3-play .mm-aids { order: -1; flex-direction: column-reverse; align-items: center; padding: 0; max-height: none !important; overflow: visible !important; }
+.t3-play .mm-aids > div:first-child { justify-content: center; }
+.t3-play .mm-aids > div:first-child > div { width: auto; background: rgb(12 42 29 / 0.88); border-radius: 12px; padding: 0 8px; }
+.t3-play .mm-aids > div:not(:first-child):not([data-no-apptext]) { background: rgb(12 42 29 / 0.88); border-radius: 8px; padding: 2px 8px; max-width: 100%; }
+.t3-play .mm-aids > div:empty { display: none; }
+.t3-play .mm-rack { position: relative; left: var(--t3x, 0); gap: var(--t3gap, 6px) !important; min-height: 0 !important; padding: 20px 0 0 !important; justify-content: center !important; overflow: visible !important; }
+.t3-play .mm-rack > div > div.flex { gap: var(--t3gap, 6px); }
+.t3-play .mm-rack [data-tsize='rack'] { width: var(--t3w, 58px) !important; height: var(--t3h, 83px) !important; }
+/* The tile itself is the one on the table; this one only takes the clicks. */
+.t3-play .mm-rack [data-slot] > [data-tsize='rack'] { opacity: 0; }
+
+/* The hand types tab hangs on the edge of the window: it moves aside for this page's open panels. */
+body:has(.t3-play) > button.fixed.right-0[title^='Show the hand types'], body:has(.t3-play) > .mm-types-tab { right: var(--t3dock, 0px); }
+
+/* The result of a round: in the middle at the bottom, under the hand that won. */
+.t3-play .mm-overlay { left: max(4px, calc(50% - 480px)) !important; width: min(960px, calc(100% - 8px)) !important; position: absolute !important; top: 4px !important; bottom: 34px !important; height: auto !important; }
+
+.t3-play .mm-hand:has([data-ro]) { height: 300px; }
+.t3-play .mm-hand:has([data-ro]) > :not([data-ro]), .t3-play .mm-hand:has([data-ro]) > .mm-hand-head > .grid > div, .t3-play .mm-hand:has([data-ro]) > .mm-hand-head > div { visibility: hidden; }
+
+.t3-dealing .mm-hand, .t3-testing .mm-hand { visibility: hidden; }
+.t3-dealing .mm-hand *, .t3-testing .mm-hand * { pointer-events: none !important; }
+.t3-testing .mm-seat { display: none !important; }
+
+@media (max-width: 899px) {
+  .t3-play .mm-header { min-height: 34px !important; }
+  .t3-play .mm-title { font-size: 15px !important; }
+  .t3-play .mm-strip { top: 34px; }
+  .t3-play .mm-seat, .t3-play .mm-seat:nth-child(2) { width: calc((100% - 44px) / 3); margin: 0; display: flex !important; }
+  .t3-play .mm-seat:nth-child(1) { left: 4px; top: 58px; }
+  .t3-play .mm-seat:nth-child(2) { left: calc((100% - 44px) / 3 + 8px); top: 58px; }
+  .t3-play .mm-seat:nth-child(3) { right: 32px; top: 58px; }
+  .t3-play .mm-hand { height: auto; min-height: 262px; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 4px 36px !important; }
+  .t3-play .mm-hand-head { display: flex !important; }
+  .t3-play .mm-hand-head > .grid { display: flex !important; flex-wrap: wrap; gap: 4px 6px !important; }
+  .t3-play .mm-hand-head > .grid > div, .t3-play .mm-hand-head > .grid > div:nth-child(n), .t3-play .mm-hand-head > div:last-child { position: static; width: auto; border-radius: 10px; }
+  .t3-play .mm-hand-head > .grid > div:nth-child(1) { flex: 1 1 100%; flex-wrap: nowrap; padding: 3px 6px; }
+  .t3-play .mm-hand-head > .grid > div:nth-child(1) > span { width: auto !important; flex: 1 1 auto; }
+  .t3-play .mm-hand-head > .grid > div:nth-child(2) { flex: 1 1 0; }
+  .t3-play .mm-fit { position: static; }
+  .t3-play .mm-exp { position: static; }
+}

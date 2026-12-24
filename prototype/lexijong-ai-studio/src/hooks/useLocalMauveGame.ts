@@ -79,7 +79,15 @@ export interface LocalMauveSetupConfig {
   deck?: DeckGameDef | null;
 }
 
-export function useLocalMauveGame() {
+/**
+ * `hold` (only the 3D table test page passes it): while true, whoever shows the game is still catching up, so bots, the wait for bot claims and
+ * the turn clock stand still; they start afresh when it turns false. Without options nothing here is any different.
+ */
+export function useLocalMauveGame(opts?: { hold: boolean }) {
+  const pausable = opts !== undefined;
+  const hold = opts?.hold ?? false;
+  const holdRef = useRef(hold);
+  holdRef.current = hold;
   const [state, setState] = useState<MauveRoomState | null>(null);
   const [viewerId, setViewerId] = useState<string>('');
   const [privacyLockedForId, setPrivacyLockedForId] = useState<string | null>(null);
@@ -113,6 +121,7 @@ export function useLocalMauveGame() {
       fn();
     }, ms);
     timersRef.current.add(t);
+    return t;
   }, []);
 
   const addLog = (
@@ -380,7 +389,12 @@ export function useLocalMauveGame() {
     // Pause after a discard so everyone sees the tile land before the next draw.
     const waitMs = (cur.drawUnlockAt ?? 0) - Date.now();
     if (!skipPause && waitMs > 0) {
-      schedule(() => performDraw(true), waitMs);
+      const turn = cur.turnNumber;
+      schedule(() => {
+        // Paused meanwhile: the draw is scheduled again when the pause ends.
+        if (pausable && (holdRef.current || stateRef.current?.turnNumber !== turn)) return;
+        performDraw(true);
+      }, waitMs);
       return;
     }
 
@@ -586,7 +600,11 @@ export function useLocalMauveGame() {
       const humanEligible = eligible.some((p) => !p.isBot);
       if (!humanEligible) {
         setState(claimState);
-        schedule(() => {
+        const settle = () => {
+          if (holdRef.current) {
+            schedule(settle, 100);
+            return;
+          }
           const latest = stateRef.current;
           if (!latest || latest.phase !== 'CLAIM_WINDOW' || !latest.pendingDiscard) return;
           const best = pickBestClaim(
@@ -599,7 +617,8 @@ export function useLocalMauveGame() {
             return;
           }
           advanceAfterNoClaims(latest, active.id, discarded);
-        }, 650);
+        };
+        schedule(settle, 650);
         return;
       }
 
@@ -610,14 +629,15 @@ export function useLocalMauveGame() {
 
   // Drive AI bot turns in Solo mode
   useEffect(() => {
-    if (!state || state.playMode !== 'solo') return;
+    if (!state || state.playMode !== 'solo' || hold) return;
     const active = state.players[state.activePlayerIndex];
     if (!active || !active.isBot) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
     if (state.phase === 'TURN_DRAW') {
-      schedule(() => performDraw(), 600);
+      timer = schedule(() => performDraw(), 600);
     } else if (state.phase === 'TURN_DISCARD') {
-      schedule(() => {
+      timer = schedule(() => {
         const cur = stateRef.current;
         if (!cur || cur.phase !== 'TURN_DISCARD') return;
         const bot = cur.players[cur.activePlayerIndex];
@@ -656,7 +676,22 @@ export function useLocalMauveGame() {
         performDiscard(chosen.id, lockIds.includes(chosen.id));
       }, 750);
     }
-  }, [state, schedule, performDraw, performDiscard, finishWin]);
+    if (!pausable) return;
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [state, schedule, performDraw, performDiscard, finishWin, hold, pausable]);
+
+  // A pause does not eat into the time to claim a discard.
+  const wasHeld = useRef(false);
+  useEffect(() => {
+    if (wasHeld.current && !hold) {
+      setState((cur) =>
+        cur && cur.pendingDiscard ? { ...cur, pendingDiscard: { ...cur.pendingDiscard, claimExpiresAt: Date.now() + Math.round((cur.clock?.claimSeconds ?? 15) * 1000) } } : cur
+      );
+    }
+    wasHeld.current = hold;
+  }, [hold]);
 
   // Turn clock: when it runs out the player's draw is made for them, or their new tile is discarded.
   const clockKeyRef = useRef('');
@@ -668,7 +703,7 @@ export function useLocalMauveGame() {
       clockKeyRef.current = '';
       return;
     }
-    const key = clockKey(state);
+    const key = hold ? '' : clockKey(state);
     // The draw clock starts when the roll overlay ends: skipping it (drawUnlockAt moves) restarts the clock from now.
     const effKey = key && state.phase === 'TURN_DRAW' ? `${key}|${state.drawUnlockAt ?? 0}` : key;
     if (effKey === clockKeyRef.current) return;
@@ -677,7 +712,7 @@ export function useLocalMauveGame() {
     clockTimerRef.current = null;
     const deadline = key ? computeDeadline(state, Date.now()) : 0;
     setState((cur) =>
-      cur && clockKey(cur) === key && cur.turnDeadline !== deadline ? { ...cur, turnDeadline: deadline } : cur
+      cur && (hold || clockKey(cur) === key) && cur.turnDeadline !== deadline ? { ...cur, turnDeadline: deadline } : cur
     );
     if (!deadline) return;
     clockTimerRef.current = setTimeout(() => {
@@ -694,7 +729,7 @@ export function useLocalMauveGame() {
         if (tile) performDiscard(tile.id);
       }
     }, Math.max(0, deadline - Date.now()) + 50);
-  }, [state, performDraw, performDiscard]);
+  }, [state, performDraw, performDiscard, hold]);
   useEffect(
     () => () => {
       if (clockTimerRef.current) clearTimeout(clockTimerRef.current);
