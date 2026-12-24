@@ -1337,3 +1337,7 @@ pushed yet when written.
 - Your hand keeps its size and place while you orbit, pan or zoom. The camera cannot go past an opponent's row of tiles, where the faces would show.
 - Settings panel: Collapse all / Expand all; open groups are remembered.
 - Files: src/components/table3d/Table3DPage.tsx, tableScene.ts
+
+2026-12-24 4:43 AM EST - 3D Table: walls are built straight, then angled (thread "Build 3D mahjong table view")
+- Walls go up straight and unshifted; once all are two tiles high, all four take their angle and shift (random part included) in one move. New slider in the Round group: Time to angle and shift the walls.
+- Files: src/components/table3d/tableScene.ts, tableSettings.ts

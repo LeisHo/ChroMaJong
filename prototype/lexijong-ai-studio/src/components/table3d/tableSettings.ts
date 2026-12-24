@@ -7,7 +7,7 @@ export interface NumDef { key: NumKey; label: string; hint?: string; min: number
 export type NumKey =
   | 'strength' | 'arc' | 'flips' | 'spin' | 'bounce' | 'tableGrip' | 'speed' | 'messy' | 'lean'
   | 'nudge' | 'hitBounce' | 'scrape' | 'landGap'
-  | 'discards' | 'wallAngle' | 'wallX' | 'wallY' | 'wallAngleRandom' | 'wallShiftRandom' | 'wallGap' | 'handDist' | 'exposed' | 'setGap' | 'setEdge' | 'tileSize'
+  | 'discards' | 'wallAngle' | 'wallX' | 'wallY' | 'wallAngleRandom' | 'wallShiftRandom' | 'wallTurnTime' | 'wallGap' | 'handDist' | 'exposed' | 'setGap' | 'setEdge' | 'tileSize'
   | 'handWidth' | 'handGap' | 'handBottom' | 'handTilt' | 'handLift' | 'handLight'
   | 'camHeight' | 'camTurn' | 'camDist' | 'camFov' | 'camX' | 'camZ'
   | 'lightPower' | 'lightTurn' | 'lightHeight' | 'roomLight' | 'exposure' | 'shadowDark' | 'shadowSoft'
@@ -113,6 +113,7 @@ export const GROUPS: Group[] = [
       n('roundTurns', 'Turns before someone wins', 1, 30, 1, 10, { floor: 1, whole: true }),
       n('buildTime', 'Walls: time to lay the rows', 0, 10, 0.1, 2.6, { unit: 's', floor: 0 }),
       n('liftTime', 'Walls: time to lift the top row', 0, 3, 0.01, 0.55, { unit: 's', floor: 0 }),
+      n('wallTurnTime', 'Time to angle and shift the walls', 0, 5, 0.05, 0.6, { unit: 's', floor: 0, hint: 'Once the walls are complete' }),
       n('diceSize', 'Dice: size', 0.5, 6, 0.1, 2.4, { unit: 'cm', floor: 0.2 }),
       n('diceForce', 'Dice: throw strength', 10, 300, 1, 95, { unit: 'cm/s', floor: 5 }),
       n('dicePause', 'Dice: time to read them', 0, 5, 0.05, 1, { unit: 's', floor: 0 }),

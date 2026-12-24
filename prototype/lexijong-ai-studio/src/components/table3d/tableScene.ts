@@ -516,16 +516,18 @@ export class TableScene {
    * Where the walls and hands stand. The distances from the settings hold as long as the tiles fit; larger tiles need longer walls, which then
    * stand farther out, and the hands behind them move out too, up to the rim.
    */
-  private get fit(): { wall: number; hand: number; gap: number; row: number; rowGap: number; room: number; low: boolean; dice: number; over: number; small: boolean } {
+  private get fit() { return this.fitAt(this.bend); }
+  /** `bend` = how much of their angle and shift the walls have (see below). */
+  private fitAt(bend: number): { wall: number; hand: number; gap: number; row: number; rowGap: number; room: number; low: boolean; dice: number; over: number; small: boolean } {
     const s = this.s, k = this.k, W = this.size.w * k, H = this.size.h * k, T = this.size.t * k, R = this.feltHalf;
     const half = (Math.ceil(this.wallStacks / 4) * (W + s.wallGap)) / 2 + 0.02;
     // The gap at the break is kept where there is room for it behind the wall.
-    const auto = Math.max(WALL_DIST, half, Math.min(half + s.breakGap, R - s.setEdge - 1.5 * H)), wall = auto + s.wallY;
+    const auto = Math.max(WALL_DIST, half, Math.min(half + s.breakGap, R - s.setEdge - 1.5 * H)), wall = auto + s.wallY * bend;
     const per = Math.max(1, Math.round(s.rowTiles)), rows = Math.max(1, Math.round(s.rowCount)), rowHalf = (per * (W + s.rowGap) - s.rowGap) / 2;
     // How far the walls reach in and out, turned as they are; the one that reaches farthest counts for all.
     let inner = Infinity, front = Infinity, outer = 0, back = 0, left = 0, right = 0;
     for (let seat = 0; seat < 4; seat++) {
-      const t = this.turnOfWall(seat), sin = Math.sin(t.a), z = wall + t.z, deep = (H / 2) * Math.abs(Math.cos(t.a)), off = Math.abs(t.x - H / 2), all = half * Math.abs(sin);
+      const t = this.turnOfWall(seat, bend), sin = Math.sin(t.a), z = wall + t.z, deep = (H / 2) * Math.abs(Math.cos(t.a)), off = Math.abs(t.x - H / 2), all = half * Math.abs(sin);
       inner = Math.min(inner, z - deep - all);
       front = Math.min(front, z - deep - Math.min(half, rowHalf + off) * Math.abs(sin));
       outer = Math.max(outer, z + deep + all);
@@ -545,20 +547,23 @@ export class TableScene {
       over: left - (R - s.setEdge - H), small: auto + H / 2 > R - s.setEdge - H + 0.005,
     };
   }
+  /** Walls are built straight (0) and get their angle and shift (1) once they are complete, all four together. `bending`: on the way there. */
+  private bend = 1;
+  private bending: { t: number; dur: number } | null = null;
   /** A different little turn and shift for every wall, as parts (-1 to 1) of what the settings allow. Drawn anew when walls are built. */
   private jitter: Array<{ a: number; x: number; z: number }> = [];
   private newJitter(): void { const r = () => Math.random() * 2 - 1; this.jitter = SEATS.map(() => ({ a: r(), x: r(), z: r() })); }
   /** How a player's wall is turned (around its own middle) and shifted, seen by that player: x = to the right, z = toward them. */
-  private turnOfWall(seat: number): { a: number; x: number; z: number } {
+  private turnOfWall(seat: number, bend = this.bend): { a: number; x: number; z: number } {
     const s = this.s, j = this.jitter[seat] ?? { a: 0, x: 0, z: 0 };
-    return { a: ((s.wallAngle + j.a * s.wallAngleRandom) * Math.PI) / 180, x: s.wallX + j.x * s.wallShiftRandom, z: j.z * s.wallShiftRandom };
+    return { a: (bend * (s.wallAngle + j.a * s.wallAngleRandom) * Math.PI) / 180, x: bend * (s.wallX + j.x * s.wallShiftRandom), z: bend * j.z * s.wallShiftRandom };
   }
   /** Whether complete walls would run into each other at the corners. */
   private wallsCross(): boolean {
-    const H = this.size.h * this.k, wall = this.fit.wall, pitch = this.size.w * this.k + this.s.wallGap;
+    const H = this.size.h * this.k, wall = this.fitAt(1).wall, pitch = this.size.w * this.k + this.s.wallGap;
     const base = Math.floor(this.wallStacks / 4), extra = this.wallStacks % 4;
     const box = SEATS.map((_n, side) => {
-      const seat = (4 - side) % 4, t = this.turnOfWall(seat), c = this.seatPoint(seat, t.x - H / 2, 0, wall + t.z), a = t.a + (seat * Math.PI) / 2;
+      const seat = (4 - side) % 4, t = this.turnOfWall(seat, 1), c = this.seatPoint(seat, t.x - H / 2, 0, wall + t.z), a = t.a + (seat * Math.PI) / 2;
       const hx = ((base + (side < extra ? 1 : 0)) * pitch) / 2, u = [Math.cos(a), -Math.sin(a)], v = [Math.sin(a), Math.cos(a)];
       return { axes: [u, v], points: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([p, q]) => [c.x + p * hx * u[0] + (q * H * v[0]) / 2, c.z + p * hx * u[1] + (q * H * v[1]) / 2]) };
     });
@@ -620,6 +625,8 @@ export class TableScene {
     const order = [...this.bag];
     for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
     this.clearSeats();
+    this.bend = 1;
+    this.bending = null;
     this.newJitter();
     this.wallStacks = Math.ceil(order.length / 2);
     this.wall = order.map((type, slot) => ({ type, place: { at: 'wall', slot }, lift: 0 }));
@@ -1031,6 +1038,8 @@ export class TableScene {
     const slots = this.tiles.map((_t, slot) => ({ slot, ...this.slotAt(slot) })).sort((a, b) => Number(a.top) - Number(b.top) || b.i - a.i || a.seat - b.seat);
     const free = new Set(this.tiles), longest = Math.max(...slots.map((q) => q.len)), gap = Math.max(0, s.buildTime) / Math.max(1, longest * 2);
     const from = new Map(this.tiles.map((t) => [t, this.poseOf(t)]));
+    this.bend = 0;
+    this.bending = null;
     const order: Tile3[] = [];
     for (const q of slots) {
       const probe: Tile3 = { type: 0, place: { at: 'wall', slot: q.slot, low: q.top }, lift: 0 };
@@ -1057,6 +1066,8 @@ export class TableScene {
     yield this.settled;
     this.ev.onSound('place', 1);
     this.phase = 'walls';
+    this.bending = { t: 0, dur: 0 };
+    if (s.wallAngle || s.wallX || s.wallY || s.wallAngleRandom || s.wallShiftRandom) { this.bending = { t: -0.15, dur: Math.max(0, s.wallTurnTime) }; yield () => !this.bending; }
     this.caption = '';
     yield 0.35;
   }
@@ -1463,6 +1474,12 @@ export class TableScene {
       if (hit > 12 && this.hitClock <= 0) { this.hitClock = 0.05; this.ev.onSound('hit', Math.min(1, hit / 80)); }
       busy = true;
     }
+    if (this.bending) {
+      busy = true;
+      this.bending.t += dt;
+      this.bend = this.bending.t >= this.bending.dur ? 1 : ease(this.bending.t / this.bending.dur);
+      if (this.bend === 1) this.bending = null;
+    }
     if (this.wash) { busy = true; this.wash.step(dt); }
     if (this.rolling) {
       busy = true;
@@ -1505,7 +1522,7 @@ export class TableScene {
 
   private misfit(): string {
     if (!this.sets.length) return '';
-    const { over, small } = this.fit, out: string[] = [];
+    const { over, small } = this.fitAt(1), out: string[] = [];
     if (over > 0.005) out.push(`Exposed sets and an opened hand can overlap the wall by ${(over * 10).toFixed(0)} mm${small ? ': the table is too small for these tiles' : ''}.`);
     if (this.wallsCross()) out.push('Full walls overlap at the corners.');
     return out.join(' ');
@@ -1585,7 +1602,7 @@ export class TableScene {
    * `at` is where it stands (0 = right behind you), `most` how far to either side it may stand at this height, distance and shift.
    */
   private orbit(s: Settings): { at: number; most: number; off: number } {
-    const flat = this.camAway(s) * Math.cos((Math.min(89.9, s.camHeight) * Math.PI) / 180) + s.camZ, line = this.fit.hand, deg = 180 / Math.PI;
+    const flat = this.camAway(s) * Math.cos((Math.min(89.9, s.camHeight) * Math.PI) / 180) + s.camZ, line = this.fitAt(1).hand, deg = 180 / Math.PI;
     const far = Math.hypot(flat, s.camX), off = Math.atan2(s.camX, flat) * deg;
     return { at: ((((s.camTurn + off + 180) % 360) + 360) % 360) - 180, most: far <= line ? 180 : Math.asin(line / far) * deg, off };
   }
