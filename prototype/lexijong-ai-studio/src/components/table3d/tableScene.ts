@@ -96,7 +96,32 @@ export interface Part { /** The object's name in the file. */ name?: string; /**
 
 /** How far the walls stand from the middle of the table (cm) as long as the tiles need no more room. */
 const WALL_DIST = 22.6;
+/** The camera never comes closer to the felt than this (cm): higher than a standing tile that is raised. */
+const LOW_CAMERA = 7;
 const ease = (u: number) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
+
+/**
+ * The upper side of a chip (centered, round) as a surface of its own for the picture, a hair above it. It covers the flat top, or, on a rounded
+ * chip, as much of it as a flat one of that size would show.
+ */
+function faceOver(g: THREE.BufferGeometry): { up: THREE.BufferGeometry; r: number } {
+  const pos = g.getAttribute('position'), line = new Map<number, number>();
+  let top = 0, wide = 0, flat = 0;
+  for (let i = 0; i < pos.count; i++) { top = Math.max(top, pos.getY(i)); wide = Math.max(wide, Math.hypot(pos.getX(i), pos.getZ(i))); }
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i), d = Math.round(Math.hypot(pos.getX(i), pos.getZ(i)) * 500) / 500;
+    if (y > top - 0.002) flat = Math.max(flat, d);
+    if (y >= 0) line.set(d, Math.max(line.get(d) ?? 0, y));
+  }
+  const round = flat < wide * 0.5, r = round ? wide * 0.94 : flat;
+  const steps = round ? [...line].sort((a, b) => a[0] - b[0]) : [[0, top], [r, top]];
+  const at = steps.filter(([d]) => d < r - 0.002), next = steps.find(([d]) => d >= r - 0.002) ?? steps[steps.length - 1], last = at[at.length - 1];
+  at.push([r, last[1] + ((next[1] - last[1]) * (r - last[0])) / Math.max(1e-6, next[0] - last[0])]);
+  const up = new THREE.LatheGeometry(at.map(([d, y]) => new THREE.Vector2(d, y + 0.004)).reverse(), 96);
+  const p = up.getAttribute('position'), uv = up.getAttribute('uv');
+  for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) / r + 1) / 2, (1 - p.getZ(i) / r) / 2);
+  return { up, r };
+}
 
 export async function readModel(src: string | ArrayBuffer): Promise<Part[]> {
   const draco = new DRACOLoader();
@@ -192,7 +217,12 @@ export class TableScene {
   /** Middle of the hole at a corner of the table, as measured on the chips of the model. */
   private hole = { side: 0, y: 0 };
   private chipBody: { mat: THREE.MeshStandardMaterial; color: THREE.Color } | null = null;
-  /** Diameter of the flat top of a chip. */
+  /** The chip that comes with the table, and the one from its own file; which of the two is in use. */
+  private tableChip: Part | null = null;
+  private otherChip: Part | null = null;
+  private chipModel = 0;
+  private chipColors = new Map<THREE.Material, THREE.Color>();
+  /** Diameter of the picture on a chip. */
   chipFace = 0;
   private dealer = 0;
   private toons = new Map<THREE.MeshStandardMaterial, THREE.MeshToonMaterial>();
@@ -296,34 +326,48 @@ export class TableScene {
     this.setChips(loose, cx, top, cz);
     this.apply(this.s);
   }
-  /** The chips are taken out of the table model: from then on they are loose pieces, one per player. */
+  /** The chips are taken out of the table model. They tell where the holes are, and they are the first of the chip models. */
   private setChips(parts: Part[], cx: number, top: number, cz: number): void {
-    for (const c of this.chips) c.mesh.removeFromParent();
+    this.tableChip = parts[0] ?? null;
+    if (parts.length) {
+      const mid = boxOf([parts[0]]).getCenter(new THREE.Vector3());
+      this.hole = { side: (Math.abs(mid.x - cx) + Math.abs(mid.z - cz)) / 2, y: mid.y - top };
+      parts[0].geometry.translate(-mid.x, -mid.y, -mid.z);
+    }
+    this.makeChips();
+  }
+  /** Another chip model beside the one that comes with the table. */
+  addChip(part: Part): void {
+    const mid = boxOf([part]).getCenter(new THREE.Vector3());
+    part.geometry.translate(-mid.x, -mid.y, -mid.z);
+    this.otherChip = part;
+    this.dropLooks();
+    this.makeChips();
+    this.apply(this.s);
+  }
+  /** Four loose pieces of the chosen model, one per player. They take over from the ones on the table, wherever those are. */
+  private makeChips(): void {
+    const was = this.chips, part = (Math.round(this.s.icModel) === 2 && this.otherChip) || this.tableChip;
+    for (const c of was) { c.mesh.removeFromParent(); c.face.map?.dispose(); c.face.dispose(); for (const m of c.mesh.children.slice(1)) (m as THREE.Mesh).geometry.dispose(); }
     this.chips = [];
     this.chipBody = null;
     this.chipFace = 0;
-    if (!parts.length) return;
-    const g = parts[0].geometry, mid = boxOf([parts[0]]).getCenter(new THREE.Vector3());
-    this.hole = { side: (Math.abs(mid.x - cx) + Math.abs(mid.z - cz)) / 2, y: mid.y - top };
-    g.translate(-mid.x, -mid.y, -mid.z);
-    g.computeBoundingBox();
-    const pos = g.getAttribute('position'), h = g.boundingBox!.max.y;
-    let r = 0;
-    for (let i = 0; i < pos.count; i++) if (pos.getY(i) > h - 0.002) r = Math.max(r, Math.hypot(pos.getX(i), pos.getZ(i)));
+    this.chipModel = this.s.icModel;
+    if (!this.tableChip || !part) return; // a table without holes
+    const mat = part.material, { up, r } = faceOver(part.geometry), down = up.clone().rotateX(Math.PI);
     this.chipFace = 2 * r;
-    const mat = parts[0].material;
     mat.side = THREE.FrontSide;
-    this.chipBody = { mat, color: mat.color.clone() };
-    const up = new THREE.CircleGeometry(r, 96).rotateX(-Math.PI / 2).translate(0, h + 0.004, 0), down = up.clone().rotateX(Math.PI);
+    this.chipBody = { mat, color: this.chipColors.get(mat) ?? mat.color.clone() };
+    this.chipColors.set(mat, this.chipBody.color);
     for (let i = 0; i < 4; i++) {
       const face = new THREE.MeshStandardMaterial({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-      const mesh = new THREE.Group(), body = new THREE.Mesh(g, mat), a = new THREE.Mesh(up, face), b = new THREE.Mesh(down, face);
+      const mesh = new THREE.Group(), body = new THREE.Mesh(part.geometry, mat), a = new THREE.Mesh(up, face), b = new THREE.Mesh(down, face);
       body.castShadow = true;
       for (const m of [body, a, b]) m.receiveShadow = true;
       mesh.add(body, a, b);
       mesh.visible = false;
       this.scene.add(mesh);
-      this.chips.push({ mesh, face, on: false, seat: (this.dealer + 3 * i) % 4 });
+      this.chips.push({ mesh, face, on: was[i]?.on ?? false, seat: was[i]?.seat ?? (this.dealer + 3 * i) % 4, move: was[i]?.move });
     }
   }
   /** One picture per chip, the dealer's first. */
@@ -460,6 +504,7 @@ export class TableScene {
   apply(s: Settings): void {
     const was = this.s;
     this.s = s;
+    if (s.icModel !== this.chipModel && this.tableChip) { this.dropLooks(); this.makeChips(); }
     this.refit();
     if (this.parked && !this.dice.some((d) => d.move)) this.parkDice(false);
     this.keepBehind(was);
@@ -2020,7 +2065,7 @@ export class TableScene {
     this.placeCamera();
     if (this.sets.length) {
       const k = this.k, art = this.s.artSize / 100, m = new THREE.Matrix4(), one = new THREE.Vector3(k, k, k);
-      const faceScale = new THREE.Vector3(k * this.size.fw * art, k * this.size.fh * art, k);
+      const none = new THREE.Vector3(0, 0, 0), faceScale = new THREE.Vector3(k * this.size.fw * art, k * this.size.fh * art, k);
       const n = [0, 0], cols = this.atlas?.cols ?? 1, rows = this.atlas?.rows ?? 1;
       let marks = 0;
       const color = new THREE.Color();
@@ -2032,7 +2077,9 @@ export class TableScene {
         const set = this.sets[which], i = n[which]++;
         m.compose(p, q, one);
         for (const mesh of set.meshes) mesh.setMatrixAt(i, m);
-        set.face.setMatrixAt(i, m.compose(p, q, faceScale));
+        // In a game nobody gets to see what the others hold, wherever the camera is: their tiles have blank fronts.
+        const secret = t.place.at === 'hand' && t.place.seat !== 0 && this.game && !this.game.paused;
+        set.face.setMatrixAt(i, m.compose(p, q, secret ? none : faceScale));
         set.cell.setXY(i, t.type % cols, rows - 1 - Math.floor(t.type / cols));
         const colors = this.game && !this.game.paused ? this.game.now.colors : this.s.marks ? SEAT_COLORS : null;
         const newest = Boolean(this.game && !this.game.paused) && t === this.discards[this.discards.length - 1];
@@ -2096,6 +2143,8 @@ export class TableScene {
   }
   /** Brings the camera back behind that limit. Going lower or farther away slides it around toward your side; shifting the view just stops. */
   private keepBehind(was: Settings): void {
+    this.keepAbove();
+    if (!this.s.camLimit) return;
     const { at, most, off } = this.orbit(this.s);
     if (Math.abs(at) <= most) return;
     const s = this.s, before = this.orbit(was), ok = Math.abs(before.at) <= before.most + 0.2, cam = (c: Partial<Settings>) => { this.s = { ...s, ...c }; this.ev.onCamera(c); };
@@ -2103,6 +2152,14 @@ export class TableScene {
     if (ok && !turned && (slid || Math.abs(at) > 100)) { cam({ camX: was.camX, camZ: was.camZ, camHeight: was.camHeight, camDist: was.camDist }); if (Math.abs(this.orbit(this.s).at) <= this.orbit(this.s).most) return; }
     const now = this.orbit(this.s), to = Math.sign(now.at) * Math.max(0, now.most - 0.1) - now.off;
     cam({ camX: this.s.camX, camZ: this.s.camZ, camHeight: this.s.camHeight, camDist: this.s.camDist, camTurn: Math.trunc((((((to + 180) % 360) + 360) % 360) - 180) * 100) / 100 });
+  }
+  /** The camera always stays above everything that lies or stands on the table, also without the limit. */
+  private keepAbove(): void {
+    const least = (Math.asin(Math.min(1, LOW_CAMERA / this.camAway(this.s))) * 180) / Math.PI;
+    if (this.s.camHeight >= least) return;
+    const c = { camHeight: Math.ceil(least * 10) / 10 };
+    this.s = { ...this.s, ...c };
+    this.ev.onCamera(c);
   }
   private placeCamera(s = this.s, c = this.camera): void {
     c.fov = Math.min(150, Math.max(2, s.camFov));

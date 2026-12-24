@@ -14,11 +14,11 @@ export type NumKey =
   | 'tileShine' | 'tableShine' | 'artSize' | 'markWidth'
   | 'drawTime' | 'raiseTime' | 'raiseUp' | 'arrangeTime' | 'turnGap'
   | 'shuffleTime' | 'shuffleForce' | 'shuffleHands' | 'shuffleCircle' | 'shuffleReach' | 'shuffleWander' | 'shuffleTosses' | 'shuffleLift' | 'shuffleFlip' | 'shuffleHeap'
-  | 'icStyle' | 'icTime' | 'icStagger' | 'icLift' | 'icFlips' | 'icSink'
+  | 'icStyle' | 'icModel' | 'icTime' | 'icStagger' | 'icLift' | 'icFlips' | 'icSink'
   | 'ic1Outer' | 'ic1Inner' | 'ic1Art' | 'ic1Turn' | 'ic2Outer' | 'ic2Inner' | 'ic2Line' | 'ic2Gap' | 'ic2Angle' | 'ic2Icon' | 'ic3Outer' | 'ic3Inner' | 'ic3Art' | 'ic3Turn'
   | 'rowTiles' | 'rowCount' | 'rowDist' | 'rowGap' | 'celSteps' | 'celDark' | 'celLine'
   | 'buildTime' | 'liftTime' | 'dealGap' | 'diceSize' | 'diceForce' | 'dicePause' | 'countTime' | 'breakGap' | 'claimPause' | 'claimTime' | 'openTime' | 'showSize' | 'roundTurns' | 'winner';
-export type BoolKey = 'sound' | 'othersPlay' | 'marks' | 'faceYou' | 'shadows' | 'showWin' | 'rows' | 'cel' | 'icFaceYou' | 'icClear' | 'ic1Flip' | 'ic2Flip' | 'ic3Flip' | 'play';
+export type BoolKey = 'sound' | 'othersPlay' | 'marks' | 'faceYou' | 'shadows' | 'showWin' | 'rows' | 'cel' | 'icFaceYou' | 'icClear' | 'ic1Flip' | 'ic2Flip' | 'ic3Flip' | 'camLimit' | 'play';
 export type ColorKey = 'colFelt' | 'colEdge' | 'colBack' | 'colFront' | 'colRoom' | 'colLine';
 export type Settings = Record<NumKey, number> & Record<BoolKey, boolean> & Record<ColorKey, string> & { deckId: string; /** The size of the tiles: a layer name of the tile file. */ tileType: string };
 
@@ -49,7 +49,7 @@ export const GROUPS: Group[] = [
   },
   {
     id: 'chips', title: 'Identity chips',
-    picks: [{ key: 'icStyle', label: 'The chips show', options: ['1: Special icon', '2: Color and fill', '3: Icon, color and fill'] }],
+    picks: [{ key: 'icModel', label: 'Chip model', options: ['1: Flat, 25.4 × 6.35 mm', '2: Rounded, 25.7 × 6.35 mm'] }, { key: 'icStyle', label: 'The chips show', options: ['1: Special icon', '2: Color and fill', '3: Icon, color and fill'] }],
     bools: [{ key: 'icFaceYou', label: 'All chips upright for you' }, { key: 'icClear', label: 'Your hand never covers a chip' }],
     nums: [
       n('icTime', 'Time to reach a hole', 0, 5, 0.05, 1.1, { unit: 's', floor: 0 }),
@@ -161,6 +161,7 @@ export const GROUPS: Group[] = [
   },
   {
     id: 'camera', title: 'Camera',
+    bools: [{ key: 'camLimit', label: 'Limit orbit and pan, so the others’ tiles stay hidden' }],
     nums: [
       n('camHeight', 'Camera angle', 5, 90, 0.5, 54, { unit: '°', hint: '90 = straight down' }),
       n('camTurn', 'Turn around the table', -180, 180, 1, 0, { unit: '°' }),
@@ -230,8 +231,8 @@ export const GROUPS: Group[] = [
 /** Colors: an empty string means "as in the model" (or the page's own background). */
 export const DEFAULTS: Settings = {
   ...(Object.fromEntries(GROUPS.flatMap((g) => g.nums.map((d) => [d.key, d.def]))) as Record<NumKey, number>),
-  winner: -1, icStyle: 1,
-  sound: true, othersPlay: true, marks: false, faceYou: true, shadows: true, showWin: true, rows: false, cel: false, icFaceYou: false, icClear: true, ic1Flip: false, ic2Flip: false, ic3Flip: false,
+  winner: -1, icStyle: 1, icModel: 2,
+  sound: true, othersPlay: true, marks: false, faceYou: true, shadows: true, showWin: true, rows: false, cel: false, icFaceYou: false, icClear: true, ic1Flip: false, ic2Flip: false, ic3Flip: false, camLimit: true,
   play: false, // gameplay mode
   colFelt: '', colEdge: '', colBack: '', colFront: '', colRoom: '', colLine: '',
   deckId: '', tileType: '25X36 - Thin',

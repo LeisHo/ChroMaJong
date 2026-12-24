@@ -191,8 +191,8 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
     scene.current = sc;
     let dead = false;
     const base = import.meta.env.BASE_URL;
-    Promise.all([readModel(`${base}models/table-4.glb`), readModel(`${base}models/tile-types.glb`)])
-      .then(([table, tile]) => { if (!dead) { sc.setTable(table); setSizes(tileKinds(tile, 'Tile')); } })
+    Promise.all([readModel(`${base}models/table-4.glb`), readModel(`${base}models/tile-types.glb`), readModel(`${base}models/chip-2.glb`)])
+      .then(([table, tile, chip]) => { if (!dead) { sc.setTable(table); sc.addChip(chip[0]); setSizes(tileKinds(tile, 'Tile')); } })
       .catch((e: unknown) => { if (!dead) setError(`The models could not be loaded: ${e instanceof Error ? e.message : 'unknown error'}`); });
     return () => { dead = true; scene.current = null; sc.dispose(); };
   }, [patch]);
@@ -224,7 +224,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
   // The pictures on the identity chips, painted again when anything about them changes.
   const chipHost = useRef<HTMLDivElement>(null);
   const kinds = useChipKinds(tiles);
-  const chipSig = JSON.stringify(Object.entries(s).filter(([k]) => /^ic(Style|\d)|^colFront$/.test(k)));
+  const chipSig = JSON.stringify(Object.entries(s).filter(([k]) => /^ic(Style|Model|\d)|^colFront$/.test(k)));
   useEffect(() => {
     const sc = scene.current, size = sc?.chipFace ?? 0;
     if (!ready || !sc || !size || !chipHost.current || !artHost.current) return;

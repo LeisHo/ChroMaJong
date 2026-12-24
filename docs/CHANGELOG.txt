@@ -1365,3 +1365,11 @@ pushed yet when written.
 2026-12-24 6:21 AM EST - 3D table: new table model (TABLE-4.fbx)
 - public/models/table-4.glb, converted from Leis's TABLE-4.fbx (Rhino layer "Table - 3"), replaces table-1.glb. Same size, felt and rim; new are the chip holes: round, narrower and with a softly rounded edge, 6.35 mm deep instead of 7.6.
 - The FBX has no colors and no chips. Colors come from the model before it (felt green, wood brown); the chips too, made smaller to fit the new holes (25.4 mm instead of 34.2, same thickness and rounded edge).
+
+2026-12-24 6:27 AM EST - 3D table: dropdown for the chip model
+- "Chip model" under Identity chips: 1 = the flat chips from before (25.4 x 6.35 mm), 2 = Leis's new rounded chips (IC-1.fbx, 25.7 x 6.35 mm, public/models/chip-2.glb), the new default. All three chip styles, borders and sliders work on both; on the rounded chips the picture follows the curve.
+- The FBX is a coarse mesh (22 corners around). The same outline was turned with 96, so the edge looks round.
+
+2026-12-24 6:27 AM EST - 3D table: the camera limit can be turned off
+- Checkbox under Camera: "Limit orbit and pan, so the others' tiles stay hidden", on as before. Off = free orbit and pan; the camera still never goes below the table or through the tiles on it.
+- Gameplay mode: the other players' standing tiles have blank fronts, wherever the camera is.
