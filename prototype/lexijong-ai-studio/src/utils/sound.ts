@@ -5,14 +5,14 @@ import { isSoundOn, soundVolume, type SoundKey } from '../devpanel/soundSettings
  * They load on first use; until a clip has loaded, the synthesized fallback plays instead.
  */
 type Clip =
-  | 'shuffle-a' | 'shuffle-b' | 'shuffle-c' | 'shuffle-d' | 'shuffle-e' | 'shuffle-g' | 'shuffle-h' | 'tile-discard' | 'tile-discard-2'
+  | 'shuffle-a' | 'shuffle-b' | 'shuffle-c' | 'shuffle-d' | 'shuffle-e' | 'shuffle-g' | 'shuffle-h'
   | 'tile-draw-1' | 'tile-draw-2' | 'tile-draw-3' | 'tile-draw-4'
   | 'tile-claim-a'
   | 'roll-two-dice-1' | 'roll-two-dice-2' | 'roll-two-dice-3';
 
 const SHUFFLE_CLIPS: Clip[] = ['shuffle-a', 'shuffle-b', 'shuffle-c', 'shuffle-d', 'shuffle-e', 'shuffle-g', 'shuffle-h'];
 const ALL_CLIPS: Clip[] = [
-  ...SHUFFLE_CLIPS, 'tile-discard', 'tile-discard-2', 'tile-draw-1', 'tile-draw-2', 'tile-draw-3', 'tile-draw-4', 'tile-claim-a',
+  ...SHUFFLE_CLIPS, 'tile-draw-1', 'tile-draw-2', 'tile-draw-3', 'tile-draw-4', 'tile-claim-a',
   'roll-two-dice-1', 'roll-two-dice-2', 'roll-two-dice-3',
 ];
 const pick = <T,>(a: T[]): T => a[Math.floor(Math.random() * a.length)];
@@ -299,11 +299,11 @@ class TabletopAudio {
     this.clip(ctx, drawClip(), ctx.currentTime, 1);
   }
 
-  /** Discarding a tile: a random one of the chosen discard recordings. */
+  /** Discarding a tile: the regular drawing recordings (same ones as drawing), under the Discard checkbox and volume. */
   public playDiscard(): void {
     const ctx = this.getContext('Discard');
     if (!ctx) return;
-    this.clip(ctx, pick(['tile-discard', 'tile-discard-2'] as Clip[]), ctx.currentTime, 1);
+    this.clip(ctx, drawClip(), ctx.currentTime, 1);
   }
 }
 

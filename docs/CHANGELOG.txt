@@ -1402,3 +1402,6 @@ pushed yet when written.
 - Your own chip (in the hole on your left): a short click makes it wobble in its hole; hold it and it comes up to you, drag to turn it any way; let go and it returns, the right way up.
 - The camera stands still during both and turns as usual when a drag starts anywhere else. Both also work by touch and in gameplay mode, and never touch the game itself.
 - New settings: under Round "Sweeping dice" (size of your hand, tumbling), under Identity chips "Your chip" (wobble, time, size when held, time to come and go, turning).
+
+2026-12-24 7:52 AM EST - Discard sound: a discard uses the regular tile draw sounds; tile-discard.mp3 and tile-discard-2.mp3 removed.
+- Files: src/utils/sound.ts, public/sounds/LICENSES.txt
