@@ -10,6 +10,7 @@ import { useTileLook } from '../sketcher/tileLook.ts';
 import { ChipSource, paintChip, useChipKinds } from './chipArt.tsx';
 import { ArtSource, buildAtlas } from './tileArt.tsx';
 import { readModel, SEATS, TableScene, type Info, type Step } from './tableScene.ts';
+import { tileKinds, type TileKind } from './tileKinds.ts';
 import { setChecker } from './tableHands.ts';
 import { DEFAULTS, GROUPS, loadSettings, saveSettings, type Group, type NumDef, type Settings } from './tableSettings.ts';
 
@@ -91,7 +92,8 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
   const [info, setInfo] = useState<Info | null>(null);
   const [error, setError] = useState('');
   const [ready, setReady] = useState(0); // counts the models put in place
-  const [names, setNames] = useState({ tile: 'Tile Test.glb', table: 'Table - 1.glb', size: '' });
+  const [names, setNames] = useState({ tile: 'Tile Types.glb', table: 'Table - 1.glb' });
+  const [sizes, setSizes] = useState<TileKind[]>([]);
   const [panel, setPanel] = useState(() => window.innerWidth >= 900);
   const [copied, setCopied] = useState(false);
   const host = useRef<HTMLDivElement>(null);
@@ -116,7 +118,6 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
       sc = new TableScene(host.current!, live.current, {
         onInfo: setInfo,
         onCamera: (c) => patch(c),
-        onSize: (size) => setNames((n) => ({ ...n, size })),
         onSound: (kind, strength) => {
           if (!live.current.sound) return;
           if (kind === 'land') soundFX.playDiscard();
@@ -135,12 +136,19 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
     scene.current = sc;
     let dead = false;
     const base = import.meta.env.BASE_URL;
-    Promise.all([readModel(`${base}models/table-1.glb`), readModel(`${base}models/tile.glb`)])
-      .then(([table, tile]) => { if (!dead) { sc.setTable(table); sc.setTile(tile); setReady((n) => n + 1); } })
+    Promise.all([readModel(`${base}models/table-1.glb`), readModel(`${base}models/tile-types.glb`)])
+      .then(([table, tile]) => { if (!dead) { sc.setTable(table); setSizes(tileKinds(tile, 'Tile')); } })
       .catch((e: unknown) => { if (!dead) setError(`The models could not be loaded: ${e instanceof Error ? e.message : 'unknown error'}`); });
     return () => { dead = true; scene.current = null; sc.dispose(); };
   }, [patch]);
 
+  // The size of the tiles: one of the sizes in the tile file.
+  const kind = sizes.find((k) => k.name === s.tileType) ?? sizes.find((k) => k.name === DEFAULTS.tileType) ?? sizes[0];
+  useEffect(() => {
+    if (!kind || !scene.current) return;
+    scene.current.setTile(kind.parts);
+    setReady((n) => n + 1);
+  }, [kind]);
   useEffect(() => { scene.current?.apply(s); }, [s]);
   useEffect(() => {
     const t = window.setTimeout(() => saveSettings(s), 500);
@@ -174,13 +182,13 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
   const modelsIn = ready > 0;
   useEffect(() => { if (modelsIn) scene.current?.setDeck(bag, check); }, [modelsIn, bag, check]);
 
-  const tryModel = async (kind: 'tile' | 'table', f: File | undefined) => {
+  const tryModel = async (what: 'tile' | 'table', f: File | undefined) => {
     if (!f) return;
     try {
       const parts = await readModel(await f.arrayBuffer());
-      if (kind === 'tile') scene.current?.setTile(parts); else scene.current?.setTable(parts);
-      setNames((n) => ({ ...n, [kind]: f.name }));
-      setReady((n) => n + 1);
+      setNames((n) => ({ ...n, [what]: f.name }));
+      if (what === 'tile') setSizes(tileKinds(parts, f.name));
+      else { scene.current?.setTable(parts); setReady((n) => n + 1); }
       setError('');
     } catch (e) {
       setError(`${f.name} could not be opened: ${e instanceof Error ? e.message : 'unknown error'}`);
@@ -236,9 +244,17 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
         <aside aria-label="3D table settings" className="w-[270px] max-w-[80vw] shrink-0 h-full overflow-y-auto p-2 pb-14 space-y-2 bg-[#0f2a1c] border-l border-white/10">
           <div className="flex gap-1.5">
             <button type="button" className={btn} onClick={copySettings}>{copied ? 'Copied' : 'Copy settings'}</button>
-            <button type="button" className={btn} onClick={() => setS({ ...DEFAULTS, deckId: s.deckId })}>Reset all</button>
+            <button type="button" className={btn} onClick={() => setS({ ...DEFAULTS, deckId: s.deckId, tileType: s.tileType })}>Reset all</button>
             <button type="button" className={`${btn} ml-auto`} onClick={() => setPanel(false)}>Hide</button>
           </div>
+          <label className="flex items-center gap-1.5 text-[11px]">
+            <span className="flex-1">Tile size</span>
+            <select value={kind?.name ?? ''} disabled={!sizes.length} onChange={(e) => patch({ tileType: e.target.value })} className="rounded bg-[#12392A] border border-white/10 px-1 py-0.5">
+              {sizes.map((k) => <option key={k.name} value={k.name}>{k.name}</option>)}
+            </select>
+          </label>
+          {kind && <div className="text-[10px] text-[#8DB8A2]">Measures {kind.w} × {kind.h} × {kind.t} mm{kind.off ? ', which is not what its layer name says' : ''}.</div>}
+          {info?.tight && <div className="text-[10px] text-[#F4B942]">{info.tight}</div>}
           <label className="flex items-center gap-1.5 text-[11px]">
             <span className="flex-1">Winner of a whole round</span>
             <select value={s.winner} onChange={(e) => patch({ winner: Number(e.target.value) })} className="rounded bg-[#12392A] border border-white/10 px-1 py-0.5">
@@ -260,7 +276,6 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
                 <input type="file" accept=".glb" className="sr-only" onChange={(e) => { void tryModel(k, e.target.files?.[0]); e.target.value = ''; }} />
               </label>
             ))}
-            {names.size && <div className="text-[#8DB8A2]">The tile measures {names.size}.</div>}
             <div className="text-[#8DB8A2]">A file you try here is only shown until you leave the page.</div>
           </section>
         </aside>

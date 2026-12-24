@@ -20,7 +20,7 @@ export type NumKey =
   | 'buildTime' | 'liftTime' | 'dealGap' | 'diceSize' | 'diceForce' | 'dicePause' | 'countTime' | 'breakGap' | 'claimPause' | 'claimTime' | 'openTime' | 'showSize' | 'roundTurns' | 'winner';
 export type BoolKey = 'sound' | 'othersPlay' | 'marks' | 'faceYou' | 'shadows' | 'showWin' | 'rows' | 'cel' | 'icFaceYou' | 'icClear' | 'ic1Flip' | 'ic2Flip' | 'ic3Flip';
 export type ColorKey = 'colFelt' | 'colEdge' | 'colBack' | 'colFront' | 'colRoom' | 'colLine';
-export type Settings = Record<NumKey, number> & Record<BoolKey, boolean> & Record<ColorKey, string> & { deckId: string };
+export type Settings = Record<NumKey, number> & Record<BoolKey, boolean> & Record<ColorKey, string> & { deckId: string; /** The size of the tiles: a layer name of the tile file. */ tileType: string };
 
 export interface Group { id: string; title: string; /** Shown only while this number has this value. */ when?: [NumKey, number]; picks?: Array<{ key: NumKey; label: string; options: string[] }>; nums: NumDef[]; bools?: Array<{ key: BoolKey; label: string }>; colors?: Array<{ key: ColorKey; label: string }> }
 
@@ -197,10 +197,10 @@ export const GROUPS: Group[] = [
       n('exposed', 'Exposed sets per player', 0, 4, 1, 0, { floor: 0, whole: true, hint: 'Used for a new table' }),
       n('setGap', 'Gap between exposed sets', 0, 5, 0.05, 0.6, { unit: 'cm' }),
       n('setEdge', 'Exposed sets: distance from the rim', 0, 15, 0.1, 0, { unit: 'cm' }),
-      n('wallDist', 'Wall distance', 10, 32, 0.1, 22.6, { unit: 'cm', floor: 5, hint: 'From the middle of the table' }),
+      n('wallDist', 'Wall distance', 10, 32, 0.1, 22.6, { unit: 'cm', floor: 5, hint: 'From the middle of the table. Larger tiles push the wall out by themselves' }),
       n('wallGap', 'Gap between wall tiles', 0, 1, 0.01, 0.04, { unit: 'cm' }),
       n('handDist', 'Other hands: distance', 20, 45, 0.1, 30.5, { unit: 'cm' }),
-      n('tileSize', 'Tile size', 50, 150, 1, 100, { unit: '%', floor: 10, hint: '100 = the size in your model' }),
+      n('tileSize', 'Tile scale', 50, 150, 1, 100, { unit: '%', floor: 10, hint: '100 = the size in your model' }),
     ],
   },
   {
@@ -225,7 +225,7 @@ export const DEFAULTS: Settings = {
   winner: -1, icStyle: 1,
   sound: true, othersPlay: true, marks: false, faceYou: true, shadows: true, showWin: true, rows: false, cel: false, icFaceYou: false, icClear: true, ic1Flip: false, ic2Flip: false, ic3Flip: false,
   colFelt: '', colEdge: '', colBack: '', colFront: '', colRoom: '', colLine: '',
-  deckId: '',
+  deckId: '', tileType: '25X36 - Thin',
 };
 
 const KEY = 'chromajong.table3d.v1';

@@ -45,12 +45,12 @@ interface Tile3 {
 }
 export type Sound = 'land' | 'hit' | 'draw' | 'place' | 'shuffle' | 'claim' | 'win' | 'dice' | 'count';
 export type Step = 'round' | 'shuffle' | 'build' | 'dice' | 'deal' | 'draw' | 'discard' | 'claim' | 'expose' | 'winDraw' | 'winDiscard' | 'many' | 'chips' | 'newGame';
-export interface Info { wall: number; discards: number; running: boolean; caption: string; canThrow: boolean }
+export interface Info { wall: number; discards: number; running: boolean; caption: string; canThrow: boolean; /** What does not fit on the table with these tiles, or empty. */ tight: string }
 /** A script pauses for a number of seconds, or until something is true. */
 type Script = Generator<number | (() => boolean), void, void>;
-export interface SceneEvents { onInfo: (i: Info) => void; /** `strength` 0 to 1; for the shuffle, how many seconds the tiles move. */ onSound: (kind: Sound, strength: number) => void; onCamera: (c: Partial<Settings>) => void; onSize: (text: string) => void }
+export interface SceneEvents { onInfo: (i: Info) => void; /** `strength` 0 to 1; for the shuffle, how many seconds the tiles move. */ onSound: (kind: Sound, strength: number) => void; onCamera: (c: Partial<Settings>) => void }
 
-export interface Part { /** The object's name in the file. */ name?: string; geometry: THREE.BufferGeometry; material: THREE.MeshStandardMaterial }
+export interface Part { /** The object's name in the file. */ name?: string; /** Names of the layers it is in, from the inside out, as written in the file. */ path?: string[]; geometry: THREE.BufferGeometry; material: THREE.MeshStandardMaterial }
 
 const ease = (u: number) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
 
@@ -78,7 +78,9 @@ export async function readModel(src: string | ArrayBuffer): Promise<Part[]> {
       g.applyMatrix4(m.matrixWorld);
       g.scale(CM, CM, CM);
       if (!g.getAttribute('normal')) g.computeVertexNormals();
-      parts.push({ name: `${o.name} ${o.parent?.name ?? ''}`, geometry: g, material: mat });
+      const path: string[] = [];
+      for (let p = o.parent; p; p = p.parent) path.push(String(p.userData.name ?? p.name));
+      parts.push({ path, name: `${o.name} ${o.parent?.name ?? ''}`, geometry: g, material: mat });
     });
     if (!parts.length) throw new Error('there is no mesh in this file');
     return parts;
@@ -338,7 +340,9 @@ export class TableScene {
     this.dealNow();
   }
 
-  setTile(parts: Part[]): void {
+  setTile(model: Part[]): void {
+    // The same model can come back later, so it is left as it is.
+    const parts = model.map((p) => ({ ...p, geometry: p.geometry.clone(), material: p.material.clone() }));
     this.dropLooks();
     const box = boxOf(parts);
     const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
@@ -378,7 +382,6 @@ export class TableScene {
       return { meshes, face, cell };
     });
     this.marks.geometry.dispose();
-    this.ev.onSize(`${(size.x * 10).toFixed(0)} × ${(size.y * 10).toFixed(0)} × ${(T * 10).toFixed(0)} mm`);
     this.apply(this.s);
   }
 
@@ -401,6 +404,7 @@ export class TableScene {
 
   apply(s: Settings): void {
     this.s = s;
+    this.refit();
     if (s.rows !== this.inRows) this.sortDiscards(s.rows);
     if (this.wash) this.wash.rules = { ...this.washRules(1), time: this.wash.rules.time };
     const shine = (v: number) => Math.min(1, Math.max(0.02, 1 - v / 100));
@@ -503,11 +507,50 @@ export class TableScene {
   }
 
   private get k(): number { return Math.max(0.01, this.s.tileSize / 100); }
+  /**
+   * Where the walls and hands stand. The distances from the settings hold as long as the tiles fit; larger tiles need longer walls, which then
+   * stand farther out, and the hands behind them move out too, up to the rim.
+   */
+  private get fit(): { wall: number; hand: number; gap: number; rowDist: number; over: number } {
+    const s = this.s, k = this.k, W = this.size.w * k, H = this.size.h * k, T = this.size.t * k, R = this.feltHalf;
+    const half = (Math.ceil(this.wallStacks / 4) * (W + s.wallGap)) / 2 + 0.02;
+    // The gap at the break is kept where there is room for it behind the wall.
+    const wall = Math.max(s.wallDist, half, Math.min(half + s.breakGap, R - s.setEdge - 1.5 * H));
+    const per = Math.max(1, Math.round(s.rowTiles)), rows = Math.max(1, Math.round(s.rowCount));
+    // Rows of discards keep clear of the rows of the neighbors.
+    const most = wall - 1.5 * H - (rows - 1) * (H + s.rowGap) - (per * (W + s.rowGap) - s.rowGap) / 2 - 0.05;
+    return {
+      wall, gap: Math.max(0, Math.min(s.breakGap, wall - half)),
+      hand: Math.max(s.handDist, Math.min(wall + H / 2 + T / 2 + 0.3, R - T / 2)),
+      rowDist: Math.min(s.rowDist, Math.max(0.1, most)),
+      over: wall + H / 2 - (R - s.setEdge - H),
+    };
+  }
+  private fitted = { w: 0, h: 0, t: 0 };
+  /** After a change of the tile size: what already lies loose on the table spreads out (or moves together) with it. */
+  private refit(): void {
+    const k = this.k, now = { w: this.size.w * k, h: this.size.h * k, t: this.size.t * k }, was = this.fitted;
+    if (now.w === was.w && now.h === was.h && now.t === was.t) return;
+    this.fitted = now;
+    if (!was.w || !this.tiles.length) return;
+    // In the middle of a shuffle or of showing a won hand there is no sensible in-between: a fresh table.
+    if (this.script && (this.wash || this.phase === 'won')) { this.halt(); this.dealNow(); return; }
+    const f = Math.max(now.w / was.w, now.h / was.h), R = this.feltHalf - Math.hypot(now.w, now.h) / 2;
+    const at = (v: number) => Math.max(-R, Math.min(R, v * f));
+    for (const t of this.tiles) {
+      if (t.pose) t.pose.p.set(at(t.pose.p.x), t.pose.p.y * (now.t / was.t), at(t.pose.p.z));
+      if (t.place.at === 'won') t.place = { ...t.place, x: t.place.x * (now.w / was.w) };
+      if (t.place.at === 'show') t.place = { ...t.place, x: t.place.x * (now.w / was.w), raise: t.place.raise * (now.w / was.w), width: t.place.width * (now.w / was.w) };
+    }
+    const bodies = this.discards.filter((t) => t.body && !t.fly).map((t) => t.body!), r = this.rules;
+    for (const b of bodies) { b.x = Math.max(-r.room, Math.min(r.room, b.x * f)); b.z = Math.max(-r.room, Math.min(r.room, b.z * f)); b.awake = true; b.t = 0; }
+    if (!this.inRows) for (let q = 0; q < 900 && step(bodies, r, 1 / 240); q++);
+  }
   private get rules(): SlideRules {
     const k = this.k;
     return {
       hw: (this.size.w * k) / 2, hd: (this.size.h * k) / 2, thick: this.size.t * k,
-      room: Math.max(this.size.h * k, this.s.wallDist - (this.size.h * k) / 2 - 0.3),
+      room: Math.max(this.size.h * k, this.fit.wall - (this.size.h * k) / 2 - 0.3),
       grip: Math.max(0.01, this.s.tableGrip), gravity: GRAVITY, bounce: Math.min(0.95, this.s.bounce), nudge: this.s.nudge / 100, hitBounce: this.s.hitBounce, scrape: this.s.scrape,
     };
   }
@@ -586,7 +629,7 @@ export class TableScene {
     const n = Math.min(Math.round(this.s.discards), Math.max(0, this.wall.length - 1));
     for (let i = 0; i < n; i++) {
       const t = this.wall.shift()!, seat = i % 4;
-      this.aim(t, seat, { p: this.seatPoint(seat, 0, 5, this.s.handDist), q: FLAT.clone() });
+      this.aim(t, seat, { p: this.seatPoint(seat, 0, 5, this.fit.hand), q: FLAT.clone() });
       this.touchDown(t, false);
       if (this.inRows) { t.move = undefined; continue; }
       const bodies = this.discards.map((d) => d.body!);
@@ -690,15 +733,17 @@ export class TableScene {
   }
 
   private homeOf(t: Tile3): Pose {
-    const k = this.k, W = this.size.w * k, H = this.size.h * k, T = this.size.t * k, s = this.s;
+    const k = this.k, W = this.size.w * k, H = this.size.h * k, T = this.size.t * k, s = this.s, fit = this.fit;
     const pl = t.place;
     if (pl.at === 'wall') {
       const { seat, i, len, top } = this.slotAt(pl.slot);
+      // Without room for a second row in front of the wall, its tiles go on top right away.
+      const low = pl.low && fit.wall + 1.5 * H + 0.4 <= this.feltHalf;
       // Each side is shifted a little so its end closes the corner, like a real wall.
       let x = ((len - 1) / 2 - i) * (W + s.wallGap) - H / 2;
       // Once broken, the end of the wall stands a little apart from where the deal starts.
-      if (this.phase !== 'walls' && this.phase !== 'loose' && this.phase !== 'none') { const at = this.slotAt(0); if (at.seat === seat && i < at.i) x += s.breakGap; }
-      return { p: this.seatPoint(seat, x, T * (top && !pl.low ? 1.5 : 0.5), s.wallDist + (pl.low ? H + 0.4 : 0)), q: this.seatQuat(seat).multiply(FACE_DOWN) };
+      if (this.phase !== 'walls' && this.phase !== 'loose' && this.phase !== 'none') { const at = this.slotAt(0); if (at.seat === seat && i < at.i) x += fit.gap; }
+      return { p: this.seatPoint(seat, x, T * (top && !low ? 1.5 : 0.5), fit.wall + (low ? H + 0.4 : 0)), q: this.seatQuat(seat).multiply(FACE_DOWN) };
     }
     if (pl.at === 'hand' && pl.seat === 0) return this.handPose(this.hands[0].indexOf(t), t.lift);
     if (pl.at === 'hand' || pl.at === 'set') {
@@ -709,12 +754,12 @@ export class TableScene {
         // The row keeps its place while tiles come and go: it is laid out for a full hand, and makes way when the exposed sets reach it.
         const full = 13 - sets.length * 3, hand = this.hands[pl.seat], i = hand.indexOf(t), drawn = hand.length % 3 === 2 && i === hand.length - 1 && i >= full;
         const left = Math.max((-full * W) / 2, sets.length ? start(sets.length) + 0.5 : -Infinity);
-        return { p: this.seatPoint(pl.seat, left + (i + 0.5) * W + (drawn ? 0.6 : 0), H / 2, s.handDist), q: this.seatQuat(pl.seat) };
+        return { p: this.seatPoint(pl.seat, left + (i + 0.5) * W + (drawn ? 0.6 : 0), H / 2, fit.hand), q: this.seatQuat(pl.seat) };
       }
       const g = sets.findIndex((x) => x.includes(t));
       return { p: this.seatPoint(pl.seat, start(g) + (sets[g].indexOf(t) + 0.5) * W, T / 2, R - H / 2), q: this.seatQuat(pl.seat).multiply(FLAT) };
     }
-    if (pl.at === 'won') return { p: this.seatPoint(pl.seat, pl.x, T / 2, s.handDist), q: this.seatQuat(pl.seat).multiply(FLAT) };
+    if (pl.at === 'won') return { p: this.seatPoint(pl.seat, pl.x, T / 2, Math.min(fit.hand, this.feltHalf - H / 2)), q: this.seatQuat(pl.seat).multiply(FLAT) };
     if (pl.at === 'show') {
       const tan = Math.tan((this.camera.fov * Math.PI) / 360), d = pl.width / (Math.max(0.05, s.showSize / 100) * 2 * tan * this.camera.aspect);
       return { p: new THREE.Vector3(pl.x, 0.1 * d * tan + pl.raise, -d).applyMatrix4(this.camera.matrixWorld), q: this.camera.quaternion.clone() };
@@ -736,7 +781,7 @@ export class TableScene {
     let nth = 0;
     for (const d of this.discards) { if (d === t) break; if ((d.by ?? 0) === seat) nth++; }
     const per = Math.max(1, Math.round(s.rowTiles)), rows = Math.max(1, Math.round(s.rowCount)), row = Math.min(rows - 1, Math.floor(nth / per)), i = nth - row * per;
-    const z = s.wallDist - H - s.rowDist - (rows - 1 - row) * (H + s.rowGap);
+    const fit = this.fit, z = fit.wall - H - fit.rowDist - (rows - 1 - row) * (H + s.rowGap);
     return { p: this.seatPoint(seat, (i - (per - 1) / 2) * (W + s.rowGap), (this.size.t * k) / 2, z), q: this.seatQuat(seat).multiply(FLAT) };
   }
 
@@ -877,8 +922,8 @@ export class TableScene {
     const start = this.tiles.map((t, i): Pose => {
       const pl = t.place;
       // Tiles held up to the camera come down to the table right below where they are seen, and join in.
-      if (pl.at === 'hand' && pl.seat === 0) return { p: new THREE.Vector3((mine.indexOf(t) - (mine.length - 1) / 2) * W * 1.02, H / 2, s.handDist - H / 2 - T * 1.2), q: new THREE.Quaternion() };
-      if (pl.at === 'show') return { p: new THREE.Vector3(pl.x, T * 3.5, s.handDist - H - 0.5), q: FLAT.clone() };
+      if (pl.at === 'hand' && pl.seat === 0) return { p: new THREE.Vector3((mine.indexOf(t) - (mine.length - 1) / 2) * W * 1.02, H / 2, this.fit.hand - H / 2 - T * 1.2), q: new THREE.Quaternion() };
+      if (pl.at === 'show') return { p: new THREE.Vector3(pl.x, T * 3.5, this.fit.hand - H - 0.5), q: FLAT.clone() };
       return from[i];
     });
     this.tiles.forEach((t, i) => {
@@ -934,7 +979,7 @@ export class TableScene {
     for (const t of tops) {
       const at = this.poseOf(t), pl = t.place as { at: 'wall'; slot: number };
       t.place = { at: 'wall', slot: pl.slot };
-      t.move = { from: at, t: -this.slotAt(pl.slot).seat * 0.16, dur: Math.max(0.01, s.liftTime), arc: 3.2 };
+      t.move = { from: at, t: -this.slotAt(pl.slot).seat * 0.16, dur: Math.max(0.01, s.liftTime), arc: this.poseOf(t).p.distanceTo(at.p) > 0.01 ? 3.2 : 0 };
     }
     yield this.settled;
     this.ev.onSound('place', 1);
@@ -968,7 +1013,7 @@ export class TableScene {
     this.breakWall(total);
     for (const { t, pose } of from) if (this.homeOf(t).p.distanceTo(pose.p) > 0.02) t.move = { from: pose, t: 0, dur: 0.3, arc: 0 };
     // The dice make room for the discards: they wait on your right, between the wall and your tiles.
-    this.dice.forEach((d, i) => { d.move = { from: { p: d.die.p.clone().setY(size / 2), q: flatten(d.die.q) }, to: { p: new THREE.Vector3(this.s.wallDist - 3 - size / 2 - i * size * 1.3, size / 2, (this.s.wallDist + this.s.handDist) / 2 + 0.4), q: flatten(d.die.q) }, t: 0, dur: 0.55 }; });
+    this.dice.forEach((d, i) => { d.move = { from: { p: d.die.p.clone().setY(size / 2), q: flatten(d.die.q) }, to: { p: new THREE.Vector3(this.fit.wall - 3 - size / 2 - i * size * 1.3, size / 2, Math.max((this.fit.wall + this.fit.hand) / 2 + 0.4, Math.min(this.fit.wall + (this.size.h * this.k + size) / 2 + 0.1, this.feltHalf - size / 2))), q: flatten(d.die.q) }, t: 0, dur: 0.55 }; });
     yield this.settled;
     yield* this.chipsIn();
     yield 0.4;
@@ -1251,7 +1296,7 @@ export class TableScene {
       const end = this.rowPose(t).p;
       this.discards.pop();
       // From the thrower's side straight into the row.
-      const back = Math.min(slide, Math.max(0, s.rowDist) + 0.6, 4);
+      const back = Math.min(slide, Math.max(0, this.fit.rowDist) + 0.6, 4);
       bx = end.x; bz = end.z; ba = (seat * Math.PI) / 2; tx = bx + away.x * back; tz = bz + away.y * back;
     }
     const dx = bx - tx, dz = bz - tz, dl = Math.hypot(dx, dz);
@@ -1293,7 +1338,7 @@ export class TableScene {
       this.discards = [];
       for (const t of all) {
         if (t.fly) { this.discards.push(t); continue; }
-        this.aim(t, t.by ?? 0, { p: this.seatPoint(t.by ?? 0, 0, 5, this.s.handDist), q: FLAT.clone() });
+        this.aim(t, t.by ?? 0, { p: this.seatPoint(t.by ?? 0, 0, 5, this.fit.hand), q: FLAT.clone() });
         this.touchDown(t, false);
         const bodies = this.discards.filter((d) => !d.fly).map((d) => d.body!);
         for (let q = 0; q < 900 && step(bodies, this.rules, 1 / 240); q++);
@@ -1349,7 +1394,7 @@ export class TableScene {
     if (this.rolling) {
       busy = true;
       const size = this.dieSize, n = Math.max(1, Math.ceil(dt * 900));
-      for (let i = 0; i < n && this.rolling; i++) this.rolling = stepDice(this.dice.map((d) => d.die), size / 2, Math.max(size * 2, this.s.wallDist - (this.size.h * this.k) / 2 - 0.4), dt / n);
+      for (let i = 0; i < n && this.rolling; i++) this.rolling = stepDice(this.dice.map((d) => d.die), size / 2, Math.max(size * 2, this.fit.wall - (this.size.h * this.k) / 2 - 0.4), dt / n);
     }
     for (const c of this.chips) if (c.move) {
       busy = true;
@@ -1386,7 +1431,7 @@ export class TableScene {
   }
 
   private info(): void {
-    const i: Info = { wall: this.wall.length, discards: this.discards.length, running: Boolean(this.script), caption: this.caption, canThrow: !this.script && this.phase === 'play' && this.hands[0].length % 3 === 2 };
+    const i: Info = { wall: this.wall.length, discards: this.discards.length, running: Boolean(this.script), caption: this.caption, canThrow: !this.script && this.phase === 'play' && this.hands[0].length % 3 === 2, tight: this.fit.over > 0.005 ? `Exposed sets and an opened hand overlap the wall by ${(this.fit.over * 10).toFixed(0)} mm: the table is too small for these tiles.` : '' };
     const sig = JSON.stringify(i);
     if (sig !== this.lastInfo) { this.lastInfo = sig; this.ev.onInfo(i); }
   }
