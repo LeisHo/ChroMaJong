@@ -1303,3 +1303,6 @@ pushed yet when written.
 
 2026-12-24 1:12 AM EST - Sounds: master volume slider and a volume slider per sound in the dev panel Sounds group (100 = normal, up to 300); applies to the next sound played.
 - Files: src/utils/sound.ts, src/devpanel/soundSettings.ts, public/devpanel/chroma-dev-settings.js
+
+2026-12-24 2:37 AM EST - Shuffle sound: 2-3 single-person shuffle clips (shuffle-a to shuffle-h) are layered organically, random clips and start points, kept going until the shuffle is over, then a fast fade-out; shuffle-mj.mp3 removed.
+- Files: src/utils/sound.ts, public/sounds/LICENSES.txt, public/sounds/shuffle-*.mp3

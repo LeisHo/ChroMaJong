@@ -5,13 +5,14 @@ import { isSoundOn, soundVolume, type SoundKey } from '../devpanel/soundSettings
  * They load on first use; until a clip has loaded, the synthesized fallback plays instead.
  */
 type Clip =
-  | 'shuffle-mj' | 'tile-discard' | 'tile-discard-2'
+  | 'shuffle-a' | 'shuffle-b' | 'shuffle-c' | 'shuffle-d' | 'shuffle-e' | 'shuffle-g' | 'shuffle-h' | 'tile-discard' | 'tile-discard-2'
   | 'tile-draw-1' | 'tile-draw-2' | 'tile-draw-3' | 'tile-draw-4'
   | 'tile-claim-a'
   | 'roll-two-dice-1' | 'roll-two-dice-2' | 'roll-two-dice-3';
 
+const SHUFFLE_CLIPS: Clip[] = ['shuffle-a', 'shuffle-b', 'shuffle-c', 'shuffle-d', 'shuffle-e', 'shuffle-g', 'shuffle-h'];
 const ALL_CLIPS: Clip[] = [
-  'shuffle-mj', 'tile-discard', 'tile-discard-2', 'tile-draw-1', 'tile-draw-2', 'tile-draw-3', 'tile-draw-4', 'tile-claim-a',
+  ...SHUFFLE_CLIPS, 'tile-discard', 'tile-discard-2', 'tile-draw-1', 'tile-draw-2', 'tile-draw-3', 'tile-draw-4', 'tile-claim-a',
   'roll-two-dice-1', 'roll-two-dice-2', 'roll-two-dice-3',
 ];
 const pick = <T,>(a: T[]): T => a[Math.floor(Math.random() * a.length)];
@@ -19,6 +20,8 @@ const drawClip = (): Clip => pick(['tile-draw-1', 'tile-draw-2', 'tile-draw-3', 
 
 class TabletopAudio {
   private quietUntil = 0;
+  private shuffleRun = 0;
+  private shuffleGain: GainNode | null = null;
   private clips: Partial<Record<Clip, AudioBuffer>> = {};
   private loading = new Map<Clip, Promise<void>>();
 
@@ -198,13 +201,61 @@ class TabletopAudio {
     this.seq(ctx, t, [1174.7, 1568, 1976, 2349.3], 0.065, 0.3, 0.07, 'sine');
   }
 
-  /** Round start: the chosen shuffle recording. */
-  public playRoundStart(): void {
+  /**
+   * Round start / shuffle: 2 or 3 layers of the one-person shuffling clips, each layer chaining random clips from random
+   * start points, overlapping so they never start or stop together. Keeps going for `seconds`, then fades out fast.
+   */
+  public playRoundStart(seconds = 4): void {
     const ctx = this.getContext('RoundStart');
     if (!ctx) return;
-    const t = ctx.currentTime;
-    this.clip(ctx, 'shuffle-mj', t, 1);
-    this.quietUntil = Date.now() + 7300; // the shuffle recording is ~7 s: no other tile knocks over it
+    const m = this.mult;
+    this.quietUntil = Date.now() + seconds * 1000 + 300; // no other tile knocks over the shuffle
+    this.stopShuffle(0.08);
+    const run = ++this.shuffleRun;
+    Promise.all(SHUFFLE_CLIPS.map((c) => this.loadClip(ctx, c))).then(() => {
+      if (run !== this.shuffleRun || this.muted) return;
+      const bufs = SHUFFLE_CLIPS.map((c) => this.clips[c]).filter((b): b is AudioBuffer => Boolean(b));
+      if (bufs.length === 0) return;
+      const t0 = ctx.currentTime;
+      const end = t0 + seconds;
+      const master = ctx.createGain();
+      master.gain.setValueAtTime(m, t0);
+      master.gain.setValueAtTime(m, end - 0.12);
+      master.gain.linearRampToValueAtTime(0, end); // quick fade out so it never just cuts
+      master.connect(this.bus(ctx));
+      this.shuffleGain = master;
+      const lanes = Math.random() < 0.5 ? 2 : 3;
+      for (let l = 0; l < lanes; l++) {
+        let t = t0 + Math.random() * 0.7; // layers start at different moments
+        while (t < end - 0.05) {
+          const buf = bufs[Math.floor(Math.random() * bufs.length)];
+          const len = Math.min(buf.duration, 1.6 + Math.random() * 2.4);
+          const offset = Math.random() * Math.max(0, buf.duration - len);
+          const fade = Math.min(0.25, len / 3);
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0, t);
+          g.gain.linearRampToValueAtTime(0.75 / Math.sqrt(lanes / 2), t + fade);
+          g.gain.setValueAtTime(0.75 / Math.sqrt(lanes / 2), t + len - fade);
+          g.gain.linearRampToValueAtTime(0, t + len);
+          src.connect(g);
+          g.connect(master);
+          src.start(t, offset, len);
+          t += len - fade * (0.6 + Math.random() * 0.8); // the next clip overlaps the end of this one
+        }
+      }
+    });
+  }
+
+  private stopShuffle(fade: number): void {
+    const g = this.shuffleGain;
+    if (!g || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    g.gain.cancelScheduledValues(now);
+    g.gain.setValueAtTime(g.gain.value, now);
+    g.gain.linearRampToValueAtTime(0, now + fade);
+    this.shuffleGain = null;
   }
 
   /**
