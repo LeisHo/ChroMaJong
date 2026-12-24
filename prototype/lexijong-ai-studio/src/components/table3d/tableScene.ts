@@ -43,7 +43,7 @@ interface Tile3 {
   tiltAxis?: THREE.Vector3;
   lift: number;
 }
-export type Sound = 'land' | 'hit' | 'draw' | 'place' | 'shuffle' | 'claim' | 'win' | 'dice' | 'count';
+export type Sound = 'land' | 'hit' | 'draw' | 'place' | 'shuffle' | 'claim' | 'win' | 'dice' | 'count' | 'hush';
 export type Step = 'round' | 'shuffle' | 'build' | 'dice' | 'deal' | 'draw' | 'discard' | 'claim' | 'expose' | 'winDraw' | 'winDiscard' | 'many' | 'chips' | 'newGame';
 export interface Info { wall: number; discards: number; running: boolean; caption: string; canThrow: boolean; /** What does not fit on the table with these tiles, or empty. */ tight: string }
 /** A script pauses for a number of seconds, or until something is true. */
@@ -130,7 +130,8 @@ export class TableScene {
   private phase: 'none' | 'loose' | 'walls' | 'broken' | 'play' | 'won' = 'none';
   private script: Script | null = null;
   private wait: number | (() => boolean) = 0;
-  private stopping = false;
+  /** Stopped in the middle of something: everything keeps still, as it is, until the next step. */
+  private frozen = false;
   private caption = '';
   /** The shuffle that is going on, and which tile is which in it. */
   private wash: Wash | null = null;
@@ -405,9 +406,11 @@ export class TableScene {
   // ----- settings -----
 
   apply(s: Settings): void {
+    const was = this.s;
     this.s = s;
     this.refit();
-    if (s.rows !== this.inRows) this.sortDiscards(s.rows);
+    this.keepBehind(was);
+    if (s.rows !== this.inRows) { this.resume(); this.sortDiscards(s.rows); }
     if (this.wash) this.wash.rules = { ...this.washRules(1), time: this.wash.rules.time };
     const shine = (v: number) => Math.min(1, Math.max(0.02, 1 - v / 100));
     this.sun.intensity = s.lightPower;
@@ -610,7 +613,7 @@ export class TableScene {
   }
 
   /** Ends whatever is playing at once. */
-  private halt(): void { this.script = null; this.wait = 0; this.wash?.free(); this.wash = null; this.stopping = false; this.caption = ''; }
+  private halt(): void { this.script = null; this.wait = 0; this.wash?.free(); this.wash = null; this.frozen = false; this.caption = ''; }
 
   /** The whole deck in walls, without showing how. */
   private wallsNow(): void {
@@ -836,8 +839,12 @@ export class TableScene {
     return { p: this.seatPoint(seat, (i - (per - 1) / 2) * (W + s.rowGap), (this.size.t * k) / 2, z), q: this.seatQuat(seat).multiply(FLAT) };
   }
 
+  /** The table as it is first seen. Your hand is fitted to this view, so it never changes while you look around. */
+  private home = new THREE.PerspectiveCamera(36, 1, 1, 1000);
   /** Your hand hangs in front of the camera, so it always looks flat and sits at the bottom. */
   private handFrame() {
+    this.home.aspect = this.camera.aspect;
+    this.placeCamera({ ...this.s, camHeight: DEFAULTS.camHeight, camTurn: DEFAULTS.camTurn, camDist: DEFAULTS.camDist, camFov: DEFAULTS.camFov, camX: DEFAULTS.camX, camZ: DEFAULTS.camZ }, this.home);
     const s = this.s, k = this.k, W = this.size.w * k, H = this.size.h * k;
     const tan = Math.tan((this.camera.fov * Math.PI) / 360);
     const pitch = W + s.handGap, full = pitch * 14 + W * 0.5;
@@ -848,8 +855,8 @@ export class TableScene {
     // It also stays between the two identity chips nearest to you, where it would cover them.
     if (this.chips.length && s.icClear) {
       const near = [0, 1, 2, 3].map((seat) => {
-        const at = this.holeOf(seat).p, x = at.clone().project(this.camera), side = new THREE.Vector3(2.1, 0, 0).applyQuaternion(this.camera.quaternion);
-        return { y: x.y, x: Math.abs(at.addScaledVector(side, x.x > 0 ? -1 : 1).project(this.camera).x) };
+        const at = this.holeOf(seat).p, x = at.clone().project(this.home), side = new THREE.Vector3(2.1, 0, 0).applyQuaternion(this.home.quaternion);
+        return { y: x.y, x: Math.abs(at.addScaledVector(side, x.x > 0 ? -1 : 1).project(this.home).x) };
       }).sort((a, b) => a.y - b.y).slice(0, 2);
       if (near.some((n) => n.y * tan * d < y + H * 0.6)) {
         free = Math.max(0.2, Math.min(1, near[0].x, near[1].x));
@@ -861,7 +868,7 @@ export class TableScene {
     const sets = this.melds[0];
     if (sets.length) {
       const R = this.feltHalf - s.setEdge, half = tan * this.camera.aspect * d, w = (14 - sets.length * 3) * pitch + W * 0.5;
-      const end = new THREE.Vector3(-R + sets.reduce((n, g) => n + g.length * W, 0) + (sets.length - 1) * s.setGap, this.size.t * k, R).project(this.camera);
+      const end = new THREE.Vector3(-R + sets.reduce((n, g) => n + g.length * W, 0) + (sets.length - 1) * s.setGap, this.size.t * k, R).project(this.home);
       if (end.x < 0 && end.x > -1 && end.y * tan * d < y + H / 2) shift = Math.max(0, Math.min(half * free - w / 2 - (free < 1 ? 0 : W * 0.1), end.x * half + W * 0.25 + w / 2));
     }
     return { d, tan, W, H, pitch, shift, y };
@@ -911,6 +918,7 @@ export class TableScene {
   /** Your click on a tile of your hand. */
   throwMine(i: number): void {
     if (this.script || this.phase !== 'play' || this.hands[0].length % 3 !== 2 || !this.hands[0][i]) return;
+    this.resume();
     this.play(this.s.othersPlay ? this.aroundTheTable(i) : this.justMine(i));
   }
   private *justMine(i: number): Script { yield* this.discard(0, i); if (this.hands[0].length % 3 === 1) yield* this.draw(0); }
@@ -926,11 +934,18 @@ export class TableScene {
     return true;
   }
 
-  private play(sc: Script): void { this.stopping = false; this.script = sc; this.wait = 0; this.wake(); }
+  private play(sc: Script): void { this.resume(); this.script = sc; this.wait = 0; this.wake(); }
+  /** Goes on after a stop. Tiles that were still waiting for their turn go at once. */
+  private resume(): void {
+    if (!this.frozen) return;
+    this.frozen = false;
+    for (const t of [...this.tiles, ...this.chips]) if (t.move && t.move.t < 0) t.move.t = 0;
+  }
 
   /** Plays one step for a seat. Whatever has to come before it (a dealt table, a drawn tile) is put in place first. */
   run(what: Step, seat: number): void {
-    if (this.script || !this.tiles.length) return;
+    if (!this.tiles.length) return;
+    if (this.script) this.stop(); // another step can start at any time
     if (what === 'chips') this.play(this.chipsOn());
     else if (what === 'newGame') this.play(this.newGame());
     else if (what === 'shuffle') this.play(this.shuffle());
@@ -948,8 +963,14 @@ export class TableScene {
       else this.play(this.win(seat, what === 'winDraw' ? null : this.discarderFor(seat)));
     }
   }
-  /** Stops the round after the step that is playing now. */
-  stop(): void { this.stopping = true; this.wake(); }
+  /** Stops at once, whatever is playing. The next step goes on from there. */
+  stop(): void {
+    const wash = this.wash;
+    if (wash) { for (const [t, i] of this.washed) t.pose = wash.pose(i); this.ev.onSound('hush', 0); }
+    this.halt();
+    this.frozen = true;
+    this.wake();
+  }
 
   private washRules(time: number): WashRules {
     const s = this.s, n = this.tiles.length, area = this.size.w * this.size.h * this.k * this.k;
@@ -1082,13 +1103,14 @@ export class TableScene {
     yield* this.draw(0);
   }
   private *deal(): Script {
-    if (this.phase !== 'broken') yield* this.rollDice();
+    if (this.phase !== 'broken') yield* this.rollDice(); else yield* this.chipsIn();
     this.caption = 'Dealing';
-    this.arrange();
-    const plan = this.dealOrder(), wall = [...this.wall];
+    // A deal that was stopped goes on with the next tile.
+    const done = this.hands.flat().length;
+    if (!done) this.arrange();
     let last = -1;
-    for (const d of plan) {
-      const t = wall[d.i];
+    for (const d of this.dealOrder().slice(done)) {
+      const t = this.wall[0];
       if (!t) break;
       if (d.block !== last) { if (last >= 0) yield Math.max(0, this.s.dealGap); last = d.block; this.ev.onSound('draw', 0.5); }
       this.wall.shift();
@@ -1282,7 +1304,6 @@ export class TableScene {
     yield 0.5;
     let seat = this.dealer, claimed = false, exposed = false, mine = false;
     for (let i = 0; i < turns && this.wall.length > 12; i++) {
-      if (this.stopping) break;
       if (this.hands[seat].length % 3 === 1) { yield* this.draw(seat); yield s.turnGap * 0.5; }
       if (!exposed && seat !== 0 && i >= turns * 0.45) { exposed = true; yield* this.expose(seat); yield s.turnGap; }
       const next = (seat + 1) % 4;
@@ -1291,7 +1312,6 @@ export class TableScene {
       else { yield* this.discard(seat); seat = next; }
       yield s.turnGap;
     }
-    if (this.stopping) { if (this.hands[0].length % 3 === 1 && this.wall.length) yield* this.draw(0); return; }
     const w = Math.round(s.winner), who = w >= 0 && w < 4 ? w : Math.floor(Math.random() * 4);
     const by = this.discarderFor(who);
     yield* this.win(who, Math.random() < 0.5 ? null : by);
@@ -1420,12 +1440,12 @@ export class TableScene {
   private tick(dt: number): boolean {
     let busy = false;
     for (const t of this.tiles) {
-      if (t.move) {
+      if (t.move && !this.frozen) {
         t.move.t += dt;
         busy = true;
         if (t.move.t >= t.move.dur) { if (t.move.sound) this.ev.onSound(t.move.sound, 0.5); t.move = undefined; }
       }
-      if (t.fly) {
+      if (t.fly && !this.frozen) {
         busy = true;
         t.fly.t += dt;
         if (t.fly.t >= t.fly.tf) this.touchDown(t, true);
@@ -1433,6 +1453,7 @@ export class TableScene {
       const want = t.place.at === 'hand' && t.place.seat === 0 && this.hands[0].indexOf(t) === this.hover ? 1 : 0;
       if (Math.abs(t.lift - want) > 0.01) { t.lift += (want - t.lift) * Math.min(1, dt * 18); busy = true; } else t.lift = want;
     }
+    if (this.frozen) return busy;
     const bodies = (this.inRows ? [] : this.discards).filter((d) => d.body && !d.fly).map((d) => d.body!);
     if (bodies.some((b) => b.awake)) {
       const r = this.rules, n = Math.max(1, Math.ceil(dt * 300));
@@ -1557,11 +1578,30 @@ export class TableScene {
 
   // ----- camera and mouse -----
 
-  private placeCamera(): void {
-    const s = this.s, c = this.camera;
+  /** A narrow window needs more distance to show the same table. */
+  private camAway(s: Settings): number { return Math.max(5, s.camDist) * Math.max(1, 1.45 / this.camera.aspect); }
+  /**
+   * How far the camera may go around the table: never past the row of an opponent's tiles, where their faces would show.
+   * `at` is where it stands (0 = right behind you), `most` how far to either side it may stand at this height, distance and shift.
+   */
+  private orbit(s: Settings): { at: number; most: number; off: number } {
+    const flat = this.camAway(s) * Math.cos((Math.min(89.9, s.camHeight) * Math.PI) / 180) + s.camZ, line = this.fit.hand, deg = 180 / Math.PI;
+    const far = Math.hypot(flat, s.camX), off = Math.atan2(s.camX, flat) * deg;
+    return { at: ((((s.camTurn + off + 180) % 360) + 360) % 360) - 180, most: far <= line ? 180 : Math.asin(line / far) * deg, off };
+  }
+  /** Brings the camera back behind that limit. Going lower or farther away slides it around toward your side; shifting the view just stops. */
+  private keepBehind(was: Settings): void {
+    const { at, most, off } = this.orbit(this.s);
+    if (Math.abs(at) <= most) return;
+    const s = this.s, before = this.orbit(was), ok = Math.abs(before.at) <= before.most + 0.2, cam = (c: Partial<Settings>) => { this.s = { ...s, ...c }; this.ev.onCamera(c); };
+    const slid = s.camX !== was.camX || s.camZ !== was.camZ, turned = s.camTurn !== was.camTurn;
+    if (ok && !turned && (slid || Math.abs(at) > 100)) { cam({ camX: was.camX, camZ: was.camZ, camHeight: was.camHeight, camDist: was.camDist }); if (Math.abs(this.orbit(this.s).at) <= this.orbit(this.s).most) return; }
+    const now = this.orbit(this.s), to = Math.sign(now.at) * Math.max(0, now.most - 0.1) - now.off;
+    cam({ camX: this.s.camX, camZ: this.s.camZ, camHeight: this.s.camHeight, camDist: this.s.camDist, camTurn: Math.trunc((((((to + 180) % 360) + 360) % 360) - 180) * 100) / 100 });
+  }
+  private placeCamera(s = this.s, c = this.camera): void {
     c.fov = Math.min(150, Math.max(2, s.camFov));
-    // A narrow window needs more distance to show the same table.
-    const d = Math.max(5, s.camDist) * Math.max(1, 1.45 / c.aspect);
+    const d = this.camAway(s);
     const e = (Math.min(89.9, s.camHeight) * Math.PI) / 180, a = (s.camTurn * Math.PI) / 180;
     const look = new THREE.Vector3(s.camX, 0, s.camZ).applyAxisAngle(UP, a);
     c.position.set(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)).multiplyScalar(d).add(look);
@@ -1571,13 +1611,14 @@ export class TableScene {
     c.updateProjectionMatrix();
     c.updateMatrixWorld();
     // The light on your hand comes from over your left shoulder, wherever the camera is.
-    this.handSun.position.set(-0.5, 0.9, 1.4).applyQuaternion(c.quaternion);
+    if (c === this.camera) this.handSun.position.set(-0.5, 0.9, 1.4).applyQuaternion(c.quaternion);
   }
 
   private resize(): void {
     const w = Math.max(1, this.host.clientWidth), h = Math.max(1, this.host.clientHeight);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
+    this.keepBehind(this.s);
     this.wake();
   }
 
@@ -1634,8 +1675,10 @@ export class TableScene {
   }
   private camTo(c: Partial<Settings>): void {
     const round = Object.fromEntries(Object.entries(c).map(([k, v]) => [k, Math.round((v as number) * 10) / 10]));
-    this.s = { ...this.s, ...round };
+    const was = this.s;
+    this.s = { ...was, ...round };
     this.ev.onCamera(round);
+    this.keepBehind(was);
     this.wake();
   }
 

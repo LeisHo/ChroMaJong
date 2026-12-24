@@ -1331,3 +1331,9 @@ pushed yet when written.
 - Table and wall group: Wall angle (each wall turns around its own middle), Wall shift left / right and away / toward (as its player sees it), Random angle per wall, Random shift per wall (0 = none; new values only when walls are built). "Wall distance" is replaced by the away / toward shift; a saved distance is carried over.
 - Discards, rows, other hands and dice keep clear of turned walls; a note says when walls overlap at the corners.
 - Files: src/components/table3d/tableScene.ts, tableSettings.ts
+
+2026-12-24 4:31 AM EST - 3D Table: Stop, fixed buttons, hand size, orbit limit, collapse all (thread "Build 3D mahjong table view")
+- Stop has its own fixed place and freezes everything at once, sound included; the next step goes on from there. Every button stays in place and clickable while something plays; clicking another step switches to it.
+- Your hand keeps its size and place while you orbit, pan or zoom. The camera cannot go past an opponent's row of tiles, where the faces would show.
+- Settings panel: Collapse all / Expand all; open groups are remembered.
+- Files: src/components/table3d/Table3DPage.tsx, tableScene.ts

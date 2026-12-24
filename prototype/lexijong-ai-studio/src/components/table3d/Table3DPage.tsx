@@ -19,6 +19,7 @@ import { DEFAULTS, GROUPS, loadSettings, saveSettings, type Group, type NumDef, 
  * tiles, wall and discards are only there to look at. Loaded (with the models) only when the page is opened.
  */
 const btn = 'px-2.5 py-1 rounded-lg text-xs border border-white/15 bg-[#0C2A1D]/85 hover:bg-white/10 disabled:opacity-40 disabled:cursor-default';
+const btnStop = 'px-2.5 py-1 rounded-lg text-xs border border-red-400/50 text-red-300 bg-[#0C2A1D]/85 hover:bg-white/10';
 const btnGo = 'px-2.5 py-1 rounded-lg text-xs border border-emerald-400/50 text-emerald-300 bg-[#0C2A1D]/85 hover:bg-white/10 disabled:opacity-40 disabled:cursor-default';
 
 /** A slider with a number box. The box takes any number, also past the ends of the slider, which then stretches to it. */
@@ -45,8 +46,20 @@ function Row({ d, value, onChange }: { d: NumDef; value: number; onChange: (v: n
   );
 }
 
-function Panel({ g, s, patch }: { g: Group; s: Settings; patch: (p: Partial<Settings>) => void }) {
-  const [open, setOpen] = useState(['rows', 'cel', 'chips', 'ic1', 'ic2', 'ic3', 'shuffle', 'round'].includes(g.id));
+/** Which groups of the settings are open; remembered in this browser. */
+const OPEN_KEY = 'chromajong.table3d.open';
+const MODELS = 'models';
+function loadOpen(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(OPEN_KEY) ?? 'null');
+    if (Array.isArray(v)) return v.filter((x): x is string => typeof x === 'string');
+  } catch {
+    // unreadable: the usual ones
+  }
+  return ['rows', 'cel', 'chips', 'ic1', 'ic2', 'ic3', 'shuffle', 'round', MODELS];
+}
+
+function Panel({ g, s, patch, open, setOpen }: { g: Group; s: Settings; patch: (p: Partial<Settings>) => void; open: boolean; setOpen: (v: boolean) => void }) {
   const keys = [...(g.picks ?? []).map((p) => p.key), ...g.nums.map((d) => d.key), ...(g.bools ?? []).map((b) => b.key), ...(g.colors ?? []).map((c) => c.key)];
   return (
     <section className="rounded-xl bg-[#0C2A1D] border border-white/10">
@@ -95,6 +108,15 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
   const [names, setNames] = useState({ tile: 'Tile Types.glb', table: 'Table - 1.glb' });
   const [sizes, setSizes] = useState<TileKind[]>([]);
   const [panel, setPanel] = useState(() => window.innerWidth >= 900);
+  const [wide, setWide] = useState(() => window.innerWidth >= 900);
+  useEffect(() => {
+    const f = () => setWide(window.innerWidth >= 900);
+    window.addEventListener('resize', f);
+    return () => window.removeEventListener('resize', f);
+  }, []);
+  const [open, setOpen] = useState(loadOpen);
+  useEffect(() => { try { localStorage.setItem(OPEN_KEY, JSON.stringify(open)); } catch { /* storage full: only not remembered */ } }, [open]);
+  const toggle = (id: string, on: boolean) => setOpen((l) => (on ? [...l.filter((x) => x !== id), id] : l.filter((x) => x !== id)));
   const [copied, setCopied] = useState(false);
   const host = useRef<HTMLDivElement>(null);
   const artHost = useRef<HTMLDivElement>(null);
@@ -123,6 +145,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
           if (kind === 'land') soundFX.playDiscard();
           else if (kind === 'draw') soundFX.playDraw();
           else if (kind === 'shuffle') soundFX.playRoundStart(strength);
+          else if (kind === 'hush') soundFX.playRoundStart(0.05); // a new shuffle sound fades the old one out; this one is too short to be heard
           else if (kind === 'dice') soundFX.playDiceRoll();
           else if (kind === 'claim') soundFX.playClaim(true, false);
           else if (kind === 'win') soundFX.playWinChord();
@@ -201,7 +224,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
 
   const [seat, setSeat] = useState(1);
   const running = Boolean(info?.running);
-  const off = !modelsIn || running;
+  const off = !modelsIn;
   const step = (what: Step, label: string, title: string, cls = btn) => (
     <button key={what} type="button" className={cls} title={title} disabled={off} onClick={() => scene.current?.run(what, seat)}>{label}</button>
   );
@@ -211,10 +234,12 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
       <ChipSource kinds={kinds} hostRef={chipHost} />
       <div className="relative flex-1 min-w-0">
         <div ref={host} className="absolute inset-0" />
-        <div className="absolute left-2 top-2 right-2 flex flex-wrap items-center gap-1.5 pointer-events-none [&>*]:pointer-events-auto">
+        {/* As wide with the settings open as without them, so that no button ever moves. */}
+        <div className={`absolute left-2 top-2 flex flex-wrap items-center gap-1.5 pointer-events-none [&>*]:pointer-events-auto ${wide ? 'pr-2' : 'right-2 pr-20'}`} style={wide ? { width: 'calc(100vw - 278px)' } : undefined}>
           <button type="button" className={btn} onClick={onBack} aria-label="Back to the main page"><ArrowLeft className="w-4 h-4" /></button>
           <strong className="text-sm mr-1">3D table</strong>
-          {running ? <button type="button" className={btnGo} onClick={() => scene.current?.stop()} title="Stops a whole round after the step that is playing">Stop</button> : step('round', 'Play a whole round', 'Shuffle, walls, deal, turns, claims, a win', btnGo)}
+          {step('round', 'Play a whole round', 'Shuffle, walls, deal, turns, claims, a win', btnGo)}
+          <button type="button" className={btnStop} onClick={() => scene.current?.stop()} title="Stops whatever is playing, at once. The next step goes on from there">Stop</button>
           {step('shuffle', 'Shuffle', 'Wash all tiles on the table, from wherever they are now')}
           {step('build', 'Build walls', 'Four walls, two tiles high')}
           {step('dice', 'Roll dice', 'The dice decide where the wall breaks')}
@@ -231,8 +256,8 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
           {step('chips', 'Move chips', 'The identity chips go to the next holes clockwise, as after a round')}
           {step('newGame', 'New game', 'The chips leave the table and you are the dealer again')}
           {step('many', '10 fast', 'Ten quick discards, to see many tiles bump')}
-          {!panel && <button type="button" className={`${btn} ml-auto`} onClick={() => setPanel(true)}>Settings</button>}
         </div>
+        {!panel && <button type="button" className={`${btn} absolute right-2 top-2`} onClick={() => setPanel(true)}>Settings</button>}
         {(error || !modelsIn || info?.caption) && (
           <div role="status" className="absolute left-2 top-20 rounded-lg bg-[#0C2A1D]/90 border border-white/15 px-3 py-1.5 text-sm pointer-events-none whitespace-nowrap">
             {error || (!modelsIn ? 'Loading the table…' : info?.caption)}
@@ -246,6 +271,10 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
             <button type="button" className={btn} onClick={copySettings}>{copied ? 'Copied' : 'Copy settings'}</button>
             <button type="button" className={btn} onClick={() => setS({ ...DEFAULTS, deckId: s.deckId, tileType: s.tileType })}>Reset all</button>
             <button type="button" className={`${btn} ml-auto`} onClick={() => setPanel(false)}>Hide</button>
+          </div>
+          <div className="flex gap-1.5">
+            <button type="button" className={`${btn} flex-1`} onClick={() => setOpen([])}>Collapse all</button>
+            <button type="button" className={`${btn} flex-1`} onClick={() => setOpen([...GROUPS.map((g) => g.id), MODELS])}>Expand all</button>
           </div>
           <label className="flex items-center gap-1.5 text-[11px]">
             <span className="flex-1">Tile size</span>
@@ -262,9 +291,13 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
               {SEATS.map((n, i) => <option key={n} value={i}>{n}</option>)}
             </select>
           </label>
-          {GROUPS.filter((g) => !g.when || s[g.when[0]] === g.when[1]).map((g) => <Panel key={g.id} g={g} s={s} patch={patch} />)}
-          <section className="rounded-xl bg-[#0C2A1D] border border-white/10 p-2 space-y-1.5 text-[11px]">
-            <h2 className="font-semibold text-xs">Deck and models</h2>
+          {GROUPS.filter((g) => !g.when || s[g.when[0]] === g.when[1]).map((g) => <Panel key={g.id} g={g} s={s} patch={patch} open={open.includes(g.id)} setOpen={(v) => toggle(g.id, v)} />)}
+          <section className="rounded-xl bg-[#0C2A1D] border border-white/10 text-[11px]">
+            <button type="button" onClick={() => toggle(MODELS, !open.includes(MODELS))} aria-expanded={open.includes(MODELS)} className="flex items-center gap-1 w-full text-left px-2 py-1.5">
+              <ChevronDown className={`w-4 h-4 transition-transform ${open.includes(MODELS) ? '' : '-rotate-90'}`} />
+              <h2 className="font-semibold text-xs">Deck and models</h2>
+            </button>
+            {open.includes(MODELS) && <div className="px-2 pb-2 space-y-1.5">
             <select aria-label="Deck" value={deck?.id ?? ''} onChange={(e) => patch({ deckId: e.target.value })} className="w-full rounded bg-[#12392A] border border-white/10 px-1 py-1">
               {!deck && <option value="">Default tiles</option>}
               {(deck && !decks.some((d) => d.id === deck.id) ? [deck, ...decks] : decks).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -277,6 +310,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
               </label>
             ))}
             <div className="text-[#8DB8A2]">A file you try here is only shown until you leave the page.</div>
+            </div>}
           </section>
         </aside>
       )}
