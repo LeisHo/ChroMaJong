@@ -1310,3 +1310,6 @@ pushed yet when written.
 2026-12-24 2:41 AM EST - 3D Table: shuffle sound as long as the shuffle (thread "Build 3D mahjong table view")
 - The layered shuffle sound gets the length the tiles really move (shuffle length and animation speed counted in), so it no longer ends early.
 - Files: src/components/table3d/ (Table3DPage.tsx, tableScene.ts, washPhysics.ts)
+
+2026-12-24 2:52 AM EST - Dev panel Sounds group: each volume slider is labeled with its sound's name instead of just "Volume".
+- Files: public/devpanel/chroma-dev-settings.js

@@ -206,7 +206,7 @@
         var sndCtrls = [{ id: 'sliderSndMaster', type: 'slider', label: 'Master volume (%):', value: 100, min: 0, max: 300, step: 1 }];
         SOUNDS.forEach(function (s) {
             sndCtrls.push({ id: 'chkSnd' + s[0], type: 'checkbox', label: s[1], value: true });
-            if (s[0] !== 'DiceRoll') sndCtrls.push({ id: 'sliderSnd' + s[0], type: 'slider', label: 'Volume (%):', value: 100, min: 0, max: 300, step: 1 });
+            if (s[0] !== 'DiceRoll') sndCtrls.push({ id: 'sliderSnd' + s[0], type: 'slider', label: s[1] + ' \u2013 volume (%):', value: 100, min: 0, max: 300, step: 1 });
         });
         addControls(sndCtrls, sndSec.querySelector(':scope > .dev-section-content'), 'SOUNDS');
 
