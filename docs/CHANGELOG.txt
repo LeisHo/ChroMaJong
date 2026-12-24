@@ -1291,3 +1291,6 @@ pushed yet when written.
 - Checkbox "Cel shaded" (steps, darkness, outline thickness and color), same colors as the normal look.
 - Exposed sets lie against the rim, from their owner's left corner on. The dice now wait between your wall and your tiles.
 - Files: src/components/table3d/ (washPhysics.ts and celLook.ts new; tableScene.ts, tableSettings.ts, Table3DPage.tsx), package.json, package-lock.json, bun.lock
+
+2026-12-24 11:24 PM EST - Claim sound: the same recording under a new name (tile-claim-a.mp3) so browsers cannot play an old cached copy; tile-claim-1.mp3 removed.
+- Files: src/utils/sound.ts, public/sounds/LICENSES.txt, public/sounds/tile-claim-a.mp3

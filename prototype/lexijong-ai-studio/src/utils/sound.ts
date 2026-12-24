@@ -7,11 +7,11 @@ import { isSoundOn, type SoundKey } from '../devpanel/soundSettings.ts';
 type Clip =
   | 'shuffle-mj' | 'tile-discard' | 'tile-discard-2'
   | 'tile-draw-1' | 'tile-draw-2' | 'tile-draw-3' | 'tile-draw-4'
-  | 'tile-claim-1'
+  | 'tile-claim-a'
   | 'roll-two-dice-1' | 'roll-two-dice-2' | 'roll-two-dice-3';
 
 const ALL_CLIPS: Clip[] = [
-  'shuffle-mj', 'tile-discard', 'tile-discard-2', 'tile-draw-1', 'tile-draw-2', 'tile-draw-3', 'tile-draw-4', 'tile-claim-1',
+  'shuffle-mj', 'tile-discard', 'tile-discard-2', 'tile-draw-1', 'tile-draw-2', 'tile-draw-3', 'tile-draw-4', 'tile-claim-a',
   'roll-two-dice-1', 'roll-two-dice-2', 'roll-two-dice-3',
 ];
 const pick = <T,>(a: T[]): T => a[Math.floor(Math.random() * a.length)];
@@ -152,9 +152,8 @@ class TabletopAudio {
   public playClaim(set: boolean, mine: boolean): void {
     const ctx = this.getContext(mine ? (set ? 'MyTileClaimedSet' : 'MyTileClaimed') : set ? 'ClaimSet' : 'Claim');
     if (!ctx) return;
-    const t = ctx.currentTime;
-    const rate = mine ? 0.85 : 1;
-    this.clip(ctx, 'tile-claim-1', t, mine ? 0.8 : 1, rate);
+    // One claim sound: always the same clip at normal speed and volume (the toggles still pick which claims play it).
+    this.clip(ctx, 'tile-claim-a', ctx.currentTime, 1, 1);
   }
 
   public playCountdown(secondsLeft: number): void {
