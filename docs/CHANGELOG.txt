@@ -1263,3 +1263,6 @@ pushed yet when written.
 
 2026-12-23 5:36 PM EST - Phone game screen: elements are no longer crammed or half outside the screen; the winnable-types panel starts closed on phones.
 - Files: src/components/MauveTableArena.tsx, MauveDiscardPool.tsx, src/index.css
+
+2026-12-24 10:25 PM EST - Game sounds: the owner's own clips (shuffle between rounds, tile draw 1-4, discard, claim, two-dice roll 1-3) replace the old draw, discard and claim sounds; similar clips are picked at random.
+- Files: src/utils/sound.ts, src/components/IdentityRollOverlay.tsx, public/sounds/*.mp3, LICENSES.txt

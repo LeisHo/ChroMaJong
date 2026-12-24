@@ -81,6 +81,8 @@ export function IdentityRollOverlay({ state, settings: S }: { state: MauveRoomSt
       const step = steps[i];
       setIdx(i);
       setPhase('tumble');
+      // One recorded roll (random of three) per die, stretched to the tumble; it replaces the per-bounce knocks.
+      soundFX.playDiceRoll({ rate: Math.min(1.5, Math.max(0.7, 1930 / Math.max(300, tumble))), vol: S.soundVol / 100 });
       // the die (Die3D) drives its own motion and the impact sounds; here only the timing of the result
       at(() => {
         setPhase('hold');
@@ -149,9 +151,6 @@ export function IdentityRollOverlay({ state, settings: S }: { state: MauveRoomSt
           picture={(v, px) => faceOf(step, v, px)}
           size={size}
           motion={{ durationMs: S.animTumbleMs * k, bounces: S.animBounces, bounceHeight: S.animBounceHeight, spin: S.animSpin }}
-          onHit={(i, strength) =>
-            soundFX.playDiceHit({ strength, pick: S.soundVariety ? (idx + i) % 3 : 0, rate: (S.animSpeed / 100) * (1 + ((Math.random() * 2 - 1) * S.soundRateVar) / 100), vol: S.soundVol / 100 })
-          }
         />
       </div>
 

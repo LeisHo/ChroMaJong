@@ -4,7 +4,19 @@ import { isSoundOn, type SoundKey } from '../devpanel/soundSettings.ts';
  * Real recorded tile sounds in public/sounds/ (CC0 Freesound excerpts; sources in public/sounds/LICENSES.txt).
  * They load on first use; until a clip has loaded, the synthesized fallback plays instead.
  */
-type Clip = 'shuffle' | 'draw' | 'discard' | 'claim' | 'dice-roll-1' | 'dice-roll-2' | 'dice-roll-3';
+type Clip =
+  | 'shuffle' | 'tile-discard' | 'tile-discard-2'
+  | 'tile-draw-1' | 'tile-draw-2' | 'tile-draw-3' | 'tile-draw-4'
+  | 'tile-claim-1' | 'tile-claim-2'
+  | 'roll-two-dice-1' | 'roll-two-dice-2' | 'roll-two-dice-3'
+  | 'dice-roll-1' | 'dice-roll-2' | 'dice-roll-3';
+
+const ALL_CLIPS: Clip[] = [
+  'shuffle', 'tile-discard', 'tile-discard-2', 'tile-draw-1', 'tile-draw-2', 'tile-draw-3', 'tile-draw-4', 'tile-claim-1', 'tile-claim-2',
+  'roll-two-dice-1', 'roll-two-dice-2', 'roll-two-dice-3', 'dice-roll-1', 'dice-roll-2', 'dice-roll-3',
+];
+const pick = <T,>(a: T[]): T => a[Math.floor(Math.random() * a.length)];
+const drawClip = (): Clip => pick(['tile-draw-1', 'tile-draw-2', 'tile-draw-3', 'tile-draw-4'] as Clip[]);
 
 class TabletopAudio {
   private clips: Partial<Record<Clip, AudioBuffer>> = {};
@@ -87,7 +99,7 @@ class TabletopAudio {
   public preload(): void {
     const ctx = this.getContext();
     if (!ctx) return;
-    (['shuffle', 'draw', 'discard', 'claim', 'dice-roll-1', 'dice-roll-2', 'dice-roll-3'] as Clip[]).forEach((c) => this.loadClip(ctx, c));
+    ALL_CLIPS.forEach((c) => this.loadClip(ctx, c));
   }
 
   private noiseBuf(ctx: AudioContext): AudioBuffer {
@@ -186,7 +198,7 @@ class TabletopAudio {
     const ctx = this.getContext('TileHandle');
     if (!ctx) return;
     const now = ctx.currentTime;
-    if (this.clip(ctx, 'draw', now, 0.7, pitchMultiplier * (0.95 + Math.random() * 0.1))) return;
+    if (this.clip(ctx, drawClip(), now, 0.7, pitchMultiplier * (0.95 + Math.random() * 0.1))) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'triangle';
@@ -233,8 +245,9 @@ class TabletopAudio {
     if (!ctx) return;
     const t = ctx.currentTime;
     const rate = mine ? 0.85 : 1;
-    if (this.clip(ctx, 'claim', t, mine ? 0.8 : 1, rate)) {
-      if (set) this.clip(ctx, 'claim', t + 0.35, mine ? 0.8 : 1, rate * 0.92);
+    const first = pick(['tile-claim-1', 'tile-claim-2'] as Clip[]);
+    if (this.clip(ctx, first, t, mine ? 0.8 : 1, rate)) {
+      if (set) this.clip(ctx, first === 'tile-claim-1' ? 'tile-claim-2' : 'tile-claim-1', t + 0.5, mine ? 0.8 : 1, rate);
       return;
     }
     if (!mine) {
@@ -304,7 +317,7 @@ class TabletopAudio {
     const t = ctx.currentTime;
     const v = Math.abs(Math.round(opts.variant ?? Math.floor(Math.random() * 3))) % 3;
     const vol = opts.vol ?? 1;
-    if (this.clip(ctx, `dice-roll-${v + 1}` as Clip, t, vol, opts.rate ?? 1)) return;
+    if (this.clip(ctx, `roll-two-dice-${v + 1}` as Clip, t, vol, opts.rate ?? 1)) return;
     for (let i = 0; i < 7; i++) this.tile(ctx, t + i * 0.09 + Math.random() * 0.04, { vol: (0.2 + Math.random() * 0.15) * vol, pitch: 1 + Math.random() * 0.5, size: 0.5 });
   }
 
@@ -348,7 +361,7 @@ class TabletopAudio {
     const ctx = this.getContext('Draw');
     if (!ctx) return;
     const t = ctx.currentTime;
-    if (this.clip(ctx, 'draw', t, 1)) return;
+    if (this.clip(ctx, drawClip(), t, 1)) return;
     this.slide(ctx, t, 0.09, 0.12);
     this.tile(ctx, t + 0.1, { vol: 0.2, pitch: 1.15, size: 0.5 });
   }
@@ -358,8 +371,7 @@ class TabletopAudio {
     const ctx = this.getContext('Discard');
     if (!ctx) return;
     const t = ctx.currentTime;
-    // Same recorded tile as drawing, a little lower and louder.
-    if (this.clip(ctx, 'draw', t, 1.25, 0.88)) return;
+    if (this.clip(ctx, pick(['tile-discard', 'tile-discard-2'] as Clip[]), t, 1)) return;
     this.tile(ctx, t, { vol: 0.75, pitch: 0.95, size: 1.6 });
   }
 }
