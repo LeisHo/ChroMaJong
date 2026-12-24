@@ -21,11 +21,12 @@ const CELL_W = 256;
 const DRAWN_W = 58;
 const VB_W = 51.06;
 
-async function paintSvg(ctx: CanvasRenderingContext2D, svg: SVGSVGElement, w: number, h: number, scale = 1): Promise<void> {
+/** `box` = the part of the drawing to show, when it is not a tile face. */
+export async function paintSvg(ctx: CanvasRenderingContext2D, svg: SVGSVGElement, w: number, h: number, scale = 1, box?: number[]): Promise<void> {
   const copy = svg.cloneNode(true) as SVGSVGElement;
   // The drawing is 48 x 64 around (24, 32) and is made to run past its edges, so it is simply shown up to the shape of this tile's face.
   const vw = VB_W / scale, vh = (vw * h) / w;
-  copy.setAttribute('viewBox', `${24 - vw / 2} ${32 - vh / 2} ${vw} ${vh}`);
+  copy.setAttribute('viewBox', box ? box.join(' ') : `${24 - vw / 2} ${32 - vh / 2} ${vw} ${vh}`);
   copy.setAttribute('width', String(w));
   copy.setAttribute('height', String(h));
   copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');

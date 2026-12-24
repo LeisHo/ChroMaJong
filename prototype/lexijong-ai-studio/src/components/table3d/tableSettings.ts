@@ -14,13 +14,15 @@ export type NumKey =
   | 'tileShine' | 'tableShine' | 'artSize' | 'markWidth'
   | 'drawTime' | 'turnGap'
   | 'shuffleTime' | 'shuffleForce' | 'shuffleHands' | 'shuffleCircle' | 'shuffleReach' | 'shuffleWander' | 'shuffleTosses' | 'shuffleLift' | 'shuffleFlip' | 'shuffleHeap'
+  | 'icStyle' | 'icTime' | 'icStagger' | 'icLift' | 'icFlips' | 'icSink'
+  | 'ic1Outer' | 'ic1Inner' | 'ic1Art' | 'ic1Turn' | 'ic2Outer' | 'ic2Inner' | 'ic2Line' | 'ic2Gap' | 'ic2Angle' | 'ic2Icon' | 'ic3Outer' | 'ic3Inner' | 'ic3Art' | 'ic3Turn'
   | 'rowTiles' | 'rowCount' | 'rowDist' | 'rowGap' | 'celSteps' | 'celDark' | 'celLine'
   | 'buildTime' | 'liftTime' | 'dealGap' | 'diceSize' | 'diceForce' | 'dicePause' | 'countTime' | 'breakGap' | 'claimPause' | 'claimTime' | 'openTime' | 'showSize' | 'roundTurns' | 'winner';
-export type BoolKey = 'sound' | 'othersPlay' | 'marks' | 'faceYou' | 'shadows' | 'showWin' | 'rows' | 'cel';
+export type BoolKey = 'sound' | 'othersPlay' | 'marks' | 'faceYou' | 'shadows' | 'showWin' | 'rows' | 'cel' | 'icFaceYou' | 'icClear' | 'ic1Flip' | 'ic2Flip' | 'ic3Flip';
 export type ColorKey = 'colFelt' | 'colEdge' | 'colBack' | 'colFront' | 'colRoom' | 'colLine';
 export type Settings = Record<NumKey, number> & Record<BoolKey, boolean> & Record<ColorKey, string> & { deckId: string };
 
-export interface Group { id: string; title: string; nums: NumDef[]; bools?: Array<{ key: BoolKey; label: string }>; colors?: Array<{ key: ColorKey; label: string }> }
+export interface Group { id: string; title: string; /** Shown only while this number has this value. */ when?: [NumKey, number]; picks?: Array<{ key: NumKey; label: string; options: string[] }>; nums: NumDef[]; bools?: Array<{ key: BoolKey; label: string }>; colors?: Array<{ key: ColorKey; label: string }> }
 
 const n = (key: NumKey, label: string, min: number, max: number, step: number, def: number, extra: Partial<NumDef> = {}): NumDef => ({ key, label, min, max, step, def, ...extra });
 
@@ -44,6 +46,50 @@ export const GROUPS: Group[] = [
       n('celLine', 'Outline thickness', 0, 8, 0.1, 1.5, { unit: 'px', floor: 0 }),
     ],
     colors: [{ key: 'colLine', label: 'Outline color' }],
+  },
+  {
+    id: 'chips', title: 'Identity chips',
+    picks: [{ key: 'icStyle', label: 'The chips show', options: ['1: Special icon', '2: Color and fill', '3: Icon, color and fill'] }],
+    bools: [{ key: 'icFaceYou', label: 'All chips upright for you' }, { key: 'icClear', label: 'Your hand never covers a chip' }],
+    nums: [
+      n('icTime', 'Time to reach a hole', 0, 5, 0.05, 1.1, { unit: 's', floor: 0 }),
+      n('icStagger', 'Pause between two chips', 0, 3, 0.01, 0.3, { unit: 's', floor: 0 }),
+      n('icLift', 'How high they jump', 0, 40, 0.5, 7, { unit: 'cm', floor: 0 }),
+      n('icFlips', 'Flips on the way', 0, 5, 1, 1, { floor: 0, whole: true }),
+      n('icSink', 'How deep they sit', -3, 6, 0.1, 0, { unit: 'mm', hint: '0 = as in your model' }),
+    ],
+  },
+  {
+    id: 'ic1', title: 'Chip style 1: special icon', when: ['icStyle', 1],
+    bools: [{ key: 'ic1Flip', label: 'Flip the border colors' }],
+    nums: [
+      n('ic1Outer', 'Outer border', 0, 12, 0.1, 2.4, { unit: 'mm', floor: 0 }),
+      n('ic1Inner', 'Inner border', 0, 12, 0.1, 1.2, { unit: 'mm', floor: 0, hint: 'Always stays thinner than the outer one' }),
+      n('ic1Art', 'Icon size', 10, 200, 1, 100, { unit: '%', floor: 1 }),
+      n('ic1Turn', 'Icon turn', -180, 180, 1, 0, { unit: '°' }),
+    ],
+  },
+  {
+    id: 'ic2', title: 'Chip style 2: color and fill', when: ['icStyle', 2],
+    bools: [{ key: 'ic2Flip', label: 'Flip the border colors' }],
+    nums: [
+      n('ic2Outer', 'Outer border', 0, 12, 0.1, 2.8, { unit: 'mm', floor: 0 }),
+      n('ic2Inner', 'Inner border', 0, 12, 0.1, 1.4, { unit: 'mm', floor: 0, hint: 'Always stays thinner than the outer one. Fill has none' }),
+      n('ic2Line', 'Hatch: line width', 0.1, 8, 0.1, 1.6, { unit: 'mm', floor: 0.05 }),
+      n('ic2Gap', 'Hatch: gap', 0.1, 8, 0.1, 1.6, { unit: 'mm', floor: 0 }),
+      n('ic2Angle', 'Hatch: angle', -90, 90, 1, 45, { unit: '°' }),
+      n('ic2Icon', 'Dealer icon size', 10, 200, 1, 100, { unit: '%', floor: 1, hint: 'The dealer chip has no color and fill of its own to show' }),
+    ],
+  },
+  {
+    id: 'ic3', title: 'Chip style 3: icon, color and fill', when: ['icStyle', 3],
+    bools: [{ key: 'ic3Flip', label: 'Flip the border colors' }],
+    nums: [
+      n('ic3Outer', 'Outer border', 0, 12, 0.1, 2.2, { unit: 'mm', floor: 0 }),
+      n('ic3Inner', 'Inner border', 0, 12, 0.1, 1.1, { unit: 'mm', floor: 0, hint: 'Always stays thinner than the outer one' }),
+      n('ic3Art', 'Picture size', 30, 200, 1, 100, { unit: '%', floor: 1 }),
+      n('ic3Turn', 'Picture turn', -180, 180, 1, 0, { unit: '°' }),
+    ],
   },
   {
     id: 'shuffle', title: 'Shuffle',
@@ -114,10 +160,10 @@ export const GROUPS: Group[] = [
     nums: [
       n('camHeight', 'Camera angle', 5, 90, 0.5, 54, { unit: '°', hint: '90 = straight down' }),
       n('camTurn', 'Turn around the table', -180, 180, 1, 0, { unit: '°' }),
-      n('camDist', 'Distance', 30, 250, 1, 112, { unit: 'cm', floor: 5 }),
+      n('camDist', 'Distance', 30, 250, 1, 124, { unit: 'cm', floor: 5 }),
       n('camFov', 'Lens', 10, 90, 1, 36, { unit: '°', floor: 2, hint: 'Small = flat like a photo from far away, large = strong perspective' }),
       n('camX', 'Look left / right', -45, 45, 0.5, 0, { unit: 'cm' }),
-      n('camZ', 'Look far / near', -45, 45, 0.5, 9, { unit: 'cm' }),
+      n('camZ', 'Look far / near', -45, 45, 0.5, 4, { unit: 'cm' }),
     ],
   },
   {
@@ -176,8 +222,8 @@ export const GROUPS: Group[] = [
 /** Colors: an empty string means "as in the model" (or the page's own background). */
 export const DEFAULTS: Settings = {
   ...(Object.fromEntries(GROUPS.flatMap((g) => g.nums.map((d) => [d.key, d.def]))) as Record<NumKey, number>),
-  winner: -1,
-  sound: true, othersPlay: true, marks: false, faceYou: true, shadows: true, showWin: true, rows: false, cel: false,
+  winner: -1, icStyle: 1,
+  sound: true, othersPlay: true, marks: false, faceYou: true, shadows: true, showWin: true, rows: false, cel: false, icFaceYou: false, icClear: true, ic1Flip: false, ic2Flip: false, ic3Flip: false,
   colFelt: '', colEdge: '', colBack: '', colFront: '', colRoom: '', colLine: '',
   deckId: '',
 };

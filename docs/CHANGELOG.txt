@@ -1313,3 +1313,9 @@ pushed yet when written.
 
 2026-12-24 2:52 AM EST - Dev panel Sounds group: each volume slider is labeled with its sound's name instead of just "Volume".
 - Files: public/devpanel/chroma-dev-settings.js
+
+2026-12-24 3:40 AM EST - 3D Table: Leis's new table model with 4 identity chips (thread "Build 3D mahjong table view")
+- Table - 1.glb replaces the old table. The holes are empty before a game; after the dice roll the chips go to their holes in order (Clover, Swirl, Plus, Squiggle, clockwise); after a round each moves one hole clockwise. A player's chip is on their own left, and the deal follows the Clover.
+- Three chip styles in a dropdown (icon / color and fill / all three), each with its own border and picture sliders and a border color flip. New buttons: Move chips, New game.
+- Camera a little farther back; your hand stays between the two near chips (checkbox).
+- Files: src/components/table3d/ (chipArt.tsx new; Table3DPage.tsx, tableScene.ts, tableSettings.ts, tileArt.tsx, diceRoll.ts), public/models/table-1.glb new, public/models/table.glb removed

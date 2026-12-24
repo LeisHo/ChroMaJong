@@ -21,14 +21,18 @@ export function topFace(q: THREE.Quaternion): { value: number; dir: THREE.Vector
 }
 
 const spread = (n: number) => (Math.random() * 2 - 1) * n;
-export function throwDice(count: number, size: number, force: number): Die[] {
-  return Array.from({ length: count }, (_x, i) => ({
+/** `turn` = from which side of the table (around the vertical axis, 0 = the near side). */
+export function throwDice(count: number, size: number, force: number, turn = 0): Die[] {
+  const side = new THREE.Quaternion().setFromAxisAngle(UP, turn);
+  const dice: Die[] = Array.from({ length: count }, (_x, i) => ({
     p: new THREE.Vector3((i - (count - 1) / 2) * size * 1.5 + 4 + spread(0.5), 7 + spread(1.5), 15 + spread(1)),
     v: new THREE.Vector3(-force * 0.22 + spread(force * 0.22), spread(12), -force * (0.85 + Math.random() * 0.3)),
     q: new THREE.Quaternion().random(),
     w: new THREE.Vector3(-force / size + spread(8), spread(14), spread(14)),
     still: 0, asleep: false, t: 0,
   }));
+  for (const d of dice) { d.p.applyQuaternion(side); d.v.applyQuaternion(side); d.w.applyQuaternion(side); }
+  return dice;
 }
 
 /** `half` = half size of a die, `room` = how far from the middle its edge may go. Returns whether a die still moves. */

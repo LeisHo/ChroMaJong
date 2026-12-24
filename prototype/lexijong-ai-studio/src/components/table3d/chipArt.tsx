@@ -1,0 +1,115 @@
+import { useMemo } from 'react';
+import type { ModelTile } from '../../../shared/deckConfig.ts';
+import { getIdentitySettings, useIdentitySettings } from '../../devpanel/identitySettings.ts';
+import { colorHex } from '../IdentityBadge.tsx';
+import { SymbolIcon } from '../sketcher/SketchTile.tsx';
+import { paintSvg } from './tileArt.tsx';
+import type { Settings } from './tableSettings.ts';
+
+/**
+ * The pictures on the four identity chips. Which specials there are and their order around the table come from the Identity & Dealer settings,
+ * the color and fill from the deck's own special tiles, so the chips never disagree with the game.
+ * Style 1 = the special's icon, 2 = its color and fill, 3 = the special's whole picture. Each style has its own settings.
+ */
+export interface ChipKind { symbol: string; color: string; fill?: string; key?: string }
+export function chipKinds(tiles: ModelTile[], ids = getIdentitySettings()): ChipKind[] {
+  return [ids.dealerSpecial, ...ids.seatOrder].map((symbol, i) => {
+    const t = tiles.find((x) => x.special === symbol);
+    // The dealer's special stands for no single fill.
+    return { symbol, color: t?.color ?? ['green', 'blue', 'red', 'yellow'][i], fill: i && !t?.fillWild ? t?.specialFill ?? t?.props.fill : undefined, key: t?.key };
+  });
+}
+
+/** Changes whenever the identity settings do. */
+export function useChipKinds(tiles: ModelTile[]): ChipKind[] {
+  const ids = useIdentitySettings();
+  const sig = JSON.stringify(chipKinds(tiles, ids));
+  return useMemo(() => JSON.parse(sig) as ChipKind[], [sig]);
+}
+/** The icons as the game draws them, kept in a hidden element to paint from. */
+export function ChipSource({ kinds, hostRef }: { kinds: ChipKind[]; hostRef: React.RefObject<HTMLDivElement | null> }) {
+  return (
+    <div ref={hostRef} aria-hidden="true" data-no-apptext style={{ position: 'absolute', width: 40, height: 40, left: -9999, top: 0, overflow: 'hidden', pointerEvents: 'none' }}>
+      {kinds.map((k, i) => <div key={i} data-chip={i}><SymbolIcon symbol={k.symbol} bg="#FFFFFF" /></div>)}
+    </div>
+  );
+}
+
+const SIZE = 512;
+interface Look { flip: boolean; outer: number; inner: number; art: number; turn: number }
+/** The numbers of one style. Nothing is shared between the styles. */
+function lookOf(s: Settings, style: number): Look {
+  if (style === 2) return { flip: s.ic2Flip, outer: s.ic2Outer, inner: s.ic2Inner, art: 100, turn: 0 };
+  if (style === 3) return { flip: s.ic3Flip, outer: s.ic3Outer, inner: s.ic3Inner, art: s.ic3Art, turn: s.ic3Turn };
+  return { flip: s.ic1Flip, outer: s.ic1Outer, inner: s.ic1Inner, art: s.ic1Art, turn: s.ic1Turn };
+}
+
+/** The middle of a chip that shows a color and a fill, by fill. `ink` = the chip's color, `r` = the radius that is left inside the borders. */
+const PROPERTY: Record<string, (c: CanvasRenderingContext2D, ink: string, r: number, s: Settings, mm: number) => void> = {
+  filled: (c, ink, r) => { c.fillStyle = ink; c.fillRect(-r, -r, 2 * r, 2 * r); },
+  hatched: (c, ink, r, s, mm) => {
+    const step = Math.max(0.2, s.ic2Gap + s.ic2Line) * mm;
+    c.rotate((-s.ic2Angle * Math.PI) / 180);
+    c.fillStyle = ink;
+    for (let y = -Math.ceil((r * 1.5) / step) * step; y < r * 1.5; y += step) c.fillRect(-r * 1.5, y - (s.ic2Line * mm) / 2, r * 3, s.ic2Line * mm);
+  },
+  outlined: () => undefined, // the chip stays ivory
+};
+
+/** `diameter` = of the flat top of the chip, in cm. */
+export async function paintChip(kind: ChipKind, i: number, s: Settings, diameter: number, icons: HTMLElement, faces: HTMLElement): Promise<HTMLCanvasElement> {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = SIZE;
+  const c = cv.getContext('2d')!;
+  const R = SIZE / 2, mm = SIZE / (diameter * 10), style = Math.round(s.icStyle);
+  const ink = colorHex(kind.color, true), ivory = s.colFront || '#fdfdfd', L = lookOf(s, style);
+  // A chip that stands for no single property (the dealer) shows its icon instead.
+  const asIcon = style === 1 || (style === 2 && !(kind.fill && PROPERTY[kind.fill])) || (style === 3 && !kind.key);
+  const single = style === 2 && kind.fill === 'outlined';
+  // The outer border is always the thicker one.
+  const outer = Math.min(R, L.outer * mm), inner = single && !L.flip ? 0 : Math.min(R - outer, Math.min(L.inner, L.outer * 0.95) * mm);
+  const disc = (r: number, color: string) => { c.fillStyle = color; c.beginPath(); c.arc(0, 0, Math.max(0, r), 0, Math.PI * 2); c.fill(); };
+  c.translate(R, R);
+  disc(R, L.flip ? ivory : ink);
+  disc(R - outer, L.flip ? ink : ivory);
+  const left = R - outer - inner;
+  disc(left, ivory);
+  c.beginPath(); c.arc(0, 0, Math.max(0, left), 0, Math.PI * 2); c.clip();
+  if (asIcon) {
+    const svg = icons.querySelector<SVGSVGElement>(`[data-chip="${i}"] svg`);
+    if (svg) {
+      // Drawn dark on white by the game; the dark part becomes the chip's color, the rest see-through.
+      const m = document.createElement('canvas');
+      m.width = m.height = SIZE;
+      const mc = m.getContext('2d', { willReadFrequently: true })!;
+      await paintSvg(mc, svg, SIZE, SIZE, 1, [-1.2, -1.2, 2.4, 2.4]);
+      const px = mc.getImageData(0, 0, SIZE, SIZE), rgb = new Uint8ClampedArray(3);
+      const n = parseInt(ink.replace('#', '').replace(/^(.)(.)(.)$/, '$1$1$2$2$3$3'), 16);
+      rgb.set([(n >> 16) & 255, (n >> 8) & 255, n & 255]);
+      for (let q = 0; q < px.data.length; q += 4) {
+        const dark = Math.min(1, (255 - px.data[q]) / 227);
+        px.data[q + 3] = px.data[q + 3] * dark;
+        px.data[q] = rgb[0]; px.data[q + 1] = rgb[1]; px.data[q + 2] = rgb[2];
+      }
+      mc.putImageData(px, 0, 0);
+      const art = style === 2 ? s.ic2Icon : L.art, w = (2 * left * art) / 100;
+      c.rotate((L.turn * Math.PI) / 180);
+      c.drawImage(m, -w / 2, -w / 2, w, w);
+    }
+  } else if (style === 2) PROPERTY[kind.fill!](c, ink, left, s, mm);
+  else {
+    const svg = faces.querySelector<SVGSVGElement>(`[data-face="${CSS.escape(kind.key!)}"] svg`);
+    if (svg) {
+      const m = document.createElement('canvas');
+      m.width = m.height = SIZE;
+      // The tile's own white becomes the ivory of the chip.
+      const face = svg.cloneNode(true) as SVGSVGElement;
+      face.innerHTML = face.innerHTML.replace(/#FFFDF8|#FFFFFF/gi, ivory);
+      await paintSvg(m.getContext('2d')!, face, SIZE, SIZE);
+      const w = (2 * left * L.art) / 100;
+      c.rotate((L.turn * Math.PI) / 180);
+      c.drawImage(m, -w / 2, -w / 2, w, w);
+    }
+  }
+  return cv;
+}

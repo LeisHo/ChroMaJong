@@ -7,6 +7,7 @@ import { getDevValues } from '../../devpanel/devSettings.ts';
 import { soundFX } from '../../utils/sound.ts';
 import { STUDY_DECK_ID } from '../sketcher/oneTimeFixes.ts';
 import { useTileLook } from '../sketcher/tileLook.ts';
+import { ChipSource, paintChip, useChipKinds } from './chipArt.tsx';
 import { ArtSource, buildAtlas } from './tileArt.tsx';
 import { readModel, SEATS, TableScene, type Info, type Step } from './tableScene.ts';
 import { setChecker } from './tableHands.ts';
@@ -44,8 +45,8 @@ function Row({ d, value, onChange }: { d: NumDef; value: number; onChange: (v: n
 }
 
 function Panel({ g, s, patch }: { g: Group; s: Settings; patch: (p: Partial<Settings>) => void }) {
-  const [open, setOpen] = useState(['rows', 'cel', 'shuffle', 'round'].includes(g.id));
-  const keys = [...g.nums.map((d) => d.key), ...(g.bools ?? []).map((b) => b.key), ...(g.colors ?? []).map((c) => c.key)];
+  const [open, setOpen] = useState(['rows', 'cel', 'chips', 'ic1', 'ic2', 'ic3', 'shuffle', 'round'].includes(g.id));
+  const keys = [...(g.picks ?? []).map((p) => p.key), ...g.nums.map((d) => d.key), ...(g.bools ?? []).map((b) => b.key), ...(g.colors ?? []).map((c) => c.key)];
   return (
     <section className="rounded-xl bg-[#0C2A1D] border border-white/10">
       <div className="flex items-center gap-1 px-2 py-1.5">
@@ -57,6 +58,14 @@ function Panel({ g, s, patch }: { g: Group; s: Settings; patch: (p: Partial<Sett
       </div>
       {open && (
         <div className="px-2 pb-2 space-y-1.5">
+          {(g.picks ?? []).map((p) => (
+            <label key={p.key} className="flex items-center gap-1.5 text-[11px]">
+              <span>{p.label}</span>
+              <select value={s[p.key]} onChange={(e) => patch({ [p.key]: Number(e.target.value) })} className="flex-1 min-w-0 rounded bg-[#12392A] border border-white/10 px-1 py-0.5">
+                {p.options.map((o, i) => <option key={o} value={i + 1}>{o}</option>)}
+              </select>
+            </label>
+          ))}
           {(g.bools ?? []).map((b) => (
             <label key={b.key} className="flex items-center gap-1.5 text-[11px] cursor-pointer">
               <input type="checkbox" checked={s[b.key]} onChange={(e) => patch({ [b.key]: e.target.checked })} className="accent-[#F4B942]" /> {b.label}
@@ -82,7 +91,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
   const [info, setInfo] = useState<Info | null>(null);
   const [error, setError] = useState('');
   const [ready, setReady] = useState(0); // counts the models put in place
-  const [names, setNames] = useState({ tile: 'Tile Test.glb', table: 'Table Test.glb', size: '' });
+  const [names, setNames] = useState({ tile: 'Tile Test.glb', table: 'Table - 1.glb', size: '' });
   const [panel, setPanel] = useState(() => window.innerWidth >= 900);
   const [copied, setCopied] = useState(false);
   const host = useRef<HTMLDivElement>(null);
@@ -126,7 +135,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
     scene.current = sc;
     let dead = false;
     const base = import.meta.env.BASE_URL;
-    Promise.all([readModel(`${base}models/table.glb`), readModel(`${base}models/tile.glb`)])
+    Promise.all([readModel(`${base}models/table-1.glb`), readModel(`${base}models/tile.glb`)])
       .then(([table, tile]) => { if (!dead) { sc.setTable(table); sc.setTile(tile); setReady((n) => n + 1); } })
       .catch((e: unknown) => { if (!dead) setError(`The models could not be loaded: ${e instanceof Error ? e.message : 'unknown error'}`); });
     return () => { dead = true; scene.current = null; sc.dispose(); };
@@ -149,6 +158,19 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
       .catch(() => { if (!dead) setError('The tile pictures could not be drawn.'); });
     return () => { dead = true; };
   }, [ready, tiles, look]);
+  // The pictures on the identity chips, painted again when anything about them changes.
+  const chipHost = useRef<HTMLDivElement>(null);
+  const kinds = useChipKinds(tiles);
+  const chipSig = JSON.stringify(Object.entries(s).filter(([k]) => /^ic(Style|\d)|^colFront$/.test(k)));
+  useEffect(() => {
+    const sc = scene.current, size = sc?.chipFace ?? 0;
+    if (!ready || !sc || !size || !chipHost.current || !artHost.current) return;
+    let dead = false;
+    Promise.all(kinds.map((k, i) => paintChip(k, i, live.current, size, chipHost.current!, artHost.current!)))
+      .then((a) => { if (!dead) sc.setChipArt(a); })
+      .catch(() => { if (!dead) setError('The pictures on the chips could not be drawn.'); });
+    return () => { dead = true; };
+  }, [ready, tiles, look, kinds, chipSig]);
   const modelsIn = ready > 0;
   useEffect(() => { if (modelsIn) scene.current?.setDeck(bag, check); }, [modelsIn, bag, check]);
 
@@ -178,6 +200,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
   return (
     <div className="fixed inset-0 flex text-[#F2F7F4] bg-[#13211b] overflow-hidden">
       <ArtSource tiles={tiles} hostRef={artHost} />
+      <ChipSource kinds={kinds} hostRef={chipHost} />
       <div className="relative flex-1 min-w-0">
         <div ref={host} className="absolute inset-0" />
         <div className="absolute left-2 top-2 right-2 flex flex-wrap items-center gap-1.5 pointer-events-none [&>*]:pointer-events-auto">
@@ -197,6 +220,8 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
           {step('expose', 'Expose a set', 'Puts down a set from the hand')}
           {step('winDraw', 'Win: self-draw', 'Wins with the next tile of the wall')}
           {step('winDiscard', 'Win: discard', 'Wins on another player’s discard')}
+          {step('chips', 'Move chips', 'The identity chips go to the next holes clockwise, as after a round')}
+          {step('newGame', 'New game', 'The chips leave the table and you are the dealer again')}
           {step('many', '10 fast', 'Ten quick discards, to see many tiles bump')}
           {!panel && <button type="button" className={`${btn} ml-auto`} onClick={() => setPanel(true)}>Settings</button>}
         </div>
@@ -221,7 +246,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
               {SEATS.map((n, i) => <option key={n} value={i}>{n}</option>)}
             </select>
           </label>
-          {GROUPS.map((g) => <Panel key={g.id} g={g} s={s} patch={patch} />)}
+          {GROUPS.filter((g) => !g.when || s[g.when[0]] === g.when[1]).map((g) => <Panel key={g.id} g={g} s={s} patch={patch} />)}
           <section className="rounded-xl bg-[#0C2A1D] border border-white/10 p-2 space-y-1.5 text-[11px]">
             <h2 className="font-semibold text-xs">Deck and models</h2>
             <select aria-label="Deck" value={deck?.id ?? ''} onChange={(e) => patch({ deckId: e.target.value })} className="w-full rounded bg-[#12392A] border border-white/10 px-1 py-1">
