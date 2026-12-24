@@ -72,7 +72,6 @@ export function IdentityRollOverlay({ state, settings: S }: { state: MauveRoomSt
       // the die (Die3D) drives its own motion and the impact sounds; here only the timing of the result
       at(() => {
         setPhase('hold');
-        if (S.soundSecond) soundFX.playDiceHit({ strength: 0.12, rate: 1.05 * (S.animSpeed / 100), vol: (S.soundVol / 100) * 0.6, pick: i });
         at(() => {
           setPhase('gap');
           at(() => runStep(i + 1), gap);

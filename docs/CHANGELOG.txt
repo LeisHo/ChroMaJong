@@ -1278,3 +1278,6 @@ pushed yet when written.
 - Shuffle, throws and dice are physics; wall building and dealing follow a fixed path. Wall break: dealer rolls three dice, counts players counterclockwise from the dealer, counts that many stacks from the right end of that wall, deals clockwise from the next stack.
 - Every value has a slider; saved as chromajong.table3d.v1.
 - Files: src/components/table3d/ (new), public/models/ (new), src/App.tsx, src/components/DevPageButtons.tsx
+
+2026-12-24 10:54 PM EST - Sounds: only the owner's own recordings play for shuffle (shuffle-mj), dice, draw, discard and claim; the synthesized fallbacks, tile-claim-2 and the older shuffle and dice-roll files are removed.
+- Files: src/utils/sound.ts, src/components/IdentityRollOverlay.tsx, public/sounds/
