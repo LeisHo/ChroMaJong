@@ -220,7 +220,7 @@ export const GROUPS: Group[] = [
       n('artSize', 'Picture size on the tile', 40, 130, 1, 100, { unit: '%', floor: 1, hint: '100 = the whole flat part of the face' }),
       n('tileShine', 'Tile shine', 0, 100, 1, 42, { unit: '%', floor: 0 }),
       n('tableShine', 'Table shine', 0, 100, 1, 12, { unit: '%', floor: 0 }),
-      n('markWidth', 'Player color edge', 0, 1, 0.01, 0.14, { unit: 'cm', floor: 0 }),
+      n('markWidth', 'Player color edge', 0, 1, 0.01, 0.07, { unit: 'cm', floor: 0 }),
     ],
     bools: [{ key: 'marks', label: 'Show who threw a tile (color edge)' }],
     colors: [

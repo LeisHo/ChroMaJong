@@ -88,7 +88,7 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
   const hold = opts?.hold ?? false;
   const holdRef = useRef(hold);
   holdRef.current = hold;
-  const [state, setState] = useState<MauveRoomState | null>(null);
+  const [state, showState] = useState<MauveRoomState | null>(null);
   const [viewerId, setViewerId] = useState<string>('');
   const [privacyLockedForId, setPrivacyLockedForId] = useState<string | null>(null);
   const [claimQueue, setClaimQueue] = useState<string[]>([]);
@@ -97,9 +97,14 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
   const stateRef = useRef<MauveRoomState | null>(null);
   const timersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
 
-  useEffect(() => {
-    stateRef.current = state;
-  }, [state]);
+  /**
+   * The only way to change the game. The new state counts at once, not only after the next drawing of the page: a click and the
+   * turn clock (or two clicks) at the same moment would otherwise both act on the old state, and discard two tiles in one turn.
+   */
+  const setState = useCallback((next: MauveRoomState | null | ((cur: MauveRoomState | null) => MauveRoomState | null)) => {
+    stateRef.current = typeof next === 'function' ? next(stateRef.current) : next;
+    showState(stateRef.current);
+  }, []);
 
   const clearTimers = useCallback(() => {
     for (const t of timersRef.current) clearTimeout(t);
@@ -391,8 +396,8 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
     if (!skipPause && waitMs > 0) {
       const turn = cur.turnNumber;
       schedule(() => {
-        // Paused meanwhile: the draw is scheduled again when the pause ends.
-        if (pausable && (holdRef.current || stateRef.current?.turnNumber !== turn)) return;
+        // Drawn already: the turn is over. Paused meanwhile: the draw is scheduled again when the pause ends.
+        if (stateRef.current?.turnNumber !== turn || (pausable && holdRef.current)) return;
         performDraw(true);
       }, waitMs);
       return;
@@ -606,7 +611,7 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
             return;
           }
           const latest = stateRef.current;
-          if (!latest || latest.phase !== 'CLAIM_WINDOW' || !latest.pendingDiscard) return;
+          if (!latest || latest.phase !== 'CLAIM_WINDOW' || latest.pendingDiscard?.tile.id !== discarded.id) return;
           const best = pickBestClaim(
             collectBotClaims(latest, active, discarded, nextClockwisePlayer.id, eligible.filter((p) => p.isBot)),
             active.seatIndex,
@@ -637,9 +642,10 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
     if (state.phase === 'TURN_DRAW') {
       timer = schedule(() => performDraw(), 600);
     } else if (state.phase === 'TURN_DISCARD') {
+      const turn = state.turnNumber;
       timer = schedule(() => {
         const cur = stateRef.current;
-        if (!cur || cur.phase !== 'TURN_DISCARD') return;
+        if (!cur || cur.phase !== 'TURN_DISCARD' || cur.turnNumber !== turn) return;
         const bot = cur.players[cur.activePlayerIndex];
         if (!bot.isBot) return;
         const botClaimedFrom = cur.claimedMeldFrom && cur.claimedMeldFrom.turn === cur.turnNumber ? cur.players.find((p) => p.id === cur.claimedMeldFrom!.fromPlayerId) : undefined;
@@ -981,7 +987,7 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
 
   const nextRound = useCallback(() => {
     const cur = stateRef.current;
-    if (!cur) return;
+    if (!cur || cur.phase !== 'ROUND_OVER') return; // a second click on the button
     dealRound(cur, cur.roundNumber + 1);
   }, [dealRound]);
 

@@ -1383,3 +1383,10 @@ pushed yet when written.
 - Gameplay mode: a slight drag to one side opens a gap on the other side; dragging the same way against a gap closes it. Gaps stay with their groups when a tile moves.
 - Gameplay mode: the right button groups any number of tiles. Under a group: a check mark for a finished set, or small pictures of the tiles that finish it. Right-click a grouped tile to undo the group.
 - MauveTableArena has an optional setting for this (handGroups) and reorderHand an optional `free`; the 2D game doesn't use them and stays as it was.
+
+2026-12-24 7:01 AM EST - One discard per turn, whatever happens at the same moment
+- Bug: a discard clicked at the moment the turn clock ran out was counted next to the clock's own discard, so two tiles left the hand in one turn. The same could happen to drawing (a tile vanished from the wall) and to claiming against passing.
+- Every action now sees the result of the one before it at once, so the first one counts and anything after it does nothing. This is in the game itself, so it holds for the 2D game and the 3D table.
+- When the clock draws for you, the Draw button turns into Discard under the mouse: a click in the next 0.8 seconds no longer discards the new tile. Clicking a raised tile still works right away.
+- A second click on "next round" no longer deals twice.
+- 3D table: the color edge that shows who discarded a tile is half as thick (slider "Player color edge").

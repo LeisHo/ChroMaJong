@@ -1251,6 +1251,10 @@ export function MauveTableArena({
 
   const isMyDrawTurn = state.phase === 'TURN_DRAW' && activePlayer?.id === viewer.id;
   const isMyDiscardTurn = state.phase === 'TURN_DISCARD' && activePlayer?.id === viewer.id;
+  // When the clock draws for you, the button turns from Draw into Discard under the mouse: a click meant for Draw must not discard.
+  useLayoutEffect(() => {
+    if (isMyDiscardTurn) stepLockUntil.current = Date.now() + 800;
+  }, [isMyDiscardTurn]);
   // Sounds for table events, plus the countdown warning for the clock that is running on you.
   useGameSounds(
     state,
