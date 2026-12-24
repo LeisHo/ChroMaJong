@@ -1,4 +1,4 @@
-import { isSoundOn, type SoundKey } from '../devpanel/soundSettings.ts';
+import { isSoundOn, soundVolume, type SoundKey } from '../devpanel/soundSettings.ts';
 
 /**
  * Real recorded tile sounds in public/sounds/ (CC0 Freesound excerpts; sources in public/sounds/LICENSES.txt).
@@ -23,6 +23,9 @@ class TabletopAudio {
   private loading = new Map<Clip, Promise<void>>();
 
   private ctx: AudioContext | null = null;
+  private busNode: AudioNode | null = null;
+  /** Volume multiplier of the sound being started (master x its own slider, 1 = 100%). */
+  private mult = 1;
   private muted = false;
 
   public setMuted(m: boolean): void {
@@ -36,6 +39,7 @@ class TabletopAudio {
   private getContext(key?: SoundKey): AudioContext | null {
     if (this.muted || typeof window === 'undefined') return null;
     if (key && !isSoundOn(key)) return null;
+    this.mult = soundVolume(key);
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
@@ -48,16 +52,31 @@ class TabletopAudio {
     return this.ctx;
   }
 
+  /** Everything plays through one limiter, so volumes above 100% get louder without crackling. */
+  private bus(ctx: AudioContext): AudioNode {
+    if (!this.busNode) {
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -4;
+      comp.knee.value = 4;
+      comp.ratio.value = 20;
+      comp.attack.value = 0.002;
+      comp.release.value = 0.12;
+      comp.connect(ctx.destination);
+      this.busNode = comp;
+    }
+    return this.busNode;
+  }
+
   private tone(ctx: AudioContext, t: number, freq: number, dur: number, vol: number, type: OscillatorType = 'sine', endFreq?: number): void {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(freq, t);
     if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, t + dur);
-    gain.gain.setValueAtTime(vol, t);
+    gain.gain.setValueAtTime(vol * this.mult, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.bus(ctx));
     osc.start(t);
     osc.stop(t + dur + 0.02);
   }
@@ -84,14 +103,15 @@ class TabletopAudio {
    * If it has not loaded yet it plays as soon as it has, or stays silent if it cannot be loaded.
    */
   private clip(ctx: AudioContext, name: Clip, t: number, vol = 1, rate = 1): void {
+    const m = this.mult;
     const start = (buf: AudioBuffer) => {
       const src = ctx.createBufferSource();
       src.buffer = buf;
       src.playbackRate.value = rate;
       const g = ctx.createGain();
-      g.gain.value = vol;
+      g.gain.value = vol * m;
       src.connect(g);
-      g.connect(ctx.destination);
+      g.connect(this.bus(ctx));
       src.start(Math.max(t, ctx.currentTime));
     };
     const buf = this.clips[name];

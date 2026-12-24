@@ -24,3 +24,15 @@ export type SoundKey = (typeof SOUND_KEYS)[number]['key'];
 export function isSoundOn(key: SoundKey): boolean {
   return getDevValues()['chkSnd' + key] !== false;
 }
+
+/**
+ * Volume of a sound as a multiplier (1 = 100%): the master slider times the sound's own slider
+ * (dev panel Sounds group: sliderSndMaster, sliderSnd + key; up to 300%). The dice have their own "Dice volume"
+ * in the Identity & Dealer panel, so they only follow the master.
+ */
+export function soundVolume(key?: SoundKey): number {
+  const v = getDevValues();
+  const num = (id: string) => (typeof v[id] === 'number' ? (v[id] as number) : 100);
+  const own = key && key !== 'DiceRoll' ? num('sliderSnd' + key) : 100;
+  return Math.max(0, (num('sliderSndMaster') / 100) * (own / 100));
+}

@@ -201,8 +201,14 @@
         ];
         var sndSec = createDevGroupElement('Sounds', 'desktop');
         document.getElementById('desktopTabContent').appendChild(sndSec);
-        addControls(SOUNDS.map(function (s) { return { id: 'chkSnd' + s[0], type: 'checkbox', label: s[1], value: true }; }),
-            sndSec.querySelector(':scope > .dev-section-content'), 'SOUNDS');
+        // Volumes: a master slider on top, then each sound's checkbox with its own slider (100 = normal loudness, up to 300).
+        // Changes apply to the next sound played. The dice volume lives in Identity & Dealer (sliderIdSoundVol), so the dice have no slider here.
+        var sndCtrls = [{ id: 'sliderSndMaster', type: 'slider', label: 'Master volume (%):', value: 100, min: 0, max: 300, step: 1 }];
+        SOUNDS.forEach(function (s) {
+            sndCtrls.push({ id: 'chkSnd' + s[0], type: 'checkbox', label: s[1], value: true });
+            if (s[0] !== 'DiceRoll') sndCtrls.push({ id: 'sliderSnd' + s[0], type: 'slider', label: 'Volume (%):', value: 100, min: 0, max: 300, step: 1 });
+        });
+        addControls(sndCtrls, sndSec.querySelector(':scope > .dev-section-content'), 'SOUNDS');
 
         // ---- Identity & Dealer (public/devpanel/chroma-identity-panel.js builds it with these helpers) ----
         if (window.chromaIdentityPanel) window.chromaIdentityPanel({ createDevGroupElement: createDevGroupElement, addSubgroup: addSubgroup, addControls: addControls });
