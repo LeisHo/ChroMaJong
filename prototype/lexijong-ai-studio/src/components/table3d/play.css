@@ -84,4 +84,6 @@ body:has(.t3-play) > button.fixed.right-0[title^='Show the hand types'], body:ha
   .t3-play .mm-hand-head > .grid > div:nth-child(2) { flex: 1 1 0; }
   .t3-play .mm-fit { position: static; }
   .t3-play .mm-exp { position: static; }
+  .t3-play .mm-rack > .ml-4 { margin-left: 8px !important; }
+  .t3-play .mm-rack > [data-moved-gap] { width: 6px !important; }
 }

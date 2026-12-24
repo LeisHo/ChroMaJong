@@ -134,7 +134,7 @@ export function PlayLayer({ scene, tiles, deck, running, round, testing, onExit,
       const at = s.dataset.slot!.split(':').pop()!, id = at === 'new' ? newId : hand[Number(at)]?.id, t = s.querySelector('[data-tsize]');
       if (!id || !t) return;
       const r = t.getBoundingClientRect();
-      if (r.width) out.set(id, { x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height });
+      if (r.width) out.set(id, { x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height, held: s.style.zIndex === '20' });
     });
     return out;
   }, [scene]);
@@ -180,9 +180,10 @@ export function PlayLayer({ scene, tiles, deck, running, round, testing, onExit,
           onDrawTile={() => game.performDraw()} onDiscardTile={game.performDiscard} onDeclareWin={game.declareWin}
           onAddKong={game.addKong} onExposeSet={game.exposeSet}
           onClaimWin={() => game.claimWin(viewerId)} onClaimMeld={(kind, ids) => game.claimMeld(viewerId, kind, ids)} onPassClaim={() => game.passClaim(viewerId)}
-          onReorderHand={(ids, breaks) => game.reorderHand(viewerId, ids, breaks)}
+          onReorderHand={(ids, breaks, free) => game.reorderHand(viewerId, ids, breaks, free)}
           onNextRound={game.nextRound} onLeave={onExit} onOpenTiles={() => setPool(true)} onOpenRules={() => setRules(true)}
           clickTwiceToDiscard
+          handGroups
         />
       </div>
       {unseen && <MauveTileBagModal open={pool} onClose={() => setPool(false)} initialCounts={shown.initialTileCounts} unseenCounts={unseen} wallCount={shown.wallCount} />}

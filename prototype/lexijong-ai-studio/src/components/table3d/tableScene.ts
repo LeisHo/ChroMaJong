@@ -72,7 +72,7 @@ interface WallPart { seat: number; /** The stack within its wall, from that play
 
 export interface Info { wall: number; discards: number; running: boolean; caption: string; canThrow: boolean; /** What does not fit on the table with these tiles, or empty. */ tight: string; /** The round of the game that is dealt on the table. */ round: string }
 /** A place on the page, in pixels from the corner of the table picture. */
-export interface Slot { x: number; y: number; w: number; h: number }
+export interface Slot { x: number; y: number; w: number; h: number; /** Being dragged. */ held?: boolean }
 /** A tile of the game; type -1 = you cannot know what it is. */
 export interface GameTile { id: string; type: number }
 /** What the table has to show of a game. Seats as everywhere here. */
@@ -193,6 +193,10 @@ export class TableScene {
   private wallTiles = 0;
   private parts: WallPart[] = [];
   private hover = -1;
+  /** A tile of your hand that is being dragged (without a game), and where it is in the hand from left to right, in cm. */
+  private held: { t: Tile3; x: number } | null = null;
+  /** You put your tiles in an order of your own: they are not sorted any more until the next deal. */
+  private ownOrder = false;
   /** The tile each of the other players has raised: about to throw it, or only considering it. */
   private raised: Array<Tile3 | null> = [];
   private bag: number[] = [];
@@ -758,6 +762,8 @@ export class TableScene {
     this.phase = 'broken';
   }
   private clearSeats(): void {
+    this.held = null;
+    this.ownOrder = false;
     this.hands = [[], [], [], []];
     this.melds = [[], [], [], []];
     this.discards = [];
@@ -832,7 +838,7 @@ export class TableScene {
   }
 
   private toHand(t: Tile3, seat: number): void { t.place = { at: 'hand', seat }; t.body = undefined; t.fly = undefined; this.hands[seat].push(t); }
-  private sortHand(): void { if (!this.game || this.game.paused) this.hands[0].sort((a, b) => a.type - b.type); }
+  private sortHand(): void { if (!this.ownOrder && (!this.game || this.game.paused)) this.hands[0].sort((a, b) => a.type - b.type); }
 
   // ----- hidden tiles that fit the scene -----
 
@@ -1004,7 +1010,9 @@ export class TableScene {
   }
   private handPose(i: number, lift: number): Pose {
     const f = this.handFrame();
-    const p = new THREE.Vector3(this.handX(i, this.hands[0].length, f), f.y + lift * this.s.handLift, -f.d);
+    const held = this.held && this.hands[0][i] === this.held.t ? this.held : null;
+    const p = new THREE.Vector3(held ? held.x : this.handX(i, this.hands[0].length, f), f.y + lift * this.s.handLift, -f.d);
+    if (held) p.multiplyScalar(1 - (this.size.t * this.k * 1.05) / f.d); // it passes in front of the others
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (this.s.handTilt * Math.PI) / 180);
     return { p: p.applyMatrix4(this.camera.matrixWorld), q: q.premultiply(this.camera.quaternion) };
   }
@@ -1620,8 +1628,9 @@ export class TableScene {
     const w = Math.max(1, this.host.clientWidth), h = Math.max(1, this.host.clientHeight), tan = Math.tan((this.camera.fov * Math.PI) / 360);
     const near = (this.size.w * this.k * h) / (Math.max(1, r.w) * 2 * tan), x = ((r.x + r.w / 2) / w) * 2 - 1, y = 1 - ((r.y + r.h / 2) / h) * 2;
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (this.s.handTilt * Math.PI) / 180);
-    const d = near + (this.size.t * this.k) / 2 - 0.01 * i;
-    return { p: new THREE.Vector3(x * tan * this.camera.aspect * near, y * tan * near, -d).applyMatrix4(this.camera.matrixWorld), q: q.premultiply(this.camera.quaternion) };
+    const T = this.size.t * this.k, d = near + T / 2 - 0.01 * i - (r.held ? T * 1.05 : 0); // a tile you hold passes in front of the others
+    const face = r.held ? near - T * 1.05 : near;
+    return { p: new THREE.Vector3(x * tan * this.camera.aspect * face, y * tan * face, -d).applyMatrix4(this.camera.matrixWorld), q: q.premultiply(this.camera.quaternion) };
   }
 
   private *follow(): Script {
@@ -2221,10 +2230,43 @@ export class TableScene {
     return this.hands[0].findIndex((_t, i) => Math.abs(x - this.handX(i, this.hands[0].length, f)) <= f.W / 2);
   }
 
+  /** Where a point on screen is in your hand, from left to right, in cm. */
+  private handAcross(clientX: number): number {
+    const r = this.renderer.domElement.getBoundingClientRect(), f = this.handFrame();
+    return (((clientX - r.left) / r.width) * 2 - 1) * f.tan * this.camera.aspect * f.d;
+  }
+  /** The dragged tile follows the pointer; the others make room as soon as it covers most of them. */
+  private dragHeld(x: number): void {
+    const held = this.held, hand = this.hands[0], f = this.handFrame();
+    if (!held) return;
+    const at = hand.indexOf(held.t);
+    if (at < 0) { this.held = null; return; }
+    held.x = x;
+    let to = at;
+    while (to < hand.length - 1 && x > this.handX(to + 1, hand.length, f) - f.pitch * 0.25) to++;
+    if (to === at) while (to > 0 && x < this.handX(to - 1, hand.length, f) + f.pitch * 0.25) to--;
+    if (to !== at) {
+      this.ownOrder = true;
+      const from = hand.map((t) => ({ t, pose: this.poseOf(t) }));
+      hand.splice(to, 0, ...hand.splice(at, 1));
+      for (const { t, pose } of from) if (t !== held.t && this.homeOf(t).p.distanceTo(pose.p) > 0.02) t.move = { from: pose, t: 0, dur: 0.16, arc: 0, over: true };
+      this.ev.onSound('place', 0.4);
+    }
+    this.wake();
+  }
+  private dropHeld(): void {
+    const held = this.held;
+    if (!held) return;
+    const from = this.poseOf(held.t);
+    this.held = null;
+    if (held.t.place.at === 'hand' && !held.t.move && !held.t.fly) held.t.move = { from, t: 0, dur: 0.16, arc: 0, over: true };
+    this.wake();
+  }
+
   private listen(el: HTMLCanvasElement): void {
     const on = <K extends keyof HTMLElementEventMap>(k: K, f: (e: HTMLElementEventMap[K]) => void, o?: AddEventListenerOptions) => { el.addEventListener(k, f, o); this.unlisten.push(() => el.removeEventListener(k, f, o)); };
     const down = new Map<number, { x: number; y: number }>();
-    let onTile = -1, moved = false, pan = false;
+    let onTile = -1, moved = false, pan = false, grip = 0;
     on('pointerdown', (e) => {
       down.set(e.pointerId, { x: e.clientX, y: e.clientY });
       el.setPointerCapture(e.pointerId);
@@ -2240,7 +2282,15 @@ export class TableScene {
       }
       const dx = e.clientX - was.x, dy = e.clientY - was.y;
       if (!moved && Math.hypot(dx, dy) < 5) return;
+      if (!moved && onTile >= 0 && down.size === 1 && this.hands[0][onTile]) {
+        const t = this.hands[0][onTile];
+        grip = this.handAcross(was.x) - this.handX(onTile, this.hands[0].length, this.handFrame());
+        t.move = undefined;
+        this.held = { t, x: this.handAcross(was.x) - grip };
+        this.hover = -1;
+      }
       moved = true;
+      if (this.held) this.dragHeld(this.handAcross(e.clientX) - grip);
       const s = this.s;
       if (down.size === 2) {
         const o = [...down].find(([id]) => id !== e.pointerId)![1];
@@ -2257,6 +2307,7 @@ export class TableScene {
     const up = (e: PointerEvent) => {
       if (!down.delete(e.pointerId)) return;
       if (e.type === 'pointerup' && !moved && onTile >= 0 && this.handAt(e) === onTile) this.throwMine(onTile);
+      this.dropHeld();
       if (!down.size) onTile = -1;
     };
     on('pointerup', up);

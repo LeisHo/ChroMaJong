@@ -1377,3 +1377,9 @@ pushed yet when written.
 2026-12-24 6:30 AM EST - 3D table: button "AI players think"
 - Animations tab: the three AI players rearrange their hands, then each raises a tile, a second and a third (raising one lowers the one before) and puts it back. All at once, each at its own pace; nothing is discarded. Stop works on it.
 - New sliders under Round: "AI players think: tiles moved" and "AI players think: time per raised tile".
+
+2026-12-24 6:44 AM EST - 3D table: move and group your own tiles
+- Drag any tile of your hand to another place, also the one you just drew: the others make room while you drag. It lands exactly where it is let go, whatever the size of the hand. Dragging never raises or discards a tile. Works outside gameplay mode too.
+- Gameplay mode: a slight drag to one side opens a gap on the other side; dragging the same way against a gap closes it. Gaps stay with their groups when a tile moves.
+- Gameplay mode: the right button groups any number of tiles. Under a group: a check mark for a finished set, or small pictures of the tiles that finish it. Right-click a grouped tile to undo the group.
+- MauveTableArena has an optional setting for this (handGroups) and reorderHand an optional `free`; the 2D game doesn't use them and stays as it was.

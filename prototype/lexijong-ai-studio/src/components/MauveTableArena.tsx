@@ -15,6 +15,8 @@ import { analyzeHand, analyzeWithSet, explainLock, organizeVariants, unwinnableT
 import { useHelperFlags } from '../devpanel/helperSettings.ts';
 import { handTypesLeft } from '../../shared/handTypesLeft.ts';
 import { MauveDiscardPool } from './MauveDiscardPool.tsx';
+import { HandGroupNeeds } from './HandGroupNeeds.tsx';
+import { addToPack, dissolve, groupsOf, isSet, moveTile, nextTiles, orderOf, stands, type Groups, type Pack } from '../../shared/handGroups.ts';
 import { MARK_COLORS, MARK_LETTERS, MarkPicker, MarkSummary, completionTile } from './MauveMarkedSets.tsx';
 import {
   ArrowLeft,
@@ -119,13 +121,19 @@ interface MauveTableArenaProps {
   onClaimWin: () => void;
   onClaimMeld: (setKind: MauveSetKind, usedConcealedIds: string[]) => void;
   onPassClaim: () => void;
-  onReorderHand: (tileIds: string[], breaks?: number[]) => void;
+  /** `free` = the tile just drawn may leave the right end of the hand. */
+  onReorderHand: (tileIds: string[], breaks?: number[], free?: boolean) => void;
   onNextRound: () => void;
   onLeave: () => void;
   onOpenTiles: () => void;
   onOpenRules: () => void;
   /** Gameplay mode of the 3D table: a click only raises a tile, and a second click on the raised tile discards it. Nothing is raised by itself. */
   clickTwiceToDiscard?: boolean;
+  /**
+   * Gameplay mode of the 3D table: every tile of the hand can be dragged, also the one just drawn, and the others make room; the right button groups any
+   * number of tiles; and what a group needs is shown as small pictures under it instead of in words.
+   */
+  handGroups?: boolean;
 }
 
 const RACK_LAYOUT_TRANSITION = { duration: 0.3, ease: [0.22, 0.8, 0.3, 1] as [number, number, number, number] };
@@ -146,6 +154,12 @@ interface DragState {
   index: number;
   startX: number;
   currentX: number;
+  startY: number;
+  /** It went far enough to be more than a click. */
+  moved: boolean;
+  /** Middle of every tile of the hand when the drag began, and the distance from tile to tile. */
+  mids: number[];
+  pitch: number;
 }
 
 interface SortDragState {
@@ -465,6 +479,7 @@ export function MauveTableArena({
   onOpenTiles,
   onOpenRules,
   clickTwiceToDiscard = false,
+  handGroups = false,
 }: MauveTableArenaProps) {
   const [selectedTileId, setSelectedTileId] = useState<string | null>(null);
   const [lockOnDiscard, setLockOnDiscard] = useState(false);
@@ -521,6 +536,9 @@ export function MauveTableArena({
     shape: null,
   });
   const slotMidpointsRef = useRef<number[]>([]);
+  // Size of a tile of the hand and the space beside it, on screen (handGroups).
+  const slotSize = useRef(0), slotGap = useRef(0), droppedAt = useRef(0);
+  const [, setSlotSig] = useState('');
   const onReorderHandRef = useRef(onReorderHand);
   onReorderHandRef.current = onReorderHand;
   const lastAutoSortInputRef = useRef<string>('');
@@ -686,7 +704,89 @@ export function MauveTableArena({
     gatherPair(pair, next);
   };
 
+  // ----- groups of any size (handGroups) -----
+  const [packs, setPacks] = useState<Pack[]>([]);
+  /** The group that is being put together: every tile clicked with the right button joins it, until a click with the left one. */
+  const [picking, setPicking] = useState<string[]>([]);
+  const freshId = viewer.newTileId && viewer.concealedHand[viewer.concealedHand.length - 1]?.id === viewer.newTileId ? viewer.newTileId : null;
+  const handParts = useMemo(() => groupsOf(viewer.concealedHand.map((t) => t.id), viewer.concealedBreaks ?? [], freshId), [viewer.concealedHand, viewer.concealedBreaks, freshId]);
+  const standing = useMemo(() => packs.filter((p) => stands(handParts, p)), [packs, handParts]);
+  const putGroups = (g: Groups) => {
+    const { ids, breaks } = orderOf(g, freshId);
+    setAutoSortActive(false);
+    onReorderHand(ids, breaks, true);
+  };
+  const pickTile = (tileId: string) => {
+    soundFX.playTileClack(1.1);
+    const byId = new Map(viewer.concealedHand.map((t) => [t.id, t]));
+    const open = standing.find((p) => picking.length > 1 && picking.every((id) => p.ids.includes(id))) ?? null;
+    const own = standing.find((p) => p.ids.includes(tileId));
+    if (own) {
+      // Again on one of its tiles: the group is undone.
+      setPacks(standing.filter((p) => p !== own));
+      setPicking([]);
+      putGroups(dissolve(handParts, own, standing, freshId));
+      return;
+    }
+    const now = open ? open.ids : picking.length === 1 && byId.has(picking[0]) ? picking : [];
+    if (now[0] === tileId && now.length === 1) { setPicking([]); return; }
+    const all = [...now, tileId].map((id) => byId.get(id)!);
+    // A finished set only takes a tile that makes a set of four; any other tile starts the next group.
+    if (!now.length || (isSet(all.slice(0, -1), state.ruleConfig) && !isSet(all, state.ruleConfig))) { setPicking([tileId]); return; }
+    const [first, id] = !open && now[0] === freshId ? [tileId, now[0]] : [now[0], tileId];
+    const next = addToPack(handParts, open, first, id, byId);
+    setPacks([...standing.filter((p) => p !== open), next.pack]);
+    setPicking(next.pack.ids);
+    putGroups(next.groups);
+  };
+  useEffect(() => {
+    if (!picking.length) return;
+    const done = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : (e as PointerEvent).button === 0) setPicking([]);
+    };
+    document.addEventListener('pointerdown', done);
+    document.addEventListener('keydown', done);
+    return () => {
+      document.removeEventListener('pointerdown', done);
+      document.removeEventListener('keydown', done);
+    };
+  }, [picking]);
+  useEffect(() => {
+    setPacks([]);
+    setPicking([]);
+  }, [state.roundNumber, viewer.id]);
+  /** What hangs under the first tile of each group. */
+  const needs = useMemo(() => {
+    const out = new Map<string, { count: number; done: boolean; next: ReturnType<typeof nextTiles> }>();
+    if (!handGroups) return out;
+    const byId = new Map(viewer.concealedHand.map((t) => [t.id, t]));
+    for (const g of handParts) {
+      if (g.length < 2 || !(helperEnabled || standing.some((p) => p.ids.includes(g[0])))) continue;
+      const tiles = g.map((id) => byId.get(id)!), done = isSet(tiles, state.ruleConfig);
+      out.set(g[0], { count: g.length, done, next: done ? [] : nextTiles(tiles, unseenCounts, state.ruleConfig) });
+    }
+    return out;
+  }, [handGroups, handParts, standing, helperEnabled, viewer.concealedHand, unseenCounts, state.ruleConfig]);
+  useLayoutEffect(() => {
+    const first = handGroups ? document.querySelector<HTMLElement>('.mm-rack [data-slot]') : null, rack = first?.parentElement;
+    if (!first || !rack) return;
+    const read = () => {
+      const w = first.offsetWidth, gap = parseFloat(getComputedStyle(rack).columnGap) || 0;
+      slotSize.current = w; slotGap.current = gap;
+      setSlotSig(`${w}|${gap}`);
+    };
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(first);
+    return () => ro.disconnect();
+  }, [handGroups, viewer.concealedHand]);
+  const needsUnder = (tileId: string) => {
+    const n = needs.get(tileId), w = (n && slotSize.current) || 0;
+    return n && w && !dragState?.moved ? <HandGroupNeeds {...n} tileWidth={w} gap={slotGap.current} /> : null;
+  };
+
   const toggleMark = (tileId: string) => {
+    if (handGroups) { pickTile(tileId); return; }
     soundFX.playTileClack(1.1);
     const dissolved = markGroups.find((g) => idsOfGroup(g).includes(tileId));
     if (dissolved) {
@@ -977,6 +1077,7 @@ export function MauveTableArena({
     return () => { ro.disconnect(); window.removeEventListener("resize", apply); };
   }, [fitTiles, fitRows, typesWeight, typesOpen, handN, typesPx]);
   const markStyle = (tileId: string): React.CSSProperties => {
+    if (handGroups && picking.includes(tileId) && !needs.get(handParts.find((g) => g.includes(tileId))?.[0] ?? '')?.done) return { outline: `2px solid ${MARK_COLORS[0]}`, outlineOffset: 1, borderRadius: 8 };
     if (!draftIds.includes(tileId)) return {};
     return { outline: `3px solid ${MARK_COLORS[0]}`, outlineOffset: 2, borderRadius: 12 };
   };
@@ -998,7 +1099,7 @@ export function MauveTableArena({
 
   const rackGroups = useMemo(
     () =>
-      helperEnabled
+      helperEnabled && !handGroups
         ? detectMauveRackGroups(
             viewer.concealedHand,
             viewerBreaks,
@@ -1006,7 +1107,7 @@ export function MauveTableArena({
             vRule
           )
         : [],
-    [helperEnabled, viewer.concealedHand, viewerBreaks, unseenCounts, vRule]
+    [helperEnabled, handGroups, viewer.concealedHand, viewerBreaks, unseenCounts, vRule]
   );
 
   const rackGroupByStartIdx = useMemo(() => {
@@ -1373,7 +1474,8 @@ export function MauveTableArena({
     dx: number
   ): { kind: 'add' | 'remove'; breakIndex: number; label: string } | null => {
     const absDx = Math.abs(dx);
-    if (absDx < 10 || absDx >= 46) return null;
+    if (absDx < 10 || (absDx >= 46 && !handGroups)) return null;
+    if (handGroups && index >= restLen) return null; // the tile just drawn stands apart anyway
 
     if (dx > 0) {
       if (viewerBreakSet.has(index + 1)) {
@@ -1386,7 +1488,7 @@ export function MauveTableArena({
       if (viewerBreakSet.has(index)) {
         return { kind: 'remove', breakIndex: index, label: 'Release to close space' };
       }
-      if (index < viewer.concealedHand.length - 1 && !viewerBreakSet.has(index + 1)) {
+      if (index < (handGroups ? restLen : viewer.concealedHand.length) - 1 && !viewerBreakSet.has(index + 1)) {
         return { kind: 'add', breakIndex: index + 1, label: 'Release to add space' };
       }
     }
@@ -1400,11 +1502,16 @@ export function MauveTableArena({
   ) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return; // right-click marks sets instead
     e.currentTarget.setPointerCapture(e.pointerId);
+    const rects = handGroups ? [...(e.currentTarget.closest('.mm-rack')?.querySelectorAll('[data-slot]') ?? [])].map((x) => x.getBoundingClientRect()) : [];
     const next: DragState = {
       tileId,
       index,
       startX: e.clientX,
       currentX: e.clientX,
+      startY: e.clientY,
+      moved: false,
+      mids: rects.map((x) => x.left + x.width / 2),
+      pitch: slotSize.current + slotGap.current,
     };
     dragRef.current = next;
     setDragState(next);
@@ -1412,16 +1519,55 @@ export function MauveTableArena({
 
   const handleTilePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current) return;
-    const updated: DragState = { ...dragRef.current, currentX: e.clientX };
+    const d = dragRef.current;
+    const updated: DragState = { ...d, currentX: e.clientX, moved: d.moved || Math.hypot(e.clientX - d.startX, e.clientY - d.startY) >= 10 };
     dragRef.current = updated;
     setDragState(updated);
   };
 
-  const finishTilePointer = (tileId: string) => {
+  /** Where a dragged tile would go: past every tile it has mostly covered. */
+  const dropIndex = (d: DragState): number => {
+    const x = d.mids[d.index] + d.currentX - d.startX, reach = d.pitch * 0.25;
+    let to = d.index;
+    while (to < d.mids.length - 1 && x > d.mids[to + 1] - reach) to++;
+    if (to === d.index) while (to > 0 && x < d.mids[to - 1] + reach) to--;
+    return to;
+  };
+  const dropTile = (d: DragState, cancelled: boolean) => {
+    droppedAt.current = performance.now();
+    const ids = viewer.concealedHand.map((t) => t.id);
+    if (cancelled || ids[d.index] !== d.tileId || ids.length < d.mids.length) return; // the hand changed meanwhile
+    const to = dropIndex(d), gap = to === d.index ? getGapActionForDrag(d.index, d.currentX - d.startX) : null;
+    if (to !== d.index) {
+      soundFX.playTileClack(1.05);
+      putGroups(moveTile(handParts, d.tileId, ids[to], to > d.index));
+    } else if (gap) {
+      const next = new Set(viewerBreaks);
+      if (gap.kind === 'add') next.add(gap.breakIndex);
+      else next.delete(gap.breakIndex);
+      setAutoSortActive(false);
+      soundFX.playTileClack(gap.kind === 'add' ? 1.18 : 0.92);
+      onReorderHand(ids, normalizeMauveBreaks([...next], ids.length), true);
+    }
+  };
+  /** The other tiles make room where a dragged tile would go. */
+  const roomFor = (index: number): React.CSSProperties => {
+    if (!handGroups) return {};
+    if (!dragState?.moved) return performance.now() - droppedAt.current < 60 ? { transition: 'none' } : {};
+    const { index: from, pitch } = dragState, to = dropIndex(dragState);
+    const by = index > from && index <= to ? -pitch : index < from && index >= to ? pitch : 0;
+    return { translate: `${by}px 0px` };
+  };
+
+  const finishTilePointer = (tileId: string, cancelled = false) => {
     const active = dragRef.current;
     dragRef.current = null;
     setDragState(null);
     if (!active) return;
+    if (handGroups && (active.moved || cancelled)) {
+      dropTile(active, cancelled);
+      return;
+    }
 
     const dx = active.currentX - active.startX;
     const absDx = Math.abs(dx);
@@ -1704,7 +1850,7 @@ export function MauveTableArena({
     setLockOnDiscard(false);
   };
 
-  const dragHint = dragState
+  const dragHint = dragState && !handGroups
     ? Math.abs(dragState.currentX - dragState.startX) >= 46
       ? 'Release to move tile'
       : getGapActionForDrag(dragState.index, dragState.currentX - dragState.startX)?.label || null
@@ -2603,7 +2749,7 @@ export function MauveTableArena({
                                   onPointerDown={(e) => handleTilePointerDown(e, tile.id, realIdx)}
                                   onPointerMove={handleTilePointerMove}
                                   onPointerUp={() => finishTilePointer(tile.id)}
-                                  onPointerCancel={() => finishTilePointer(tile.id)}
+                                  onPointerCancel={() => finishTilePointer(tile.id, true)}
                                   onContextMenu={(e) => {
                                     e.preventDefault();
                                     toggleMark(tile.id);
@@ -2662,12 +2808,12 @@ export function MauveTableArena({
                         onPointerDown={(e) => handleTilePointerDown(e, tile.id, realIdx)}
                         onPointerMove={handleTilePointerMove}
                         onPointerUp={() => finishTilePointer(tile.id)}
-                        onPointerCancel={() => finishTilePointer(tile.id)}
+                        onPointerCancel={() => finishTilePointer(tile.id, true)}
                         onContextMenu={(e) => {
                           e.preventDefault();
                           toggleMark(tile.id);
                         }}
-                        style={{ ...(isDragging ? { x: dx, zIndex: 20 } : {}), ...markStyle(tile.id) }}
+                        style={{ ...(isDragging ? { x: dx, zIndex: 20 } : roomFor(realIdx)), ...markStyle(tile.id) }}
                         className={`relative touch-none select-none shrink-0 transition-[translate] duration-200 ${
                           hasSpaceBefore ? 'ml-4 sm:ml-7' : ''
                         } ${
@@ -2685,6 +2831,7 @@ export function MauveTableArena({
                           className="cursor-grab active:cursor-grabbing"
                         />
                         {markBadge(tile.id)}
+                        {needsUnder(tile.id)}
                       </motion.div>
                     );
                     i++;
@@ -2692,6 +2839,7 @@ export function MauveTableArena({
 
                   if (newTile) {
                     const isSelected = effectiveSelectedId === newTile.id;
+                    const isDragging = handGroups && dragState?.tileId === newTile.id;
                     elements.push(
                       <motion.div
                         key={newTile.id}
@@ -2699,16 +2847,23 @@ export function MauveTableArena({
                         layout="position"
                         transition={RACK_LAYOUT_TRANSITION}
                         data-slot={`${viewer.id}:new`}
-                        onClick={() => {
-                          soundFX.playTileClack(1);
-                          if (!clickedRaised(newTile.id)) setSelectedTileId(newTile.id);
-                        }}
+                        {...(handGroups ? {
+                          onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => handleTilePointerDown(e, newTile.id, restLen),
+                          onPointerMove: handleTilePointerMove,
+                          onPointerUp: () => finishTilePointer(newTile.id),
+                          onPointerCancel: () => finishTilePointer(newTile.id, true),
+                        } : {
+                          onClick: () => {
+                            soundFX.playTileClack(1);
+                            if (!clickedRaised(newTile.id)) setSelectedTileId(newTile.id);
+                          },
+                        })}
                         title="Newly drawn tile"
                         onContextMenu={(e) => {
                           e.preventDefault();
                           toggleMark(newTile.id);
                         }}
-                        style={markStyle(newTile.id)}
+                        style={{ ...(isDragging ? { x: dragState.currentX - dragState.startX, zIndex: 20 } : roomFor(restLen)), ...markStyle(newTile.id) }}
                         className="relative mauve-new-tile touch-none select-none shrink-0 ml-6 sm:ml-12 mr-1 origin-bottom scale-110 cursor-pointer"
                       >
                         <MauveTileView
@@ -2724,7 +2879,10 @@ export function MauveTableArena({
                   }
 
                   // Keep the new tile's place reserved so drawing never shifts the tiles (or groups) already in the hand.
-                  if (!newTile && viewer.concealedHand.length > 0) {
+                  if (!newTile && handGroups && viewer.concealedHand.length % 3 === 2) {
+                    // The new tile was moved in between the others: only its distance from them is left.
+                    elements.push(<div key="new-tile-moved" data-moved-gap="1" aria-hidden className="shrink-0" style={{ width: `calc(52px - var(--t3gap, 6px))` }} />);
+                  } else if (!newTile && viewer.concealedHand.length > 0) {
                     elements.push(
                       <div
                         key="new-tile-reserve"

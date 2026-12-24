@@ -949,7 +949,8 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
     [advanceAfterNoClaims, claimQueue, executeBotClaim, finishWin]
   );
 
-  const reorderHand = useCallback((playerId: string, tileIds: string[], breaks?: number[]) => {
+  /** `free` (3D table): the player may put the tile just drawn anywhere; from then on it is a tile like the others. */
+  const reorderHand = useCallback((playerId: string, tileIds: string[], breaks?: number[], free?: boolean) => {
     setState((prev) => {
       if (!prev) return prev;
       return {
@@ -967,7 +968,7 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
           }
           for (const rem of byId.values()) reordered.push(rem);
           // The newly drawn tile always stays at the right end of the hand.
-          if (p.newTileId) {
+          if (p.newTileId && !free && p.concealedHand[p.concealedHand.length - 1]?.id === p.newTileId) {
             const ni = reordered.findIndex((t) => t.id === p.newTileId);
             if (ni !== -1 && ni !== reordered.length - 1) reordered.push(...reordered.splice(ni, 1));
           }
