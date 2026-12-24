@@ -1,35 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bot, SkipForward } from 'lucide-react';
-import { buildRollSteps, type DieFace, type IdentitySettings, type RollStep } from '../../shared/identity.ts';
+import { buildRollSteps, type IdentitySettings, type RollStep } from '../../shared/identity.ts';
 import type { MauveRoomState } from '../../shared/mauveTypes.ts';
 import { getSeatColor } from '../utils/playerColors.ts';
 import { soundFX } from '../utils/sound.ts';
-import { IdentityBadge, SharedValuesStrip, ValueIcon } from './IdentityBadge.tsx';
-import { SymbolIcon } from './sketcher/SketchTile.tsx';
+import { IdentityBadge, SharedValuesStrip } from './IdentityBadge.tsx';
 import { Die3D } from './Die3D.tsx';
+import { dieFaceArt } from './DieFaceArt.tsx';
 
 /** Rolls already shown (or skipped) in this page session, so the animation never plays twice. */
 const PLAYED = new Set<string>();
 
-/** One face of the dealer die: a ring of seats with the winning seat marked. No text. */
-function SeatFace({ k, n, size }: { k: number; n: number; size: number }) {
-  return (
-    <svg width={size} height={size} viewBox="-1.2 -1.2 2.4 2.4" aria-hidden="true">
-      {Array.from({ length: n }, (_x, i) => {
-        const a = (i / n) * Math.PI * 2 - Math.PI / 2;
-        return <circle key={i} cx={Math.cos(a) * 0.8} cy={Math.sin(a) * 0.8} r={i === k ? 0.3 : 0.17} fill={i === k ? '#E6B44C' : '#9CA3AF'} stroke={i === k ? '#7a5a12' : 'none'} strokeWidth={0.05} />;
-      })}
-      <circle r={0.2} fill="#4B5563" />
-    </svg>
-  );
-}
-
-function faceOf(step: RollStep, i: number, size: number) {
-  if (step.kind === 'dealer') return <SeatFace k={i} n={step.sides} size={size} />;
-  if (step.kind === 'role') return <ValueIcon prop={step.prop} value={step.faceValues[i]} size={size} />;
-  const f: DieFace = step.faces[i];
-  return f.kind === 'clover' ? <SymbolIcon symbol="clover" className="w-full h-full block" bg="#0F9D58" /> : <ValueIcon prop={f.prop} value={f.value} size={size} />;
-}
 const sidesOf = (step: RollStep): number => (step.kind === 'dealer' ? step.sides : step.kind === 'role' ? step.faceValues.length : step.faces.length);
 
 /**
@@ -153,7 +134,7 @@ export function IdentityRollOverlay({ state, settings: S }: { state: MauveRoomSt
           key={`${rollId}-${idx}`}
           sides={sides}
           face={step.face}
-          picture={(v, px) => faceOf(step, v, px)}
+          picture={(v, px) => dieFaceArt(step, v, px)}
           size={size}
           motion={{ durationMs: S.animTumbleMs * k, bounces: S.animBounces, bounceHeight: S.animBounceHeight, spin: S.animSpin }}
         />

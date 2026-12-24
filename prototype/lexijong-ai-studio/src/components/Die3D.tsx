@@ -175,7 +175,7 @@ export function Die3D({ sides, face, picture, size, motion, onHit, onLanded }: P
           const cx = (minX + maxX) / 2;
           const cy = (minY + maxY) / 2;
           const pts = f.poly.map((p) => `${(p[0] - minX).toFixed(1)},${(p[1] - minY).toFixed(1)}`).join(' ');
-          const ico = Math.max(8, f.inr * 1.5);
+          const ico = Math.max(10, f.inr * 1.9);
           return (
             <div
               key={i}

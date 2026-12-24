@@ -5,7 +5,7 @@ import { getTileLook } from './sketcher/tileLook.ts';
 import { SymbolIcon } from './sketcher/SketchTile.tsx';
 
 /** Hex of a deck color (the tile look the player chose wins). */
-function colorHex(color: string | undefined, special = false): string {
+export function colorHex(color: string | undefined, special = false): string {
   if (!color) return '#9CA3AF';
   const look = getTileLook();
   return look.colors[special ? `sp:${color}` : color] ?? look.colors[color] ?? (COLOR_HEX as Record<string, string>)[color] ?? color;

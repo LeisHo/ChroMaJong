@@ -1269,3 +1269,6 @@ pushed yet when written.
 
 2026-12-24 10:26 PM EST - Dice sound settings "Vary the impact sounds" and "Random playback speed variation" now work with the new dice recordings.
 - Files: src/components/IdentityRollOverlay.tsx
+
+2026-12-24 10:33 PM EST - Identity dice faces redrawn as clean icons with no numbers or text.
+- Files: src/components/DieFaceArt.tsx (new), IdentityRollOverlay.tsx, Die3D.tsx, IdentityBadge.tsx
