@@ -1323,3 +1323,6 @@ pushed yet when written.
 2026-12-24 3:52 AM EST - 3D Table: tile size dropdown (thread "Build 3D mahjong table view")
 - Tile Types.glb with 10 tile sizes, listed by layer name; starts on "25X36 - Thin". Fronts ivory, backs jade. Walls, hands, discards, rows, exposed sets, dice and the shuffle follow the size; the walls and hands move outward when larger tiles need it, and a note says when something does not fit (35X48 and 37X50).
 - Files: src/components/table3d/ (tileKinds.ts new; Table3DPage.tsx, tableScene.ts, tableSettings.ts), public/models/tile-types.glb new, public/models/tile.glb removed
+
+2026-12-24 3:56 AM EST - Sounds: the recordings are fetched and decoded as soon as the app opens, so the first sounds are no longer delayed.
+- Files: src/utils/sound.ts, src/App.tsx

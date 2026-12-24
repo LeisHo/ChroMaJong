@@ -44,6 +44,11 @@ export default function App() {
   const [showSketcher, setShowSketcher] = useState(
     () => devMode && typeof window !== 'undefined' && window.location.hash === '#sketcher'
   );
+  // Fetch and decode the sound recordings as soon as the app opens, so the first shuffle or draw isn't late.
+  useEffect(() => {
+    soundFX.preload();
+  }, []);
+
   useEffect(() => {
     const onHash = () => setShowSketcher(devMode && window.location.hash === '#sketcher');
     window.addEventListener('hashchange', onHash);

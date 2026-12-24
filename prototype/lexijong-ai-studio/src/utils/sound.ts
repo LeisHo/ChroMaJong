@@ -20,6 +20,7 @@ const drawClip = (): Clip => pick(['tile-draw-1', 'tile-draw-2', 'tile-draw-3', 
 
 class TabletopAudio {
   private quietUntil = 0;
+  private unlockBound = false;
   private shuffleRun = 0;
   private shuffleGain: GainNode | null = null;
   private clips: Partial<Record<Clip, AudioBuffer>> = {};
@@ -130,7 +131,18 @@ class TabletopAudio {
   public preload(): void {
     const ctx = this.getContext();
     if (!ctx) return;
-    ALL_CLIPS.forEach((c) => void this.loadClip(ctx, c));
+    // Short clips first, then the long shuffle ones, one after the other so they don't fight for the connection.
+    const order: Clip[] = [...ALL_CLIPS.filter((c) => !SHUFFLE_CLIPS.includes(c)), ...SHUFFLE_CLIPS];
+    order.reduce((p, c) => p.then(() => this.loadClip(ctx, c)), Promise.resolve());
+    // Browsers keep audio suspended until the first tap or key press: wake it then, so the first sound isn't late.
+    if (!this.unlockBound) {
+      this.unlockBound = true;
+      const unlock = () => {
+        this.getContext();
+        ['pointerdown', 'keydown', 'touchend'].forEach((e) => window.removeEventListener(e, unlock));
+      };
+      ['pointerdown', 'keydown', 'touchend'].forEach((e) => window.addEventListener(e, unlock, { passive: true }));
+    }
   }
 
   private seq(ctx: AudioContext, t: number, notes: number[], gap: number, dur: number, vol: number, type: OscillatorType = 'sine'): void {
@@ -212,7 +224,18 @@ class TabletopAudio {
     this.quietUntil = Date.now() + seconds * 1000 + 300; // no other tile knocks over the shuffle
     this.stopShuffle(0.08);
     const run = ++this.shuffleRun;
-    Promise.all(SHUFFLE_CLIPS.map((c) => this.loadClip(ctx, c))).then(() => {
+    // Start as soon as two of the shuffle clips are ready (all seven are only needed for more variety).
+    const ready = () => SHUFFLE_CLIPS.filter((c) => this.clips[c]).length;
+    SHUFFLE_CLIPS.forEach((c) => void this.loadClip(ctx, c));
+    new Promise<void>((resolve) => {
+      let waited = 0;
+      const check = () => {
+        if (ready() >= 2 || waited > 30000) return resolve();
+        waited += 50;
+        setTimeout(check, 50);
+      };
+      check();
+    }).then(() => {
       if (run !== this.shuffleRun || this.muted) return;
       const bufs = SHUFFLE_CLIPS.map((c) => this.clips[c]).filter((b): b is AudioBuffer => Boolean(b));
       if (bufs.length === 0) return;
