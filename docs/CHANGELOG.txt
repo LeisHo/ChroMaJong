@@ -1306,3 +1306,7 @@ pushed yet when written.
 
 2026-12-24 2:37 AM EST - Shuffle sound: 2-3 single-person shuffle clips (shuffle-a to shuffle-h) are layered organically, random clips and start points, kept going until the shuffle is over, then a fast fade-out; shuffle-mj.mp3 removed.
 - Files: src/utils/sound.ts, public/sounds/LICENSES.txt, public/sounds/shuffle-*.mp3
+
+2026-12-24 2:41 AM EST - 3D Table: shuffle sound as long as the shuffle (thread "Build 3D mahjong table view")
+- The layered shuffle sound gets the length the tiles really move (shuffle length and animation speed counted in), so it no longer ends early.
+- Files: src/components/table3d/ (Table3DPage.tsx, tableScene.ts, washPhysics.ts)

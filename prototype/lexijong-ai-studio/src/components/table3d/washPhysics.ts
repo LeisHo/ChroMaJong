@@ -68,6 +68,8 @@ export class Wash {
 
   /** Seconds with hands on the table. */
   private get busy(): number { return Math.max(0, this.rules.time - Math.min(1.1, this.rules.time * 0.2)); }
+  /** Seconds until the tiles lie still: a moment after the last hand lets go. */
+  get moving(): number { return Math.min(this.rules.time, this.busy + 0.3); }
   get done(): boolean { return this.t >= this.rules.time; }
 
   private handAt(i: number, t: number): { x: number; z: number } {

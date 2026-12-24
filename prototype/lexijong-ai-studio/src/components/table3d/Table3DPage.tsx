@@ -108,11 +108,11 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
         onInfo: setInfo,
         onCamera: (c) => patch(c),
         onSize: (size) => setNames((n) => ({ ...n, size })),
-        onSound: (kind) => {
+        onSound: (kind, strength) => {
           if (!live.current.sound) return;
           if (kind === 'land') soundFX.playDiscard();
           else if (kind === 'draw') soundFX.playDraw();
-          else if (kind === 'shuffle') soundFX.playRoundStart();
+          else if (kind === 'shuffle') soundFX.playRoundStart(strength);
           else if (kind === 'dice') soundFX.playDiceRoll();
           else if (kind === 'claim') soundFX.playClaim(true, false);
           else if (kind === 'win') soundFX.playWinChord();

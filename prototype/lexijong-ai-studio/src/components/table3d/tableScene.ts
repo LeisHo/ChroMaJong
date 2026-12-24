@@ -48,7 +48,7 @@ export type Step = 'round' | 'shuffle' | 'build' | 'dice' | 'deal' | 'draw' | 'd
 export interface Info { wall: number; discards: number; running: boolean; caption: string; canThrow: boolean }
 /** A script pauses for a number of seconds, or until something is true. */
 type Script = Generator<number | (() => boolean), void, void>;
-export interface SceneEvents { onInfo: (i: Info) => void; onSound: (kind: Sound, strength: number) => void; onCamera: (c: Partial<Settings>) => void; onSize: (text: string) => void }
+export interface SceneEvents { onInfo: (i: Info) => void; /** `strength` 0 to 1; for the shuffle, how many seconds the tiles move. */ onSound: (kind: Sound, strength: number) => void; onCamera: (c: Partial<Settings>) => void; onSize: (text: string) => void }
 
 export interface Part { geometry: THREE.BufferGeometry; material: THREE.MeshStandardMaterial }
 
@@ -764,7 +764,7 @@ export class TableScene {
     this.phase = 'loose';
     this.washed = new Map(this.tiles.map((t, i) => [t, i]));
     const wash = this.wash = new Wash(lib, start, { w: W, h: H, t: T }, this.washRules(time), this.feltHalf, GRAVITY);
-    this.ev.onSound('shuffle', 1);
+    this.ev.onSound('shuffle', Math.max(0.3, wash.moving / Math.max(0.01, s.speed / 100)));
     yield () => wash.done;
     this.tiles.forEach((t, i) => { t.pose = wash.pose(i); });
     wash.free();
