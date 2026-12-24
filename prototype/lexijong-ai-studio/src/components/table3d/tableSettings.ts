@@ -12,7 +12,7 @@ export type NumKey =
   | 'camHeight' | 'camTurn' | 'camDist' | 'camFov' | 'camX' | 'camZ'
   | 'lightPower' | 'lightTurn' | 'lightHeight' | 'roomLight' | 'exposure' | 'shadowDark' | 'shadowSoft'
   | 'tileShine' | 'tableShine' | 'artSize' | 'markWidth'
-  | 'drawTime' | 'raiseTime' | 'raiseUp' | 'arrangeTime' | 'turnGap'
+  | 'drawTime' | 'raiseTime' | 'raiseUp' | 'thinkMoves' | 'thinkTime' | 'arrangeTime' | 'turnGap'
   | 'shuffleTime' | 'shuffleForce' | 'shuffleHands' | 'shuffleCircle' | 'shuffleReach' | 'shuffleWander' | 'shuffleTosses' | 'shuffleLift' | 'shuffleFlip' | 'shuffleHeap'
   | 'icStyle' | 'icModel' | 'icTime' | 'icStagger' | 'icLift' | 'icFlips' | 'icSink'
   | 'ic1Outer' | 'ic1Inner' | 'ic1Art' | 'ic1Turn' | 'ic2Outer' | 'ic2Inner' | 'ic2Line' | 'ic2Gap' | 'ic2Angle' | 'ic2Icon' | 'ic3Outer' | 'ic3Inner' | 'ic3Art' | 'ic3Turn'
@@ -124,6 +124,8 @@ export const GROUPS: Group[] = [
       n('arrangeTime', 'Rearranging a hand: time', 0, 3, 0.01, 0.35, { unit: 's', floor: 0, hint: 'Gameplay mode: how long the others take to move a tile to another place in their hand. 0 = they leave their tiles as drawn' }),
       n('raiseTime', 'Raise before discarding: time', 0, 3, 0.01, 0.6, { unit: 's', floor: 0, hint: 'The others raise the tile this long before they throw it. 0 = not at all' }),
       n('raiseUp', 'Raise before discarding: height', 0, 4, 0.05, 1.2, { unit: 'cm', floor: 0, hint: 'In the hands of the others' }),
+      n('thinkMoves', 'AI players think: tiles moved', 0, 20, 1, 3, { floor: 0, whole: true, hint: 'How many tiles each of them moves to another place before raising the first one' }),
+      n('thinkTime', 'AI players think: time per raised tile', 0, 5, 0.05, 0.9, { unit: 's', floor: 0, hint: 'On average; each player has an own pace' }),
       n('claimPause', 'Claim: pause before it', 0, 3, 0.05, 0.45, { unit: 's', floor: 0 }),
       n('claimTime', 'Claim: time', 0, 3, 0.01, 0.55, { unit: 's', floor: 0 }),
       n('openTime', 'Win: time to open the hand', 0, 3, 0.01, 0.6, { unit: 's', floor: 0 }),

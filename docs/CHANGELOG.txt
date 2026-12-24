@@ -1373,3 +1373,7 @@ pushed yet when written.
 2026-12-24 6:27 AM EST - 3D table: the camera limit can be turned off
 - Checkbox under Camera: "Limit orbit and pan, so the others' tiles stay hidden", on as before. Off = free orbit and pan; the camera still never goes below the table or through the tiles on it.
 - Gameplay mode: the other players' standing tiles have blank fronts, wherever the camera is.
+
+2026-12-24 6:30 AM EST - 3D table: button "AI players think"
+- Animations tab: the three AI players rearrange their hands, then each raises a tile, a second and a third (raising one lowers the one before) and puts it back. All at once, each at its own pace; nothing is discarded. Stop works on it.
+- New sliders under Round: "AI players think: tiles moved" and "AI players think: time per raised tile".

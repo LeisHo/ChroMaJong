@@ -66,7 +66,7 @@ interface Tile3 {
   lift: number;
 }
 export type Sound = 'land' | 'hit' | 'draw' | 'place' | 'shuffle' | 'claim' | 'win' | 'dice' | 'count' | 'hush';
-export type Step = 'round' | 'shuffle' | 'build' | 'dice' | 'deal' | 'draw' | 'discard' | 'claim' | 'expose' | 'winDraw' | 'winDiscard' | 'many' | 'chips' | 'newGame';
+export type Step = 'round' | 'shuffle' | 'build' | 'dice' | 'deal' | 'draw' | 'discard' | 'claim' | 'expose' | 'winDraw' | 'winDiscard' | 'many' | 'think' | 'chips' | 'newGame';
 /** One place in the walls. Places count clockwise from the right end of the first wall on, the upper tile of each stack first. */
 interface WallPart { seat: number; /** The stack within its wall, from that player's right, and how many that wall has. */ i: number; len: number; top: boolean; /** The stack among all. */ stack: number }
 
@@ -193,8 +193,8 @@ export class TableScene {
   private wallTiles = 0;
   private parts: WallPart[] = [];
   private hover = -1;
-  /** The tile another player has raised and is about to throw. */
-  private raised: Tile3 | null = null;
+  /** The tile each of the other players has raised: about to throw it, or only considering it. */
+  private raised: Array<Tile3 | null> = [];
   private bag: number[] = [];
   private check: SetCheck = () => -1;
   /** loose = shuffled on the table, walls = built, broken = the dice chose where to start, play = dealt, won = a hand is open. */
@@ -721,7 +721,7 @@ export class TableScene {
   }
 
   /** Ends whatever is playing at once. */
-  private halt(): void { this.script = null; this.raised = null; this.wait = 0; this.wash?.free(); this.wash = null; this.frozen = false; this.caption = ''; }
+  private halt(): void { this.script = null; this.raised = []; this.wait = 0; this.wash?.free(); this.wash = null; this.frozen = false; this.caption = ''; }
 
   /** The whole deck in walls, without showing how. */
   private wallsNow(): void {
@@ -762,7 +762,7 @@ export class TableScene {
     this.melds = [[], [], [], []];
     this.discards = [];
     this.hover = -1;
-    this.raised = null;
+    this.raised = [];
   }
 
   /** A dealt table without showing the deal, with the exposed sets and discards the settings ask for. */
@@ -1113,8 +1113,9 @@ export class TableScene {
     else if (what === 'deal') this.play(this.dealStep());
     else if (what === 'round') this.play(this.round());
     else {
-      if (this.phase !== 'play' || this.wall.length < 14 || this.melds[seat].length >= this.setsToWin) this.dealNow();
+      if (this.phase !== 'play' || (what !== 'think' && (this.wall.length < 14 || this.melds[seat].length >= this.setsToWin))) this.dealNow();
       if (what === 'many') this.play(this.many(10));
+      else if (what === 'think') this.play(this.think());
       else if (what === 'draw') this.play(this.drawStep(seat));
       else if (what === 'discard') this.play(this.discardStep(seat));
       else if (what === 'claim') this.play(this.claimStep(seat));
@@ -1353,11 +1354,11 @@ export class TableScene {
   private *discard(seat: number, i = this.spare(seat)): Script {
     this.caption = seat === 0 ? 'You discard' : `${SEATS[seat]} discards`;
     if (seat !== 0 && this.s.raiseTime > 0) {
-      this.raised = this.hands[seat][i] ?? null;
+      this.raised[seat] = this.hands[seat][i] ?? null;
       yield this.s.raiseTime;
     }
     this.throwTile(seat, i);
-    this.raised = null;
+    this.raised[seat] = null;
     const t = this.discards[this.discards.length - 1];
     yield () => !t.fly;
     yield 0.25;
@@ -1380,6 +1381,33 @@ export class TableScene {
       yield 0.12;
     }
     yield this.settled;
+  }
+
+  /**
+   * The three others think about a discard, all at once but each at an own pace: they rearrange their hand, raise a tile, change their mind twice
+   * and put the last one back. Nothing is discarded.
+   */
+  private *think(): Script {
+    const s = this.s, pace = () => 0.65 + Math.random() * 0.7;
+    const todo: Array<{ at: number; act: () => void }> = [];
+    for (let seat = 1; seat < 4; seat++) {
+      let at = Math.random() * 0.6;
+      const add = (act: () => void, time: number) => { todo.push({ at, act }); at += time; };
+      for (let i = 0; i < s.thinkMoves; i++) {
+        add(() => { const hand = this.hands[seat]; this.putInHand(seat, hand[Math.floor(Math.random() * hand.length)]); }, s.arrangeTime + 0.3 * pace());
+      }
+      const tiles = [...this.hands[seat]];
+      for (let i = 0; i < 3 && tiles.length; i++) {
+        const [t] = tiles.splice(Math.floor(Math.random() * tiles.length), 1);
+        add(() => { this.raised[seat] = t; }, s.thinkTime * pace());
+      }
+      add(() => { this.raised[seat] = null; }, 0);
+    }
+    this.caption = 'The others think';
+    let now = 0;
+    for (const { at, act } of todo.sort((a, b) => a.at - b.at)) { if (at > now) yield at - now; now = at; act(); }
+    yield this.settled;
+    this.caption = '';
   }
 
   /** Who discards for this seat to claim or win from: the player before it, but never you (your tiles are yours to pick). */
@@ -1988,7 +2016,7 @@ export class TableScene {
         t.fly.t += dt;
         if (t.fly.t >= t.fly.tf) this.touchDown(t, true);
       }
-      const want = t.place.at === 'hand' && (t === this.raised || (t.place.seat === 0 && this.hands[0].indexOf(t) === this.hover)) ? 1 : 0;
+      const want = t.place.at === 'hand' && (this.raised.includes(t) || (t.place.seat === 0 && this.hands[0].indexOf(t) === this.hover)) ? 1 : 0;
       if (Math.abs(t.lift - want) > 0.01) { t.lift += (want - t.lift) * Math.min(1, dt * 18); busy = true; } else t.lift = want;
     }
     if (this.frozen) return busy;

@@ -364,6 +364,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
             </select>
           {step('draw', 'Draw', 'Takes the next tile of the wall')}
           {step('discard', 'Discard', 'Throws a tile to the middle')}
+          {step('think', 'AI players think', 'All three rearrange their hands, then raise one tile, a second and a third, without discarding')}
           {step('claim', 'Claim', 'Someone discards a tile this player can use, and it is claimed')}
           {step('expose', 'Expose a set', 'Puts down a set from the hand')}
           {step('winDraw', 'Win: self-draw', 'Wins with the next tile of the wall')}
