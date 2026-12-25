@@ -54,6 +54,7 @@ export function DevPageButtons() {
   const isDev = typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode');
   const [cur, setCur] = useState<Page>(() => (typeof window === 'undefined' ? 'main' : page()));
   const [right, setRight] = useState(70);
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < 760);
   useEffect(() => {
     if (!isDev) return;
     const onHash = () => setCur(page());
@@ -62,6 +63,7 @@ export function DevPageButtons() {
     const place = () => {
       const b = document.getElementById('devToggleBtn');
       if (b) setRight(Math.round(window.innerWidth - b.getBoundingClientRect().left + 6));
+      setNarrow(window.innerWidth < 760);
     };
     place();
     const t = window.setInterval(place, 600);
@@ -92,7 +94,8 @@ export function DevPageButtons() {
     </button>
   );
   return (
-    <div data-no-apptext className="fixed flex gap-1.5" style={{ bottom: 10, right, zIndex: 100000, maxWidth: 'calc(100vw - 5rem)' }}>
+    <div data-no-apptext className={`fixed flex gap-1.5 ${narrow ? 'flex-wrap justify-end' : ''}`}
+      style={narrow ? { bottom: 44, right: 10, zIndex: 100000, maxWidth: 'calc(100vw - 20px)' } : { bottom: 10, right, zIndex: 100000, maxWidth: 'calc(100vw - 5rem)' }}>
       {cur === 'sketcher' ? b('MAIN PAGE', 'main', 'Back to the main page') : b('SET SKETCHER', 'sketcher', 'Open the set sketcher')}
       {cur === 'viz' ? b('MAIN PAGE', 'main', 'Back to the main page') : b('HAND VISUALIZER', 'viz', 'Open the 3D hand visualizer')}
       {cur === 'pad' ? b('MAIN PAGE', 'main', 'Back to the main page') : b('SKETCHPAD', 'pad', 'Open the sketchpad')}
