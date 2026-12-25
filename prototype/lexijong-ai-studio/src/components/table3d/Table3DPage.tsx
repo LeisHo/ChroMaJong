@@ -317,7 +317,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
         )}
         {s.play && modelsIn && scene.current && (
           <PlayLayer
-            key={deck?.id ?? ''} scene={scene.current} tiles={tiles} deck={deck ?? null} running={running} round={info?.round ?? ''} testing={testing} idFaces={idFaces} idBreak={idBreak}
+            key={deck?.id ?? ''} scene={scene.current} tiles={tiles} deck={deck ?? null} running={running} round={info?.round ?? ''} testing={testing} idFaces={idFaces} idBreak={idBreak} drawDealer={s.drawDealer}
             onExit={exitPlay} onDealing={setDealing}
           />
         )}

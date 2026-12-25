@@ -16,7 +16,9 @@ import type { DieFace } from '../../../shared/identity.ts';
 import { faceKey } from './chipArt.tsx';
 import { hkSkin } from './hkSkin.tsx';
 import { HK_WIND_NAMES, hkSeatWind } from '../../../shared/hkMahjong.ts';
-import type { GameTile, GameView, IdPlan, Slot, TableScene } from './tableScene.ts';
+import { TILE_META } from '../../../shared/deckConfig.ts';
+import { botDraws, drawnDealer, mayDraw, newDealerDraw, takeDealerTile, type DealerDraw } from '../../../shared/dealerDraw.ts';
+import type { DealerAsk, GameTile, GameView, IdPlan, Slot, TableScene } from './tableScene.ts';
 import './play.css';
 
 /**
@@ -88,7 +90,7 @@ function starterOf(state: MauveRoomState): string {
 let games = 0;
 
 /** Drawn again only for the game's own changes: the page around it changes often. */
-export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, round, testing, idFaces, idBreak, onExit, onDealing }: {
+export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, round, testing, idFaces, idBreak, drawDealer, onExit, onDealing }: {
   scene: TableScene; tiles: Array<{ key: string }>; deck: DeckGameDef | null;
   /** From the table: whether it still plays something, and which round lies on it. */
   running: boolean; round: string;
@@ -98,6 +100,8 @@ export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, 
   idFaces: DieFace[] | null;
   /** The three dice of the wall break set the identities. */
   idBreak: boolean;
+  /** Everyone draws a tile for the first dealer. Read once, when the game starts. */
+  drawDealer: boolean;
   onExit: () => void; onDealing: (v: boolean) => void;
 }) {
   const [no] = useState(() => ++games);
@@ -119,12 +123,28 @@ export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, 
   }, [idFaces, idBreak]);
   useEffect(() => () => overrideIdentity(null), []);
 
+  // Drawing for the first dealer. The game is set up behind it, so its whole screen is there, and starts afresh with the dealer who was drawn.
+  const [draw, setDraw] = useState<DealerDraw | null>(null), [open, setOpen] = useState(false);
+  const drawNow = useRef<DealerDraw | null>(null), begin = useRef<(firstDealer?: number) => void>(() => {});
+  const putDraw = useCallback((d: DealerDraw | null) => { drawNow.current = d; setDraw(d); }, []);
+  const ask = useMemo((): DealerAsk => ({
+    now: () => {
+      const d = drawNow.current!, key = (special: string) => tiles.findIndex((t) => TILE_META[t.key]?.special === special);
+      return { by: d.by.map((p) => (p === null ? null : seatOf(p))), yours: mayDraw(d).includes(0), types: drawnDealer(d) === null ? null : d.hidden.map(key) };
+    },
+    take: (place) => putDraw(takeDealerTile(drawNow.current!, 0, place)),
+    next: () => putDraw(botDraws(drawNow.current!)),
+    open: () => setOpen(true),
+    done: () => { const d = drawNow.current; if (d) { begin.current(drawnDealer(d) ?? undefined); putDraw(null); } },
+  }), [tiles, putDraw]);
+
   // The same setup the lobby starts with: its defaults, then the dev panel's game settings. Always four players, for the four sides of the table.
   useEffect(() => {
     const before = activeDeckGame();
     const wasMuted = soundFX.isMuted();
     const d = devGame(getDevValues()).def, hints = getDevValues().chkGsHints !== false;
-    startLocalMauveGame({
+    begin.current = (firstDealer) => startLocalMauveGame({
+      firstDealer,
       playMode: 'solo', playerNames: ['You', '', '', ''],
       presetId: d.Preset ?? 'standard_12', minWinPoints: d.MinWinPoints ?? MAUVE_SCORING.minWinPointsDefault, maxPoints: MAUVE_SCORING.maxPointsDefault,
       specialCopiesPerTile: d.SpecialCopies ?? MAUVE_SCORING.specialCopiesDefault,
@@ -144,6 +164,8 @@ export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, 
         maxPoints: deck.scoring.maxPoints && deck.scoring.maxPoints > 0 ? deck.scoring.maxPoints : 200, allDifferentCountsPoints: deck.allDiff,
       } : {}),
     });
+    begin.current();
+    if (drawDealer && activeDeckGame()?.variant !== 'hk') putDraw(newDealerDraw([false, true, true, true], tiles.flatMap((t) => TILE_META[t.key]?.special ?? [])));
     return () => {
       resetLocalMauve();
       setDeckGame(before); // a game waiting on the main page keeps its deck
@@ -189,14 +211,18 @@ export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, 
     const v = viewOf(state, viewerId, typeOf, no);
     const sig = JSON.stringify({ ...v, bag: 0, seats: v.seats.map((x, seat) => ({ hand: seat ? x.hand.map((t) => t.id) : x.hand.map((t) => t.id).sort(), sets: x.sets })) });
     scene.touch();
+    if (draw) {
+      if (!sent.current) { scene.enterGame(v, slots, ask); sent.current = 'draw'; setNow(v.round); }
+      return;
+    }
     if (sig === sent.current) return;
     if (!sent.current) scene.enterGame(v, slots); else scene.show(v);
     sent.current = sig;
     setNow(v.round);
-  }, [state, viewerId, typeOf, scene, slots, no]);
+  }, [state, viewerId, typeOf, scene, slots, no, draw, ask]);
 
   const dealing = Boolean(state) && round !== now;
-  useEffect(() => { onDealing(dealing && !testing); return () => onDealing(false); }, [dealing, testing, onDealing]);
+  useEffect(() => { onDealing(dealing && !testing && !draw); return () => onDealing(false); }, [dealing, testing, draw, onDealing]);
 
   const [muted, setMuted] = useState(() => soundFX.isMuted());
   const [pool, setPool] = useState(false);
@@ -204,9 +230,16 @@ export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, 
   const skin = useMemo(() => (state && isDeckMode() ? (activeDeckGame()?.variant === 'hk' ? hkSkin : buildDeckSkin()) : null), [Boolean(state), state?.roundNumber]); // eslint-disable-line react-hooks/exhaustive-deps
   const unseen = useMemo(() => (state && viewerId ? computeUnseenMauveCounts(state, viewerId) : null), [state, viewerId]);
   // While the table catches up, nobody may draw yet.
-  const shown = useMemo(() => (state && hold ? { ...state, drawUnlockAt: Date.now() + 3_600_000 } : state), [state, hold]);
+  // Until the first dealer is drawn, nothing of the round behind it may show.
+  const shown = useMemo(() => {
+    if (!state || !(hold || draw)) return state;
+    const wait = { ...state, drawUnlockAt: Date.now() + 3_600_000 };
+    return draw ? { ...wait, identity: undefined, phase: 'TURN_DRAW' as const, winBreakdown: null, logs: [], players: state.players.map((p) => ({ ...p, score: 0 })) } : wait;
+  }, [state, hold, draw]);
   if (!shown || !viewerId) return null;
   const hk = shown.ruleConfig.hk;
+  const drawn = draw && drawnDealer(draw), said = !draw ? '' : drawn !== null && !open ? 'Everyone turns theirs over' : drawn !== null ? (drawn === 0 ? 'You have the Clover: you deal first' : `${shown.players[drawn].name.replace(' (Bot)', '')} has the Clover and deals first`)
+    : mayDraw(draw).includes(0) ? 'Pick a tile. Whoever gets the Clover deals first' : 'The others pick theirs';
   const touch = () => scene.touch();
   const press = (e: PointerEvent) => scene.touch(700, e.buttons > 0);
   return (
@@ -222,6 +255,7 @@ export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, 
             <div>{shown.players.map((p, i) => `${p.id === viewerId ? 'You' : p.name.replace(' (Bot)', '')}: ${HK_WIND_NAMES[hkSeatWind(hk, i, shown.players.length)]}`).join(' · ')}</div>
           </div>
         )}
+        {said && !testing && <div role="status" className="absolute left-1/2 -translate-x-1/2 bottom-12 z-[5] pointer-events-none rounded-lg bg-[#0C2A1D]/90 border border-white/15 px-3 py-1.5 text-sm font-semibold text-[#F2F7F4] whitespace-nowrap">{said}</div>}
         <MauveTableArena
           state={shown} viewerId={viewerId} privacyLockedForId={null} muted={muted}
           onToggleMute={() => { soundFX.setMuted(!muted); setMuted(!muted); }}

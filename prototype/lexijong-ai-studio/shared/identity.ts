@@ -425,6 +425,8 @@ export interface PlanOpts {
   rng?: () => number;
   /** Seat index of the winner of the round before (for "dealer keeps the deal after winning"). */
   prevWinnerIndex?: number | null;
+  /** The first dealer of the game was drawn already (shared/dealerDraw.ts): no die is rolled for that. */
+  firstDealer?: number;
 }
 
 function deckSpecial(symbol: string): { symbol: string; color?: string; fill?: string; fillWild?: boolean } | null {
@@ -463,8 +465,9 @@ export function planIdentity(prev: IdentityState | undefined, roundNum: number, 
     cycle = prev ? prev.cycle + 1 : 1;
     roundInCycle = 0;
     if (hasDealer) {
-      dealer = S.dealerPick === 'fixed' ? Math.min(n, Math.max(1, S.dealerSeat)) - 1 : Math.floor(rng() * n);
-      dealerRoll = S.dealerPick === 'fixed' ? null : dealer;
+      const drawn = prev ? undefined : opts.firstDealer;
+      dealer = drawn ?? (S.dealerPick === 'fixed' ? Math.min(n, Math.max(1, S.dealerSeat)) - 1 : Math.floor(rng() * n));
+      dealerRoll = drawn !== undefined || S.dealerPick === 'fixed' ? null : dealer;
     }
   } else {
     cycle = prev!.cycle;

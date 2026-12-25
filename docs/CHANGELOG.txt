@@ -1441,3 +1441,9 @@ pushed yet when written.
 2026-12-24 9:01 PM EST - Phone dev buttons open from one PAGES button
 - On a narrow screen (under 760 px) the page buttons no longer run off the edge or cover the game: they sit behind one PAGES button beside DEV. Wider screens are unchanged.
 - Files: src/components/DevPageButtons.tsx, src/components/DevQuickButtons.tsx
+
+2026-12-24 9:02 PM EST - 3D table: draw tiles for the first dealer
+- New checkbox under Settings, Round (off by default, gameplay mode, counts from the next game on): one of each special lies face down in the middle of the table, the four are mixed, and everyone takes one. Whoever has the Clover deals first.
+- People choose first, by clicking a tile, with no time limit; the AI players only choose afterwards and never know what is under a tile. The table itself learns the faces only when all tiles are turned over.
+- Only the first dealer of a game is drawn; later dealers follow the rules as before. While it is on, no die is rolled for the first dealer, the triangle die just shows who it is. Hong Kong Mahjong keeps its own dealer rule.
+- The rules are in shared/dealerDraw.ts, ready for the 2D game and for several people: the first to reach for a tile gets it.

@@ -173,6 +173,8 @@ export interface MauveRoomState {
   roundNumber: number;
   /** Seat / rolled identities of this round (dev panel group "Identity & Dealer"); absent while that is off. */
   identity?: IdentityState;
+  /** Who was drawn to deal first in this game; absent when nobody drew for it. */
+  firstDealer?: number;
   turnNumber: number;
   /** Set when a discard was claimed as a set: until the claimer discards, a win is a claimed-discard win (the discarder pays, no self-draw bonus). */
   claimedMeldFrom?: { turn: number; fromPlayerId: string };

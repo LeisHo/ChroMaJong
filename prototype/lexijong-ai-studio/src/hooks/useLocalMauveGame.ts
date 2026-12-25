@@ -91,6 +91,8 @@ export interface LocalMauveSetupConfig {
   clock?: Partial<MauveClockConfig>;
   /** Play a deck from the Set Sketcher (its tiles, set rules, hand types and scoring) instead of the built-in one. */
   deck?: DeckGameDef | null;
+  /** The player who was drawn to deal first (shared/dealerDraw.ts). Without it the first dealer is chosen as set. */
+  firstDealer?: number;
 }
 
 /**
@@ -235,11 +237,11 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
       wallRef.current = deck;
       // Identities / dealer for this round (undefined while the system is off: nothing below changes then).
       const prevWinnerIndex = baseState.winBreakdown ? baseState.players.findIndex((p) => p.id === baseState.winBreakdown!.winnerId) : null;
-      const identity = hk ? undefined : planIdentity(baseState.identity, roundNum, nextPlayers.length, getIdentitySettings(), { prevWinnerIndex });
+      const identity = hk ? undefined : planIdentity(baseState.identity, roundNum, nextPlayers.length, getIdentitySettings(), { prevWinnerIndex, firstDealer: roundNum === 1 ? baseState.firstDealer : undefined });
       // A fresh roll is shown as an animation first: nobody may draw (and the clock does not start) until it is over.
       const idSettings = getIdentitySettings();
       const rollMs = identity?.roll && identity.roll.round === roundNum ? rollAnimationMs(buildRollSteps(identity, idSettings), idSettings) : 0;
-      const startIdx = hk && table ? table.dealer : identityStarter(identity) ?? (roundNum - 1) % nextPlayers.length;
+      const startIdx = hk && table ? table.dealer : identityStarter(identity) ?? ((baseState.firstDealer ?? 0) + roundNum - 1) % nextPlayers.length;
       const starter = nextPlayers[startIdx];
 
       const nextState: MauveRoomState = {
@@ -359,6 +361,7 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
         players,
         wallCount: 0,
         initialTileCounts: {} as Record<TileTypeKey, number>,
+        ...(config.firstDealer !== undefined ? { firstDealer: config.firstDealer } : {}),
         discardHistory: [],
         pendingDiscard: null,
         winBreakdown: null,

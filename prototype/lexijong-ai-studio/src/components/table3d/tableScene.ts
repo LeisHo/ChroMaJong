@@ -101,6 +101,10 @@ export interface GameView {
 /** Red, Blue and Yellow as the tiles have them now. */
 const dieColors = () => ['red', 'blue', 'yellow'].map((c) => colorHex(c));
 const DIE_INK = '#15181c';
+/** Tiles drawn for the first dealer, as far as the table may know: who took which (null = still free), whether you still have to choose, and what they are once all are turned over. */
+export interface DealerTiles { by: Array<number | null>; yours: boolean; types: number[] | null }
+/** Whoever runs the drawing: `take` = you clicked a tile, `next` = the table is ready for the next step, `open` = the tiles are turned over, `done` = everyone has seen them. */
+export interface DealerAsk { now: () => DealerTiles; take: (place: number) => void; next: () => void; open: () => void; done: () => void }
 export interface IdPlan { roll: string; seats: Array<{ key: string; rolls: boolean } | null> }
 /** What the identity dice look like: the value on every side, their pictures next to each other, and the picture of each value for the chips. Without pictures the three dice of the wall break set the identities, and `keys` are the values there are. */
 export interface IdLook { sides: Sides; keys: string[]; pictures: HTMLCanvasElement | null; chips: Map<string, HTMLCanvasElement> }
@@ -1112,7 +1116,7 @@ export class TableScene {
       const tan = Math.tan((this.camera.fov * Math.PI) / 360), d = pl.width / (Math.max(0.05, s.showSize / 100) * 2 * tan * this.camera.aspect);
       return { p: new THREE.Vector3(pl.x, 0.1 * d * tan + pl.raise, -d).applyMatrix4(this.camera.matrixWorld), q: this.camera.quaternion.clone() };
     }
-    if (pl.at === 'loose') return this.wash ? this.wash.pose(this.washed.get(t)!) : { p: t.pose!.p.clone(), q: t.pose!.q.clone() };
+    if (pl.at === 'loose') return this.wash ? this.wash.pose(this.washed.get(t)!) : { p: t.pose!.p.clone().setY(t.pose!.p.y + t.lift * 0.7), q: t.pose!.q.clone() };
     if (pl.at === 'discard' && this.inRows) return this.rowPose(t);
     const b = t.body!;
     const q = new THREE.Quaternion().setFromAxisAngle(UP, b.a).multiply(FLAT);
@@ -2027,9 +2031,9 @@ export class TableScene {
 
   /**
    * From here on the table shows a game. `slots` tells where the game's own hand has its tiles on the page right now: your tiles stand exactly there,
-   * so clicks, drags and marks are the game's own.
+   * so clicks, drags and marks are the game's own. With `ask`, everyone first draws a tile for the first dealer; the round itself comes with `show`.
    */
-  enterGame(v: GameView, slots: () => Map<string, Slot>): void {
+  enterGame(v: GameView, slots: () => Map<string, Slot>, ask?: DealerAsk): void {
     this.halt();
     this.game = { now: v, queue: [], round: '', dealing: false, paused: false, slots, drawn: [] };
     this.handSize = v.hand;
@@ -2039,12 +2043,100 @@ export class TableScene {
     this.hideDice();
     for (const c of this.chips) { c.on = false; c.move = undefined; }
     this.dealer = v.starter;
-    this.show(v);
+    this.ask = ask ?? null;
+    if (ask) this.play(this.drawDealer(ask)); else this.show(v);
+  }
+  private ask: DealerAsk | null = null;
+  /** The tiles to choose from, by place; null = taken. Empty while nobody may choose. */
+  private choice: Array<Tile3 | null> = [];
+  /** One tile per player lies face down in the middle, is mixed, and everyone takes one. */
+  private *drawDealer(ask: DealerAsk): Script {
+    const g = this.game!, W = this.size.w * this.k, H = this.size.h * this.k, T = this.size.t * this.k, n = ask.now().by.length;
+    this.choice = [];
+    this.wallsNow();
+    // The last tile of every wall: with those gone, the four walls still look the same.
+    const ends = this.ring.map((o, slot) => ({ ...o, slot })).filter((o, i, all) => o.i === o.len - 1 && (i === 0 || all[i - 1].seat !== o.seat || all[i - 1].i !== o.i));
+    const tiles = ends.slice(0, n).map((o) => this.wall.find((t) => t.place.at === 'wall' && t.place.slot === o.slot)!);
+    this.wall = this.wall.filter((t) => !tiles.includes(t));
+    const lay = (t: Tile3, x: number, z: number, q: THREE.Quaternion, dur: number, arc: number, delay = 0) => this.go(t, () => { t.place = { at: 'loose' }; t.pose = { p: new THREE.Vector3(x, T / 2, z), q }; t.lift = 0; }, dur, arc, delay);
+    const askew = () => new THREE.Quaternion().setFromAxisAngle(UP, (Math.random() - 0.5) * 0.4).multiply(FACE_DOWN);
+    const toSeat = (t: Tile3, seat: number, open: boolean, dur: number, arc: number) => { const p = this.seatPoint(seat, 0, 0, this.fit.wall - H * 1.7); lay(t, p.x, p.z, this.seatQuat(seat).multiply(open ? FLAT : FACE_DOWN), dur, arc); };
+    const shown = ask.now().by.map(() => null as number | null);
+    if (shown.every((_x, i) => ask.now().by[i] === null)) {
+      this.caption = 'One of each special, face down';
+      // Around the middle of the table; from place to place they never touch each other.
+      const ring = tiles.map((_t, i): [number, number] => { const a = ((i + 0.5) / n) * Math.PI * 2; return [Math.cos(a) * W * 1.95, Math.sin(a) * H * 1.55]; }), at = tiles.map((_t, i) => i);
+      tiles.forEach((t, i) => lay(t, ...ring[i], askew(), 0.6, 5, i * 0.12));
+      yield this.settled;
+      yield 0.3;
+      const time = Math.max(0, this.s.drawMix), steps = Math.max(1, Math.round(time / 0.28));
+      if (time > 0) this.ev.onSound('shuffle', time / Math.max(0.01, this.s.speed / 100));
+      for (let q = 0; q < steps && time > 0; q++) {
+        const way = Math.floor(Math.random() * 3), a = Math.floor(Math.random() * n), b = (a + Math.floor(n / 2)) % n;
+        tiles.forEach((t, i) => {
+          const from = at[i];
+          if (way < 2) at[i] = (from + (way ? 1 : n - 1)) % n; else if (from === a) at[i] = b; else if (from === b) at[i] = a; else return;
+          lay(t, ...ring[at[i]], askew(), time / steps, way === 2 && from === a ? 5 : 0); // two change places: one goes over the other
+        });
+        yield this.settled;
+      }
+      // In a row to choose from, in the order they lie there now.
+      const row = [...tiles].sort((a, b) => a.pose!.p.x - b.pose!.p.x);
+      row.forEach((t, i) => lay(t, (i - (n - 1) / 2) * W * 2, 0, FACE_DOWN.clone(), 0.45, 2.5));
+      tiles.splice(0, n, ...row);
+      yield this.settled;
+    } else {
+      tiles.forEach((t, i) => { const p = new THREE.Vector3((i - (n - 1) / 2) * W * 2, T / 2, 0); t.place = { at: 'loose' }; t.pose = { p, q: FACE_DOWN.clone() }; });
+    }
+    this.choice = [...tiles];
+    for (;;) {
+      const now = ask.now();
+      now.by.forEach((seat, i) => {
+        if (seat === null || shown[i] !== null) return;
+        shown[i] = seat;
+        this.choice[i] = null;
+        toSeat(tiles[i], seat, false, Math.max(0.3, this.s.drawTime), 4);
+        this.ev.onSound('draw', 0.7);
+      });
+      if (now.types) break;
+      if (now.yours) { this.caption = 'Choose a tile'; yield () => ask.now().by.some((x, i) => x !== shown[i]); continue; }
+      yield this.settled;
+      yield 0.45;
+      ask.next();
+    }
+    yield this.settled;
+    yield 0.4;
+    this.choice = [];
+    // Everyone turns theirs over. Only now the table learns what they are: each trades its picture with a tile that has the right one.
+    const types = ask.now().types!;
+    this.give(tiles, types, this.wall);
+    types.forEach((type, i) => { const j = tiles.findIndex((t, m) => m >= i && t.type === type); if (j > i) [tiles[i].type, tiles[j].type] = [tiles[j].type, tiles[i].type]; });
+    tiles.forEach((t, i) => { t.seen = true; toSeat(t, shown[i]!, true, 0.5, H * 0.9); });
+    this.ev.onSound('place', 0.8);
+    yield this.settled;
+    ask.open();
+    yield Math.max(1.2, this.s.dicePause * 2);
+    ask.done();
+    yield () => g.queue.length > 0;
+    this.ask = null;
+    yield* this.follow();
+  }
+  /** The free tile under the pointer while you may choose one. */
+  private choiceUnder(e: PointerEvent): number {
+    if (!this.ask || this.game?.paused || !this.choice.some(Boolean) || !this.ask.now().yours) return -1;
+    const at = this.onTable(e, (this.size.t * this.k) / 2), W = this.size.w * this.k, H = this.size.h * this.k;
+    return at ? this.choice.findIndex((t) => t && Math.abs(at.x - t.pose!.p.x) < W && Math.abs(at.z - t.pose!.p.z) < H * 0.9) : -1;
+  }
+  /** Place of the tile under the mouse: it rises a little. */
+  private over = -1;
+  private liftChoice(i: number): void {
+    if (i !== this.over) { this.over = i; this.wake(); }
   }
   leaveGame(): void {
     if (!this.game) return;
     this.halt();
     this.game = null;
+    this.ask = null;
     this.slots.clear();
     this.ev.onSound('hush', 0);
   }
@@ -2064,6 +2156,8 @@ export class TableScene {
     this.halt();
     this.hideDice();
     this.ev.onSound('hush', 0);
+    if (this.ask && !this.game.queue.length) { this.play(this.drawDealer(this.ask)); return; }
+    this.ask = null;
     this.placeAll(this.lastView());
   }
   /** The shuffle, the walls and the deal are over at once. */
@@ -2503,7 +2597,7 @@ export class TableScene {
         t.fly.t += dt;
         if (t.fly.t >= t.fly.tf) this.touchDown(t, true);
       }
-      const want = t.place.at === 'hand' && (this.raised.includes(t) || (t.place.seat === 0 && this.hands[0].indexOf(t) === this.hover)) ? 1 : 0;
+      const want = t.place.at === 'hand' && (this.raised.includes(t) || (t.place.seat === 0 && this.hands[0].indexOf(t) === this.hover)) || (this.over >= 0 && this.choice[this.over] === t) ? 1 : 0;
       if (Math.abs(t.lift - want) > 0.01) { t.lift += (want - t.lift) * Math.min(1, dt * 18); busy = true; } else t.lift = want;
     }
     if (this.frozen) return busy;
@@ -2789,7 +2883,7 @@ export class TableScene {
   private listen(el: HTMLCanvasElement): void {
     const on = <K extends keyof HTMLElementEventMap>(k: K, f: (e: HTMLElementEventMap[K]) => void, o?: AddEventListenerOptions) => { el.addEventListener(k, f, o); this.unlisten.push(() => el.removeEventListener(k, f, o)); };
     const down = new Map<number, { x: number; y: number }>();
-    let onTile = -1, moved = false, pan = false, grip = 0, on3d: '' | 'held' | 'sweep' = '', wait = 0;
+    let onTile = -1, onChoice = -1, moved = false, pan = false, grip = 0, on3d: '' | 'held' | 'sweep' = '', wait = 0;
     const press = () => { window.clearTimeout(wait); wait = 0; };
     this.unlisten.push(() => window.clearTimeout(wait));
     on('pointerdown', (e) => {
@@ -2798,6 +2892,8 @@ export class TableScene {
       el.setPointerCapture(e.pointerId);
       if (down.size === 1) { onTile = e.button === 0 ? this.handAt(e) : -1; moved = false; pan = e.button === 2 || e.shiftKey; }
       if (down.size > 1 || e.button !== 0 || onTile >= 0 || e.shiftKey) return;
+      onChoice = this.choiceUnder(e);
+      if (onChoice >= 0) return;
       const chip = this.chipUnder(e), die = chip < 0 ? this.dieUnder(e) : -1;
       if (chip >= 0) { on3d = 'held'; this.take('chip', chip); return; }
       if (die >= 0) { on3d = 'held'; this.take('die', die, [], this.onTable(e, this.dieSize)!); return; }
@@ -2813,8 +2909,9 @@ export class TableScene {
     on('pointermove', (e) => {
       const was = down.get(e.pointerId);
       if (!was) {
-        const h = e.pointerType === 'mouse' ? this.handAt(e) : -1;
-        el.style.cursor = h >= 0 || (e.pointerType === 'mouse' && (this.chipUnder(e) >= 0 || this.dieUnder(e) >= 0 || this.setUnder(e))) ? 'pointer' : 'grab';
+        const h = e.pointerType === 'mouse' ? this.handAt(e) : -1, pick = e.pointerType === 'mouse' ? this.choiceUnder(e) : -1;
+        this.liftChoice(pick);
+        el.style.cursor = h >= 0 || pick >= 0 || (e.pointerType === 'mouse' && (this.chipUnder(e) >= 0 || this.dieUnder(e) >= 0 || this.setUnder(e))) ? 'pointer' : 'grab';
         if (h !== this.hover) { this.hover = h; this.wake(); }
         return;
       }
@@ -2867,12 +2964,14 @@ export class TableScene {
         return;
       }
       if (e.type === 'pointerup' && !moved && onTile >= 0 && this.handAt(e) === onTile) this.throwMine(onTile);
+      if (e.type === 'pointerup' && !moved && onChoice >= 0 && this.choiceUnder(e) === onChoice) this.ask!.take(onChoice);
+      onChoice = -1;
       this.dropHeld();
       if (!down.size) onTile = -1;
     };
     on('pointerup', up);
     on('pointercancel', up);
-    on('pointerleave', () => { if (this.hover >= 0) { this.hover = -1; this.wake(); } });
+    on('pointerleave', () => { this.liftChoice(-1); if (this.hover >= 0) { this.hover = -1; this.wake(); } });
     on('contextmenu', (e) => e.preventDefault());
     on('wheel', (e) => { e.preventDefault(); this.camTo({ camDist: Math.max(10, this.s.camDist * Math.exp(Math.max(-100, Math.min(100, e.deltaY)) * 0.0012)) }); }, { passive: false });
   }
