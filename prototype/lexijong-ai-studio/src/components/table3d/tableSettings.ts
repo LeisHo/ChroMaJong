@@ -19,7 +19,7 @@ export type NumKey =
   | 'ic1Outer' | 'ic1Inner' | 'ic1Art' | 'ic1Turn' | 'ic2Outer' | 'ic2Inner' | 'ic2Line' | 'ic2Gap' | 'ic2Angle' | 'ic2Icon' | 'ic3Outer' | 'ic3Inner' | 'ic3Art' | 'ic3Turn'
   | 'rowTiles' | 'rowCount' | 'rowDist' | 'rowGap' | 'celSteps' | 'celDark' | 'celLine'
   | 'buildTime' | 'liftTime' | 'dealGap' | 'diceSize' | 'diceForce' | 'dicePause' | 'countTime' | 'breakGap' | 'claimPause' | 'claimTime' | 'openTime' | 'showSize' | 'roundTurns' | 'winner';
-export type BoolKey = 'idDice' | 'propDice' | 'diceColor' | 'sound' | 'othersPlay' | 'marks' | 'faceYou' | 'shadows' | 'showWin' | 'rows' | 'cel' | 'icFaceYou' | 'icClear' | 'ic1Flip' | 'ic2Flip' | 'ic3Flip' | 'camLimit' | 'fps' | 'play';
+export type BoolKey = 'idDice' | 'propDice' | 'diceColor' | 'sound' | 'othersPlay' | 'marks' | 'faceYou' | 'shadows' | 'showWin' | 'rows' | 'cel' | 'icFaceYou' | 'icClear' | 'ic1Flip' | 'ic2Flip' | 'ic3Flip' | 'camLimit' | 'fps' | 'play' | 'hk';
 export type ColorKey = 'colFelt' | 'colEdge' | 'colBack' | 'colFront' | 'colRoom' | 'colLine';
 export type Settings = Record<NumKey, number> & Record<BoolKey, boolean> & Record<ColorKey, string> & { deckId: string; /** The size of the tiles: a layer name of the tile file. */ tileType: string };
 
@@ -265,6 +265,7 @@ export const DEFAULTS: Settings = {
   winner: -1, icStyle: 1, icModel: 2, idSides: 1,
   idDice: false, propDice: false, diceColor: true, sound: true, othersPlay: true, marks: false, faceYou: true, shadows: true, showWin: true, rows: false, cel: false, icFaceYou: false, icClear: true, ic1Flip: false, ic2Flip: false, ic3Flip: false, camLimit: true, fps: false,
   play: false, // gameplay mode
+  hk: false, // real Hong Kong Mahjong (hkMahjong.ts), only meant for gameplay mode
   colFelt: '', colEdge: '', colBack: '', colFront: '', colRoom: '', colLine: '',
   deckId: '', tileType: '25X36 - Thin',
 };

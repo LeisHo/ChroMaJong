@@ -10,6 +10,8 @@ import { activeDeckGame } from '../../../shared/deckGame.ts';
 import { useTileLook } from '../sketcher/tileLook.ts';
 import { breakFaces, ChipSource, faceKey, IdentitySource, identityFaces, paintChip, paintDie, paintValueChip, useChipKinds } from './chipArt.tsx';
 import { ArtSource, buildAtlas } from './tileArt.tsx';
+import { buildHkAtlas } from './hkArt.ts';
+import { HK_GAME } from '../../../shared/hkMahjong.ts';
 import { PlayLayer } from './PlayLayer.tsx';
 import { readModel, SEATS, TableScene, type Info, type Step } from './tableScene.ts';
 import { tileKinds, type TileKind } from './tileKinds.ts';
@@ -145,6 +147,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
   const [dealing, setDealing] = useState(false);
   const [wide, setWide] = useState(() => window.innerWidth >= 900);
   const setPlay = useCallback((on: boolean) => { patch({ play: on }); setTesting(false); setPanel(!on && wide); setAnims(!on && wide); }, [patch, wide]);
+  const setHk = useCallback((on: boolean) => { patch(on ? { hk: true, play: true } : { hk: false }); setTesting(false); if (on) { setPanel(false); setAnims(false); } }, [patch]);
   const exitPlay = useCallback(() => setPlay(false), [setPlay]);
   useEffect(() => {
     const f = () => setWide(window.innerWidth >= 900);
@@ -173,7 +176,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
   const [decks] = useState(() => loadPlayableDecks());
   const [waiting] = useState(() => activeDeckGame()); // a game on the main page: gameplay mode plays with its deck too, there can only be one
   const chosen = useMemo(() => decks.find((d) => d.id === s.deckId) ?? decks.find((d) => d.id === STUDY_DECK_ID) ?? resolveMainDeck(decks, getDevValues()), [decks, s.deckId]);
-  const deck = (s.play ? waiting : null) ?? chosen;
+  const deck = s.hk ? HK_GAME : (s.play ? waiting : null) ?? chosen;
   const { tiles, bag, check } = useMemo(() => {
     const spec = deck?.deck ?? DEFAULT_DECK;
     const all = buildTypes(deck?.cfg ?? DEFAULT_CONFIG).map((t) => ({ t, n: spec.perTile?.[t.key] ?? (t.special ? spec.specialCopies : spec.copiesPerTile) })).filter((x) => x.n > 0);
@@ -234,11 +237,11 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     if (!ready || !artHost.current || !scene.current) return;
     let dead = false;
-    buildAtlas(artHost.current, tiles, scene.current.faceAspect)
+    (deck?.variant === 'hk' ? buildHkAtlas(tiles, scene.current.faceAspect) : buildAtlas(artHost.current, tiles, scene.current.faceAspect))
       .then((a) => { if (!dead) scene.current?.setAtlas(a); })
       .catch(() => { if (!dead) setError('The tile pictures could not be drawn.'); });
     return () => { dead = true; };
-  }, [ready, tiles, look]);
+  }, [ready, tiles, look, deck?.variant]);
   // The pictures on the identity chips, painted again when anything about them changes.
   const chipHost = useRef<HTMLDivElement>(null);
   const kinds = useChipKinds(tiles);
@@ -340,9 +343,12 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
           <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer" title="Play a real game on the 3D table: the main game's rules, bots and controls. This page's own controls are hidden">
             <input type="checkbox" checked={s.play} onChange={(e) => setPlay(e.target.checked)} className="accent-[#F4B942]" /> Gameplay mode
           </label>
+          <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer" title="Play real Hong Kong Mahjong on the table: the 34 standard tiles, Chow / Pung / Kong, and faan for the hand. Starts a new game; switch it off to be back in your own game">
+            <input type="checkbox" checked={s.hk} onChange={(e) => setHk(e.target.checked)} className="accent-[#F4B942]" /> Real Hong Kong Mahjong
+          </label>
           <div className="flex gap-1.5">
             <button type="button" className={btn} onClick={copySettings}>{copied ? 'Copied' : 'Copy settings'}</button>
-            <button type="button" className={btn} onClick={() => patch({ ...DEFAULTS, deckId: s.deckId, tileType: s.tileType, play: s.play })}>Reset all</button>
+            <button type="button" className={btn} onClick={() => patch({ ...DEFAULTS, deckId: s.deckId, tileType: s.tileType, play: s.play, hk: s.hk })}>Reset all</button>
             <button type="button" className={`${btn} ml-auto`} onClick={() => setPanel(false)}>Close</button>
           </div>
           <div className="flex gap-1.5">

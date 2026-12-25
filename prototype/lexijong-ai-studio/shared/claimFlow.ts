@@ -4,6 +4,8 @@
  * leaves the claimer on a discard-only turn where a win is a claimed-discard win.
  */
 import { computeUnseenMauveCounts, decideMauveBotClaim, findWinningMauvePartition, lockState, lockedKeysAfterQuad, remapMauveBreaksAfterRemoval } from './mauveEngine.ts';
+import { hkDraw, hkRuleFor } from './hkMahjong.ts';
+import { activeDeckGame } from './deckGame.ts';
 import { analyzeHand } from './handHelper.ts';
 import type { ClaimKind } from './claimPriority.ts';
 import type { MauveExposedMeld, MauveMeldOption, MauvePlayerState, MauveRoomState, MauveTile } from './mauveTypes.ts';
@@ -23,7 +25,7 @@ export function collectBotClaims(cur: MauveRoomState, discarder: MauvePlayerStat
   for (const bot of bots) {
     const d = decideMauveBotClaim(bot, tile, bot.id === nextClockwiseId, cur);
     if (d.action === 'win') {
-      const winPart = findWinningMauvePartition([...bot.concealedHand, tile], bot.exposedMelds, cur.ruleConfig, { selfDraw: false, locked: lockState(bot) });
+      const winPart = findWinningMauvePartition([...bot.concealedHand, tile], bot.exposedMelds, hkRuleFor(cur.ruleConfig, cur.players, cur.players.findIndex((p) => p.id === bot.id)), { selfDraw: false, locked: lockState(bot) });
       if (winPart && winPart.meetsThreshold) out.push({ bot, seat: bot.seatIndex, kind: { type: 'win', jackpot: winPart.isJackpotWin }, winPart });
     } else if (d.action === 'meld') {
       // A set of 4 (not four identical tiles) is only worth it if the hand could still reach the minimum afterwards.
@@ -67,7 +69,8 @@ export function applyClaimedMeld(
     fromPlayerId: pending.fromPlayerId,
   };
   // A claimed set of 4 draws a replacement tile (like a kong), so the hand stays the right size.
-  const extra = option.tiles.length > 3 && wall.length > 0 ? wall.pop()! : null;
+  const hkd = option.tiles.length > 3 && wall.length > 0 && activeDeckGame()?.variant === 'hk' ? hkDraw(wall) : null;
+  const extra = hkd ? hkd.tile ?? null : option.tiles.length > 3 && wall.length > 0 ? wall.pop()! : null;
   const players = cur.players.map((p) =>
     p.id === claimer.id
       ? {
@@ -79,6 +82,7 @@ export function applyClaimedMeld(
           ...(p.locked && p.lockedKeys
             ? { lockedKeys: lockedKeysAfterQuad(p, option.usedConcealedIds.map((id) => p.concealedHand.find((t) => t.id === id)!.key), [...p.exposedMelds, meld], cur.ruleConfig) ?? p.lockedKeys }
             : {}),
+          ...(hkd && hkd.flowers.length ? { flowers: [...(p.flowers ?? []), ...hkd.flowers] } : {}),
           ...(extra ? { newTileId: extra.id, draws: (p.draws ?? 0) + 1 } : {}),
         }
       : p

@@ -45,14 +45,28 @@ import type {
 } from '../../shared/mauveTypes.ts';
 import { MAUVE_DISCARD_PAUSE_MS, handSetsLabel } from '../../shared/mauveTypes.ts';
 import { clockKey, computeDeadline, normalizeClock } from '../../shared/mauveClock.ts';
-import { setDeckGame, type DeckGameDef } from '../../shared/deckGame.ts';
+import { activeDeckGame, setDeckGame, type DeckGameDef } from '../../shared/deckGame.ts';
+import { hkDraw, hkIsFlowerKey, hkNextTable, hkPayments, hkRuleFor, hkScoreGroups, hkTableValue } from '../../shared/hkMahjong.ts';
 import type { MauveClockConfig } from '../../shared/mauveClock.ts';
 import { buildRollSteps, identityStarter, planIdentity, rollAnimationMs, ruleForPlayer, type IdentityState } from '../../shared/identity.ts';
 import { withIdentityBonus } from '../../shared/identityScore.ts';
 import { getIdentitySettings } from '../devpanel/identitySettings.ts';
 
 /** Rule config for one player's win/lock checks (adds the identity bonus to the minimum when that setting is on). */
-const rcFor = (cur: MauveRoomState, p: { id: string }) => ruleForPlayer(cur.ruleConfig, cur.identity, cur.players.findIndex((q) => q.id === p.id));
+const rcFor = (cur: MauveRoomState, p: { id: string }) => {
+  const idx = cur.players.findIndex((q) => q.id === p.id);
+  return hkRuleFor(ruleForPlayer(cur.ruleConfig, cur.identity, idx), cur.players, idx);
+};
+
+const hkOn = (): boolean => activeDeckGame()?.variant === 'hk';
+/** The next tile from the wall. In Hong Kong Mahjong a flower is set aside and replaced (`got` = the flowers it took on the way). */
+function takeTile(wall: MauveTile[]): { drawn: MauveTile; got: MauveTile[] } {
+  if (!hkOn()) return { drawn: wall.pop()!, got: [] };
+  const r = hkDraw(wall);
+  return { drawn: r.tile!, got: r.flowers };
+}
+const withFlowers = (p: MauvePlayerState, got: MauveTile[]): Partial<MauvePlayerState> => (got.length ? { flowers: [...(p.flowers ?? []), ...got] } : {});
+const flowerNote = (got: MauveTile[]): string => (got.length ? ` (and set aside ${got.length} flower${got.length > 1 ? 's' : ''})` : '');
 
 const BOT_NAMES = ['Mei', 'Julian', 'Sora', 'Elena', 'Marcus', 'Koji'];
 
@@ -146,6 +160,20 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
     dealtHand = false,
     identity?: IdentityState
   ): MauveWinBreakdown => {
+    if (hkOn()) {
+      // Real Hong Kong Mahjong: faan for the hand (seat wind, prevailing wind, flowers), paid by the common table.
+      const wi = players.findIndex((p) => p.id === winner.id);
+      const faan = hkScoreGroups(sets.map((s) => s.tiles.map((t) => t.key)), {
+        selfDraw: winType === 'self_draw', concealed: winner.exposedMelds.every((m) => m.concealedKong), hk: hkRuleFor(ruleConfig, players, wi).hkSeat, dealt: dealtHand,
+      });
+      const payments = hkPayments(players, winner.id, winType === 'self_draw', dealtBy?.id, faan.total);
+      const money = Math.round(payments.reduce((s, p) => s + p.amount, 0) * 100) / 100;
+      const score = {
+        setPoints: 0, concealedBonus: 0, selfDrawBonus: 0, lockedBonus: 0, total: money,
+        handBonuses: [...faan.lines, { label: `Table: ${faan.total} faan = ${hkTableValue(faan.total)} ${winType === 'self_draw' ? '(each pays half)' : '(the discarder pays)'}`, points: Math.round((money - faan.total) * 100) / 100 }],
+      };
+      return { ...buildMauveWinBreakdown({ players, winner, sets, score, winType, dealtBy }), payments };
+    }
     const base = scoreMauveWin(sets, {
       dealt: dealtHand,
       concealed: winner.exposedMelds.every((m) => m.concealedKong),
@@ -184,18 +212,39 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
           newTileId: null,
         };
       });
+      // Real Hong Kong Mahjong: the dealer keeps the seat after winning or a draw, else the next player deals; flowers dealt are set aside and replaced.
+      const hk = hkOn();
+      const prevTable = baseState.ruleConfig.hk;
+      const dealerKept = !baseState.winBreakdown || baseState.winBreakdown.winType === 'wall_draw' || (prevTable !== undefined && baseState.winBreakdown.winnerId === baseState.players[prevTable.dealer]?.id);
+      const table = hk ? hkNextTable(prevTable, nextPlayers.length, dealerKept) : undefined;
+      if (hk && table) {
+        for (let k = 0; k < nextPlayers.length; k++) {
+          const pi = (table.dealer + k) % nextPlayers.length;
+          let hand = nextPlayers[pi].concealedHand;
+          const set: MauveTile[] = [];
+          for (;;) {
+            const f = hand.filter((t) => hkIsFlowerKey(t.key));
+            if (!f.length) break;
+            hand = hand.filter((t) => !hkIsFlowerKey(t.key));
+            set.push(...f);
+            for (let i = 0; i < f.length; i++) hand.push(deck.shift()!);
+          }
+          nextPlayers[pi] = { ...nextPlayers[pi], concealedHand: hand, concealedCount: hand.length, flowers: set };
+        }
+      }
       wallRef.current = deck;
       // Identities / dealer for this round (undefined while the system is off: nothing below changes then).
       const prevWinnerIndex = baseState.winBreakdown ? baseState.players.findIndex((p) => p.id === baseState.winBreakdown!.winnerId) : null;
-      const identity = planIdentity(baseState.identity, roundNum, nextPlayers.length, getIdentitySettings(), { prevWinnerIndex });
+      const identity = hk ? undefined : planIdentity(baseState.identity, roundNum, nextPlayers.length, getIdentitySettings(), { prevWinnerIndex });
       // A fresh roll is shown as an animation first: nobody may draw (and the clock does not start) until it is over.
       const idSettings = getIdentitySettings();
       const rollMs = identity?.roll && identity.roll.round === roundNum ? rollAnimationMs(buildRollSteps(identity, idSettings), idSettings) : 0;
-      const startIdx = identityStarter(identity) ?? (roundNum - 1) % nextPlayers.length;
+      const startIdx = hk && table ? table.dealer : identityStarter(identity) ?? (roundNum - 1) % nextPlayers.length;
       const starter = nextPlayers[startIdx];
 
       const nextState: MauveRoomState = {
         ...baseState,
+        ...(table ? { ruleConfig: { ...baseState.ruleConfig, hk: table } } : {}),
         roundNumber: roundNum,
         identity,
         ...(rollMs > 0 ? { drawUnlockAt: Date.now() + rollMs } : {}),
@@ -218,12 +267,12 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
       // A hand that is complete when dealt (the starter's 11 tiles plus the opening draw) wins at once for the max points.
       if (deck.length > 0) {
         const peek = [...starter.concealedHand, deck[deck.length - 1]];
-        const dealtWin = findWinningMauvePartition(peek, [], baseState.ruleConfig, { selfDraw: true, dealt: true });
+        const dealtWin = findWinningMauvePartition(peek, [], hkRuleFor(nextState.ruleConfig, nextPlayers, startIdx), { selfDraw: true, dealt: true });
         if (dealtWin) {
           const drawn = deck.pop()!;
           const winner = { ...starter, concealedHand: peek, concealedCount: peek.length, newTileId: drawn.id };
           const withWinner = nextPlayers.map((p) => (p.id === winner.id ? winner : p));
-          const breakdown = buildWinBreakdown(withWinner, winner, dealtWin.sets, 'self_draw', baseState.ruleConfig, undefined, dealtWin.isJackpotWin, true, identity);
+          const breakdown = buildWinBreakdown(withWinner, winner, dealtWin.sets, 'self_draw', nextState.ruleConfig, undefined, dealtWin.isJackpotWin, true, identity);
           setState({
             ...nextState,
             players: applyMauvePayments(withWinner, breakdown),
@@ -423,12 +472,13 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
       return;
     }
 
-    const drawn = wallRef.current.pop()!;
+    const { drawn, got } = takeTile(wallRef.current);
     const active = cur.players[cur.activePlayerIndex];
     const nextPlayers = cur.players.map((p) =>
       p.id === active.id
         ? {
             ...p,
+            ...withFlowers(p, got),
             concealedHand: [...p.concealedHand, drawn],
             concealedCount: p.concealedHand.length + 1,
             newTileId: drawn.id,
@@ -442,7 +492,7 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
       players: nextPlayers,
       wallCount: wallRef.current.length,
       phase: 'TURN_DISCARD',
-      logs: addLog(cur.logs, `${active.name} drew a tile.`, 'draw'),
+      logs: addLog(cur.logs, `${active.name} drew a tile${flowerNote(got)}.`, 'draw'),
     });
   }, [clearTimers, schedule]);
 
@@ -678,7 +728,7 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
           }
         }
         const chosen = chooseMauveBotDiscard(bot, cur);
-        const lockIds = findMauveLockDiscardIds(bot.concealedHand, bot.exposedMelds, rcFor(cur, bot));
+        const lockIds = hkOn() ? [] : findMauveLockDiscardIds(bot.concealedHand, bot.exposedMelds, rcFor(cur, bot));
         performDiscard(chosen.id, lockIds.includes(chosen.id));
       }, 750);
     }
@@ -750,10 +800,10 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
     const active = cur.players[cur.activePlayerIndex];
     const next = applyMauveKong(active, () => makeId('mmeld'), cur.ruleConfig);
     if (!next) return;
-    const drawn = wallRef.current.pop()!;
+    const { drawn, got } = takeTile(wallRef.current);
     const players = cur.players.map((p) =>
       p.id === active.id
-        ? { ...next, concealedHand: [...next.concealedHand, drawn], concealedCount: next.concealedHand.length + 1, newTileId: drawn.id, draws: (next.draws ?? 0) + 1 }
+        ? { ...next, ...withFlowers(next, got), concealedHand: [...next.concealedHand, drawn], concealedCount: next.concealedHand.length + 1, newTileId: drawn.id, draws: (next.draws ?? 0) + 1 }
         : p
     );
     setState({
@@ -780,7 +830,7 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
       if (used.has(t.id)) removed.add(i);
     });
     const rest = active.concealedHand.filter((t) => !used.has(t.id));
-    const drawn = wallRef.current.pop()!;
+    const { drawn, got } = takeTile(wallRef.current);
     const meld: MauveExposedMeld = {
       id: makeId('mmeld'),
       setKind: opt.kind,
@@ -795,6 +845,7 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
       p.id === active.id
         ? {
             ...p,
+            ...withFlowers(p, got),
             concealedHand: [...rest, drawn],
             concealedCount: rest.length + 1,
             concealedBreaks: remapMauveBreaksAfterRemoval(p.concealedBreaks, p.concealedHand.length, removed),

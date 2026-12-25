@@ -14,6 +14,8 @@ import { TileSkinContext } from '../tileSkin.ts';
 import { overrideIdentity } from '../../devpanel/identitySettings.ts';
 import type { DieFace } from '../../../shared/identity.ts';
 import { faceKey } from './chipArt.tsx';
+import { hkSkin } from './hkSkin.tsx';
+import { HK_WIND_NAMES, hkSeatWind } from '../../../shared/hkMahjong.ts';
 import type { GameTile, GameView, IdPlan, Slot, TableScene } from './tableScene.ts';
 import './play.css';
 
@@ -46,7 +48,7 @@ function viewOf(state: MauveRoomState, viewerId: string, typeOf: Map<string, num
   const show = (t: MauveTile): GameTile => ({ id: t.id, type: typeOf.get(t.key) ?? -1 });
   const seats: GameView['seats'] = [BLANK, BLANK, BLANK, BLANK];
   state.players.forEach((p, i) => {
-    seats[seatOf(i)] = { hand: p.concealedHand.map((t) => (p.id === viewerId ? show(t) : { id: t.id, type: -1 })), sets: p.exposedMelds.map((m) => m.tiles.map(show)) };
+    seats[seatOf(i)] = { hand: p.concealedHand.map((t) => (p.id === viewerId ? show(t) : { id: t.id, type: -1 })), sets: [...(p.flowers?.length ? [p.flowers.map(show)] : []), ...p.exposedMelds.map((m) => m.tiles.map(show))] };
   });
   const by = new Map(state.players.map((p, i) => [p.id, seatOf(i)]));
   const discards = state.discardHistory.map((d) => ({ ...show(d.tile), by: by.get(d.playerId) ?? 0 }));
@@ -193,11 +195,12 @@ export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, 
   const [muted, setMuted] = useState(() => soundFX.isMuted());
   const [pool, setPool] = useState(false);
   const [rules, setRules] = useState(false);
-  const skin = useMemo(() => (state && isDeckMode() ? buildDeckSkin() : null), [Boolean(state), state?.roundNumber]); // eslint-disable-line react-hooks/exhaustive-deps
+  const skin = useMemo(() => (state && isDeckMode() ? (activeDeckGame()?.variant === 'hk' ? hkSkin : buildDeckSkin()) : null), [Boolean(state), state?.roundNumber]); // eslint-disable-line react-hooks/exhaustive-deps
   const unseen = useMemo(() => (state && viewerId ? computeUnseenMauveCounts(state, viewerId) : null), [state, viewerId]);
   // While the table catches up, nobody may draw yet.
   const shown = useMemo(() => (state && hold ? { ...state, drawUnlockAt: Date.now() + 3_600_000 } : state), [state, hold]);
   if (!shown || !viewerId) return null;
+  const hk = shown.ruleConfig.hk;
   const touch = () => scene.touch();
   const press = (e: PointerEvent) => scene.touch(700, e.buttons > 0);
   return (
@@ -207,6 +210,12 @@ export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, 
         className={`t3-play ${dealing ? 't3-dealing' : ''} ${testing ? 't3-testing' : ''}`}
         onPointerMove={press} onPointerDown={press} onPointerUp={press} onPointerCancel={press} onPointerOut={touch} onTransitionEnd={touch}
       >
+        {hk && (
+          <div className="absolute left-3 top-11 z-[5] pointer-events-none rounded-lg bg-[#0C2A1D]/85 border border-white/15 px-2.5 py-1 text-xs leading-5 text-[#DCEBE2]" data-testid="hk-winds">
+            <div className="font-bold">{HK_WIND_NAMES[hk.wind]} round · Dealer: {shown.players[hk.dealer]?.name.replace(' (Bot)', '')}</div>
+            <div>{shown.players.map((p, i) => `${p.id === viewerId ? 'You' : p.name.replace(' (Bot)', '')}: ${HK_WIND_NAMES[hkSeatWind(hk, i, shown.players.length)]}`).join(' · ')}</div>
+          </div>
+        )}
         <MauveTableArena
           state={shown} viewerId={viewerId} privacyLockedForId={null} muted={muted}
           onToggleMute={() => { soundFX.setMuted(!muted); setMuted(!muted); }}

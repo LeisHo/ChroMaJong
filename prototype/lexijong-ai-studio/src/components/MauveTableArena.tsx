@@ -84,6 +84,7 @@ import { IdentityBadge, SharedValuesStrip } from './IdentityBadge.tsx';
 import { useIdentitySettings } from '../devpanel/identitySettings.ts';
 import { IdentityRollOverlay } from './IdentityRollOverlay.tsx';
 import { ruleForPlayer, type PlayerIdentity } from '../../shared/identity.ts';
+import { hkRuleFor } from '../../shared/hkMahjong.ts';
 
 
 const SPECIAL_NAME: Record<string, string> = { clover: 'Clover', moon: 'Moon', sun: 'Sun' };
@@ -555,9 +556,9 @@ export function MauveTableArena({
   const idSettings = useIdentitySettings();
   // Win, lock and hint checks for the viewer: with "identity bonus counts toward the minimum" on, the same config plus the viewer's identity.
   const vRule = useMemo(
-    () => ruleForPlayer(state.ruleConfig, state.identity, state.players.findIndex((p) => p.id === viewer.id)),
+    () => hkRuleFor(ruleForPlayer(state.ruleConfig, state.identity, state.players.findIndex((p) => p.id === viewer.id)), state.players, state.players.findIndex((p) => p.id === viewer.id)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state.ruleConfig, state.identity, viewer.id, idSettings.enabled, idSettings.bonusCountsToMin]
+    [state.ruleConfig, state.identity, state.players, viewer.id, idSettings.enabled, idSettings.bonusCountsToMin]
   );
   const idShow = idSettings.enabled && idSettings.showBadges && !!state.identity;
   const identityOf = (playerId: string, mine = false): PlayerIdentity | undefined =>
@@ -2458,7 +2459,7 @@ export function MauveTableArena({
                       setLockOnDiscard(true);
                     }}
                     title={lockOnDiscard ? (selectedCanLock ? 'Locking when you discard (+1 if you win)' : 'Select a tile that can lock') : isMyDiscardTurn && lockableIds.length > 0 ? `${lockableIds.length} tile${lockableIds.length === 1 ? '' : 's'} can lock. A locked hand cannot change; winning locked is worth +1.` : 'Lock your hand while you wait for one tile. A locked hand cannot change; winning locked is worth +1.'}
-                    className={`min-h-[36px] w-[132px] px-2 py-2 rounded-xl border text-sm font-bold transition-colors whitespace-nowrap overflow-hidden text-ellipsis ${
+                    className={`min-h-[36px] w-[132px] px-2 py-2 rounded-xl border text-sm font-bold transition-colors whitespace-nowrap overflow-hidden text-ellipsis ${activeDeckGame()?.variant === 'hk' ? 'invisible pointer-events-none' : ''} ${
                       viewer.locked
                         ? 'bg-[#1D428A] border-[#6E8FD6] text-[#F5F0E1] cursor-default'
                         : lockOnDiscard
@@ -2570,7 +2571,11 @@ export function MauveTableArena({
                   {sortOrder.map((axis, idx) => {
                     const deckG = activeDeckGame();
                     const meta =
-                      deckG && axis === 'count' && !deckG.cfg.props.includes('count')
+                      deckG?.variant === 'hk'
+                        ? axis === 'color' ? { ...SORT_AXIS_META.color, label: 'Suit', desc: 'Group by suit (Characters, Dots, Bamboo, then winds and dragons)' }
+                          : axis === 'count' ? { ...SORT_AXIS_META.count, desc: 'Group by number (1 to 9)' }
+                            : { ...SORT_AXIS_META.shape, label: 'Honors', desc: 'Honors in order' }
+                      : deckG && axis === 'count' && !deckG.cfg.props.includes('count')
                         ? { ...SORT_AXIS_META.count, label: 'Fill', desc: 'Group by fill' }
                         : deckG && axis === 'color'
                           ? { ...SORT_AXIS_META.color, desc: 'Group by color' }

@@ -19,7 +19,13 @@ export type MauveSortAxis = 'color' | 'count' | 'shape';
 
 export type MauvePresetId = 'standard_12' | 'quick_9';
 
+import type { HkSeat, HkTable } from './hkMahjong.ts';
+
 export interface MauveRuleConfig {
+  /** Real Hong Kong Mahjong only (hkMahjong.ts): who deals and the prevailing wind. */
+  hk?: HkTable;
+  /** Set only on a per-player copy (hkRuleFor): that player's seat wind and flowers. */
+  hkSeat?: HkSeat;
   presetId: MauvePresetId;
   targetTiles: number;
   minWinPoints: number;
@@ -65,6 +71,8 @@ export interface MauvePlayerState {
   connected: boolean;
   concealedCount: number;
   concealedHand: MauveTile[];
+  /** Real Hong Kong Mahjong: flowers and seasons set aside, face up (each was replaced by a tile from the wall). */
+  flowers?: MauveTile[];
   concealedBreaks: number[];
   exposedMelds: MauveExposedMeld[];
   discards: MauveTile[];

@@ -5,6 +5,7 @@
  * win search, claims and scoring go through the sketcher's rules (scoreTileGroups etc.) instead of the built-in
  * 3x3x3 ones. Rules the sketcher cannot build (who may claim a win, locking, kong bonus...) stay the game's defaults.
  */
+import { hkClassify, hkEvaluate, hkFourRule, hkPrepare, type HkSeat } from './hkMahjong.ts';
 import { setDeckBonusHook } from './mauveScoring.ts';
 import { TYPES, TYPE_INDEX, activateDeck, activeScoring, claimScopeFor, classifyTriple, copiesOf, groupMatchesSlot, makeGroup, scoreTileGroups, slotSize, type DeckSpec } from './mauveProbability.ts';
 import type { DeckConfig } from './deckConfig.ts';
@@ -20,6 +21,8 @@ export interface DeckGameDef {
   /** Tiles dealt to a player (the winning hand has this many tiles, 14 = four sets and a pair). */
   dealSize: number;
   allDiff: boolean;
+  /** 'hk' = real Hong Kong Mahjong (shared/hkMahjong.ts): its own sets (Chow, Pung, Kong) and faan counting. */
+  variant?: 'hk';
   /** The deck's set types and hand types as built in the sketcher (patterns, points, on/off), for the lobby's rules list. */
   /** The deck's set rows (Clovers, Specials...): name and public description as typed in the sketcher. */
   rows?: Array<{ id: string; name: string; description?: string; points?: number }>;
@@ -32,12 +35,17 @@ let ACTIVE: DeckGameDef | null = null;
 export function setDeckGame(def: DeckGameDef | null): void {
   ACTIVE = def;
   if (def) activateDeck(def.cfg, def.scoring);
-  setDeckBonusHook(def ? (sets) => scoreTileGroups(sets.map((x) => x.tiles.map((t) => t.key)), !!def.allDiff).bonuses : null);
+  if (def?.variant === 'hk') hkPrepare();
+  setDeckBonusHook(def ? (def.variant === 'hk' ? () => [] : (sets) => scoreTileGroups(sets.map((x) => x.tiles.map((t) => t.key)), !!def.allDiff).bonuses) : null);
 }
 export function activeDeckGame(): DeckGameDef | null {
   return ACTIVE;
 }
 export const isDeckMode = (): boolean => ACTIVE !== null;
+/** Points of one group, as shown on set labels. Hong Kong Mahjong counts faan for the whole hand only. */
+export function groupPoints(groups: TileTypeKey[][]): number {
+  return ACTIVE?.variant === 'hk' ? 0 : scoreTileGroups(groups, !!ACTIVE?.allDiff).total;
+}
 
 /** Tile as the game draws it: color / count / shape are only labels for sorting and old UI; the key is what matters. */
 export function deckTileFields(key: TileTypeKey): Pick<MauveTile, 'color' | 'count' | 'shape' | 'special' | 'key'> {
@@ -72,6 +80,7 @@ export function createDeckWall(): { deck: MauveTile[]; initialCounts: Record<Til
 const tripleCache = new Map<string, { kind: MauveSetKind; label: string } | null>();
 /** Is this a valid set of 3 in the active deck, and which kind. */
 export function deckClassify(keys: TileTypeKey[]): { kind: MauveSetKind; label: string } | null {
+  if (ACTIVE?.variant === 'hk') return hkClassify(keys);
   const id = [...keys].sort().join('+') + (ACTIVE?.allDiff ? '!' : '');
   const hit = tripleCache.get(id);
   if (hit !== undefined) return hit;
@@ -107,6 +116,8 @@ export interface DeckWinOpts {
   exposed?: TileTypeKey[][];
   /** Skip the minimum-points test (hints). */
   ignoreMin?: boolean;
+  /** Hong Kong Mahjong: the player's seat wind, the prevailing wind and the flowers held. */
+  hk?: HkSeat;
 }
 
 const MAX_ARR = 200;
@@ -170,7 +181,7 @@ export function deckEvaluate(concealed: TileTypeKey[], opts: DeckWinOpts): DeckW
     evalCacheFor = ACTIVE;
     evalCacheScoring = scoring;
   }
-  const key = `${[...concealed].sort().join(',')}#${opts.selfDraw ? 1 : 0}${opts.locked === 'early' ? 2 : opts.locked ? 1 : 0}${opts.concealed ? 1 : 0}${opts.ignoreMin ? 1 : 0}#${(opts.exposed ?? []).map((g) => g.join('+')).join('|')}`;
+  const key = `${[...concealed].sort().join(',')}#${opts.selfDraw ? 1 : 0}${opts.locked === 'early' ? 2 : opts.locked ? 1 : 0}${opts.concealed ? 1 : 0}${opts.ignoreMin ? 1 : 0}${opts.hk ? JSON.stringify(opts.hk) : ''}#${(opts.exposed ?? []).map((g) => g.join('+')).join('|')}`;
   if (evalCache.has(key)) {
     const hit = evalCache.get(key) ?? null;
     return hit ? { ...hit, groups: hit.groups.map((g) => [...g]), lines: hit.lines.map((l) => ({ ...l })) } : null;
@@ -183,6 +194,7 @@ export function deckEvaluate(concealed: TileTypeKey[], opts: DeckWinOpts): DeckW
 function deckEvaluateRaw(concealed: TileTypeKey[], opts: DeckWinOpts): DeckWin | null {
   const def = ACTIVE;
   if (!def) return null;
+  if (def.variant === 'hk') return hkEvaluate(concealed, { selfDraw: opts.selfDraw, concealed: opts.concealed, exposed: opts.exposed, ignoreMin: opts.ignoreMin, hk: opts.hk });
   const S = activeScoring();
   const exposed = opts.exposed ?? [];
   const n = concealed.length;
@@ -265,13 +277,14 @@ export function deckMeldOptions(
       if (scope === 'none') continue;
       if (scope === 'next' && !isNextClockwise) continue;
       seen.add(sig);
-      out.push({ kind: c.kind, label: c.label, points: scoreTileGroups([trip], !!ACTIVE?.allDiff).total, scope, hand: [hand[i], hand[j]] });
+      out.push({ kind: c.kind, label: c.label, points: groupPoints([trip]), scope, hand: [hand[i], hand[j]] });
     }
   return out.sort((a, b) => b.points - a.points);
 }
 
 /** The set row (claim scope, extra draw, expose on turn) that four tiles make as a set of 4, if the deck has one. */
 export function deckFourRule(keys: TileTypeKey[]) {
+  if (ACTIVE?.variant === 'hk') return hkFourRule(keys);
   const rules = (activeScoring().claimRules ?? []).filter((r) => slotSize(r.slot) === 4);
   if (rules.length === 0 || keys.length !== 4) return undefined;
   const ix = keys.map((k) => TYPE_INDEX[k]);
@@ -303,7 +316,7 @@ export function deckQuadOptions(
         out.push({
           kind: same ? 'pure_triple' : 'set_1same',
           label: rule.name || 'Set of 4',
-          points: scoreTileGroups([quad], !!ACTIVE.allDiff).total,
+          points: groupPoints([quad]),
           scope: rule.scope,
           hand: [hand[i], hand[j], hand[k]],
         });
@@ -330,7 +343,7 @@ export function deckExposeOptions(hand: MauveTile[]): Array<{ label: string; kin
           out.push({
             label: rule.name || 'Set of 4',
             kind: keys.every((k) => k === keys[0]) ? 'pure_triple' : 'set_1same',
-            points: scoreTileGroups([keys], !!ACTIVE.allDiff).total,
+            points: groupPoints([keys]),
             tiles: [hand[a], hand[b], hand[c], hand[d]],
           });
         }
@@ -341,6 +354,11 @@ export function deckExposeOptions(hand: MauveTile[]): Array<{ label: string; kin
 export function deckFourNeeds(hand: MauveTile[]): Array<{ label: string; have: TileTypeKey[]; need: TileTypeKey; claimable: boolean; exposable: boolean }> {
   const out: Array<{ label: string; have: TileTypeKey[]; need: TileTypeKey; claimable: boolean; exposable: boolean }> = [];
   if (!ACTIVE) return out;
+  if (ACTIVE.variant === 'hk') {
+    const seen = new Set<string>();
+    for (const t of hand) if (!seen.has(t.key) && hand.filter((x) => x.key === t.key).length === 3) { seen.add(t.key); out.push({ label: 'Kong', have: [t.key, t.key, t.key], need: t.key, claimable: true, exposable: true }); }
+    return out;
+  }
   const rules = (activeScoring().claimRules ?? []).filter((r) => slotSize(r.slot) === 4);
   if (rules.length === 0) return out;
   const seen = new Set<string>();

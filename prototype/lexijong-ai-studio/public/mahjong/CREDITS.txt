@@ -1,0 +1,5 @@
+Tile pictures (the 27 suit tiles and the winds and dragons): "riichi-mahjong-tiles" by FluffyStuff,
+https://github.com/FluffyStuff/riichi-mahjong-tiles (Regular set), released to the public domain (CC0 1.0).
+File names here: m1-m9 characters, p1-p9 dots, s1-s9 bamboo, we ws ww wn = East South West North, dr dg dw = Red, Green, White dragon.
+The White Dragon (dw.svg) is drawn for this project (a blue frame), also CC0.
+Flower and season tiles (f1-f8) are drawn for this project, also CC0; they use the reader system fonts for the 4 flower / 4 season characters.
