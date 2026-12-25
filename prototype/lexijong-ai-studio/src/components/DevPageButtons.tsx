@@ -54,10 +54,11 @@ export function DevPageButtons() {
   const isDev = typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode');
   const [cur, setCur] = useState<Page>(() => (typeof window === 'undefined' ? 'main' : page()));
   const [right, setRight] = useState(70);
+  const [menu, setMenu] = useState(false);
   const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < 760);
   useEffect(() => {
     if (!isDev) return;
-    const onHash = () => setCur(page());
+    const onHash = () => { setCur(page()); setMenu(false); };
     window.addEventListener('hashchange', onHash);
     // Sits just left of the DEV button, wherever its width ends up.
     const place = () => {
@@ -93,14 +94,29 @@ export function DevPageButtons() {
       {label}
     </button>
   );
-  return (
-    <div data-no-apptext className={`fixed flex gap-1.5 ${narrow ? 'flex-wrap justify-end' : ''}`}
-      style={narrow ? { bottom: 44, right: 10, zIndex: 100000, maxWidth: 'calc(100vw - 20px)' } : { bottom: 10, right, zIndex: 100000, maxWidth: 'calc(100vw - 5rem)' }}>
+  const rows = (
+    <>
       {cur === 'sketcher' ? b('MAIN PAGE', 'main', 'Back to the main page') : b('SET SKETCHER', 'sketcher', 'Open the set sketcher')}
       {cur === 'viz' ? b('MAIN PAGE', 'main', 'Back to the main page') : b('HAND VISUALIZER', 'viz', 'Open the 3D hand visualizer')}
       {cur === 'pad' ? b('MAIN PAGE', 'main', 'Back to the main page') : b('SKETCHPAD', 'pad', 'Open the sketchpad')}
       {cur === 'table3d' ? b('MAIN PAGE', 'main', 'Back to the main page') : b('3D TABLE', 'table3d', 'Open the 3D table test page')}
       <SaveButton style={style} />
+    </>
+  );
+  // A phone has no room for the whole row beside DEV: one small PAGES button opens it above the DEV button, so nothing is covered until asked.
+  if (narrow) {
+    return (
+      <>
+        <div data-no-apptext className="fixed" style={{ bottom: 10, right: 62, zIndex: 100000 }}>
+          <button type="button" data-no-apptext style={style} title="Dev pages and Save" onClick={() => setMenu((m) => !m)}>{menu ? 'PAGES ▾' : 'PAGES ▴'}</button>
+        </div>
+        {menu && <div data-no-apptext className="fixed flex flex-wrap justify-end gap-1.5" style={{ bottom: 44, right: 10, zIndex: 100000, maxWidth: 'calc(100vw - 20px)' }}>{rows}</div>}
+      </>
+    );
+  }
+  return (
+    <div data-no-apptext className="fixed flex gap-1.5" style={{ bottom: 10, right, zIndex: 100000, maxWidth: 'calc(100vw - 5rem)' }}>
+      {rows}
     </div>
   );
 }
