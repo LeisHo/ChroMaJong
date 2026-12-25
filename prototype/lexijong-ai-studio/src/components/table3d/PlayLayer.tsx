@@ -29,16 +29,16 @@ const seatOf = (i: number) => (4 - i) % 4;
 const PLAYER_COLORS = ['#fbbf24', '#38bdf8', '#fb7185', '#34d399'];
 const BLANK = { hand: [], sets: [] };
 
-/** Identities rolled on a die, as the table needs them. */
+/** Identities rolled with dice, as the table needs them. */
 function idsOf(state: MauveRoomState): GameView['ids'] {
   const id = state.identity;
-  if (!id || id.family !== 'rolled' || !id.roll) return undefined;
+  if (!id || id.family === 'seats' || !id.roll) return undefined;
   const seats: IdPlan['seats'] = [null, null, null, null];
   id.players.forEach((p, i) => {
-    const value = p.parts.find((x) => x.t === 'value'), part = value ?? p.parts[0];
+    const value = p.parts.find((x) => x.t === 'value' || x.t === 'role'), part = value ?? p.parts[0];
     if (!part) return;
     const rolls = part.t === 'value' || (part.t === 'clover' && part.source === 'rolled');
-    seats[seatOf(i)] = { key: part.t === 'value' ? faceKey({ kind: 'value', prop: part.prop, value: part.value }) : 'clover', rolls };
+    seats[seatOf(i)] = { key: part.t === 'value' || part.t === 'role' ? faceKey({ kind: 'value', prop: part.prop, value: part.value }) : 'clover', rolls };
   });
   return { roll: id.roll.id, seats };
 }
@@ -80,7 +80,7 @@ function starterOf(state: MauveRoomState): string {
 let games = 0;
 
 /** Drawn again only for the game's own changes: the page around it changes often. */
-export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, round, testing, idFaces, onExit, onDealing }: {
+export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, round, testing, idFaces, idBreak, onExit, onDealing }: {
   scene: TableScene; tiles: Array<{ key: string }>; deck: DeckGameDef | null;
   /** From the table: whether it still plays something, and which round lies on it. */
   running: boolean; round: string;
@@ -88,6 +88,8 @@ export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, 
   testing: boolean;
   /** The sides of the identity dice while they are switched on. */
   idFaces: DieFace[] | null;
+  /** The three dice of the wall break set the identities. */
+  idBreak: boolean;
   onExit: () => void; onDealing: (v: boolean) => void;
 }) {
   const [no] = useState(() => ++games);
@@ -99,11 +101,14 @@ export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, 
   // The identity dice of this page: the game's own rolled identities, with this die. What a match is worth and everything else stays as set in the dev panel.
   // Laid over those settings only while this game runs, and before it starts. A change counts from the next round on.
   useLayoutEffect(() => {
+    // Three dice for everyone: the game's "property roles". They are thrown every round, so every round has its own values, and whoever holds the
+    // Clover is the dealer who throws them. Who scores what, the points and the order of the three stay as set in the dev panel.
+    if (idBreak) { overrideIdentity({ enabled: true, family: 'roles', rollTiming: 'round', dealerStarts: true, animOn: false }); return; }
     overrideIdentity(idFaces && {
       enabled: true, family: 'rolled', dieColor: true, dieShape: true, dieFill: true, dieCount: false, facesPerValue: 1, cloverFaces: idFaces.filter((f) => f.kind === 'clover').length,
       animOn: false, // the dice roll on the table
     });
-  }, [idFaces]);
+  }, [idFaces, idBreak]);
   useEffect(() => () => overrideIdentity(null), []);
 
   // The same setup the lobby starts with: its defaults, then the dev panel's game settings. Always four players, for the four sides of the table.

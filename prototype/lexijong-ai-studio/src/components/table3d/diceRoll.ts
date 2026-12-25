@@ -112,6 +112,33 @@ export type DieKind = 'color' | 'fill' | 'shape';
 export const DIE_KINDS: DieKind[] = ['color', 'fill', 'shape'];
 /** Which of its three values the die shows on top: 0 = Red, Hatch, Dot; 1 = Blue, Solid, Face; 2 = Yellow, Fill, Line. */
 export const valueOf = (q: THREE.Quaternion): number => { const v = topFace(q).value; return Math.min(v, 7 - v) - 1; };
+/** Where a value of the deck is on these dice (see `valueOf`), or -1 if they don't have it. */
+export function dieValue(kind: DieKind, value: string): number {
+  if (kind === 'color') return ['red', 'blue', 'yellow'].indexOf(value);
+  if (kind === 'fill') return ['hatched', 'filled', 'outlined'].indexOf(value);
+  return ['circle', 'square', 'line'].findIndex((x) => value.startsWith(x));
+}
+/** A whole throw, worked out in advance: where every die is and how it lies at every step. */
+export interface DiceThrow { step: number; path: Array<Array<{ p: THREE.Vector3; q: THREE.Quaternion }>>; time: number }
+/**
+ * Lets the dice fall until they lie still. `tops` = the value a die has to end with (undefined = whatever comes up): such a die is turned in the hand
+ * before the throw. A cube looks the same from every side, so the throw itself stays exactly as it was.
+ */
+export function playThrow(dice: Die[], half: number, pit: Array<{ x: number; z: number; d: number }>, tops: Array<number | undefined>): DiceThrow {
+  const dt = 1 / 900, each = 8, at = (d: Die) => ({ p: d.p.clone(), q: d.q.clone() }), path = dice.map((d) => [at(d)]);
+  for (let k = 1, on = true; on && k < 900 * 7; k++) {
+    on = stepDice(dice, half, pit, dt);
+    if (!on || k % each === 0) dice.forEach((d, i) => path[i].push(at(d)));
+  }
+  dice.forEach((_d, i) => {
+    const want = tops[i];
+    if (want === undefined) return;
+    const { dir } = topFace(path[i][path[i].length - 1].q), value = Math.random() < 0.5 ? want + 1 : 6 - want;
+    const same = new THREE.Quaternion().setFromUnitVectors(FACES.find(([, v]) => v === value)![0], dir);
+    for (const o of path[i]) o.q.multiply(same);
+  });
+  return { step: each * dt, path, time: (path[0].length - 1) * each * dt };
+}
 /** The pictures of the six sides next to each other. Fills and shapes are white here and get their color from the material. */
 export function paintSides(kind: DieKind, colors: string[]): THREE.CanvasTexture {
   const cell = 256, cv = document.createElement('canvas');

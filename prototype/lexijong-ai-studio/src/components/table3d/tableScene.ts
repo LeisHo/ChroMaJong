@@ -6,7 +6,7 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { intoPit, overlap, step, type Body, type SlideRules } from './slide.ts';
 import type { Atlas } from './tileArt.tsx';
-import { DIE_KINDS, dieMesh, flatten, paintSides, square, stepDice, throwDice, topFace, valueOf, type Die } from './diceRoll.ts';
+import { DIE_KINDS, dieMesh, dieValue, flatten, paintSides, playThrow, square, throwDice, topFace, valueOf, type DiceThrow, type Die } from './diceRoll.ts';
 import { roomBeside, type Room } from './sideRoom.ts';
 import { colorHex } from '../IdentityBadge.tsx';
 import { planWin, splitHand, type SetCheck } from './tableHands.ts';
@@ -98,8 +98,8 @@ export interface GameView {
 const dieColors = () => ['red', 'blue', 'yellow'].map((c) => colorHex(c));
 const DIE_INK = '#15181c';
 export interface IdPlan { roll: string; seats: Array<{ key: string; rolls: boolean } | null> }
-/** What the identity dice look like: the value on every side, their pictures next to each other, and the picture of each value for the chips. */
-export interface IdLook { sides: Sides; keys: string[]; pictures: HTMLCanvasElement; chips: Map<string, HTMLCanvasElement> }
+/** What the identity dice look like: the value on every side, their pictures next to each other, and the picture of each value for the chips. Without pictures the three dice of the wall break set the identities, and `keys` are the values there are. */
+export interface IdLook { sides: Sides; keys: string[]; pictures: HTMLCanvasElement | null; chips: Map<string, HTMLCanvasElement> }
 /** A script pauses for a number of seconds, or until something is true. */
 type Script = Generator<number | (() => boolean), void, void>;
 export interface SceneEvents { onInfo: (i: Info) => void; /** `strength` 0 to 1; for the shuffle, how many seconds the tiles move. */ onSound: (kind: Sound, strength: number) => void; onCamera: (c: Partial<Settings>) => void; onRate?: (r: Rate) => void }
@@ -230,8 +230,10 @@ export class TableScene {
   private breakAt = 0;
   private dice: Array<{ mesh: THREE.Group; die: Die; move?: { from: Pose; to: Pose; t: number; dur: number; /** Lifted this high on the way. */ high?: number; /** Taken off the table. */ gone?: boolean } }> = [];
   private rolling = false;
+  /** The throw that is being shown. */
+  private diceThrow: { path: DiceThrow; t: number } | null = null;
   /** The identity dice (if they are switched on), the throw that is being shown, and the values the players have: from the game, or rolled on this page. */
-  private idLook: { sides: Sides; keys: string[]; chips: Map<string, THREE.Texture> } | null = null;
+  private idLook: { three: boolean; sides: Sides; keys: string[]; chips: Map<string, THREE.Texture> } | null = null;
   private idDice: THREE.Group[] = [];
   private idRoll: { path: Throw; t: number; seats: number[]; gone: number } | null = null;
   private idPlan: IdPlan | null = null;
@@ -448,9 +450,10 @@ export class TableScene {
     this.idDice = [];
     this.idRoll = null;
     const was = this.idLook;
-    this.idLook = look && { sides: look.sides, keys: look.keys, chips: new Map([...look.chips].map(([k, cv]) => [k, this.picture(cv)])) };
-    if (look) this.idDice = [0, 1, 2, 3].map(() => { const d = identityDie(look.sides, this.picture(look.pictures)); d.visible = false; this.scene.add(d); return d; });
-    else if (!this.game) this.idPlan = null;
+    this.idLook = look && { three: !look.pictures, sides: look.sides, keys: look.keys, chips: new Map([...look.chips].map(([k, cv]) => [k, this.picture(cv)])) };
+    const pictures = look?.pictures;
+    if (look && pictures) this.idDice = [0, 1, 2, 3].map(() => { const d = identityDie(look.sides, this.picture(pictures)); d.visible = false; this.scene.add(d); return d; });
+    if (!look && !this.game) this.idPlan = null;
     if (!look && this.idShown) {
       // Back to the specials, at the places they have for this dealer.
       this.idShown = '';
@@ -520,7 +523,7 @@ export class TableScene {
    * it stays with them until the next roll. `again` = roll also if there are values already.
    */
   private *identities(again = false): Script {
-    const look = this.idLook, plan = !look ? null : this.game && !this.game.paused ? this.idPlan : !again && this.idShown && this.idPlan ? this.idPlan
+    const look = this.idLook, plan = !look ? null : (this.game && !this.game.paused) || look.three ? this.idPlan : !again && this.idShown && this.idPlan ? this.idPlan
       : { roll: `own ${Math.random()}`, seats: [0, 1, 2, 3].map(() => ({ key: look.keys[Math.floor(Math.random() * look.keys.length)], rolls: true })) };
     if (!look || !plan) {
       if (this.idShown) { yield* this.chipsAway(); this.idShown = ''; this.dressChips(); }
@@ -544,10 +547,12 @@ export class TableScene {
     this.chips.forEach((c, i) => {
       const at = seats.indexOf(i), last = at >= 0 ? this.idRoll?.path.path[at].at(-1) : undefined;
       c.seat = i; c.on = Boolean(plan.seats[i]); c.key = plan.seats[i]?.key;
-      if (c.on) c.move = { from: last ? { p: last.p.clone().setY(size * 0.4), q: this.seatQuat(i) } : { p: this.seatPoint(i, -6, 0.6, 6), q: this.seatQuat(i) }, t: -i * this.s.icStagger, dur: Math.max(0.05, this.s.icTime), flips: Math.round(this.s.icFlips), grow: 1 };
+      // Thrown by the dealer for all: the chip comes from the die that shows its value.
+      const die = look.three && c.key ? this.dice[DIE_KINDS.findIndex((kind) => c.key!.startsWith(`${kind}:`))] : undefined;
+      if (c.on) c.move = { from: die?.mesh.visible ? { p: die.die.p.clone().setY(this.dieSize + 0.4), q: this.seatQuat(i) } : last ? { p: last.p.clone().setY(size * 0.4), q: this.seatQuat(i) } : { p: this.seatPoint(i, -6, 0.6, 6), q: this.seatQuat(i) }, t: -i * this.s.icStagger, dur: Math.max(0.05, this.s.icTime), flips: Math.round(this.s.icFlips), grow: 1 };
     });
     this.dressChips();
-    this.caption = 'Their chips show what they rolled';
+    this.caption = look.three ? 'The dealer has the Clover, the others what was rolled' : 'Their chips show what they rolled';
     if (this.idRoll) this.idRoll.gone = 0.001;
     yield this.chipsStill;
     this.idRoll = null;
@@ -572,6 +577,7 @@ export class TableScene {
   private get idSize(): number { return Math.max(0.5, Math.min(this.s.idSize, Math.min(...this.pit().map((w) => w.d)) / 3)); }
   private *idStep(): Script {
     if (!this.idLook) return;
+    if (this.idLook.three) { yield* this.rollDice(); return; }
     if (this.phase !== 'walls' && this.phase !== 'broken') { this.wallsNow(); yield 0.3; }
     yield* this.identities(true);
   }
@@ -891,7 +897,7 @@ export class TableScene {
     this.phase = 'walls';
     this.hideDice();
   }
-  private hideDice(): void { this.idRoll = null; this.rolling = false; this.parked = false; this.sweep = { ...this.sweep, hand: null, on: false, moved: false }; for (const d of this.dice) { d.mesh.visible = false; d.move = undefined; } }
+  private hideDice(): void { this.idRoll = null; this.diceThrow = null; this.rolling = false; this.parked = false; this.sweep = { ...this.sweep, hand: null, on: false, moved: false }; for (const d of this.dice) { d.mesh.visible = false; d.move = undefined; } }
 
   /**
    * The break, by the usual Hong Kong rule: count the players from the dealer (= 1) in turn order up to the total of the three dice;
@@ -1617,7 +1623,13 @@ export class TableScene {
       const part = Math.min(1, ...pit.map((w) => { const at = d.p.x * w.x + d.p.z * w.z; return at > 0 ? Math.max(0, w.d - size * 0.9) / at : 1; }));
       d.p.x *= part; d.p.z *= part;
     }
-    this.dice.forEach((d, i) => { d.die = thrown[i]; d.move = undefined; d.mesh.visible = true; });
+    // When they set the identities, they end on the values the game has drawn; on this page alone those are drawn here.
+    if (this.idLook?.three && !(this.game && !this.game.paused)) this.idPlan = this.drawRoles(this.idLook.keys);
+    const roles = this.idLook?.three ? this.idPlan?.seats.map((x) => x?.key ?? '') ?? [] : [];
+    const tops = DIE_KINDS.map((kind) => { const key = roles.find((x) => x.startsWith(`${kind}:`)), at = key ? dieValue(kind, key.slice(kind.length + 1)) : -1; return at < 0 ? undefined : at; });
+    this.dice.forEach((d, i) => { d.die = { ...thrown[i], p: thrown[i].p.clone(), q: thrown[i].q.clone(), v: new THREE.Vector3(), w: new THREE.Vector3(), asleep: true }; d.move = undefined; d.mesh.visible = true; });
+    this.diceThrow = { path: playThrow(thrown, size / 2, pit, tops), t: 0 };
+    this.showThrow(0);
     this.rolling = true; this.parked = false;
     this.tintDice();
     this.sweep = { ...this.sweep, hand: null, on: false, moved: false };
@@ -1645,6 +1657,23 @@ export class TableScene {
     yield* this.identities();
     yield 0.4;
     this.caption = '';
+  }
+  /** Clover for the dealer, then clockwise a color, a shape and a fill. */
+  private drawRoles(keys: string[]): IdPlan {
+    const seats: IdPlan['seats'] = [null, null, null, null], some = (kind: string) => { const have = keys.filter((k) => k.startsWith(`${kind}:`)); return have[Math.floor(Math.random() * have.length)]; };
+    ['clover', some('color'), some('shape'), some('fill')].forEach((key, i) => { if (key) seats[(this.dealer + 3 * i) % 4] = { key, rolls: false }; });
+    return { roll: `own ${Math.random()}`, seats };
+  }
+  private showThrow(t: number): void {
+    const o = this.diceThrow;
+    if (!o) return;
+    o.t = t;
+    o.path.path.forEach((path, i) => {
+      const at = Math.min(path.length - 1, t / o.path.step), n = Math.floor(at), a = path[n], b = path[Math.min(path.length - 1, n + 1)], d = this.dice[i].die;
+      d.p.lerpVectors(a.p, b.p, at - n);
+      d.q.slerpQuaternions(a.q, b.q, at - n);
+    });
+    if (t >= o.path.time) { this.diceThrow = null; this.rolling = false; }
   }
   /** The dice are only smaller than asked for when they would not fit between the walls. */
   private get dieSize(): number { return Math.max(0.2, Math.min(this.s.diceSize, Math.min(...this.pit().map((w) => w.d)) / 3)); }
@@ -2430,8 +2459,7 @@ export class TableScene {
     if (this.wash) { busy = true; this.wash.step(dt); }
     if (this.rolling) {
       busy = true;
-      const size = this.dieSize, pit = this.pit(), n = Math.max(1, Math.ceil(dt * 900));
-      for (let i = 0; i < n && this.rolling; i++) this.rolling = stepDice(this.dice.map((d) => d.die), size / 2, pit, dt / n);
+      if (this.diceThrow) this.showThrow(this.diceThrow.t + dt); else this.rolling = false;
     }
     if (this.idRoll) { busy = true; this.idRoll.t += dt; if (this.idRoll.gone) this.idRoll.gone += dt; }
     for (const c of this.chips) if (c.move) {

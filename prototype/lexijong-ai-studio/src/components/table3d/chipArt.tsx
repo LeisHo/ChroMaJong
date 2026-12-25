@@ -9,6 +9,7 @@ import { dieFaceArt } from '../DieFaceArt.tsx';
 import { VALUE_OPTIONS } from '../../../shared/deckConfig.ts';
 import type { DieFace } from '../../../shared/identity.ts';
 import type { Sides } from './identityDice.ts';
+import { DIE_KINDS, dieValue, type DieKind } from './diceRoll.ts';
 
 /**
  * The pictures on the four identity chips. Which specials there are and their order around the table come from the Identity & Dealer settings,
@@ -134,6 +135,14 @@ export function identityFaces(tiles: ModelTile[], sides: Sides): DieFace[] | nul
   const every = Math.ceil(sides / Math.max(1, clovers));
   for (let i = 0; i < clovers; i++) mixed.splice(Math.min(mixed.length, i * every + every - 1), 0, { kind: 'clover' });
   return mixed;
+}
+/** The Clover and every value of the deck, if the three dice of the wall break can show all of them; otherwise null. */
+export function breakFaces(tiles: ModelTile[]): DieFace[] | null {
+  const all = identityFaces(tiles, 12);
+  if (!all) return null;
+  const at = all.flatMap((f) => (f.kind === 'value' ? [`${f.prop} ${dieValue(f.prop as DieKind, f.value)}`] : []));
+  if (at.some((x) => x.endsWith('-1')) || new Set(at).size < at.length || DIE_KINDS.some((k) => !at.some((x) => x.startsWith(k)))) return null;
+  return [{ kind: 'clover' }, ...all.filter((f) => f.kind === 'value')];
 }
 export function IdentitySource({ faces, hostRef }: { faces: DieFace[]; hostRef: React.RefObject<HTMLDivElement | null> }) {
   const once = faces.filter((f, i) => faces.findIndex((x) => faceKey(x) === faceKey(f)) === i);

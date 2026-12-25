@@ -1421,3 +1421,9 @@ pushed yet when written.
 - Click a die to flick it. To sweep, hold the empty table for a quarter second until a ring appears, then drag through the dice. Dragging right away still turns the camera.
 - Swept dice go twice as far after you let go, and a fast swipe no longer loses them. They no longer sink into each other when pressed against tiles.
 - Settings: new group "Holding something to look at it" (size, how long to hold, time, turning; three of them moved there from Identity chips), under Round "how far they go on" and "flick".
+
+2026-12-24 8:03 PM EST - 3D table: the three property dice can set the identities
+- New checkbox under Identity dice: the color, shape and fill dice also set the identities. One throw by the dealer: the dealer is Clover, then clockwise the others get the color, the shape and the fill that were rolled. The chips come from the dice and show it. Off by default: then the dice are only decoration and their hidden numbers pick the wall, as before.
+- It is the game's existing "property roles" mode. Points, whether you score only your own value or all three, and the order Color, Shape, Fill come from the dev panel (Identity & Dealer). While the box is ticked, for this table only: the values are new every round (the dice are thrown every round anyway) and the Clover player is the one who starts.
+- The dice land on the values the game has drawn without being pushed: the throw is worked out in advance and the die is turned in the hand before it.
+- Only one kind of identity dice at a time: ticking this box unticks the 10 and 12 sided dice, and the other way round.

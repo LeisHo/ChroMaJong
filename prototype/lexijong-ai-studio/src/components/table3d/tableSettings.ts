@@ -19,7 +19,7 @@ export type NumKey =
   | 'ic1Outer' | 'ic1Inner' | 'ic1Art' | 'ic1Turn' | 'ic2Outer' | 'ic2Inner' | 'ic2Line' | 'ic2Gap' | 'ic2Angle' | 'ic2Icon' | 'ic3Outer' | 'ic3Inner' | 'ic3Art' | 'ic3Turn'
   | 'rowTiles' | 'rowCount' | 'rowDist' | 'rowGap' | 'celSteps' | 'celDark' | 'celLine'
   | 'buildTime' | 'liftTime' | 'dealGap' | 'diceSize' | 'diceForce' | 'dicePause' | 'countTime' | 'breakGap' | 'claimPause' | 'claimTime' | 'openTime' | 'showSize' | 'roundTurns' | 'winner';
-export type BoolKey = 'idDice' | 'diceColor' | 'sound' | 'othersPlay' | 'marks' | 'faceYou' | 'shadows' | 'showWin' | 'rows' | 'cel' | 'icFaceYou' | 'icClear' | 'ic1Flip' | 'ic2Flip' | 'ic3Flip' | 'camLimit' | 'fps' | 'play';
+export type BoolKey = 'idDice' | 'propDice' | 'diceColor' | 'sound' | 'othersPlay' | 'marks' | 'faceYou' | 'shadows' | 'showWin' | 'rows' | 'cel' | 'icFaceYou' | 'icClear' | 'ic1Flip' | 'ic2Flip' | 'ic3Flip' | 'camLimit' | 'fps' | 'play';
 export type ColorKey = 'colFelt' | 'colEdge' | 'colBack' | 'colFront' | 'colRoom' | 'colLine';
 export type Settings = Record<NumKey, number> & Record<BoolKey, boolean> & Record<ColorKey, string> & { deckId: string; /** The size of the tiles: a layer name of the tile file. */ tileType: string };
 
@@ -73,8 +73,9 @@ export const GROUPS: Group[] = [
   },
   {
     id: 'iddice', title: 'Identity dice',
-    picks: [{ key: 'idSides', label: 'The die has', options: ['10 sides: 1 Clover', '12 sides: 3 Clovers'] }],
-    bools: [{ key: 'idDice', label: 'Everyone rolls for the value on their chip' }],
+    picks: [{ key: 'idSides', label: 'Their die has', options: ['10 sides: 1 Clover', '12 sides: 3 Clovers'] }],
+    // Only one of the two can be on: Table3DPage switches the other off.
+    bools: [{ key: 'propDice', label: 'The color, shape and fill dice also set the identities: the dealer is Clover, the others get what was rolled' }, { key: 'idDice', label: 'Everyone rolls for the value on their chip' }],
     nums: [
       n('idSize', 'Size', 1, 10, 0.1, 4.6, { unit: 'cm', floor: 0.5 }),
       n('idArt', 'Picture size', 30, 130, 1, 100, { unit: '%', floor: 10, hint: '100 = as large as fits on a side' }),
@@ -262,7 +263,7 @@ export const GROUPS: Group[] = [
 export const DEFAULTS: Settings = {
   ...(Object.fromEntries(GROUPS.flatMap((g) => g.nums.map((d) => [d.key, d.def]))) as Record<NumKey, number>),
   winner: -1, icStyle: 1, icModel: 2, idSides: 1,
-  idDice: false, diceColor: true, sound: true, othersPlay: true, marks: false, faceYou: true, shadows: true, showWin: true, rows: false, cel: false, icFaceYou: false, icClear: true, ic1Flip: false, ic2Flip: false, ic3Flip: false, camLimit: true, fps: false,
+  idDice: false, propDice: false, diceColor: true, sound: true, othersPlay: true, marks: false, faceYou: true, shadows: true, showWin: true, rows: false, cel: false, icFaceYou: false, icClear: true, ic1Flip: false, ic2Flip: false, ic3Flip: false, camLimit: true, fps: false,
   play: false, // gameplay mode
   colFelt: '', colEdge: '', colBack: '', colFront: '', colRoom: '', colLine: '',
   deckId: '', tileType: '25X36 - Thin',
