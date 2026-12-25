@@ -1431,3 +1431,9 @@ pushed yet when written.
 2026-12-24 8:26 PM EST - 3D table: real Hong Kong Mahjong mode
 - New checkbox in the 3D table settings (off by default, gameplay mode only): plays Hong Kong Mahjong with its own tiles (public/mahjong/, credits in CREDITS.txt). The normal game, the Sketcher and the settings are not changed when it is off.
 - Files: shared/hkMahjong.ts (new), shared/deckGame.ts, shared/mauveEngine.ts, shared/claimFlow.ts, shared/mauveTypes.ts, src/hooks/useLocalMauveGame.ts, src/components/MauveTableArena.tsx, src/components/table3d/ (hkArt.ts, hkSkin.tsx new; PlayLayer.tsx, Table3DPage.tsx, tableSettings.ts), public/mahjong/
+
+2026-12-24 8:40 PM EST - 3D table: the four sided dealer die
+- The triangle die that decides the dealer now lies on the 3D table with the other three dice. Every tip has a player's color, the tip on top is the dealer.
+- Hold it to look at it beside the table, click it to flick it, sweep it like the other dice.
+- When the game rolls for the dealer (Identity & Dealer or the three identity dice), the die is really thrown before the wall dice and lands on that player's color. In other rounds it is simply put there with the dealer on top. On the test page it is thrown at the start of a new game and picks a random dealer.
+- The dice also lie on the table after "Skip to the dealt hands" now.

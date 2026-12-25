@@ -5,7 +5,9 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
  * Real dice: cubes that fall, bounce, tumble and slide on their corners until they lie still. Nothing decides the roll beforehand:
  * the number is whichever face ends on top. Lengths in cm, seconds.
  */
-export interface Die { p: THREE.Vector3; v: THREE.Vector3; q: THREE.Quaternion; w: THREE.Vector3; still: number; asleep: boolean; /** Seconds since the throw. */ t: number }
+export interface Die { p: THREE.Vector3; v: THREE.Vector3; q: THREE.Quaternion; w: THREE.Vector3; still: number; asleep: boolean; /** Seconds since the throw. */ t: number; /** Missing = a cube. */ body?: Body }
+/** A die that is no cube: its corners, the directions that can lie on top, and how high its middle is then. In units of half a cube of the same size. */
+export interface Body { points: THREE.Vector3[]; tops: THREE.Vector3[]; low: number }
 
 /** Value of the face in each direction; opposite faces add up to 7. */
 const FACES: Array<[THREE.Vector3, number]> = [
@@ -18,6 +20,18 @@ export function topFace(q: THREE.Quaternion): { value: number; dir: THREE.Vector
   let best = -2, value = 1, dir = FACES[0][0];
   for (const [d, v] of FACES) { const y = d.clone().applyQuaternion(q).y; if (y > best) { best = y; value = v; dir = d; } }
   return { value, dir };
+}
+
+const CUBE = Array.from({ length: 8 }, (_x, i) => new THREE.Vector3(i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1));
+export const pointsOf = (d: Die): THREE.Vector3[] => d.body?.points ?? CUBE;
+/** Which way up the die lies: that direction on the die, and how straight up it points (1 = lies flat). */
+export function topOf(d: { q: THREE.Quaternion; body?: Body }): { dir: THREE.Vector3; i: number; y: number } {
+  const all = d.body?.tops ?? FACES.map(([v]) => v), y = all.map((v) => v.clone().applyQuaternion(d.q).y), i = y.indexOf(Math.max(...y));
+  return { dir: all[i], i, y: y[i] };
+}
+/** The die where it is, lying flat on the side it leans to. */
+export function lying(d: Die, half: number): { p: THREE.Vector3; q: THREE.Quaternion } {
+  return { p: d.p.clone().setY(half * (d.body?.low ?? 1)), q: new THREE.Quaternion().setFromUnitVectors(topOf(d).dir.clone().applyQuaternion(d.q).normalize(), UP).multiply(d.q) };
 }
 
 const spread = (n: number) => (Math.random() * 2 - 1) * n;
@@ -57,7 +71,7 @@ export function bump(d: Die, r: THREE.Vector3, normal: THREE.Vector3, depth: num
 export function stepDice(dice: Die[], half: number, pit: Array<{ x: number; z: number; d: number }>, dt: number): boolean {
   const G = 981, inertia = (2 / 3) * half * half;
   const r = new THREE.Vector3(), n = new THREE.Vector3(), rn = new THREE.Vector3();
-  const hit = (d: Die, normal: THREE.Vector3, depth: number) => bump(d, r, normal, depth, inertia);
+  const hit = (d: Die, normal: THREE.Vector3, depth: number) => (d.body ? bump(d, r, normal, depth, inertia, 0.62, 0.15) : bump(d, r, normal, depth, inertia)); // four sides hardly roll, so they get more bounce
   let moving = false;
   for (const d of dice) {
     if (d.asleep) continue;
@@ -67,15 +81,15 @@ export function stepDice(dice: Die[], half: number, pit: Array<{ x: number; z: n
     d.p.addScaledVector(d.v, dt);
     const spin = d.w.length();
     if (spin > 0) d.q.premultiply(new THREE.Quaternion().setFromAxisAngle(rn.copy(d.w).multiplyScalar(1 / spin), spin * dt)).normalize();
-    for (let i = 0; i < 8; i++) {
-      r.set(i & 1 ? half : -half, i & 2 ? half : -half, i & 4 ? half : -half).applyQuaternion(d.q);
+    for (const at of pointsOf(d)) {
+      r.copy(at).multiplyScalar(half).applyQuaternion(d.q);
       if (d.p.y + r.y < 0) hit(d, n.copy(UP), -(d.p.y + r.y));
       // The walls of tiles around the middle keep the dice in.
       for (const w of pit) { const over = (d.p.x + r.x) * w.x + (d.p.z + r.z) * w.z - w.d; if (over > 0) hit(d, n.set(-w.x, 0, -w.z), over); }
     }
     // A die that wobbles on for seconds is calmed down, and in the end laid on the face it leans to.
     d.w.multiplyScalar(1 - (d.t > 2 ? 6 : 0.6) * dt);
-    const calm = d.v.lengthSq() < 9 && d.w.lengthSq() < 9 && topFace(d.q).dir.clone().applyQuaternion(d.q).y > 0.985;
+    const calm = d.v.lengthSq() < 9 && d.w.lengthSq() < 9 && topOf(d).y > 0.985;
     d.still = calm ? d.still + dt : 0;
     if (d.still > 0.12 || d.t > 4.5) d.asleep = true;
   }
@@ -118,6 +132,16 @@ export function dieValue(kind: DieKind, value: string): number {
   if (kind === 'fill') return ['hatched', 'filled', 'outlined'].indexOf(value);
   return ['circle', 'square', 'line'].findIndex((x) => value.startsWith(x));
 }
+/** One of the two sides of a cube that show this value. */
+export const sideOf = (value: number): THREE.Vector3 => { const n = Math.random() < 0.5 ? value + 1 : 6 - value; return FACES.find(([, v]) => v === n)![0]; };
+/** A turn that brings corner `a` of a four sided die to where corner `b` is, with the die looking exactly the same: a third of a turn around another corner. */
+function turnTo(body: Body, a: number, b: number): THREE.Quaternion {
+  if (a !== b) for (let c = 0; c < body.tops.length; c++) for (const way of [1, -1]) {
+    const q = new THREE.Quaternion().setFromAxisAngle(body.tops[c], (way * 2 * Math.PI) / 3);
+    if (body.tops[a].clone().applyQuaternion(q).distanceTo(body.tops[b]) < 0.01) return q;
+  }
+  return new THREE.Quaternion();
+}
 /** A whole throw, worked out in advance: where every die is and how it lies at every step. */
 export interface DiceThrow { step: number; path: Array<Array<{ p: THREE.Vector3; q: THREE.Quaternion }>>; time: number }
 /**
@@ -133,8 +157,8 @@ export function playThrow(dice: Die[], half: number, pit: Array<{ x: number; z: 
   dice.forEach((_d, i) => {
     const want = tops[i];
     if (want === undefined) return;
-    const { dir } = topFace(path[i][path[i].length - 1].q), value = Math.random() < 0.5 ? want + 1 : 6 - want;
-    const same = new THREE.Quaternion().setFromUnitVectors(FACES.find(([, v]) => v === value)![0], dir);
+    const last = path[i][path[i].length - 1].q, body = dice[i].body;
+    const same = body ? turnTo(body, want, topOf({ q: last, body }).i) : new THREE.Quaternion().setFromUnitVectors(sideOf(want), topFace(last).dir);
     for (const o of path[i]) o.q.multiply(same);
   });
   return { step: each * dt, path, time: (path[0].length - 1) * each * dt };

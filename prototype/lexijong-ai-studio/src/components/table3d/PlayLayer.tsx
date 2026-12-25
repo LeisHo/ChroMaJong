@@ -44,6 +44,12 @@ function idsOf(state: MauveRoomState): GameView['ids'] {
   });
   return { roll: id.roll.id, seats };
 }
+/** The game's dealer, and whether the game rolled a die for it this round. */
+function dealerOf(state: MauveRoomState): GameView['dealer'] {
+  const id = state.identity;
+  if (!id || id.dealer === null) return undefined;
+  return { seat: seatOf(id.dealer), rolled: Boolean(id.roll && id.roll.dealerRoll !== null && id.roll.round === state.roundNumber) };
+}
 function viewOf(state: MauveRoomState, viewerId: string, typeOf: Map<string, number>, game: number): GameView {
   const show = (t: MauveTile): GameTile => ({ id: t.id, type: typeOf.get(t.key) ?? -1 });
   const seats: GameView['seats'] = [BLANK, BLANK, BLANK, BLANK];
@@ -67,7 +73,7 @@ function viewOf(state: MauveRoomState, viewerId: string, typeOf: Map<string, num
     round: `${game}:${state.roundNumber}`,
     bag: Object.entries(state.initialTileCounts).flatMap(([k, n]) => Array<number>(n).fill(typeOf.get(k) ?? 0)),
     hand: state.ruleConfig.targetTiles - 1, starter: seatOf(state.players.findIndex((p) => p.id === starterOf(state))),
-    seats, discards, win, ids: idsOf(state),
+    seats, discards, win, ids: idsOf(state), dealer: dealerOf(state),
     colors: state.colorCodeDiscardsByPlayer ? [0, 1, 2, 3].map((seat) => PLAYER_COLORS[seatOf(seat)]) : null,
   };
 }
