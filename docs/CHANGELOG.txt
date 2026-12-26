@@ -1610,3 +1610,7 @@ pushed yet when written.
 2026-12-26 5:09 AM EST - Hand types 3, 33 and 333 (all versions, incl. + Pair) do not allow all-different (P0) sets, in "Cantonese - COLOR" and "Cantonese - COLOR (one property)"
 - 33 / S and 33 - S: set_0same removed from the allowed set kinds (type and its rule); 3 and 333 already excluded P0. Their descriptions say so (only generated text is changed; edited text is left). Points unchanged. Done once per type (noP0Seeded), so a later choice sticks.
 - Files: oneTimeFixes.ts (noP0In33), reworkedHandTypesDeck.ts. Backup: saves/saves-branch-2026-12-26-1005Z-before-no-P0-in-3-33-333.json.
+
+2026-12-26 5:14 AM EST - Saving: an item deleted after an empty first write no longer comes back
+- When nothing is stored yet (or it cannot be read), the first write now counts as what this tab has seen, so a later delete of one of its items is a delete and not an item this tab never saw. Deleting a deck still works, is saved and stays deleted.
+- Files: githubSync.ts

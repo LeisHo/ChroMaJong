@@ -569,6 +569,8 @@ export function startSync(): void {
     if (own) {
       const cur = itemsOf(k, this.getItem(k));
       const mine = itemsOf(k, v);
+      // Nothing stored yet (or not readable): this write is the first, so what it holds is what this tab has seen (else a later delete of such an item is taken for an item this tab never saw, and it comes back).
+      if (!cur && mine) for (const it of mine) seen[k].set(it.id, JSON.stringify(it));
       if (cur && mine) {
         const sn = seen[k];
         const curMap = new Map(cur.map((i) => [i.id, i]));
