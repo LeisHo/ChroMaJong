@@ -1472,3 +1472,8 @@ pushed yet when written.
 2026-12-25 8:33 PM EST - "Cantonese - STUDY" is the main deck
 - The game's main deck is now deck_j965e8ahq7d. Synced settings saved before 8:26 PM EST 12-25 that still name the old Cantonese deck are read as STUDY; a main deck saved after that is kept.
 - Files: src/devpanel/devSettings.ts
+
+2026-12-25 8:37 PM EST - "In the following example" line also for types that score specials; WS= examples not only pairs
+- The "In the following example, ..." line now also shows for hand types that score specials.
+- WS= hand types no longer show examples made only of pairs.
+- Files: src/components/DeckRulesList.tsx, src/components/handSentence.ts (new)
