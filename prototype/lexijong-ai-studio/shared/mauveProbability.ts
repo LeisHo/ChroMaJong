@@ -143,7 +143,7 @@ export function quadsOn<T extends { numSets: number; uniform: boolean; slots: Sl
   let out = r;
   if (!out.hand.quadsAsTriples && used.some((sl) => sl && slotSize(sl) === 3)) out = { ...out, hand: { ...out.hand, quadsAsTriples: true } };
   // The Specials set (4 different specials) is ignored when a hand qualifies, unless the type disallows specials: it may take the place of a group of 3 or 4.
-  if (!out.hand.specialsSet && used.some((sl) => sl && (slotSize(sl) === 3 || slotSize(sl) === 4)) && !disallowsSpecials(used)) out = { ...out, hand: { ...out.hand, specialsSet: true } };
+  if (!out.hand.specialsSet && used.some((sl) => sl && (slotSize(sl) === 3 || slotSize(sl) === 4)) && specialsSetWaved(used, out.hand)) out = { ...out, hand: { ...out.hand, specialsSet: true } };
   // A hand of nothing but identical pairs (seven pairs) also earns the whole-hand value types (see pairsHandEarns): the counts include those hands.
   if (!out.hand.sevenPairs && sevenPairsApply(r.uniform ? Array.from({ length: r.numSets }, () => r.slots[0]) : r.slots.slice(0, r.numSets), r.hand)) out = { ...out, hand: { ...out.hand, sevenPairs: true } };
   return out;
@@ -468,6 +468,8 @@ export interface HandRule {
   propsMin?: number;
   /** Triples (Clover, Moon, Sun) may replace any group and are ignored by the whole-hand conditions. */
   specialsFree?: boolean;
+  /** Specials Scored types only: false = the Specials set (the four Flat specials) does not count, its tiles must fit the type's property matches like every other special. Unset = it counts (is ignored when qualifying), as before. */
+  specialsSetCounts?: boolean;
   /** Every shape in the hand is made only of straight lines ('straight') or only of curves ('curved'). */
   family?: 'straight' | 'curved';
   /**
@@ -792,7 +794,7 @@ function identityOk(g: GroupType, slot: SlotRule): boolean {
 /** Group id of every special tile type in the active deck (for rules that name special groups). */
 let TYPE_GROUP: Array<string | undefined> = [];
 let TYPE_GROUP_CFG: DeckConfig | null = null;
-function typeGroupOf(i: number): string | undefined {
+export function typeGroupOf(i: number): string | undefined {
   if (TYPE_GROUP_CFG !== ACTIVE_CONFIG_REF || TYPE_GROUP.length !== TYPES.length) {
     TYPE_GROUP_CFG = ACTIVE_CONFIG_REF;
     TYPE_GROUP = TYPES.map((t) => (t.special ? specialGroupOf(ACTIVE_CONFIG_REF, t.special, t.color, t.specialFill, t.fillWild) : undefined));
@@ -1122,7 +1124,7 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
       return false;
     };
     let ok: boolean;
-    const specialsSetFree = !!hr.conId && !disallowsSpecials(hr.slots) && gts.some(isSpecialsSet);
+    const specialsSetFree = !!hr.conId && specialsSetWaved(hr.slots, hr.hand) && gts.some(isSpecialsSet);
     // Specials "Not Scored" (/ S): a special triple is simply ignored, whatever the set level (also for 1-/2-match sets), as the odds count it.
     const tripleFree = !!(hr.conId && hr.hand?.specialsFree);
     if (tripleFree || specialsSetFree) {
@@ -1174,7 +1176,7 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
       let hit = mpCache.get(r);
       if (hit) return hit;
       let ve = vAll;
-      const freeG = r.hand?.specialsFree ? isSpecialTriple : !disallowsSpecials(r.slots) ? isSpecialsSet : null;
+      const freeG = r.hand?.specialsFree ? isSpecialTriple : specialsSetWaved(r.slots, r.hand) ? isSpecialsSet : null;
       if (freeG) {
         ve = [...vAll];
         for (const g of gAll) if (freeG(g)) for (const t of g.tiles) ve[t]--;
@@ -1638,10 +1640,38 @@ function groupSameOn(g: GroupType, p: PropName): boolean {
  * or a bigger set made only of special tiles (e.g. ALL SPECIALS, 4 different specials).
  */
 const isSpecialTriple = (g: GroupType) =>
-  g.anySpecial && (g.kind === 'pure_triple' || (g.size === 2 && g.tiles[0] === g.tiles[1]) || (g.size >= 4 && g.tiles.every((t) => TYPES[t].special)));
+  g.anySpecial && (g.kind === 'pure_triple' || (g.size === 2 && g.tiles[0] === g.tiles[1]) || (g.size >= 4 && g.tiles.every((t) => TYPES[t].special) && (isSpecialsSet(g) || g.tiles.every((t) => t === g.tiles[0]))));
 
-/** The Specials set: a group of 4 or more DIFFERENT special tiles. */
-const isSpecialsSet = (g: GroupType): boolean => g.size >= 4 && g.anySpecial && g.tiles.every((t) => TYPES[t].special) && new Set(g.tiles).size === g.tiles.length;
+/**
+ * The Specials set (Leis 12-26): one each of the four original Flat specials, Plus, Swirl, Squiggle and Clover, and nothing else. It is tied to those four
+ * tiles, not to the group they are shown in. A deck that does not hold all four keeps the old meaning (4 or more different special tiles).
+ */
+const SPECIALS_SET_SYMBOLS = ['plus', 'swirl', 'squiggle', 'clover'];
+let SS_CFG: DeckConfig | null = null;
+let SS_N = -1;
+let SS_TILES: number[] | null = null;
+function specialsSetTiles(): number[] | null {
+  if (SS_CFG !== ACTIVE_CONFIG_REF || SS_N !== TYPES.length) {
+    SS_CFG = ACTIVE_CONFIG_REF;
+    SS_N = TYPES.length;
+    const idx = SPECIALS_SET_SYMBOLS.map((sym) => { const hits = TYPES.map((t, i) => (t.special === sym ? i : -1)).filter((i) => i >= 0); return hits.length === 1 ? hits[0] : -1; });
+    SS_TILES = idx.every((i) => i >= 0) ? idx.sort((a, b) => a - b) : null;
+  }
+  return SS_TILES;
+}
+/** The Specials set: one of each of the four Flat specials (or, in a deck without them, 4 or more DIFFERENT special tiles). */
+export const isSpecialsSet = (g: GroupType): boolean => {
+  if (!(g.size >= 4 && g.anySpecial && g.tiles.every((t) => TYPES[t].special) && new Set(g.tiles).size === g.tiles.length)) return false;
+  const ss = specialsSetTiles();
+  return !ss || (g.size === 4 && [...g.tiles].sort((a, b) => a - b).every((t, k) => t === ss[k]));
+};
+/**
+ * Scored specials with "Specials set counts" unticked (HandRule.specialsSetCounts === false, today's +* S types): every special in the hand has to fit the type's
+ * property matches, so the Specials set is not waved through. Everything else keeps the old rule that the Specials set is ignored; Not Allowed rejects specials.
+ */
+const specialsScored = (slots: SlotRule[], h: HandRule | undefined): boolean => h?.specialsSetCounts === false && !h?.specialsFree && slots.length > 0 && slots.every((x) => x.specials === 'allow');
+/** Is the Specials set left out when this hand type qualifies a hand? */
+export const specialsSetWaved = (slots: SlotRule[], h: HandRule | undefined): boolean => !disallowsSpecials(slots) && !specialsScored(slots, h);
 /**
  * A hand type that excludes specials from every set of 3 or more tiles rejects the Specials set; every other hand type ignores it when
  * checking whether a hand qualifies (it takes one group's place, like a quad, and the other groups must meet the rules).
@@ -1656,6 +1686,8 @@ export function specialsSetGroups(deck: DeckSpec): GroupType[] {
   for (let i = 0; i < TYPES.length; i++) if (TYPES[i].special && copiesOf(i, deck) >= 1) sp.push(i);
   const out: GroupType[] = [];
   if (sp.length < 4 || sp.length > 10) return out;
+  const ssT = specialsSetTiles();
+  if (ssT) { if (ssT.every((t) => sp.includes(t))) out.push(makeGroup([...ssT])); return out; }
   const rec = (start: number, cur: number[]) => {
     if (cur.length === 4) { out.push(makeGroup([...cur])); return; }
     for (let i = start; i < sp.length; i++) { cur.push(sp[i]); rec(i + 1, cur); cur.pop(); }
@@ -1763,7 +1795,7 @@ function handOk(vIn: number[], groupsIn: GroupType[], spec: ConstructorSpec): bo
     groups = groups.filter((g) => g.size !== 2);
   }
   // The Specials set (4 different specials) is ignored by every whole-hand condition, unless this type disallows specials.
-  if (groups.some((g) => g.size >= 4 && isSpecialsSet(g)) && !disallowsSpecials(specSlotsOf(spec))) {
+  if (groups.some((g) => g.size >= 4 && isSpecialsSet(g)) && specialsSetWaved(specSlotsOf(spec), h)) {
     v = [...v];
     const keep: GroupType[] = [];
     for (const g of groups) if (isSpecialsSet(g)) { for (const t of g.tiles) v[t]--; } else keep.push(g);
@@ -2922,7 +2954,7 @@ export function explainHandMismatch(specIn: ConstructorSpec, groupsIn: string[][
     (qt && g.size === 4 && slotSize(sl) === 3 && g.tiles.every((t) => t === g.tiles[0]) && groupMatchesSlot(makeGroup([g.tiles[0], g.tiles[0], g.tiles[0]]), sl));
   const free = spec.hand.specialsFree;
   // The Specials set (4 different specials) is ignored by every check here, unless this type disallows specials.
-  const ssFree = !disallowsSpecials(specSlotsOf(spec));
+  const ssFree = specialsSetWaved(specSlotsOf(spec), spec.hand);
   const isFree = (g: GroupType): boolean => (free && isSpecialTriple(g)) || (ssFree && isSpecialsSet(g));
   const used = new Set<number>();
   const assign = (gi: number): boolean => {

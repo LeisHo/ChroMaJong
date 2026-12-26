@@ -953,7 +953,8 @@ function StudyCard({
   const setSpecialsMode = (v: 'scored' | 'notScored' | 'none') =>
     setSpec({
       slots: spec.slots.map((x) => ({ ...x, specials: v === 'none' ? ('exclude' as const) : ('allow' as const) })),
-      hand: { ...spec.hand, specialsFree: v === 'notScored' },
+      // A newly Scored type starts with "Specials set counts" unticked (the Specials set must fit the matches like any special).
+      hand: { ...spec.hand, specialsFree: v === 'notScored', specialsSetCounts: v === 'scored' ? false : undefined },
     });
   // What the collapsed card shows: the result (even an out-of-date one), or just generated examples when nothing was calculated.
   // Which generated examples fit the deck and rules now: worked out once per change (it used to run on every redraw, for up to 50 examples of every type).
@@ -1617,6 +1618,12 @@ function StudyCard({
                     {specialsMode === 'custom' && <option value="custom" disabled>Custom (per group below)</option>}
                   </select>
                 </label>
+                {specialsMode === 'scored' && (
+                  <label className="flex items-center gap-1.5 text-[11px] text-[#DCEBE2]" title="Ticked: the Specials set (Plus, Swirl, Squiggle and Clover, one each) may be in the hand and is ignored when checking whether it qualifies. Unticked: its tiles must fit the property matches like every other special, so a hand with the Specials set does not count here.">
+                    <input type="checkbox" checked={spec.hand.specialsSetCounts !== false} onChange={(e) => setSpec({ hand: { ...spec.hand, specialsSetCounts: e.target.checked ? undefined : false } })} />
+                    Specials set counts
+                  </label>
+                )}
                 {specialsMode === 'custom' && (
                   <label className="flex items-center gap-1.5 text-[11px] text-[#DCEBE2]" title="Clover, Moon and Sun Triples may replace any group, in any number, and are ignored by the conditions above">
                     <input type="checkbox" checked={Boolean(spec.hand.specialsFree)} onChange={(e) => setSpec({ hand: { ...spec.hand, specialsFree: e.target.checked } })} />

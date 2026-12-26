@@ -101,7 +101,7 @@ export const RETIRED_SYMBOLS = ['scribble'];
 export const FACE_PATTERNS = ['fullface', 'checker', 'scribble', 'dots', 'chevron'];
 export const SYMBOL_LABEL: Record<string, string> = Object.fromEntries(SPECIAL_SYMBOLS.map((s) => [s.id, s.label]));
 /** Shapes made only of curves; every other shape is made only of straight lines. */
-export const CURVED_SHAPES = ['circle', 'clover', 'moon', 'heart', 'swirl', 'squiggle', 'semicircle', 'dog', 'circle_small', 'sphere', 'circle_quarter', 'circle_half', 'circle_three_quarter'];
+export const CURVED_SHAPES = ['circle', 'clover', 'moon', 'heart', 'swirl', 'squiggle', 'semicircle', 'dog', 'circle_small', 'sphere', 'circle_quarter', 'circle_half', 'circle_three_quarter', 'dots'];
 export const CLASSIC_SPECIALS = ['clover', 'moon', 'sun'];
 
 export interface SpecialDef {

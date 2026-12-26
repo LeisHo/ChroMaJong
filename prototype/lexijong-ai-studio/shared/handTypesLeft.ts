@@ -9,7 +9,7 @@
  */
 import { MAUVE_SCORING } from './mauveScoring.ts';
 import { PROPS } from './deckConfig.ts';
-import { TYPES, TYPE_INDEX, activeScoring, groupMatchesSlot, makeGroup, sharedNeed, slotSize, tileInFamily } from './mauveProbability.ts';
+import { TYPES, TYPE_INDEX, activeScoring, isSpecialsSet, specialsSetWaved, groupMatchesSlot, makeGroup, sharedNeed, slotSize, tileInFamily } from './mauveProbability.ts';
 import type { GroupType, SlotRule } from './mauveProbability.ts';
 import type { TileTypeKey } from './mauveTypes.ts';
 
@@ -39,8 +39,7 @@ function fixedLevel(slots: SlotRule[]): number | undefined {
 }
 
 const isSpecialTriple = (g: GroupType) =>
-  g.anySpecial && (g.kind === 'pure_triple' || (g.size === 2 && g.tiles[0] === g.tiles[1]) || (g.size >= 4 && g.tiles.every((t) => TYPES[t].special)));
-const isSpecialsSet = (g: GroupType) => g.size >= 4 && g.anySpecial && g.tiles.every((t) => TYPES[t].special) && new Set(g.tiles).size === g.tiles.length;
+  g.anySpecial && (g.kind === 'pure_triple' || (g.size === 2 && g.tiles[0] === g.tiles[1]) || (g.size >= 4 && g.tiles.every((t) => TYPES[t].special) && (isSpecialsSet(g) || g.tiles.every((t) => t === g.tiles[0]))));
 const disallowsSpecials = (slots: SlotRule[]) => {
   const big = slots.filter((x) => slotSize(x) >= 3);
   return big.length > 0 && big.every((x) => x.specials === 'exclude');
@@ -77,7 +76,7 @@ export function handTypesLeft(exposed: TileTypeKey[][], opts: { minPoints: numbe
     const level = fixedLevel(hr.slots);
     const tripleFree = !!(h?.specialsFree && !(level !== undefined && level !== 3));
     // Groups that stand in for any slot and are left out of whole-hand conditions: special triples ("Not Scored") and the Specials set.
-    const isFree = (g: GroupType) => (tripleFree && isSpecialTriple(g)) || (!noSpecials && isSpecialsSet(g));
+    const isFree = (g: GroupType) => (tripleFree && isSpecialTriple(g)) || (specialsSetWaved(hr.slots, h) && isSpecialsSet(g));
     const nonFree = gts.filter((g) => !isFree(g));
     const used = new Set<number>();
     const place = (gi: number): boolean => {

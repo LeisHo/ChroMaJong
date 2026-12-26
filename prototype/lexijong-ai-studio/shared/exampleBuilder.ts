@@ -24,6 +24,7 @@ import {
   scoreTileGroups,
   slotSize,
   specialsSetGroups,
+  isSpecialsSet,
   tileInFamily,
   type ConstructorSpec,
   type DeckSpec,
@@ -358,7 +359,7 @@ export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
       const sp = plan.allSpecialsSlot === si ? TYPES.map((t, i) => (t.special ? i : -1)).filter((i) => i >= 0) : null;
       return list.filter((g) => {
         if (specialsFree && isSpecialTriple(g) && !pin && !sp) return true;
-        if (hand.specialsSet && g.size >= 4 && g.tiles.every((t) => TYPES[t].special) && new Set(g.tiles).size === g.tiles.length && !pin && !sp) return true;
+        if (hand.specialsSet && isSpecialsSet(g) && !pin && !sp) return true;
         if (!g.tiles.every((t) => plan.allowed[t])) return false;
         if (plan.sameProp && g.size >= 3 && !plan.sameProp.every((q) => groupSame(g, q))) return false;
         if (pin && !g.tiles.every((t) => tileVal(t, pin.p) === pin.v)) return false;

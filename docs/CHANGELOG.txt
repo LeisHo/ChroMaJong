@@ -1782,3 +1782,9 @@ pushed yet when written.
 - Startup page, Tile types block: special tiles listed under "Flat" and "3D" subtitles when a deck has both; How to play special rows wrap instead of running out of the box.
 - Tile look: the Pyramid stays inside its border; only the Sphere is drawn over it. Display only.
 - Files: TileDeck.tsx, SketchTile.tsx
+
+2026-12-26 10:45 AM EST - Specials set = the four Flat specials only; "Specials set counts" checkbox on Scored-specials types
+- The Specials set is one each of Plus, Swirl, Squiggle and Clover and nothing else, whatever group the tiles are shown in. A deck that does not hold all four keeps the old meaning (4 or more different special tiles). The polka-dots special counts as a curved tile.
+- New per-type checkbox "Specials set counts" for types with Scored specials. It is unticked once, by exact id, on today's "+* S" types (6 in STUDY, Deck Style Tests and single color, 4 in COLOR, COLOR (one property), COLOR EXPANDED and its copy: S2 +* S, S2 +* S + Pair, One Color +* S, One Color +* S + Pair). Every other type keeps its behavior; a later tick sticks.
+- Checked on a copy of Leis's saves: only those types changed, no deck or result lost (2,882 results kept). In decks with four specials, scoring of random and built hands is unchanged; in decks with more, results keys change only for types that wave the Specials set through.
+- Files: mauveProbability.ts, exampleBuilder.ts, handTypesLeft.ts, deckConfig.ts, ConstructorPanel.tsx, oneTimeFixes.ts, resultCache.ts

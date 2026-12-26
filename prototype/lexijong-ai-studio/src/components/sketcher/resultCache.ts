@@ -63,7 +63,11 @@ function buildKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean, dealS
   const members = ids.size
     ? Object.fromEntries([...ids].sort().map((id) => [id, (specialGroups(config).find((g) => g.id === id)?.specials ?? []).map((x) => `${x.symbol}:${x.color}:${x.fill ?? ''}`).sort()]))
     : undefined;
-  return JSON.stringify({ spec: engineSpec(quadsOn(spec)), deck, allDiff, dealSize, config: keyConfig(config), scoring: { ...rest, customSetRules: setRules }, ...(members ? { specialGroupMembers: members } : {}) });
+  // The Specials set is the four Flat specials only (Leis 12-26): in a deck with more specials, a type that waves the Specials set through counts differently than before.
+  const syms = config.specials.map((x) => x.symbol);
+  const flatFour = syms.length > 4 && ['plus', 'swirl', 'squiggle', 'clover'].every((x) => syms.filter((y) => y === x).length === 1);
+  const q = quadsOn(spec);
+  return JSON.stringify({ spec: engineSpec(q), deck, allDiff, dealSize, config: keyConfig(config), scoring: { ...rest, customSetRules: setRules }, ...(members ? { specialGroupMembers: members } : {}), ...(flatFour && q.hand?.specialsSet ? { specialsSetFlatFour: true } : {}), ...(q.hand?.family && syms.includes('dots') ? { dotsCurved: true } : {}) });
 }
 
 export function calcKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean, dealSize: number, config: DeckConfig, scoring: DeckScoring): string {

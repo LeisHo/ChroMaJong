@@ -188,9 +188,74 @@ export const applyColorDeckFixes = <V extends HasWorkspace>(v: V): V => noP0In33
  * - (study deck only) the four WS=P2 hand types need 2 shared properties.
  * A deck that needs neither is returned as it is.
  */
+/**
+ * Leis, 12-26: the Specials set (the four Flat specials) does not count in the "+* S" types (specials Scored): "Specials set counts" is unticked on them, once, by exact id,
+ * in every deck that has them (the copies of one deck keep the ids of the original, the COLOR decks have their own). Every other type keeps the old behavior (ticked =
+ * the setting is simply absent). The type is marked so that a later tick sticks.
+ */
+const SCORED_SS_IDS: Record<string, string[]> = {
+ 'deck_j965e8ahq7d': [
+  'c_rnl2isogih0',
+  'c_4jrfv6b76a7',
+  'c_cljk2rzwxus',
+  'c_qknqmjt7za1',
+  'c_c293cpqchvy',
+  'c_mkl9wzq5ada'
+ ],
+ 'deck_hxcmdg9pu6b': [
+  'c_rnl2isogih0',
+  'c_4jrfv6b76a7',
+  'c_cljk2rzwxus',
+  'c_qknqmjt7za1',
+  'c_c293cpqchvy',
+  'c_mkl9wzq5ada'
+ ],
+ 'deck_j965e8ahq7d_singlecolor': [
+  'c_rnl2isogih0',
+  'c_4jrfv6b76a7',
+  'c_cljk2rzwxus',
+  'c_qknqmjt7za1',
+  'c_c293cpqchvy',
+  'c_mkl9wzq5ada'
+ ],
+ 'deck_j965e8ahq7d_reworked': [
+  'c_rw_twovalues_sm_rw',
+  'c_rw_twovalues_sm_pr_rw',
+  'c_rw_onecolor_sm_rw',
+  'c_rw_onecolor_sm_pr_rw'
+ ],
+ 'deck_j965e8ahq7d_oneprop': [
+  'c_rw_twovalues_sm_op',
+  'c_rw_twovalues_sm_pr_op',
+  'c_rw_onecolor_sm_op',
+  'c_rw_onecolor_sm_pr_op'
+ ],
+ 'deck_j965e8ahq7d_expanded': [
+  'c_rw_twovalues_sm_ex',
+  'c_rw_twovalues_sm_pr_ex',
+  'c_rw_onecolor_sm_ex',
+  'c_rw_onecolor_sm_pr_ex'
+ ],
+ 'deck_u6tz1pej87y': [
+  'c_rw_twovalues_sm_ex',
+  'c_rw_twovalues_sm_pr_ex',
+  'c_rw_onecolor_sm_ex',
+  'c_rw_onecolor_sm_pr_ex'
+ ]
+};
+export const specialsSetFix = <V extends HasWorkspace>(v: V): V => {
+  const ids = SCORED_SS_IDS[v.id];
+  const ws: any = v.workspace;
+  const cons: any[] | undefined = ws?.constructors;
+  const need = (c: any): boolean => !!ids?.includes(c?.id) && !c.sscSeeded && c.spec?.hand && c.spec.hand.specialsSetCounts === undefined;
+  if (!ids || !cons?.some(need)) return v;
+  return { ...v, workspace: { ...ws, constructors: cons.map((c) => (need(c) ? { ...c, sscSeeded: true, spec: { ...c.spec, hand: { ...c.spec.hand, specialsSetCounts: false } } } : c)) } };
+};
+
 export function withOneTimeFixes<V extends HasWorkspace>(variants: V[]): V[] {
   return variants.map((v) => {
     v = applyColorDeckFixes(v);
+    v = specialsSetFix(v);
     // Leis, 12-25 (9:48 PM EST): the visual-test duplicate is renamed once; only while it still has the old name, so a later rename sticks. Name only.
     if (v.id === 'deck_hxcmdg9pu6b' && (v.name ?? '').trim() === 'Cantonese - STUDY copy') v = { ...v, name: 'Deck Style Tests' };
     if (!FIX_DECKS.has(v.id) || !v.workspace) return v;
