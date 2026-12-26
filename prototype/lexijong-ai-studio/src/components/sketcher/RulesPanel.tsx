@@ -177,6 +177,14 @@ export function RulesPanel({
           </div>
 
           <div className="space-y-1.5">
+            <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">One property (winning hand)</div>
+            <label className="inline-flex items-center gap-1.5 text-xs cursor-pointer" title="A winning hand must have one single color, or one single shape, or one single fill across all its regular tiles (the pair too). Specials are ignored. Hand types that can never fit are not switched off, only unreachable. Off = the normal rules.">
+              <input type="checkbox" checked={!!config.oneProperty} onChange={(e) => onConfig({ ...config, oneProperty: e.target.checked ? true : undefined })} />
+              Winning hand commits to one color, one shape or one fill
+            </label>
+          </div>
+
+          <div className="space-y-1.5">
             <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Special tiles</div>
             <div className="flex flex-wrap gap-2">
               {config.specials.map((s, i) => {

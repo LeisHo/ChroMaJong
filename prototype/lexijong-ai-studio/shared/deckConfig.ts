@@ -123,6 +123,8 @@ export interface DeckConfig {
   noMix?: string[];
   /** Exceptions to noMix (Leis 12-26): 'p0' = the all-different set (P0) may still mix, 'specials' = the Specials set (4 different specials) may still mix. Every other set keeps the rule. Unset = no exception. */
   noMixAllow?: Array<'p0' | 'specials'>;
+  /** ONE PROPERTY (deck rule, Leis 12-26): a winning hand's regular tiles (specials ignored, the pair included) all share one color, or all one shape, or all one fill. Off / unset = today's rules. */
+  oneProperty?: boolean;
 }
 
 export const DEFAULT_CONFIG: DeckConfig = {

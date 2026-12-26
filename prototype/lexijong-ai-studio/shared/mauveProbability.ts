@@ -28,6 +28,7 @@ let VAL_ID_CACHE: Record<string, number[]> | null = null;
 let NO_MIX: string[] = [];
 let GAME_NO_MIX: string[] = []; // set by the game (setNoMixing)
 let CFG_NO_MIX: string[] = []; // saved with the deck (DeckConfig.noMix), set by activateDeck
+let CFG_ONE_PROP = false; // saved with the deck (DeckConfig.oneProperty), set by activateDeck
 let CFG_ALLOW: string[] = []; // saved with the deck (DeckConfig.noMixAllow): groups that may still mix (see mixedColor)
 function applyNoMix(): void {
   const next = [...new Set([...GAME_NO_MIX, ...CFG_NO_MIX])].sort();
@@ -40,6 +41,30 @@ function applyNoMix(): void {
 export function setNoMixing(props: string[]): void {
   GAME_NO_MIX = [...props];
   applyNoMix();
+}
+/** ONE PROPERTY (deck rule): is the deck's winning hand limited to one color, one shape or one fill? */
+export const onePropertyWin = (): boolean => CFG_ONE_PROP;
+/** Do the regular tiles in the counts `v` (specials ignored) all share one color, or one shape, or one fill? */
+export function onePropertyHolds(v: number[]): boolean {
+  for (const p of ['color', 'shape', 'fill'] as const) {
+    if (!PROPS.includes(p)) continue;
+    let val: string | undefined;
+    let same = true;
+    for (let i = 0; i < TYPES.length; i++) {
+      if (!v[i] || TYPES[i].special) continue;
+      const x = TYPES[i].props[p] ?? '';
+      if (val === undefined) val = x;
+      else if (val !== x) { same = false; break; }
+    }
+    // A hand of nothing but specials commits to nothing, so it needs at least one regular tile.
+    if (same && val !== undefined) return true;
+  }
+  return false;
+}
+export function onePropertyKeysOk(keys: TileTypeKey[]): boolean {
+  const v = new Array<number>(TYPES.length).fill(0);
+  for (const k of keys) { const i = TYPE_INDEX[k]; if (i !== undefined) v[i]++; }
+  return onePropertyHolds(v);
 }
 export const noMixing = (): string[] => NO_MIX;
 export const setSingleColorSets = (on: boolean): void => setNoMixing(on ? ['color'] : []);
@@ -98,6 +123,7 @@ export function activateDeck(cfg: DeckConfig, scoring: DeckScoring): void {
     applyConfig(cfg);
     CFG_NO_MIX = cfg.noMix ?? [];
     CFG_ALLOW = cfg.noMixAllow ?? [];
+    CFG_ONE_PROP = !!cfg.oneProperty;
     applyNoMix();
     SET_TYPES_CACHE = null;
     SET_GROUPS = null;
@@ -931,6 +957,7 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
   const matchedHand: CustomHandRule[] = [];
   for (const hr of noCustom ? [] : ACTIVE_SCORING.customHandRules ?? []) {
     if (!hr.points || hr.slots.length === 0) continue;
+    if (CFG_ONE_PROP && !onePropertyKeysOk(groups.flat())) continue; // one-property deck: a hand of mixed properties earns no hand type
     const gts = groups.map((g) => g.map((k) => TYPE_INDEX[k])).filter((ix) => ix.length > 0 && ix.every((i) => i !== undefined)).map((ix) => kindedGroup(ix));
     // A hand of nothing but pairs (seven pairs) also earns the whole-hand types that only look at the tiles' properties.
     if (gts.length >= 2 && gts.every((g) => g.size === 2 && g.tiles[0] === g.tiles[1]) && !hr.slots.every((sl) => slotSize(sl) === 2)) {
@@ -1864,6 +1891,7 @@ export function runConstructor(
   const record = () => {
     enumerated++;
     if ((enumerated & 0x3ffff) === 0 && onProgress) onProgress(Math.min(1, enumerated / estimate));
+    if (CFG_ONE_PROP && !onePropertyHolds(v)) return;
     if (!handRuleIsDefault && !handOk(v, chosen, spec)) return;
     if (variant && !variant.accepts(v)) return;
     vFull = [...v];
@@ -2491,6 +2519,7 @@ export function makeDealCheck(specIn: ConstructorSpec, deck: DeckSpec, dealSize:
     return ok;
   };
   const check = (): boolean => {
+    if (CFG_ONE_PROP && !onePropertyHolds(v)) return false;
     if (!pre()) {
       if (h.sevenPairs) {
         let even = true;

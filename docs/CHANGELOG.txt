@@ -1584,3 +1584,8 @@ pushed yet when written.
 2026-12-25 11:50 PM EST - P0 can be claimed from anyone in the COLOR and single color decks
 - A P0 set type that still says "next player only" becomes "anyone" once (a claim setting Leis chose himself is never touched). P1 stays next player only. The game, bots and both tables read the claim rule.
 - Files: oneTimeFixes.ts, reworkedHandTypesDeck.ts
+
+2026-12-25 12:01 AM EST - New deck "Cantonese - COLOR (one property)"
+- An exact copy of "Cantonese - COLOR" (made once, as it is when it runs; the 32 old switched-off types are left out of the copy, COLOR itself is never touched) with one rule change: a winning hand's regular tiles (specials ignored, the pair counts) must all share one color, or one shape, or one fill. Setting: Rules, "One property (winning hand)". The win check, odds counting and hand-type payout follow it; other decks score as before (checked on 14,000 hands).
+- Saved examples and results are not copied; calculate the odds in the copy. Jackpots are switched off in the copy.
+- Files: onePropertyDeck.ts, deckConfig.ts, mauveProbability.ts, deckGame.ts, RulesPanel.tsx, main.tsx

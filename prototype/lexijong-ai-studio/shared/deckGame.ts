@@ -7,7 +7,7 @@
  */
 import { hkClassify, hkEvaluate, hkFourRule, hkPrepare, type HkSeat } from './hkMahjong.ts';
 import { setDeckBonusHook } from './mauveScoring.ts';
-import { TYPES, TYPE_INDEX, activateDeck, setNoMixing, activeScoring, claimScopeFor, classifyTriple, copiesOf, groupMatchesSlot, makeGroup, scoreTileGroups, slotSize, type DeckSpec } from './mauveProbability.ts';
+import { TYPES, TYPE_INDEX, onePropertyKeysOk, onePropertyWin, activateDeck, setNoMixing, activeScoring, claimScopeFor, classifyTriple, copiesOf, groupMatchesSlot, makeGroup, scoreTileGroups, slotSize, type DeckSpec } from './mauveProbability.ts';
 import type { DeckConfig } from './deckConfig.ts';
 import { jackpotWin, type PlayerLook } from './jackpot.ts';
 import type { DeckScoring } from './deckScoring.ts';
@@ -211,6 +211,8 @@ function deckEvaluateRaw(concealed: TileTypeKey[], opts: DeckWinOpts): DeckWin |
   if (n === 0) return null;
   const r = n % 3;
   if (r === 1) return null;
+  // One-property deck: every regular tile of the whole hand (exposed sets and pair too) shares one color, shape or fill, whatever the hand type.
+  if (onePropertyWin() && !onePropertyKeysOk([...concealed, ...(opts.exposed ?? []).flat()])) return null;
   const extras: Array<{ label: string; points: number }> = [];
   if (S.baseWinPoints) extras.push({ label: 'Win', points: S.baseWinPoints });
   if (S.concealed && opts.concealed) extras.push({ label: 'Concealed', points: S.concealed });
@@ -412,6 +414,16 @@ export function deckHandPotential(keys: TileTypeKey[]): number {
       let found = false;
       for (let k = j + 1; k < n && !found; k++) if (deckClassify([keys[i], keys[j], keys[k]])) { score += 2.5; found = true; }
     }
+  // One-property deck: a hand can only win on one color, shape or fill, so tiles of the commonest value are worth more (and the rest less).
+  if (onePropertyWin()) {
+    let best = 0;
+    for (const p of ['color', 'shape', 'fill'] as const) {
+      const per = new Map<string, number>();
+      for (const k of keys) { const t = TYPES[TYPE_INDEX[k]]; if (t && !t.special) { const x = t.props[p] ?? ''; per.set(x, (per.get(x) ?? 0) + 1); } }
+      for (const c of per.values()) if (c > best) best = c;
+    }
+    score += best * 1.5;
+  }
   return score;
 }
 
