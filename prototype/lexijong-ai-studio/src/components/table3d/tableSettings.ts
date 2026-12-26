@@ -12,7 +12,7 @@ export type NumKey =
   | 'camHeight' | 'camTurn' | 'camDist' | 'camFov' | 'camX' | 'camZ'
   | 'lightPower' | 'lightTurn' | 'lightHeight' | 'roomLight' | 'exposure' | 'shadowDark' | 'shadowSoft'
   | 'idSides' | 'idSize' | 'idForce' | 'idRead' | 'idArt' | 'sweepHand' | 'sweepRoll' | 'sweepGlide' | 'dieFlick' | 'holdTime' | 'icWobble' | 'icWobbleTime' | 'icNear' | 'icNearTime' | 'icDrag'
-  | 'tileShine' | 'tableShine' | 'artSize' | 'markWidth'
+  | 'tileShine' | 'tableShine' | 'artSize' | 'markEdge'
   | 'drawTime' | 'raiseTime' | 'raiseUp' | 'thinkMoves' | 'thinkTime' | 'arrangeTime' | 'turnGap'
   | 'shuffleTime' | 'shuffleForce' | 'shuffleHands' | 'shuffleCircle' | 'shuffleReach' | 'shuffleWander' | 'shuffleTosses' | 'shuffleLift' | 'shuffleFlip' | 'shuffleHeap'
   | 'icStyle' | 'icModel' | 'icTime' | 'icStagger' | 'icLift' | 'icFlips' | 'icSink'
@@ -250,7 +250,7 @@ export const GROUPS: Group[] = [
       n('artSize', 'Picture size on the tile', 40, 130, 1, 100, { unit: '%', floor: 1, hint: '100 = the whole flat part of the face' }),
       n('tileShine', 'Tile shine', 0, 100, 1, 42, { unit: '%', floor: 0 }),
       n('tableShine', 'Table shine', 0, 100, 1, 12, { unit: '%', floor: 0 }),
-      n('markWidth', 'Player color edge', 0, 1, 0.01, 0.07, { unit: 'cm', floor: 0 }),
+      n('markEdge', 'Player color edge', 0, 0.5, 0.005, 0.03, { unit: 'cm', floor: 0, hint: 'The width you see around a discard. From far away it stays one screen point wide, 0 = none' }),
     ],
     bools: [{ key: 'marks', label: 'Show who threw a tile (color edge)' }],
     colors: [
@@ -279,6 +279,8 @@ export function loadSettings(): Settings {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown>;
     // Until 12-24 this was the distance from the middle of the table (22.6 = no shift).
     if (typeof v.wallDist === 'number' && v.wallY === undefined) v.wallY = Math.round((v.wallDist - 22.6) * 10) / 10;
+    // Until 12-26 the color edge around discards was five times as wide, and the part that shows under the rounded tile edge (0.083) wasn't counted.
+    if (typeof v.markWidth === 'number' && v.markEdge === undefined) v.markEdge = Math.round((v.markWidth + 0.083) * 200) / 1000;
     for (const k of Object.keys(DEFAULTS)) {
       const d = (DEFAULTS as Record<string, unknown>)[k];
       if (typeof v[k] === typeof d && (typeof d !== 'number' || Number.isFinite(v[k]))) out[k] = v[k];

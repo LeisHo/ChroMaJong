@@ -714,8 +714,20 @@ export class TableScene {
       for (const c of this.chips) c.face.roughness = shine(s.tileShine);
     }
     this.skin();
-    const k = this.k, w = (this.size.w * k) / 2 + s.markWidth, h = (this.size.h * k) / 2 + s.markWidth, r = 0.35 * k + s.markWidth;
-    const sh = new THREE.Shape();
+    this.shapeMarks(true);
+    this.wake();
+  }
+  private markEdge = 0;
+  /**
+   * The color under the discards. As wide as set, but never thinner than one point of the screen: from farther away the line would break up into specks.
+   * The tiles are rounded at the bottom, so 0.083 cm of the color shows inside their outline already.
+   */
+  private shapeMarks(anew = false): void {
+    const s = this.s, k = this.k, point = (2 * Math.tan((this.camera.fov * Math.PI) / 360) * s.camDist) / Math.max(1, this.renderer.domElement.height);
+    const edge = (s.markEdge > 0 ? Math.max(s.markEdge, point) : -0.2) - 0.083;
+    if (!anew && Math.abs(edge - this.markEdge) < 0.004) return;
+    this.markEdge = edge;
+    const w = (this.size.w * k) / 2 + edge, h = (this.size.h * k) / 2 + edge, r = Math.max(0.05, 0.35 * k + edge), sh = new THREE.Shape();
     sh.moveTo(-w + r, -h).lineTo(w - r, -h).absarc(w - r, -h + r, r, -Math.PI / 2, 0).lineTo(w, h - r).absarc(w - r, h - r, r, 0, Math.PI / 2).lineTo(-w + r, h).absarc(-w + r, h - r, r, Math.PI / 2, Math.PI).lineTo(-w, -h + r).absarc(-w + r, -h + r, r, Math.PI, Math.PI * 1.5);
     this.marks.geometry.dispose();
     this.marks.geometry = new THREE.ShapeGeometry(sh, 6);
@@ -2723,7 +2735,9 @@ export class TableScene {
         if ((colors || newest) && t.place.at === 'discard' && t.body && t.by !== undefined) {
           const turn = new THREE.Quaternion().setFromAxisAngle(UP, this.inRows ? (t.by * Math.PI) / 2 : t.body.a).multiply(FLAT);
           // The latest discard of a game stands out with a white rim.
-          if (newest) { this.marks.setMatrixAt(marks, m.compose(new THREE.Vector3(p.x, 0.02, p.z), turn, new THREE.Vector3(1.16, 1.11, 1))); this.marks.setColorAt(marks++, color.set('#ffffff')); }
+          // The white edge of the newest discard keeps its size, however thin the color is.
+          const white = (side: number, part: number) => (part * ((side * this.k) / 2 + 0.07)) / ((side * this.k) / 2 + this.markEdge);
+          if (newest) { this.marks.setMatrixAt(marks, m.compose(new THREE.Vector3(p.x, 0.02, p.z), turn, new THREE.Vector3(white(this.size.w, 1.16), white(this.size.h, 1.11), 1))); this.marks.setColorAt(marks++, color.set('#ffffff')); }
           if (colors) { this.marks.setMatrixAt(marks, m.compose(new THREE.Vector3(p.x, 0.03, p.z), turn, new THREE.Vector3(1, 1, 1))); this.marks.setColorAt(marks++, color.set(colors[t.by])); }
         }
       }
@@ -2833,6 +2847,7 @@ export class TableScene {
   private resize(): void {
     const w = Math.max(1, this.host.clientWidth), h = Math.max(1, this.host.clientHeight);
     this.renderer.setSize(w, h, false);
+    this.shapeMarks();
     this.camera.aspect = w / h;
     this.keepBehind(this.s);
     if (this.game) this.touch();
@@ -2981,6 +2996,7 @@ export class TableScene {
     this.s = { ...was, ...round };
     this.ev.onCamera(round);
     this.keepBehind(was);
+    if (c.camDist !== undefined) this.shapeMarks();
     if (this.fiddle) this.wake(); else this.redraw();
   }
 
