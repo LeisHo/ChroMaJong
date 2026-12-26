@@ -1,5 +1,5 @@
 import { quadsOn, type ConstructorResult, type ConstructorSpec, type DeckSpec } from '../../../shared/mauveProbability.ts';
-import type { DeckConfig } from '../../../shared/deckConfig.ts';
+import { specialGroups, type DeckConfig } from '../../../shared/deckConfig.ts';
 import type { DeckScoring } from '../../../shared/deckScoring.ts';
 
 /**
@@ -56,7 +56,14 @@ function buildKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean, dealS
     ...rest
   } = scoring;
   const setRules = (customSetRules ?? []).filter((r) => r.makesSet).map((r) => ({ slot: r.slot, makesSet: true }));
-  return JSON.stringify({ spec: engineSpec(quadsOn(spec)), deck, allDiff, dealSize, config: keyConfig(config), scoring: { ...rest, customSetRules: setRules } });
+  // A rule that names special groups depends on which specials are in them: moving a special between groups then changes only those types' keys.
+  // Nothing is added for a type that names none, so every other key stays as it was.
+  const ids = new Set<string>();
+  for (const sl of [...spec.slots, ...setRules.map((r) => r.slot)]) for (const g of sl.specialGroups ?? []) ids.add(g);
+  const members = ids.size
+    ? Object.fromEntries([...ids].sort().map((id) => [id, (specialGroups(config).find((g) => g.id === id)?.specials ?? []).map((x) => `${x.symbol}:${x.color}:${x.fill ?? ''}`).sort()]))
+    : undefined;
+  return JSON.stringify({ spec: engineSpec(quadsOn(spec)), deck, allDiff, dealSize, config: keyConfig(config), scoring: { ...rest, customSetRules: setRules }, ...(members ? { specialGroupMembers: members } : {}) });
 }
 
 export function calcKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean, dealSize: number, config: DeckConfig, scoring: DeckScoring): string {

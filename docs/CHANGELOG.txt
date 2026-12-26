@@ -1758,3 +1758,7 @@ pushed yet when written.
 - Optional outline around flat shapes (look.shapeOutline, off by default).
 - How to play: special tiles are listed under "Flat" and "3D" subtitles when a deck has both.
 - Files: SketchTile.tsx, tileLook.ts, TileLookPanel.tsx, deckLooks.ts, main.tsx, TileDeck.tsx, tileArt.tsx
+
+2026-12-26 9:35 AM EST - Sketcher: special group choice for "Specials only" groups
+- A set or hand group set to "Specials only" can be limited to one special group (for example Flat or 3D). Results keys include the group members of rules that name a group; display-only group fields still never mark results out of date. Scoring checked identical on all four main decks (old vs new code, 15,000 hands).
+- Files: mauveProbability.ts, ConstructorPanel.tsx, RulesPanel.tsx, SetSketcher.tsx, resultCache.ts

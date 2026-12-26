@@ -3,7 +3,7 @@ import { DraftText } from './DraftText.tsx';
 import { TileGroupBuilder } from './TileGroupBuilder.tsx';
 import { CopyHandButton, CopyExampleButton, CopyAllExamplesButton, type buildHandReport } from './CopyHandButton.tsx';
 import { ArrowUpDown, ChevronDown, Copy, Minus, Play, Plus, Power, RotateCw, Sparkles } from 'lucide-react';
-import { TILE_META as TILE_META_BY_KEY, PROP_NAME, COLOR_HEX, buildTypes, type DeckConfig } from '../../../shared/deckConfig.ts';
+import { TILE_META as TILE_META_BY_KEY, PROP_NAME, COLOR_HEX, buildTypes, groupDefs, specialGroups, type DeckConfig } from '../../../shared/deckConfig.ts';
 import type { DeckScoring } from '../../../shared/deckScoring.ts';
 import {
   defaultPropRule,
@@ -309,7 +309,7 @@ function Chip({ on, onClick, children, disabled, title }: { on: boolean; onClick
   );
 }
 
-export function SlotEditor({ rule, onChange, allDiff, hideSize, hideSpecials, kindBlock, mustExistOffer, identityOffer }: { mustExistOffer?: boolean; identityOffer?: boolean; rule: SlotRule; onChange: (r: SlotRule) => void; allDiff: boolean; hideSize?: boolean; hideSpecials?: boolean; kindBlock?: (kinds: MauveSetKind[]) => string | null }) {
+export function SlotEditor({ rule, onChange, allDiff, hideSize, hideSpecials, kindBlock, mustExistOffer, identityOffer, specialGroupDefs }: { specialGroupDefs?: Array<{ id: string; name: string }>; mustExistOffer?: boolean; identityOffer?: boolean; rule: SlotRule; onChange: (r: SlotRule) => void; allDiff: boolean; hideSize?: boolean; hideSpecials?: boolean; kindBlock?: (kinds: MauveSetKind[]) => string | null }) {
   const toggleKind = (k: MauveSetKind) =>
     onChange({ ...rule, kinds: rule.kinds.includes(k) ? rule.kinds.filter((x) => x !== k) : [...rule.kinds, k] });
   const setProp = (p: PropName, patch: Partial<SlotRule['props'][PropName]>) =>
@@ -397,6 +397,29 @@ export function SlotEditor({ rule, onChange, allDiff, hideSize, hideSpecials, ki
           </Chip>
         ))}
       </div>}
+      {!hideSpecials && rule.specials === 'only' && specialGroupDefs && specialGroupDefs.length > 1 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]" title="Which group of special tiles the specials of this group come from. Any group = no limit.">
+          <span className="text-[#8DB8A2] w-16">Special group</span>
+          <label className="inline-flex items-center gap-1 cursor-pointer">
+            <input type="checkbox" checked={!rule.specialGroups?.length} onChange={() => onChange({ ...rule, specialGroups: undefined })} />
+            Any group
+          </label>
+          {specialGroupDefs.map((g) => (
+            <label key={g.id} className="inline-flex items-center gap-1 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(rule.specialGroups?.includes(g.id))}
+                onChange={(e) => {
+                  const cur = (rule.specialGroups ?? []).filter((x) => x !== g.id);
+                  const next = e.target.checked ? [...cur, g.id] : cur;
+                  onChange({ ...rule, specialGroups: next.length ? next : undefined });
+                }}
+              />
+              {g.name}
+            </label>
+          ))}
+        </div>
+      )}
       {PROPS.includes('count') && (
         <label className="flex items-center gap-1.5 text-[11px] cursor-pointer">
           <span className="w-16 text-[#8DB8A2]">Numbers</span>
@@ -918,6 +941,15 @@ function StudyCard({
   const hb = (patch: Partial<HandRule>): string | null => newConflict(spec, { ...spec, hand: { ...spec.hand, ...patch } });
   const clashes = kind === 'hand' ? handConflicts(spec) : [];
   const noMixText = noMixClash(spec, config.noMix, config.noMixAllow);
+  // "Specials only" from a special group that holds no special in this deck (or was deleted): no hand can match.
+  const emptyGroupText = (() => {
+    const live = new Map(specialGroups(config).map((g) => [g.id, g.specials.length]));
+    for (const sl of [...spec.slots, ...(spec.shared ? [spec.shared] : [])]) {
+      if (sl.specials !== 'only' || !sl.specialGroups?.length) continue;
+      if (sl.specialGroups.every((id) => !live.get(id))) return `The special group chosen here has no special tiles in this deck, so no hand can match.`;
+    }
+    return null;
+  })();
   const setSpecialsMode = (v: 'scored' | 'notScored' | 'none') =>
     setSpec({
       slots: spec.slots.map((x) => ({ ...x, specials: v === 'none' ? ('exclude' as const) : ('allow' as const) })),
@@ -1311,6 +1343,7 @@ function StudyCard({
         )}
         {genState.msg && <span className="text-[11px] text-[#BCD6C6]">{genState.msg}</span>}
         {noMixText && <span className="text-[10px] font-sans font-semibold text-red-300" title={noMixText}>not possible in this deck (no mixing)</span>}
+        {emptyGroupText && <span className="text-[10px] font-sans font-semibold text-red-300" title={emptyGroupText}>not possible in this deck (empty special group)</span>}
         {clashes.length > 0 && <span className="text-[10px] font-sans text-amber-300" title={clashes.map((c) => c.text).join('\n')}>settings clash: {clashes[0].text}{clashes.length > 1 ? ` (+${clashes.length - 1} more)` : ''}</span>}
         {exStale && <span className="text-[10px] font-sans text-red-300" title="Some examples no longer fit this type's rules or the deck. Press Generate examples.">examples out of date</span>}
         {open && startExampleBtn}
@@ -1482,6 +1515,7 @@ function StudyCard({
                 hideSize={!!spec.sharedAll && !spec.uniform}
                 mustExistOffer={kind === 'hand' && spec.slots.some((x) => slotSize(x) >= 3)}
                 identityOffer={kind === 'hand'}
+                specialGroupDefs={groupDefs(config)}
                 hideSpecials={kind === 'hand' && m > 1 && specialsMode !== 'custom'}
                 kindBlock={kind === 'hand' && m > 1 ? (kinds) => newConflict(spec, spec.sharedAll && !spec.uniform ? { ...spec, shared: { ...(spec.shared ?? spec.slots[0]), kinds }, slots: spec.slots.map((x) => (slotSize(x) === 3 ? { ...x, kinds } : x)) } : { ...spec, slots: spec.slots.map((x, i) => (spec.uniform || i === Math.min(slotTab, m - 1) ? { ...x, kinds } : x)) }) : undefined}
               />

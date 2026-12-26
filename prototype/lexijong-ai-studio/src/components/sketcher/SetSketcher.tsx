@@ -1302,7 +1302,20 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
           {label}
         </span>
         {empty && id && config.groups?.length ? (
-          <button type="button" className="text-[10px] px-1 rounded border border-white/20 hover:bg-white/10" title="Delete this empty group" onClick={() => setConfig((c) => deleteSpecialGroup(c, id))}>
+          <button type="button" className="text-[10px] px-1 rounded border border-white/20 hover:bg-white/10" title="Delete this empty group" onClick={() => {
+            // Rules that name this group: warn first; deleting clears their group choice (they then take specials from any group).
+            const names: string[] = [];
+            const uses = (sl?: SlotRule) => !!sl?.specialGroups?.includes(id);
+            for (const c of constructors) if (c.spec.slots.some(uses) || uses(c.spec.shared)) names.push(c.name || 'Unnamed type');
+            for (const r of scoring.customSetRules ?? []) if (!r.rowId && !r.id.startsWith('con:') && uses(r.slot)) names.push(r.name || 'Set rule');
+            if (names.length && !window.confirm(`These rules take their specials only from "${label}": ${names.slice(0, 8).join(', ')}${names.length > 8 ? ' ...' : ''}.\n\nDeleting the group clears that choice (they will accept specials from any group) and their results need a Recalculate. Delete it?`)) return;
+            if (names.length) {
+              const clear = (sl: SlotRule): SlotRule => (uses(sl) ? { ...sl, specialGroups: sl.specialGroups!.filter((x) => x !== id).length ? sl.specialGroups!.filter((x) => x !== id) : undefined } : sl);
+              setScoring((sc) => ({ ...sc, customSetRules: (sc.customSetRules ?? []).map((r) => (r.rowId || r.id.startsWith('con:') ? r : { ...r, slot: clear(r.slot) })) }));
+              setConstructors((cs) => cs.map((c) => ({ ...c, spec: { ...c.spec, slots: c.spec.slots.map(clear), ...(c.spec.shared ? { shared: clear(c.spec.shared) } : {}) } })));
+            }
+            setConfig((c) => deleteSpecialGroup(c, id));
+          }}>
             Delete group
           </button>
         ) : null}

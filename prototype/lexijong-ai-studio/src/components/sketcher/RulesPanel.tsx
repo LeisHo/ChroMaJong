@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { DraftText } from './DraftText.tsx';
 import { GameRulesList } from '../GameRulesList.tsx';
 import { ChevronDown, Plus, Trash2 } from 'lucide-react';
-import { PROP_NAME, TYPES, type DeckConfig } from '../../../shared/deckConfig.ts';
+import { PROP_NAME, TYPES, groupDefs, type DeckConfig } from '../../../shared/deckConfig.ts';
 import { defaultScoring, kindLabel, type CustomSetRule, type DeckScoring } from '../../../shared/deckScoring.ts';
 import { MAUVE_SCORING } from '../../../shared/mauveScoring.ts';
 import { defaultSlot, PROPS } from '../../../shared/mauveProbability.ts';
@@ -185,7 +185,7 @@ export function RulesPanel({
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
-                {openRule === r.id && <SlotEditor rule={r.slot} onChange={(slot) => updateRule(r.id, { slot })} allDiff />}
+                {openRule === r.id && <SlotEditor rule={r.slot} onChange={(slot) => updateRule(r.id, { slot })} allDiff specialGroupDefs={groupDefs(config)} />}
               </div>
             ))}
             {(scoring.customHandRules ?? []).length > 0 && (

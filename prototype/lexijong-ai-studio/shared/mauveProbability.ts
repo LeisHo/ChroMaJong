@@ -7,7 +7,7 @@
  * Counting is done with BigInt so large hands stay exact; only the final ratio is a float.
  */
 import type { TileTypeKey } from './mauveTypes.ts';
-import { CURVED_SHAPES, PROP_NAME, TYPES, TYPE_INDEX, PROPS, VALUE_OPTIONS, applyConfig, DEFAULT_CONFIG, CLASSIC_SPECIALS, type DeckConfig, type ModelTile } from './deckConfig.ts';
+import { CURVED_SHAPES, PROP_NAME, TYPES, TYPE_INDEX, PROPS, VALUE_OPTIONS, applyConfig, DEFAULT_CONFIG, CLASSIC_SPECIALS, specialGroupOf, type DeckConfig, type ModelTile } from './deckConfig.ts';
 import { defaultScoring, patternBonusesGeneric, type CustomHandRule, type CustomSetRule, type DeckScoring } from './deckScoring.ts';
 
 export { TYPES, TYPE_INDEX, PROPS, VALUE_OPTIONS };
@@ -424,6 +424,8 @@ export interface SlotRule {
   /** Set kinds allowed (groups of 3 only). */
   kinds: MauveSetKind[];
   specials: 'allow' | 'exclude' | 'only';
+  /** With specials 'only': the special groups (DeckConfig.groups ids) the tiles must come from. Unset / empty = any group (as before). */
+  specialGroups?: string[];
   props: Record<PropName, PropRule>;
   /** Numbers must run in sequence (1-2-3, 3-4-5, ...). Needs the Number property. */
   sequence?: boolean;
@@ -787,6 +789,22 @@ function identityOk(g: GroupType, slot: SlotRule): boolean {
   return true;
 }
 
+/** Group id of every special tile type in the active deck (for rules that name special groups). */
+let TYPE_GROUP: Array<string | undefined> = [];
+let TYPE_GROUP_CFG: DeckConfig | null = null;
+function typeGroupOf(i: number): string | undefined {
+  if (TYPE_GROUP_CFG !== ACTIVE_CONFIG_REF || TYPE_GROUP.length !== TYPES.length) {
+    TYPE_GROUP_CFG = ACTIVE_CONFIG_REF;
+    TYPE_GROUP = TYPES.map((t) => (t.special ? specialGroupOf(ACTIVE_CONFIG_REF, t.special, t.color, t.specialFill, t.fillWild) : undefined));
+  }
+  return TYPE_GROUP[i];
+}
+/** "Specials only" from chosen special groups: every tile must be a special of one of them. No choice = any group. */
+function tileInSlotGroups(i: number, slot: SlotRule): boolean {
+  if (slot.specials !== 'only' || !slot.specialGroups?.length) return true;
+  const g = typeGroupOf(i);
+  return g !== undefined && slot.specialGroups.includes(g);
+}
 export function groupMatchesSlot(g: GroupType, slot: SlotRule): boolean {
   if (slot.matchIdentity && !identityOk(g, slot)) return false;
   if (g.size >= 3 && !slot.mixColors && mixedColor(g.rel, g.size, g.allSpecial)) return false;
@@ -794,7 +812,7 @@ export function groupMatchesSlot(g: GroupType, slot: SlotRule): boolean {
   const gk = g.kind ?? (g.size === 3 && PROPS.every((q) => g.rel[q] !== 'mixed') ? (g.shared >= PROPS.length ? 'pure_triple' : (`set_${g.shared}same` as MauveSetKind)) : undefined);
   if (g.size === 3 && gk && gk !== ('custom' as MauveSetKind) && !slot.kinds.includes(gk)) return false;
   if (slot.specials === 'exclude' && g.anySpecial) return false;
-  if (slot.specials === 'only' && !g.allSpecial) return false;
+  if (slot.specials === 'only' && (!g.allSpecial || !g.tiles.every((t) => tileInSlotGroups(t, slot)))) return false;
   if (slot.sharedCounts && slot.sharedCounts.length > 0 && !slot.sharedCounts.includes(g.shared)) return false;
   if (slot.sequence && !g.seq) return false;
   for (const p of PROPS) {
@@ -818,7 +836,7 @@ export function generateGroups(slot: SlotRule, deck: DeckSpec): GroupType[] {
     for (let i = 0; i < TYPES.length; i++) {
       if (copiesOf(i, deck) < 2) continue;
       if (slot.specials === 'exclude' && TYPES[i].special) continue;
-      if (slot.specials === 'only' && !TYPES[i].special) continue;
+      if (slot.specials === 'only' && (!TYPES[i].special || !tileInSlotGroups(i, slot))) continue;
       if (PROPS.some((p) => { const vals = propRule(slot, p).values; return vals.length > 0 && !vals.includes(propVal(TYPES[i], p)); })) continue;
       const pg = makeGroup([i, i]);
       if (slot.matchIdentity && !identityOk(pg, slot)) continue;
@@ -832,7 +850,7 @@ export function generateGroups(slot: SlotRule, deck: DeckSpec): GroupType[] {
     if (copiesOf(i, deck) < 1) continue;
     if (slot.sequence && TYPES[i].special) continue;
     if (slot.specials === 'exclude' && TYPES[i].special) continue;
-    if (slot.specials === 'only' && !TYPES[i].special) continue;
+    if (slot.specials === 'only' && (!TYPES[i].special || !tileInSlotGroups(i, slot))) continue;
     let ok = true;
     for (const p of PROPS) {
       const vals = propRule(slot, p).values;
@@ -2844,6 +2862,7 @@ function slotMismatch(g: GroupType, slot: SlotRule): string {
   if (g.size === 3 && gk && gk !== ('custom' as MauveSetKind) && !slot.kinds.includes(gk)) return `it is a ${KIND_LABEL[gk] ?? gk} set, the rule allows ${slot.kinds.map((k) => KIND_LABEL[k] ?? k).join(' / ')}`;
   if (slot.specials === 'exclude' && g.anySpecial) return 'it holds a special tile, which the rule leaves out';
   if (slot.specials === 'only' && !g.allSpecial) return 'it must be all specials';
+  if (slot.specials === 'only' && !g.tiles.every((t) => tileInSlotGroups(t, slot))) return 'its specials must come from the special groups this rule names';
   if (slot.sharedCounts && slot.sharedCounts.length > 0 && !slot.sharedCounts.includes(g.shared)) return `it shares ${g.shared} properties, the rule wants ${slot.sharedCounts.join(' or ')}`;
   if (slot.sequence && !g.seq) return 'the numbers are not in sequence';
   for (const p of PROPS) {
