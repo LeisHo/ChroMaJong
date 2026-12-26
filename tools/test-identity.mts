@@ -112,13 +112,14 @@ for (const fam of ['seats','rolled','roles'] as const) {
   const rcx:any = E.getMauveRuleConfig('standard' as any, 4, 4, true, false, 99, undefined);
   const offS = onS(), onMin = onS({chkIdBonusCountsToMin:true});
   const st = I.planIdentity(undefined,1,4,onMin,{rng:()=>0})!;
-  I.setIdentitySettingsProvider(()=>offS); assert.equal(I.ruleForPlayer(rcx,st,0), rcx);
   I.setIdentitySettingsProvider(()=>onMin);
   rcx.maxPoints = 99;
   const needs = (r:any)=>E.findWinningMauvePartition(mk(clover), [], r, {selfDraw:true});
   const tot = needs(rcx)!.score.total;
   rcx.minWinPoints = tot+1;  assert.equal(needs(rcx)!.meetsThreshold,false,'without bonus below min');
   const rp = I.ruleForPlayer(rcx,st,0); assert.notEqual(rp,rcx);
+  I.setIdentitySettingsProvider(()=>offS); assert.equal(needs(I.ruleForPlayer(rcx,st,0))!.meetsThreshold,false,'setting off: the bonus does not count toward the min');
+  I.setIdentitySettingsProvider(()=>onMin);
   assert.equal(needs(rp)!.meetsThreshold,true,'with identity bonus counted it reaches the min');
   assert.equal(needs(I.ruleForPlayer(rcx,st,1))!.meetsThreshold,false,'other seat has no Clover bonus');
   I.setIdentitySettingsProvider(null); console.log('counts-toward-min ok');

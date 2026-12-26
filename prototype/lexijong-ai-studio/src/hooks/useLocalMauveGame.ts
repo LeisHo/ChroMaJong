@@ -5,8 +5,7 @@ import {
   applyMauvePayments,
   buildMauveWinBreakdown,
   describePayers,
-  MAUVE_SCORING,
-  scoreMauveWin,
+  type MauveHandScore,
 } from '../../shared/mauveScoring.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -45,7 +44,7 @@ import type {
 } from '../../shared/mauveTypes.ts';
 import { MAUVE_DISCARD_PAUSE_MS, handSetsLabel } from '../../shared/mauveTypes.ts';
 import { clockKey, computeDeadline, normalizeClock } from '../../shared/mauveClock.ts';
-import { activeDeckGame, setDeckGame, type DeckGameDef } from '../../shared/deckGame.ts';
+import { activeDeckGame, fourthTilePoints, setDeckGame, type DeckGameDef } from '../../shared/deckGame.ts';
 import { hkDraw, hkIsFlowerKey, hkNextTable, hkPayments, hkRuleFor, hkScoreGroups, hkTableValue } from '../../shared/hkMahjong.ts';
 import type { MauveClockConfig } from '../../shared/mauveClock.ts';
 import { buildRollSteps, identityStarter, planIdentity, rollAnimationMs, ruleForPlayer, type IdentityState } from '../../shared/identity.ts';
@@ -56,6 +55,16 @@ import { getIdentitySettings } from '../devpanel/identitySettings.ts';
 const rcFor = (cur: MauveRoomState, p: { id: string }) => {
   const idx = cur.players.findIndex((q) => q.id === p.id);
   return hkRuleFor(ruleForPlayer(cur.ruleConfig, cur.identity, idx), cur.players, idx);
+};
+
+/** A checked win: its sets and the score that is paid. */
+type WinPart = { sets: MauveSetBreakdown[]; score: MauveHandScore; isJackpotWin: boolean };
+/** " (+1pt)" for a 4th tile, as this deck scores it (nothing when it adds no points). */
+const fourthTileNote = (p: MauvePlayerState, cur: MauveRoomState): string => {
+  const opt = findMauveKongOption(p, cur.ruleConfig);
+  const key = opt && p.concealedHand.find((t) => t.id === opt.tileId)?.key;
+  const pts = key ? fourthTilePoints(key) : 0;
+  return pts ? ` (+${pts}pt)` : '';
 };
 
 const hkOn = (): boolean => activeDeckGame()?.variant === 'hk';
@@ -154,14 +163,14 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
   const buildWinBreakdown = (
     players: MauvePlayerState[],
     winner: MauvePlayerState,
-    sets: MauveSetBreakdown[],
+    part: WinPart,
     winType: 'self_draw' | 'claim_win',
     ruleConfig: MauveRoomState['ruleConfig'],
     dealtBy?: MauvePlayerState,
-    isJackpotWin = false,
     dealtHand = false,
     identity?: IdentityState
   ): MauveWinBreakdown => {
+    const { sets, isJackpotWin } = part;
     if (hkOn()) {
       // Real Hong Kong Mahjong: faan for the hand (seat wind, prevailing wind, flowers), paid by the common table.
       const wi = players.findIndex((p) => p.id === winner.id);
@@ -176,14 +185,8 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
       };
       return { ...buildMauveWinBreakdown({ players, winner, sets, score, winType, dealtBy }), payments };
     }
-    const base = scoreMauveWin(sets, {
-      dealt: dealtHand,
-      concealed: winner.exposedMelds.every((m) => m.concealedKong),
-      selfDraw: winType === 'self_draw',
-      locked: lockState(winner),
-      isJackpotWin,
-      ruleConfig,
-    });
+    // The win check already scored the hand with the deck's own rules and points: that score is what gets paid, it is never counted a second time.
+    const base = part.score;
     // Identity bonus (dev panel "Identity & Dealer"): its own lines on top of the unchanged base score; the same object when off.
     const score = withIdentityBonus(base, identity, players.findIndex((p) => p.id === winner.id), sets, getIdentitySettings(), { dealt: dealtHand, jackpot: isJackpotWin, ruleConfig });
     return buildMauveWinBreakdown({ players, winner, sets, score, winType, dealtBy, isJackpotWin });
@@ -269,12 +272,12 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
       // A hand that is complete when dealt (the starter's 11 tiles plus the opening draw) wins at once for the max points.
       if (deck.length > 0) {
         const peek = [...starter.concealedHand, deck[deck.length - 1]];
-        const dealtWin = findWinningMauvePartition(peek, [], hkRuleFor(nextState.ruleConfig, nextPlayers, startIdx), { selfDraw: true, dealt: true });
+        const dealtWin = findWinningMauvePartition(peek, [], hkRuleFor(ruleForPlayer(nextState.ruleConfig, identity, startIdx), nextPlayers, startIdx), { selfDraw: true, dealt: true });
         if (dealtWin) {
           const drawn = deck.pop()!;
           const winner = { ...starter, concealedHand: peek, concealedCount: peek.length, newTileId: drawn.id };
           const withWinner = nextPlayers.map((p) => (p.id === winner.id ? winner : p));
-          const breakdown = buildWinBreakdown(withWinner, winner, dealtWin.sets, 'self_draw', nextState.ruleConfig, undefined, dealtWin.isJackpotWin, true, identity);
+          const breakdown = buildWinBreakdown(withWinner, winner, dealtWin, 'self_draw', nextState.ruleConfig, undefined, true, identity);
           setState({
             ...nextState,
             players: applyMauvePayments(withWinner, breakdown),
@@ -377,11 +380,9 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
     (
       cur: MauveRoomState,
       winnerId: string,
-      sets: MauveSetBreakdown[],
-      setPoints: number,
+      part: WinPart,
       winType: 'self_draw' | 'claim_win',
       dealtBy?: MauvePlayerState,
-      isJackpotWin = false,
       dealtHand = false
     ) => {
       clearTimers();
@@ -389,11 +390,10 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
       const breakdown = buildWinBreakdown(
         cur.players,
         winner,
-        sets,
+        part,
         winType,
         cur.ruleConfig,
         dealtBy,
-        isJackpotWin,
         dealtHand,
         cur.identity
       );
@@ -408,7 +408,7 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
         phase: 'ROUND_OVER',
         logs: addLog(
           cur.logs,
-          `${winner.name} wins${isJackpotWin ? ' with the Truly Bad Hand jackpot!' : ''} for ${breakdown.totalAwarded} pts${describePayers(breakdown)}.`,
+          `${winner.name} wins${part.isJackpotWin ? ' with the Truly Bad Hand jackpot!' : ''} for ${breakdown.totalAwarded} pts${describePayers(breakdown)}.`,
           'win'
         ),
       });
@@ -424,7 +424,7 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
         ? { ...cur, logs: addLog(cur.logs, notice, 'claim'), claimNotice: { text: notice, at: Date.now() } }
         : cur;
       if (bc.winPart) {
-        finishWin(base, bc.bot.id, bc.winPart.sets, bc.winPart.totalSetPoints, 'claim_win', discarder, bc.winPart.isJackpotWin);
+        finishWin(base, bc.bot.id, bc.winPart, 'claim_win', discarder);
         return;
       }
       const opt = bc.option!;
@@ -711,11 +711,9 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
           finishWin(
             cur,
             bot.id,
-            winCheck.sets,
-            winCheck.totalSetPoints,
+            winCheck,
             botClaimedFrom ? 'claim_win' : 'self_draw',
-            botClaimedFrom,
-            winCheck.isJackpotWin
+            botClaimedFrom
           );
           return;
         }
@@ -813,7 +811,7 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
       ...cur,
       players,
       wallCount: wallRef.current.length,
-      logs: addLog(cur.logs, `${active.name} added a 4th tile to a Triple (+${MAUVE_SCORING.kongBonus}pt) and draws again.`, 'claim'),
+      logs: addLog(cur.logs, `${active.name} added a 4th tile to a Triple${fourthTileNote(active, cur)} and draws again.`, 'claim'),
     });
   }, []);
 
@@ -881,11 +879,9 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
     finishWin(
       cur,
       active.id,
-      winCheck.sets,
-      winCheck.totalSetPoints,
+      winCheck,
       claimedFrom ? 'claim_win' : 'self_draw',
-      claimedFrom,
-      winCheck.isJackpotWin
+      claimedFrom
     );
   }, [finishWin]);
 
@@ -918,11 +914,9 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
       finishWin(
         cur,
         claimer.id,
-        winCheck.sets,
-        winCheck.totalSetPoints,
+        winCheck,
         'claim_win',
-        discarder,
-        winCheck.isJackpotWin
+        discarder
       );
     },
     [finishWin, executeBotClaim]

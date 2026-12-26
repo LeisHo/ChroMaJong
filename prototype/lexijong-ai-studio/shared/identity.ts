@@ -855,12 +855,13 @@ export function rollAnimationMs(steps: RollStep[], S: IdentitySettings): number 
 }
 
 /**
- * Win checks for one player's hand (win, lock, waits, hints) use this copy of the rule config, so the identity bonus can count toward
- * the minimum win points ("Identity bonus counts toward the minimum", off by default). With it off the very same config comes back.
+ * Win checks for one player's hand (win, lock, waits, hints) use this copy of the rule config. It carries who the player is, for hand types that need
+ * it (your own special, your color), and lets the identity bonus count toward the minimum win points when that setting is on (minBonusFor asks).
+ * Without identities the very same config comes back.
  */
 export function ruleForPlayer<T extends { identityMin?: { state: IdentityState; playerIndex: number } }>(rc: T, st: IdentityState | undefined, playerIndex: number): T {
   const S = currentIdentitySettings();
-  if (!S.enabled || !S.bonusCountsToMin || !st || playerIndex < 0) return rc;
+  if (!S.enabled || !st || playerIndex < 0) return rc;
   return { ...rc, identityMin: { state: st, playerIndex } };
 }
 

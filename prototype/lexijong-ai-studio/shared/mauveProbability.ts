@@ -1041,7 +1041,8 @@ function pairsHandEarns(hr: CustomHandRule, gts: GroupType[]): boolean {
   return handOk(v, gts, { numSets: hr.slots.length, uniform: false, slots: hr.slots, hand: { ...h, pairsCount: true } });
 }
 
-export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCustom = false): HandPoints {
+/** noJackpots: leave out the Jackpot types. They have their own rule (shared/jackpot.ts: what is claimed, repeats, the last tile); their groups alone don't earn them. */
+export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCustom = false, noJackpots = false): HandPoints {
   const kinds: MauveSetKind[] = [];
   const idxGroups: number[][] = [];
   let custom = 0;
@@ -1077,7 +1078,7 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
   // Hand rules: every slot of the rule needs its own matching group in the hand.
   const matchedHand: CustomHandRule[] = [];
   for (const hr of noCustom ? [] : ACTIVE_SCORING.customHandRules ?? []) {
-    if (!hr.points || hr.slots.length === 0) continue;
+    if (!hr.points || hr.slots.length === 0 || (noJackpots && hr.hand?.jackpot)) continue;
     if (CFG_ONE_PROP && !onePropertyKeysOk(groups.flat())) continue; // one-property deck: a hand of mixed properties earns no hand type
     const gts = groups.map((g) => g.map((k) => TYPE_INDEX[k])).filter((ix) => ix.length > 0 && ix.every((i) => i !== undefined)).map((ix) => kindedGroup(ix));
     // A hand of nothing but pairs (seven pairs) also earns the whole-hand types that only look at the tiles' properties.

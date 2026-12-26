@@ -28,7 +28,7 @@ import type {
 import { handSetsLabel } from '../../shared/mauveTypes.ts';
 import { activeScoring } from '../../shared/mauveProbability.ts';
 import { MauveTileView } from './MauveTileView.tsx';
-import { describeHandProps, describeSetType } from './DeckRulesList.tsx';
+import { describeHandProps, describeSetType, HowToPlayModal } from './DeckRulesList.tsx';
 
 interface MauveTileBagModalProps {
   open: boolean;
@@ -208,6 +208,9 @@ export function MauveRulesModal({
   const [expandedKind, setExpandedKind] = useState<MauveSetKind | null>(null);
   const [expandedBonusId, setExpandedBonusId] = useState<string | null>(null);
   if (!open) return null;
+  // A game with a sketcher deck shows that deck's own rules and points; the page below is the built-in game's.
+  const deck = activeDeckGame();
+  if (deck && deck.variant !== 'hk') return <HowToPlayModal open onClose={onClose} deck={deck} />;
 
   const targetTiles = ruleConfig?.targetTiles ?? 12;
   const minPts = ruleConfig?.minWinPoints ?? 0;

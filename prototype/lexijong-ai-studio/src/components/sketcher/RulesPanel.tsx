@@ -54,7 +54,6 @@ export function RulesPanel({
   const P = PROPS.length;
   const kinds = ['pure_triple', ...Array.from({ length: P }, (_x, i) => `set_${P - 1 - i}same`)];
   const patch = (p: Partial<DeckScoring>) => onScoring({ ...scoring, ...p });
-  const tierKeys = Array.from({ length: Math.max(3, config.specials.filter((s) => s.triple).length) }, (_x, i) => i + 1);
   const updateRule = (id: string, r: Partial<CustomSetRule>) =>
     patch({ customSetRules: scoring.customSetRules.map((x) => (x.id === id ? { ...x, ...r } : x)) });
 
@@ -90,45 +89,6 @@ export function RulesPanel({
               <Num key={k} label={kindLabel(k)} value={scoring.setBasePoints[k] ?? 0} onChange={(n) => patch({ setBasePoints: { ...scoring.setBasePoints, [k]: n } })} />
             ))}
             <Num label="Triple extra" value={scoring.specialTripleBaseExtra} onChange={(n) => patch({ specialTripleBaseExtra: n })} />
-          </Group>
-
-          <Group title="Hand patterns">
-            {kinds.filter((k) => k !== 'pure_triple').map((k) => (
-              <Num key={k} label={`All ${kindLabel(k)} sets`} value={scoring.allKind[k] ?? 0} onChange={(n) => patch({ allKind: { ...scoring.allKind, [k]: n } })} />
-            ))}
-            <Num label="Exactly 2 values of a property" value={scoring.twoValues} onChange={(n) => patch({ twoValues: n })} />
-            {PROPS.map((p) => (
-              <Num key={p} label={`Single ${PROP_NAME[p]}`} value={scoring.singleValue[p] ?? 0} onChange={(n) => patch({ singleValue: { ...scoring.singleValue, [p]: n } })} />
-            ))}
-            <Num label="3+ Triples" value={scoring.pureTripleTiers.threeOrMore} onChange={(n) => patch({ pureTripleTiers: { ...scoring.pureTripleTiers, threeOrMore: n } })} />
-            <Num label="All Triples" value={scoring.pureTripleTiers.all} onChange={(n) => patch({ pureTripleTiers: { ...scoring.pureTripleTiers, all: n } })} />
-            {tierKeys.map((t) => (
-              <Num key={t} label={`${t} special ${t === 1 ? 'triple' : 'triples'}`} value={scoring.specialTripleTiers[t] ?? 0} onChange={(n) => patch({ specialTripleTiers: { ...scoring.specialTripleTiers, [t]: n } })} />
-            ))}
-            <label className="inline-flex items-center gap-2 text-xs rounded-lg bg-[#12392A]/60 px-2 py-1 cursor-pointer">
-              <input type="checkbox" checked={scoring.pureAndSpecialTiersStack} onChange={(e) => patch({ pureAndSpecialTiersStack: e.target.checked })} />
-              Pure and special tiers stack
-            </label>
-          </Group>
-
-          <Group title="With all-different sets on">
-            {kinds.filter((k) => scoring.allDiffOverrides[k] !== undefined).map((k) => (
-              <Num key={k} label={`All ${kindLabel(k)} sets`} value={scoring.allDiffOverrides[k]} onChange={(n) => patch({ allDiffOverrides: { ...scoring.allDiffOverrides, [k]: n } })} />
-            ))}
-            <Num label="Exactly 2 values" value={scoring.allDiffOverrides.twoValues ?? scoring.twoValues} onChange={(n) => patch({ allDiffOverrides: { ...scoring.allDiffOverrides, twoValues: n } })} />
-            <Num label="All all-different sets" value={scoring.allKind.set_0same ?? 0} onChange={(n) => patch({ allKind: { ...scoring.allKind, set_0same: n } })} />
-          </Group>
-
-          <Group title="Jackpot">
-            <label className="inline-flex items-center gap-2 text-xs rounded-lg bg-[#12392A]/60 px-2 py-1 cursor-pointer">
-              <input type="checkbox" checked={scoring.jackpot.enabled} onChange={(e) => patch({ jackpot: { ...scoring.jackpot, enabled: e.target.checked } })} />
-              {scoring.jackpot.label}
-            </label>
-            <Num label="Points" value={scoring.jackpot.points} onChange={(n) => patch({ jackpot: { ...scoring.jackpot, points: n } })} />
-            <label className="inline-flex items-center gap-2 text-xs rounded-lg bg-[#12392A]/60 px-2 py-1 cursor-pointer">
-              <input type="checkbox" checked={scoring.jackpot.winningTileMustBeSelfDrawn} onChange={(e) => patch({ jackpot: { ...scoring.jackpot, winningTileMustBeSelfDrawn: e.target.checked } })} />
-              Winning tile self-drawn
-            </label>
           </Group>
 
           <div className="space-y-1.5">
@@ -227,7 +187,7 @@ export function RulesPanel({
               </div>
             ))}
             {(scoring.customHandRules ?? []).length > 0 && (
-              <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2] pt-1">Hand rules (from hand rows and hand types) · only the highest-scoring matching hand type pays</div>
+              <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2] pt-1">Hand rules (from hand rows and hand types) · the best "how the sets are built" type and the best "whole hand" type add up</div>
             )}
             {(scoring.customHandRules ?? []).map((r) => (
               <div key={r.id} className="rounded-xl bg-[#0F3324] border border-white/10 p-2.5 flex flex-wrap items-center gap-2 text-xs">

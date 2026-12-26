@@ -11,6 +11,8 @@ import {
   SET_RULES,
 } from './mauveEngine.ts';
 import { MAUVE_SCORING, computeMauvePatternBonuses } from './mauveScoring.ts';
+import { isDeckMode } from './deckGame.ts';
+import { activeScoring } from './mauveProbability.ts';
 import type {
   MauveExposedMeld,
   MauveRuleConfig,
@@ -147,12 +149,14 @@ function projectHand(
     [{ setKind: 'set_1same', tiles: heldTiles }],
     ruleConfig
   ).filter((b) => /^(Single |2 (Colors|Numbers|Shapes|Fills))/.test(b.label));
-  const concealed = exposed.length === 0;
+  const concealed = exposed.every((m) => m.concealedKong);
+  // The deck's own Concealed / Self-draw / Win points (the built-in ones only without a deck).
+  const S = isDeckMode() ? activeScoring() : MAUVE_SCORING;
   const mk = (selfDraw: boolean): MarkedScore => {
     const bonuses = [
-      ...(concealed && MAUVE_SCORING.concealed ? [{ label: 'Concealed', points: MAUVE_SCORING.concealed }] : []),
-      ...(selfDraw && MAUVE_SCORING.selfDraw ? [{ label: 'Self-draw', points: MAUVE_SCORING.selfDraw }] : []),
-      ...(MAUVE_SCORING.baseWinPoints ? [{ label: 'Win', points: MAUVE_SCORING.baseWinPoints }] : []),
+      ...(concealed && S.concealed ? [{ label: 'Concealed', points: S.concealed }] : []),
+      ...(selfDraw && S.selfDraw ? [{ label: 'Self-draw', points: S.selfDraw }] : []),
+      ...(S.baseWinPoints ? [{ label: 'Win', points: S.baseWinPoints }] : []),
       ...valuePatterns,
     ];
     const total = bonuses.reduce((n, b) => n + b.points, 0);

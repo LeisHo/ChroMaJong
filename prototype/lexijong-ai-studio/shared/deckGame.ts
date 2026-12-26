@@ -6,7 +6,7 @@
  * 3x3x3 ones. Rules the sketcher cannot build (who may claim a win, locking, kong bonus...) stay the game's defaults.
  */
 import { hkClassify, hkEvaluate, hkFourRule, hkPrepare, type HkSeat } from './hkMahjong.ts';
-import { setDeckBonusHook } from './mauveScoring.ts';
+import { MAUVE_SCORING, setDeckBonusHook } from './mauveScoring.ts';
 import { setPlayerLook, TYPES, TYPE_INDEX, onePropertyKeysOk, onePropertyWin, activateDeck, setNoMixing, activeScoring, claimScopeFor, classifyTriple, copiesOf, groupMatchesSlot, makeGroup, scoreTileGroups, slotSize, type DeckSpec } from './mauveProbability.ts';
 import type { DeckConfig } from './deckConfig.ts';
 import { jackpotWin, type PlayerLook } from './jackpot.ts';
@@ -52,6 +52,11 @@ export const isDeckMode = (): boolean => ACTIVE !== null;
 /** Points of one group, as shown on set labels. Hong Kong Mahjong counts faan for the whole hand only. */
 export function groupPoints(groups: TileTypeKey[][]): number {
   return ACTIVE?.variant === 'hk' ? 0 : scoreTileGroups(groups, !!ACTIVE?.allDiff).total;
+}
+
+/** What a 4th tile adds to a Triple, by the deck's own set points (0 when the deck gives nothing for it). Without a deck: the built-in bonus. */
+export function fourthTilePoints(key: TileTypeKey): number {
+  return ACTIVE ? groupPoints([[key, key, key, key]]) - groupPoints([[key, key, key]]) : MAUVE_SCORING.kongBonus;
 }
 
 /** Tile as the game draws it: color / count / shape are only labels for sorting and old UI; the key is what matters. */
@@ -247,7 +252,7 @@ function deckEvaluateRaw(concealed: TileTypeKey[], opts: DeckWinOpts): DeckWin |
     const splits = rest.length === 0 ? [[]] : splitTriples(rest);
     for (const sp of splits) {
       const groups = [...exposed, ...sp, ...(pk !== null ? [[pk, pk]] : [])];
-      const hp = scoreTileGroups(groups, def.allDiff);
+      const hp = scoreTileGroups(groups, def.allDiff, false, true); // Jackpot types are checked by their own rule below
       const total = Math.max(0, hp.total + extraTotal);
       if (!best || total > best.total) {
         best = { groups, lines: [...(hp.setPoints ? [{ label: 'Sets', points: hp.setPoints }] : []), ...hp.bonuses, ...extras], total };
@@ -261,7 +266,7 @@ function deckEvaluateRaw(concealed: TileTypeKey[], opts: DeckWinOpts): DeckWin |
     const twos: TileTypeKey[][] = [];
     for (let i = 0; i < n; i += 2) twos.push([sorted[i], sorted[i + 1]]);
     if (twos.every(([a, b]) => a === b)) {
-      const hp = scoreTileGroups(twos, def.allDiff);
+      const hp = scoreTileGroups(twos, def.allDiff, false, true);
       const total = Math.max(0, hp.total + extraTotal);
       if (hp.total > 0 && (!best || total > best.total)) {
         best = { groups: twos, lines: [...(hp.setPoints ? [{ label: 'Sets', points: hp.setPoints }] : []), ...hp.bonuses, ...extras], total };

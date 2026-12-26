@@ -7,6 +7,7 @@ import { computeUnseenMauveCounts, decideMauveBotClaim, findWinningMauvePartitio
 import { hkDraw, hkRuleFor } from './hkMahjong.ts';
 import { activeDeckGame } from './deckGame.ts';
 import { analyzeHand } from './handHelper.ts';
+import { ruleForPlayer } from './identity.ts';
 import type { ClaimKind } from './claimPriority.ts';
 import type { MauveExposedMeld, MauveMeldOption, MauvePlayerState, MauveRoomState, MauveTile } from './mauveTypes.ts';
 
@@ -23,16 +24,18 @@ export function collectBotClaims(cur: MauveRoomState, discarder: MauvePlayerStat
   const bots = only ?? cur.players.filter((p) => p.isBot && p.id !== discarder.id);
   const out: BotClaim[] = [];
   for (const bot of bots) {
+    const botIdx = cur.players.findIndex((p) => p.id === bot.id);
+    const botRule = hkRuleFor(ruleForPlayer(cur.ruleConfig, cur.identity, botIdx), cur.players, botIdx);
     const d = decideMauveBotClaim(bot, tile, bot.id === nextClockwiseId, cur);
     if (d.action === 'win') {
-      const winPart = findWinningMauvePartition([...bot.concealedHand, tile], bot.exposedMelds, hkRuleFor(cur.ruleConfig, cur.players, cur.players.findIndex((p) => p.id === bot.id)), { selfDraw: false, locked: lockState(bot) });
+      const winPart = findWinningMauvePartition([...bot.concealedHand, tile], bot.exposedMelds, botRule, { selfDraw: false, locked: lockState(bot) });
       if (winPart && winPart.meetsThreshold) out.push({ bot, seat: bot.seatIndex, kind: { type: 'win', jackpot: winPart.isJackpotWin }, winPart });
     } else if (d.action === 'meld') {
       // A set of 4 (not four identical tiles) is only worth it if the hand could still reach the minimum afterwards.
       if (d.option.tiles.length >= 4 && !d.option.tiles.every((t) => t.key === d.option.tiles[0].key)) {
         const used = new Set(d.option.usedConcealedIds);
         const fake: MauveExposedMeld = { id: 'sim', setKind: d.option.setKind, label: d.option.label, points: d.option.points, tiles: d.option.tiles, claimedKey: tile.key, fromPlayerId: discarder.id };
-        const r = analyzeHand(bot.concealedHand.filter((t) => !used.has(t.id)), [...bot.exposedMelds, fake], cur.ruleConfig, computeUnseenMauveCounts(cur, bot.id), 60);
+        const r = analyzeHand(bot.concealedHand.filter((t) => !used.has(t.id)), [...bot.exposedMelds, fake], botRule, computeUnseenMauveCounts(cur, bot.id), 60);
         if (r.status === 'impossible') continue;
       }
       out.push({ bot, seat: bot.seatIndex, kind: { type: 'meld', option: d.option }, option: d.option });

@@ -110,7 +110,9 @@ export function analyzeHand(
   melds: MauveExposedMeld[],
   rule: MauveRuleConfig,
   unseen: Record<TileTypeKey, number>,
-  timeMs: number = TIME_MS
+  timeMs: number = TIME_MS,
+  /** The hand is locked: the lock's own points count, as they do in the win check. */
+  locked: boolean | 'early' = false
 ): HelperResult {
   const min = rule.minWinPoints;
   const exposedCount = melds.reduce((s, m) => s + m.tiles.length, 0);
@@ -120,7 +122,7 @@ export function analyzeHand(
   const t0 = Date.now();
   const out: HelperResult = { status: 'unknown', concealed: c, min, away: null, bestPoints: null, needs: [], partial: false };
 
-  const now = findWinningMauvePartition(concealed, melds, rule, { selfDraw: true });
+  const now = findWinningMauvePartition(concealed, melds, rule, { selfDraw: true, locked });
   if (now) {
     out.status = now.meetsThreshold ? 'win' : 'impossible';
     out.bestPoints = now.totalSetPoints;
@@ -168,7 +170,7 @@ export function analyzeHand(
           else hand.push(t);
         }
         if (hand.length !== cFinal) return;
-        const res = findWinningMauvePartition(hand, melds, rule, { selfDraw: true });
+        const res = findWinningMauvePartition(hand, melds, rule, { selfDraw: true, locked });
         if (!res) return;
         if (best === null || res.totalSetPoints > best) best = res.totalSetPoints;
         const meets = res.meetsThreshold;
@@ -189,7 +191,7 @@ export function analyzeHand(
             .map((x) => ({ keys: x.tiles.map((t) => t.key), isNew: x.tiles.some((t) => t.id.startsWith('need_')) }))
             .sort((a, b) => Number(b.isNew) - Number(a.isNew)),
           ...describeHandType(res),
-          selfDrawOnly: meets ? !findWinningMauvePartition(hand, melds, rule, { selfDraw: false })?.meetsThreshold : false,
+          selfDrawOnly: meets ? !findWinningMauvePartition(hand, melds, rule, { selfDraw: false, locked })?.meetsThreshold : false,
         });
       };
       if (dropN === 0) evalDrop([]);
@@ -258,7 +260,7 @@ export function explainLock(concealed: MauveTile[], melds: MauveExposedMeld[], r
     if (seen.has(t.key)) return;
     seen.add(t.key);
     const rest = concealed.filter((_, j) => j !== i);
-    for (const w of findMauveWaitsForHand(rest, melds, rule, plenty)) {
+    for (const w of findMauveWaitsForHand(rest, melds, rule, plenty, { selfDraw: true, locked: true })) {
       if (!w.meetsThreshold && (!below || w.bestSetPoints > below.pts)) {
         below = { key: w.key, pts: w.bestSetPoints, sets: w.sets.map((x) => x.label) };
       }
@@ -266,7 +268,7 @@ export function explainLock(concealed: MauveTile[], melds: MauveExposedMeld[], r
   });
   if (below) {
     const b = below as { key: TileTypeKey; pts: number; sets: string[] };
-    return `Can't lock: it would win on ${TILE_META_BY_KEY[b.key]?.label ?? b.key} but score only ${b.pts} pts (min ${rule.minWinPoints}). It forms ${b.sets.join(' + ')}; exposed: ${exposed}.`;
+    return `Can't lock: it would win on ${TILE_META_BY_KEY[b.key]?.label ?? b.key} but score only ${b.pts} pts, even self-drawn and locked (min ${rule.minWinPoints}). It forms ${b.sets.join(' + ')}; exposed: ${exposed}.`;
   }
   const r = analyzeHand(concealed, melds, rule, plenty);
   if (r.status === 'impossible') {

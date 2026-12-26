@@ -6,9 +6,8 @@ import type { MarkedPair } from '../../shared/mauveMarks.ts';
 import { handSetsLabel, type TileTypeKey } from '../../shared/mauveTypes.ts';
 import { DeckGuide } from './MauveModals.tsx';
 import { isDeckMode } from '../../shared/deckGame.ts';
-import { MAUVE_SCORING } from '../../shared/mauveScoring.ts';
 import { useDevValues } from '../devpanel/devSettings.ts';
-import { activeDeckGame } from '../../shared/deckGame.ts';
+import { activeDeckGame, fourthTilePoints } from '../../shared/deckGame.ts';
 import { deckExposeOptions } from '../../shared/deckGame.ts';
 import { HandCheckStrip, describeResult, useHandAnalysis, useDeferred, meldsSig, unseenSig } from './HandHelperPanel.tsx';
 import { analyzeHand, analyzeWithSet, explainLock, organizeVariants, unwinnableText } from '../../shared/handHelper.ts';
@@ -645,7 +644,7 @@ export function MauveTableArena({
   );
 
 
-  const handCheck = useHandAnalysis(aids.handCheck, viewer.concealedHand, viewer.exposedMelds, vRule, unseenCounts);
+  const handCheck = useHandAnalysis(aids.handCheck, viewer.concealedHand, viewer.exposedMelds, vRule, unseenCounts, lockState(viewer));
 
   const maxMarkGroups = Math.floor(
     (state.ruleConfig.targetTiles + mauveKongCount(viewer.exposedMelds) - viewer.exposedMelds.reduce((n, m) => n + m.tiles.length, 0)) / 3
@@ -1799,6 +1798,8 @@ export function MauveTableArena({
     [isMyDiscardTurn, onExposeSet, viewer.locked, state.wallCount, viewer.concealedHand]
   );
   const kongOption = isMyDiscardTurn && state.wallCount > 0 ? findMauveKongOption(viewer, vRule) : null;
+  const kongKey = kongOption && viewer.concealedHand.find((t) => t.id === kongOption.tileId)?.key;
+  const kongPoints = kongKey ? fourthTilePoints(kongKey) : 0;
 
   // Lock-in: discard a tile that leaves the hand one tile from winning, then the hand cannot change.
   const lockPlans = useMemo(
@@ -3069,10 +3070,10 @@ export function MauveTableArena({
                       soundFX.playTileClack(1.1);
                       onAddKong();
                     }}
-                    title="Add your new tile to your Triple: +1 point, then draw a replacement tile."
+                    title={`Add the 4th tile to your Triple${kongPoints ? `: +${kongPoints} ${kongPoints === 1 ? 'point' : 'points'}` : ''}, then draw a replacement tile.`}
                     className="min-h-[40px] px-3 py-2 rounded-xl bg-[#C48A3F] hover:bg-[#D69C50] text-[#1C1C1C] font-bold text-sm transition-colors"
                   >
-                    Add 4th tile (+{MAUVE_SCORING.kongBonus})
+                    Add 4th tile{kongPoints ? ` (+${kongPoints})` : ''}
                   </button>
                 )}
 

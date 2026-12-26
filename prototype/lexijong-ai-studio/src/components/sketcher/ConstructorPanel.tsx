@@ -58,7 +58,8 @@ import { SketchTile as MauveTileView } from './SketchTile.tsx';
 
 type MauveSetKind = string;
 const pr = (rule: SlotRule, p: PropName): PropRule => rule.props[p] ?? defaultPropRule();
-import { adoptLegacyGen, calcKey, exampleSig, getArchive, getCachedResult, getCarried, getExampleState, getGenExamples, getLastResult, pointsSig, sigSame, putArchive, putCachedResult, putExampleState, putGenExamples, seedArchiveFromResults, setLastResult } from './resultCache.ts';
+import { typePoints } from '../../../shared/typePoints.ts';
+import { adoptLegacyGen, calcKey, exampleSig, getArchive, getCachedResult, getCarried, getExampleState, getGenExamples, getLastResult, pointsSig, putArchive, putCachedResult, putExampleState, putGenExamples, seedArchiveFromResults, setLastResult } from './resultCache.ts';
 import { handFacts, textHash } from './exampleArchive.ts';
 import { handConflicts, newConflict, noMixClash } from './handConflicts.ts';
 import { carriedCandidates } from './carryExamples.ts';
@@ -1062,6 +1063,16 @@ function StudyCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [study.id, config, carryTick]);
   const tileFor = (k: string) => TILE_META_BY_KEY[k] ?? oldTiles[k];
+  // What the game pays for this type, read from its examples with the current points (a switched-off type is not in the scoring: only its own points).
+  const pays = useMemo(() => {
+    if (kind !== 'hand') return null;
+    try {
+      return typePoints(study, study.off ? [] : [...((res?.examples ?? []) as string[][][]), ...genFit], scoring, allDiff);
+    } catch {
+      return null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, study.points, study.off, study.spec, res?.examples, genFit, scoring, allDiff]);
   const exRow = (list: string[][][], dim = false) => (
     <div className={`flex flex-wrap gap-2 ${dim ? 'opacity-50' : ''}`}>
       {list.map((ex, i) => (
@@ -1897,6 +1908,19 @@ function StudyCard({
             {outdated && (
               <div className="text-[11px] text-amber-300">Out of date: the tiles or rules changed after this was calculated. Showing the last odds and examples; press Recalculate to update them.</div>
             )}
+            {kind === 'hand' && pays && (
+              <div className="rounded-lg bg-[#0C2A1D] border border-white/10 p-2 space-y-1">
+                <div className="text-[11px] text-[#DCEBE2]">
+                  <span className="font-semibold">Points</span>{' '}
+                  <strong className="text-emerald-300 tabular-nums">{pays.min === pays.max ? pays.min : `${pays.min} to ${pays.max}`}</strong>
+                  {pays.hands > 0 && <span className="text-[#8DB8A2]"> in its {pays.hands === 1 ? 'example' : `${pays.hands} examples`}, as the game pays them</span>}
+                  {pays.min === pays.max ? ': ' : '. The lowest '}{pays.reach}
+                </div>
+                <div className="text-[10px] text-[#7FAA94]">
+                  Win +{scoring.baseWinPoints} · concealed +{scoring.concealed} · self-draw +{scoring.selfDraw} · locked +{scoring.lockedWin} · locked early +{scoring.earlyLock ?? 1} (first {scoring.earlyLockDraws ?? 3} draws)
+                </div>
+              </div>
+            )}
             {(!(res && !stale && fo) || outdated) && genFit.length > 0 && (
               <div className="space-y-1">
                 <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Generated and carried-over examples ({genFit.length}){outdated || !res ? ' · not part of the odds' : ''}</div>
@@ -1926,33 +1950,6 @@ function StudyCard({
                         · at least one: <strong>≈ {formatOdds(res.inDealAtLeastOne.p).pct}</strong> ({formatOdds(res.inDealAtLeastOne.p).oneIn}, est. ±{(res.inDealAtLeastOne.se * 100).toFixed(2)}%)
                       </>
                     )}
-                  </div>
-                )}
-                {kind === 'hand' && res.points && (
-                  <div className="rounded-lg bg-[#0C2A1D] border border-white/10 p-2 space-y-1">
-                    {run.resultSig !== undefined && !sigSame(run.resultSig, sigNow) && (
-                      <div className="text-[10px] text-amber-300 flex flex-wrap items-center gap-2">
-                        points table uses earlier point values
-                        <button type="button" onClick={() => start(true)} className="underline hover:text-white">update points</button>
-                      </div>
-                    )}
-                    <div className="text-[11px] text-[#DCEBE2]">
-                      <span className="font-semibold">Points</span>{' '}
-                      <strong className="text-emerald-300 tabular-nums">
-                        {res.points.min === res.points.max ? res.points.min : `${res.points.min} to ${res.points.max}`}
-                      </strong>
-                      {' '}· avg <strong className="tabular-nums">{res.points.mean.toFixed(2)}</strong>
-                    </div>
-                    <div className="flex flex-wrap gap-1">
-                      {res.points.byPoints.slice(0, 12).map((b) => (
-                        <span key={b.points} className="px-1.5 py-0.5 rounded bg-[#12392A] text-[10px] font-mono tabular-nums" title={`${b.combos.toLocaleString()} different hands, ${formatOdds(b.p).oneIn} to draw`}>
-                          {b.points} pts: {(b.share * 100).toFixed(b.share < 0.01 ? 2 : 1)}%
-                        </span>
-                      ))}
-                    </div>
-                    <div className="text-[10px] text-[#7FAA94]">
-                      Win +{scoring.baseWinPoints} · concealed +{scoring.concealed} · self-draw +{scoring.selfDraw} · locked +{scoring.lockedWin} · locked early +{scoring.earlyLock ?? 1} (first {scoring.earlyLockDraws ?? 3} draws)
-                    </div>
                   </div>
                 )}
                 {res.byKindPattern.length > 1 && (

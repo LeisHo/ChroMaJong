@@ -1713,3 +1713,12 @@ pushed yet when written.
 - The Scribbles pattern is gone from the pickers, and that tile is removed once from Deck Style Tests (flag chromajong.seeded.noscribble.20261226).
 - Dots outline is drawn outward under the circles, with a slider that goes negative for an inline outline and a size bias slider (unset = the previous layout).
 - Files: tileLook.ts, tileStyles.ts, SetSketcher.tsx, SketchTile.tsx, TileLookPanel.tsx, AddTilesPanel.tsx, sketcherStore.ts, deckLooks.ts (new), yesterdayTileLook.ts (new), main.tsx, deckConfig.ts
+
+2026-12-26 7:20 AM EST - All scoring and rules in the game come from the sketcher (Leis: "all those scoring and rules should reference the sketcher as the source")
+- The final payout pays exactly the score the win check worked out. Before, it scored the hand a second time with built-in values for Win, Concealed, Self-draw, Locked and Locked early. With today's settings no win and no payout changes (checked on all 8 decks); with other settings the old payout was wrong.
+- A Jackpot pays only through its own rule. Before, the payout added Concealed and Self-draw points on top, and an ordinary reading could pay JJ / JJ7 to hands that aren't one (all Jackpots are switched off today).
+- Locking, hints, the marked-set preview, the "Add 4th tile" button and the bots use the deck's own points. Hints and bots count the lock's own points, and bots' claims follow the same per-player rules as the player's.
+- The in-game "?" button shows the deck's own How to play instead of the old built-in rules.
+- Sketcher: a hand type's points line shows what the game really pays its examples and how that reaches the minimum. Boxes that nothing used ("Hand patterns", "With all-different sets on", the old "Jackpot" box) are gone from Rules and scoring; their saved values are kept.
+- New tools/check-scoring.mts lists hand types that can never pay or that pay without rules. No saves are written or changed.
+- Files: useLocalMauveGame.ts, deckGame.ts, mauveProbability.ts, identity.ts, claimFlow.ts, mauveEngine.ts, handHelper.ts, mauveMarks.ts, typePoints.ts (new), HandHelperPanel.tsx, MauveTableArena.tsx, MauveModals.tsx, RulesPanel.tsx, ConstructorPanel.tsx, tools/check-scoring.mts (new), tools/test-identity.mts

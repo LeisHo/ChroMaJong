@@ -35,7 +35,7 @@ import { hkRuleFor, hkSortRank } from './hkMahjong.ts';
 import { groupPoints as deckGroupPoints, createDeckWall, deckClassify, deckEvaluate, deckHandPotential, deckMeldOptions, deckQuadOptions, deckTileFields, activeDeckGame, isDeckMode } from './deckGame.ts';
 import { TYPES as DECK_TYPES, TYPE_INDEX as DECK_INDEX, PROPS as DECK_PROPS, activeScoring as deckActiveScoring } from './mauveProbability.ts';
 import { VALUE_OPTIONS } from './deckConfig.ts';
-import { currentIdentitySettings, identityKeepValue, identityWantsSet, minBonusFor } from './identity.ts';
+import { currentIdentitySettings, identityKeepValue, identityWantsSet, minBonusFor, ruleForPlayer } from './identity.ts';
 
 export { MAUVE_SCORING } from './mauveScoring.ts';
 
@@ -1040,7 +1040,7 @@ export function findMauveLockDiscardIds(
     let ok = byKey.get(t.key);
     if (ok === undefined) {
       const rest = concealedTiles.filter((_, j) => j !== i);
-      ok = findMauveWaitsForHand(rest, exposedMelds, ruleConfig, plenty).some((w) => w.meetsThreshold);
+      ok = findMauveWaitsForHand(rest, exposedMelds, ruleConfig, plenty, { selfDraw: false, locked: true }).some((w) => w.meetsThreshold); // the lock's own points count
       byKey.set(t.key, ok);
     }
     if (ok) ids.push(t.id);
@@ -1169,9 +1169,11 @@ function waitSignature(keys: string[], melds: MauveExposedMeld[], ruleConfig: Ma
     return { id: `lk_${i}`, color: m.color, count: m.count, shape: m.shape, special: m.special, key: m.key } as MauveTile;
   });
   const plenty = Object.fromEntries(allMauveTileTypes().map((t) => [t.key, 99])) as Record<TileTypeKey, number>;
-  return findMauveWaitsForHand(tiles, melds, ruleConfig, plenty)
-    .filter((w) => w.meetsThreshold)
-    .map((w) => w.key)
+  // Counted as the win check will count it (locked), and told apart: '!' = also wins on a discard.
+  const waits = (selfDraw: boolean) => new Set(findMauveWaitsForHand(tiles, melds, ruleConfig, plenty, { selfDraw, locked: true }).filter((w) => w.meetsThreshold).map((w) => w.key));
+  const discard = waits(false);
+  return [...new Set([...waits(true), ...discard])]
+    .map((k) => (discard.has(k) ? `${k}!` : k))
     .sort()
     .join('|');
 }
@@ -1309,7 +1311,9 @@ export function findMauveWaitsForHand(
   concealedTiles: MauveTile[],
   exposedMelds: MauveExposedMeld[],
   ruleConfig: MauveRuleConfig,
-  unseenCounts: Record<TileTypeKey, number>
+  unseenCounts: Record<TileTypeKey, number>,
+  /** How the win would come about (self-drawn, locked), so those points count toward the minimum. */
+  ctx: MauveWinContext = {}
 ): MauveWaitSuggestion[] {
   const exposedCount = exposedMelds.reduce((s, m) => s + m.tiles.length, 0);
   if (concealedTiles.length + exposedCount !== ruleConfig.targetTiles - 1 + mauveKongCount(exposedMelds)) {
@@ -1342,7 +1346,7 @@ export function findMauveWaitsForHand(
       special: meta.special,
       key: meta.key,
     };
-    const res = findWinningMauvePartition([...concealedTiles, virtualTile], exposedMelds, ruleConfig);
+    const res = findWinningMauvePartition([...concealedTiles, virtualTile], exposedMelds, ruleConfig, ctx);
     if (res) {
       waits.push({
         key: meta.key,
@@ -1784,10 +1788,11 @@ export function decideMauveBotClaim(
   isNextClockwise: boolean,
   state: MauveRoomState
 ): { action: 'win' } | { action: 'meld'; option: MauveMeldOption } | { action: 'pass' } {
+  const botIdx = state.players.findIndex((p) => p.id === bot.id);
   const winCheck = findWinningMauvePartition(
     [...bot.concealedHand, discardTile],
     bot.exposedMelds,
-    hkRuleFor(state.ruleConfig, state.players, state.players.findIndex((p) => p.id === bot.id)),
+    hkRuleFor(ruleForPlayer(state.ruleConfig, state.identity, botIdx), state.players, botIdx),
     { selfDraw: false, locked: lockState(bot) }
   );
   if (winCheck && winCheck.meetsThreshold) {
