@@ -361,7 +361,7 @@ export interface SlotRule {
   sharedCounts?: number[];
 }
 
-export type HandPropMode = 'any' | 'single' | 'two' | 'max_two' | 'three' | 'not_single';
+export type HandPropMode = 'any' | 'single' | 'two' | 'max_two' | 'three' | 'four' | 'not_single';
 
 export interface HandRule {
   props: Record<PropName, HandPropMode>;
@@ -397,6 +397,8 @@ export interface HandRule {
   matchValues?: 'one' | 'two' | 'max_two' | 'diff';
   /** The hand holds every special tile (Clover, Moon, Sun...) in a group of any size ('any'), but never as the pair ('notPair'). */
   allSpecials?: 'any' | 'notPair';
+  /** With allSpecials: the Specials set (4 different specials in one group) does not count; each special must sit in its own group (a Triple, a Quad, or the pair). */
+  allSpecialsOwn?: boolean;
   /** No tile appears twice anywhere in the hand, except the two identical tiles of a pair (the pair's tile still can't appear elsewhere). */
   noRepeats?: boolean;
   /**
@@ -1518,7 +1520,7 @@ function propPass(mode: HandPropMode, p: PropName, v: number[]): boolean {
     }
   }
   const n = vals.size;
-  return mode === 'single' ? n === 1 : mode === 'two' ? n === 2 : mode === 'max_two' ? n <= 2 : mode === 'three' ? n >= 3 : mode === 'not_single' ? n !== 1 : true;
+  return mode === 'single' ? n === 1 : mode === 'two' ? n === 2 : mode === 'max_two' ? n <= 2 : mode === 'three' ? n >= 3 : mode === 'four' ? n >= 4 : mode === 'not_single' ? n !== 1 : true;
 }
 
 /** The whole-hand property conditions (one value of color / shape / ..., any N of them) hold for the tile counts `v`. */
@@ -1543,7 +1545,7 @@ function wholePropsHold(v: number[], h: HandRule): boolean {
     }
     const n = vals.size;
     const ok =
-      mode === 'single' ? n === 1 : mode === 'two' ? n === 2 : mode === 'max_two' ? n <= 2 : mode === 'three' ? n >= 3 : mode === 'not_single' ? n !== 1 : true;
+      mode === 'single' ? n === 1 : mode === 'two' ? n === 2 : mode === 'max_two' ? n <= 2 : mode === 'three' ? n >= 3 : mode === 'four' ? n >= 4 : mode === 'not_single' ? n !== 1 : true;
     checked++;
     if (ok) passed++;
   }
@@ -1609,7 +1611,7 @@ function handOk(vIn: number[], groupsIn: GroupType[], spec: ConstructorSpec): bo
   if (h.allSpecials && NEUTRAL_SPECIALS) return false;
   if (h.allSpecials) {
     const have = new Set<number>();
-    for (const g of groupsIn) for (const t of g.tiles) if (TYPES[t].special) have.add(t);
+    for (const g of groupsIn) { if (h.allSpecialsOwn && isSpecialsSet(g)) continue; for (const t of g.tiles) if (TYPES[t].special) have.add(t); }
     for (let i = 0; i < TYPES.length; i++) if (TYPES[i].special && !have.has(i)) return false;
     if (h.allSpecials === 'notPair' && groups.some((g) => g.size === 2 && g.tiles.some((t) => TYPES[t].special))) return false;
   }
@@ -2398,7 +2400,7 @@ export function makeDealCheck(specIn: ConstructorSpec, deck: DeckSpec, dealSize:
         else none = true;
       }
       const n = vals.size + (none ? 2 : 0);
-      const ok = mode === 'single' ? n === 1 : mode === 'two' ? n === 2 : mode === 'max_two' ? n <= 2 : mode === 'three' ? n >= 3 : mode === 'not_single' ? n !== 1 : true;
+      const ok = mode === 'single' ? n === 1 : mode === 'two' ? n === 2 : mode === 'max_two' ? n <= 2 : mode === 'three' ? n >= 3 : mode === 'four' ? n >= 4 : mode === 'not_single' ? n !== 1 : true;
       if (ok) passed++;
     }
     return passed >= need;
@@ -2763,7 +2765,7 @@ export function explainHandMismatch(specIn: ConstructorSpec, groupsIn: string[][
     else {
       const vals = new Set<string>();
       for (let i = 0; i < TYPES.length; i++) if (v[i] > 0 && tileHas(TYPES[i], p)) vals.add(propVal(TYPES[i], p));
-      const want = mode === 'single' ? 'one value' : mode === 'two' ? 'exactly two values' : mode === 'max_two' ? 'at most two values' : mode === 'three' ? 'three or more values' : 'more than one value';
+      const want = mode === 'single' ? 'one value' : mode === 'two' ? 'exactly two values' : mode === 'max_two' ? 'at most two values' : mode === 'three' ? 'three or more values' : mode === 'four' ? 'four or more values' : 'more than one value';
       notes.push(`${(PROP_NAME[p] ?? p).toLowerCase()} has ${vals.size} value${vals.size === 1 ? '' : 's'} (wants ${want})`);
     }
   }
@@ -2803,7 +2805,7 @@ export function explainHandMismatch(specIn: ConstructorSpec, groupsIn: string[][
   }
   if (h.allSpecials) {
     const have = new Set<number>();
-    for (const g of wg0) for (const t of g.tiles) if (TYPES[t].special) have.add(t);
+    for (const g of wg0) { if (h.allSpecialsOwn && isSpecialsSet(g)) continue; for (const t of g.tiles) if (TYPES[t].special) have.add(t); }
     const miss = TYPES.map((t, i) => i).filter((i) => TYPES[i].special && !have.has(i));
     if (miss.length) return `Needs every special in the hand; missing ${miss.length}.`;
     if (h.allSpecials === 'notPair' && wg.some((g) => g.size === 2 && g.tiles.some((t) => TYPES[t].special))) return 'A special is the pair; this type wants none as the pair.';

@@ -95,6 +95,7 @@ const HAND_MODES: Array<{ mode: HandPropMode; label: string }> = [
   { mode: 'two', label: 'Exactly 2' },
   { mode: 'max_two', label: '2 or fewer' },
   { mode: 'three', label: 'All 3+' },
+  { mode: 'four', label: 'All 4+' },
   { mode: 'not_single', label: 'Not one' },
 ];
 
@@ -1474,13 +1475,14 @@ function StudyCard({
                 <label className="flex items-center gap-1.5 text-[11px] text-[#DCEBE2]" title="The hand holds every special tile (Clover, Moon, Sun...) in a group of any size: pair, triple or quad. Optionally never as the pair.">
                   Specials in the hand
                   <select
-                    value={spec.hand.allSpecials ?? ''}
-                    onChange={(e) => setSpec({ hand: { ...spec.hand, allSpecials: (e.target.value || undefined) as 'any' | 'notPair' | undefined } })}
+                    value={spec.hand.allSpecialsOwn && spec.hand.allSpecials ? 'own' : spec.hand.allSpecials ?? ''}
+                    onChange={(e) => setSpec({ hand: { ...spec.hand, allSpecials: (e.target.value === 'own' ? 'any' : e.target.value || undefined) as 'any' | 'notPair' | undefined, allSpecialsOwn: e.target.value === 'own' ? true : undefined } })}
                     className="bg-[#12392A] border border-white/15 rounded px-1.5 py-0.5 text-[11px]"
                   >
                     <option value="">No condition</option>
                     <option value="any" disabled={!!newConflict(spec, { ...spec, hand: { ...spec.hand, allSpecials: 'any' } })} title={newConflict(spec, { ...spec, hand: { ...spec.hand, allSpecials: 'any' } }) ?? undefined}>Contains every special, any group size</option>
                     <option value="notPair" disabled={!!newConflict(spec, { ...spec, hand: { ...spec.hand, allSpecials: 'notPair' } })} title={newConflict(spec, { ...spec, hand: { ...spec.hand, allSpecials: 'notPair' } }) ?? undefined}>Contains every special, none as the pair</option>
+                    <option value="own">Contains every special, each in its own group (not the Specials set)</option>
                   </select>
                 </label>
                 <div className="flex flex-wrap items-center gap-2 text-[11px]">
@@ -1709,7 +1711,7 @@ function StudyCard({
                 {spec.hand.family && <div>Only {spec.hand.family === 'straight' ? 'straight lines' : 'curves'}: every shape in the hand</div>}
                 {spec.hand.specialsFree && <div>Specials may replace any group and are ignored</div>}
                 
-                {spec.hand.allSpecials && <div>Contains every special{spec.hand.allSpecials === 'notPair' ? ', none as the pair' : ', any group size'}</div>}
+                {spec.hand.allSpecials && <div>Contains every special{spec.hand.allSpecials === 'notPair' ? ', none as the pair' : spec.hand.allSpecialsOwn ? ', each in its own group' : ', any group size'}</div>}
               </div>
             ) : null}
           </div>

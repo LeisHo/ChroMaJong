@@ -238,6 +238,17 @@ export function getGenExamples(studyId: string): string[][][] {
 export function putGenExamples(studyId: string, examples: string[][][]): void {
   writeEntry(hash(GEN_PREFIX + studyId), { examplesOnly: true, examples });
 }
+/** Same as putGenExamples, for seeding many types at once: nothing in the cache is trimmed or dropped by the write (the next ordinary write still trims as it always did). */
+export function putGenExamplesKeepAll(lists: Record<string, string[][][]>): void {
+  try {
+    const all = load();
+    const now = Date.now();
+    for (const [id, examples] of Object.entries(lists)) all[hash(GEN_PREFIX + id)] = { t: now, r: JSON.stringify({ examplesOnly: true, examples }) };
+    localStorage.setItem(KEY, JSON.stringify(all));
+  } catch {
+    // storage full: the in-memory copy still lasts for this visit
+  }
+}
 /**
  * The example archive: every example hand is stored once (under its own hash, whatever hand type it came from) with its own facts, so any
  * hand type whose rules it fits can use it later. Archive entries live in this same results cache, as small "examplesOnly" entries that

@@ -1517,3 +1517,11 @@ pushed yet when written.
 - "Cantonese - STUDY copy" (deck_hxcmdg9pu6b) is renamed to "Deck Style Tests", once, only while it still has the old name.
 - The accidental copy deck_hxcmdg9pu6b_other_uu2gp is removed for good (backup: mauvejaune-setup/saves/deck_hxcmdg9pu6b_other_uu2gp-backup-2026-12-25.json).
 - Files: src/components/sketcher/oneTimeFixes.ts
+
+2026-12-25 10:05 PM EST - New deck "Cantonese - COLOR": reworked hand types
+- Made once from "Cantonese - STUDY (single color)" (same tiles, set types, no-mixing rule; its own ids ending _rw). Hand types on Leis's list, with his names: All Different, S1, S2, 3, 33, 333, 3Color, 4Color, 4Color+, One Color, Very Special, plus Triples / Curves / Quads (= SP3 / Curved / SQ). Variations: "/ S" specials not scored, "- S" not allowed, "+* S" must fit, "+ Pair" the pair must follow the rule too. The other hand types of the copy stay, switched off. No odds calculated.
+- Points: a type keeps the points of the one it replaces (All Different 2/3, S1 4, S2 3/4/4, One Color 12/15, Triples 30, Curves 40, Quads 50); the rest are empty.
+- Examples come from the ones already saved in all decks (public/devpanel/reworked-examples.json, 243 KB: about 19 per type, 1 per switched-off type, sized so the results cache stays under its 4.5M cap with 150K to spare), set types and hand types. 4Color: the pair always counts (the Clovers can be just the pair); 4Color+ needs a Clover triple or quad.
+- Two small additions to the rules (opt-in, existing decks score exactly as before): whole-hand mode "All 4+" (four or more values, used for 4Color), and "Contains every special, each in its own group (not the Specials set)" (used for Very Special).
+- Seeding the examples writes without trimming the results cache.
+- Files: src/components/sketcher/reworkedHandTypesDeck.ts (new), src/main.tsx, shared/mauveProbability.ts, ConstructorPanel.tsx, resultCache.ts, public/devpanel/reworked-examples.json (new)
