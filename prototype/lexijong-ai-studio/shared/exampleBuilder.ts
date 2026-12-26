@@ -7,7 +7,8 @@
  *
  * Call activateDeck(config, scoring) first (the engine must know the deck and the type's own scoring rule).
  */
-import { outrankedBy } from './outranked.ts';
+import { outrankedDetail } from './outranked.ts';
+import { jackpotWin, type PlayerLook } from './jackpot.ts';
 import {
   handFitsType,
   PROPS,
@@ -28,6 +29,7 @@ import {
   type DeckSpec,
   type GroupType,
   type HandPropMode,
+  useSpecMix,
 } from './mauveProbability.ts';
 import type { CustomHandRule } from './deckScoring.ts';
 
@@ -95,8 +97,85 @@ const tileVal = (ti: number, p: string): string | undefined => {
   return t.props[p];
 };
 
+/** "Every hand found also fits One Color - S, which pays more (17 vs 15)." for the (up to 3) types that take the hands. */
+function outrankNote(m: Map<string, { n: number; points: number; myPoints: number }>): string {
+  const list = [...m.entries()].sort((a, b) => b[1].points - a[1].points || b[1].n - a[1].n).slice(0, 2);
+  const parts = list.map(([name, e]) => (e.points > e.myPoints ? `${name}, which pays more (${e.points} vs ${e.myPoints})` : `${name}, which is rarer and pays the same (${e.points})`));
+  return `No example to show: every hand found for this type also fits ${parts.join(' and ')}, so it is paid as that instead. Nothing is wrong with this type's rules.`;
+}
+
+/**
+ * Jackpot hand types (shared/jackpot.ts): the Specials set, one P1 set in each regular color, and a 14th tile that depends on the player's identity.
+ * Built directly. The 14th tile (and the identity it needs, for Jackpot+ and Jackpot any) is picked first, then the hand is judged by the real jackpot check.
+ */
+function buildJackpotExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: BuildOptions): BuildResult {
+  const t0 = Date.now();
+  const maxMs = opts.maxMs ?? 2500;
+  const j = specIn.hand.jackpot as { extra: 'special' | 'color' | 'any'; concealed?: boolean };
+  if (onePropertyWin()) {
+    return { examples: [], checked: 0, ms: 0, note: 'This hand can never win in this deck: a winning hand here keeps all its regular tiles to one color, one shape or one fill, and the Jackpot needs three colors.' };
+  }
+  let seed = opts.seed ?? 4321;
+  const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const pick = <T,>(a: T[]): T => a[Math.floor(rand() * a.length)];
+  const specials = TYPES.map((t, i) => (t.special ? i : -1)).filter((i) => i >= 0);
+  const colors = [...new Set(TYPES.filter((t) => !t.special).map((t) => t.color))];
+  const cap = (i: number) => copiesOf(i, deck);
+  const props = PROPS.filter((p) => p !== 'color' && p !== 'count');
+  // every triple of one color whose tiles all differ in every property
+  const triples: Record<string, number[][]> = {};
+  for (const c of colors) {
+    const tiles = TYPES.map((t, i) => (!t.special && t.color === c && cap(i) >= 1 ? i : -1)).filter((i) => i >= 0);
+    const out: number[][] = [];
+    for (let a = 0; a < tiles.length; a++) for (let b = a + 1; b < tiles.length; b++) for (let d = b + 1; d < tiles.length; d++) {
+      const g = [tiles[a], tiles[b], tiles[d]];
+      if (props.every((p) => new Set(g.map((i) => (TYPES[i].props as Record<string, string>)[p])).size === 3)) out.push(g);
+    }
+    triples[c] = out;
+  }
+  if (colors.length !== 3 || specials.length < 2 || colors.some((c) => !triples[c].length) || specials.some((i) => cap(i) < 1)) {
+    return { examples: [], checked: 0, ms: Date.now() - t0, note: 'No Jackpot hand exists in this deck: it needs 3 regular colors with a set of 3 tiles that all differ, and the special tiles.' };
+  }
+  const seen = new Set<string>((opts.existing ?? []).map((e) => sigOf(e)));
+  const picked: string[][][] = [];
+  let checked = 0;
+  while (picked.length < opts.want && Date.now() - t0 < maxMs && checked < 20000) {
+    checked++;
+    const sets = colors.map((c) => pick(triples[c]));
+    const used = new Map<number, number>();
+    for (const i of [...specials, ...sets.flat()]) used.set(i, (used.get(i) ?? 0) + 1);
+    // the 14th tile
+    const pool = j.extra === 'special' ? specials : j.extra === 'color' ? specials : TYPES.map((_t, i) => i);
+    const x = pick(pool);
+    if ((used.get(x) ?? 0) + 1 > cap(x)) continue;
+    const mx = TYPES[x];
+    // the player this hand wins for: Jackpot+ = the 14th tile's color; Jackpot any = one property the 14th tile shares
+    let look: PlayerLook | null = null;
+    if (j.extra === 'color') look = { colors: [mx.color], symbols: [], shapes: [], fills: [] };
+    else if (j.extra === 'any') {
+      const how = pick(['color', 'shape', 'fill']);
+      look = { colors: [], symbols: [], shapes: [], fills: [] };
+      if (how === 'color') look.colors.push(mx.color);
+      else if (how === 'shape') { if (mx.special) look.symbols.push(mx.special); else look.shapes.push((mx.props as Record<string, string>).shape); }
+      else if (mx.special) look.fills.push(mx.fillWild ? '*' : (mx.specialFill ?? 'outlined'));
+      else look.fills.push((mx.props as Record<string, string>).fill);
+    }
+    const groups = [specials.map((i) => TYPES[i].key as string), ...sets.map((g) => g.map((i) => TYPES[i].key as string)), [TYPES[x].key as string]];
+    const sg = sigOf(groups);
+    if (seen.has(sg)) continue;
+    if (!jackpotWin(groups.flat() as never, [], { extra: j.extra, concealed: j.concealed }, look)) continue;
+    if (!opts.unpaid && !(scoreTileGroups(groups, Boolean(opts.allDiff)).paidTypes ?? []).includes(opts.studyId)) continue;
+    seen.add(sg);
+    picked.push(groups);
+  }
+  const who = j.extra === 'special' ? '' : j.extra === 'color' ? ' The 14th tile is a special in the player\'s own color.' : ' The 14th tile shares the player\'s color, shape or fill.';
+  return { examples: picked, checked, ms: Date.now() - t0, note: picked.length ? `Jackpot: nothing exposed, 14 tiles.${who}` : 'No Jackpot hand found.' };
+}
+
 export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: BuildOptions): BuildResult {
+  if (specIn.hand?.jackpot) return buildJackpotExamples(specIn, deck, opts);
   const spec = quadsOn(specIn);
+  useSpecMix(spec);
   const t0 = Date.now();
   const maxMs = opts.maxMs ?? 2500;
   const rand = rng(opts.seed ?? 12345);
@@ -238,9 +317,31 @@ export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
     if (onePropertyWin() && !onePropertyKeysOk(groups.flat())) return false; // a hand of mixed properties can never win in this deck
     if (!ownRule) return true; // nothing to check against (the type is not in the scoring)
     if (opts.unpaid) return handFitsType(specIn, groups);
-    if (!(scoreTileGroups(groups, allDiff).paidTypes ?? []).includes(opts.studyId)) return false;
-    return !opts.oddsById || !outrankedBy(groups, opts.studyId, opts.oddsById);
+    const sc = scoreTileGroups(groups, allDiff);
+    if (!(sc.paidTypes ?? []).includes(opts.studyId)) {
+      // Fits the rules but another type is paid instead: remember which one, for the "no example" note.
+      const mine = (sc.matchedTypes ?? []).find((x) => x.id === opts.studyId);
+      for (const id of sc.paidTypes ?? []) {
+        const o = (sc.matchedTypes ?? []).find((x) => x.id === id);
+        if (!o || !mine || o.id === opts.studyId) continue;
+        const op = opts.oddsById?.[o.id as string], mp = opts.oddsById?.[opts.studyId];
+        if (!(o.points > mine.points || (o.points === mine.points && op !== undefined && mp !== undefined && op < mp))) continue;
+        const e = outranks.get(o.name) ?? { n: 0, points: o.points, myPoints: mine.points };
+        e.n++;
+        outranks.set(o.name, e);
+      }
+      return false;
+    }
+    if (!opts.oddsById) return true;
+    const out = outrankedDetail(groups, opts.studyId, opts.oddsById);
+    if (!out) return true;
+    const e = outranks.get(out.name) ?? { n: 0, points: out.points, myPoints: out.myPoints };
+    e.n++;
+    outranks.set(out.name, e);
+    return false;
   };
+  /** Hands that fit this type but also fit a switched-on type that takes them: name -> how often, points. */
+  const outranks = new Map<string, { n: number; points: number; myPoints: number }>();
 
   // ---- build ----
   const seen = new Set<string>((opts.existing ?? []).map((e) => sigOf(e)));
@@ -254,7 +355,9 @@ export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
     const lists = prepare(plan);
     if (lists.some((l) => l.length === 0)) return;
     // Most restrictive first: the shortest candidate lists, so e.g. the groups that must be specials go in first.
-    const order = slots.map((_s, i) => i).sort((a, b) => lists[a].length - lists[b].length);
+    // "Must Be an Existing Tile": those groups go in last, and only groups whose tiles are already in one of the chosen sets of 3 or 4 are tried.
+    const mustSlot = slots.map((sl) => Boolean(sl.mustExist) && slotSize(sl) <= 2);
+    const order = slots.map((_s, i) => i).sort((a, b) => Number(mustSlot[a]) - Number(mustSlot[b]) || lists[a].length - lists[b].length);
     const shuffled = lists.map((l) => shuffle([...l]));
     const chosen: GroupType[] = new Array(m);
     let pureNow = 0;
@@ -275,10 +378,16 @@ export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
       }
       const si = order[depth];
       const list = shuffled[si];
+      let setTiles: Set<number> | null = null;
+      if (mustSlot[si]) {
+        setTiles = new Set<number>();
+        for (let d = 0; d < depth; d++) if (chosen[order[d]].size >= 3) for (const t of chosen[order[d]].tiles) setTiles.add(t);
+      }
       const remaining = m - depth - 1;
       for (let k = 0; k < list.length; k++) {
         if (++nodes > NODE_CAP) return false;
         const g = list[k];
+        if (setTiles && !g.tiles.every((t) => setTiles!.has(t))) continue;
         // forced repeats: slots placed first must match the first group
         if (plan.repeatN > 0 && depth > 0 && depth < plan.repeatN && g.key !== chosen[order[0]].key) continue;
         let ok = true;
@@ -364,7 +473,7 @@ export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
     bump(x.groups, 1);
   }
   if (picked.length < opts.want) {
-    note = picked.length === 0 ? (onePropertyWin() ? 'No hand found. In this deck a winning hand must keep all its regular tiles to one color, one shape or one fill (specials ignored), so this type may be impossible here, or too tight to build quickly.' : 'No hand found that pays this type (it may be impossible, or too tight to build quickly).') : `Only ${picked.length} found in ${Math.round((Date.now() - t0) / 100) / 10}s.`;
+    note = picked.length === 0 ? (onePropertyWin() ? 'No hand found. In this deck a winning hand must keep all its regular tiles to one color, one shape or one fill (specials ignored), so this type may be impossible here, or too tight to build quickly.' : (outranks.size ? outrankNote(outranks) : 'No hand found that pays this type (it may be impossible, or too tight to build quickly).')) : `Only ${picked.length} found in ${Math.round((Date.now() - t0) / 100) / 10}s.`;
   }
   return { examples: picked, checked, ms: Date.now() - t0, note };
 }

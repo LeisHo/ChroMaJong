@@ -25,6 +25,11 @@ export function handConflicts(spec: ConstructorSpec): HandConflict[] {
   const only3 = sets.filter((x) => slotSize(x) === 3);
   const noSpecials = sl.length > 0 && sl.every((x) => x.specials === 'exclude');
   const add = (id: string, text: string) => out.push({ id, text });
+  // "Must Be an Existing Tile" (a group of 1 or 2 tiles whose tile is also in a set of 3 or 4).
+  if (sl.some((x) => x.mustExist && slotSize(x) <= 2)) {
+    if (sets.length === 0) add('must-nosets', '"Must Be an Existing Tile" needs at least one set of 3 or 4 tiles in the hand.');
+    if (h.noRepeats) add('must-norepeat', '"Must Be an Existing Tile" together with "No repeated tiles" (the tile would be in the hand twice).');
+  }
   if (sl.length < 2) return out; // the whole-hand conditions only exist for hands of several groups
   if (h.pureMin > h.pureMax) add('pure-minmax', `Triples: the minimum (${h.pureMin}) is above the maximum (${h.pureMax}).`);
   if (h.pureMin > sets.length) add('pure-min-sets', `Triples: at least ${h.pureMin}, but the hand has only ${sets.length} sets of 3 or more tiles.`);
@@ -68,6 +73,7 @@ export function noMixClash(spec: ConstructorSpec, noMix: string[] | undefined, a
   const sets = groupSlots(spec).filter((x) => slotSize(x) >= 3);
   const names = noMix.join(' / ');
   for (const sl of sets) {
+    if (sl.mixColors) continue; // this type's sets may mix colors
     // Exceptions the deck allows (DeckConfig.noMixAllow): the all-different set (P0) and the Specials set stay possible.
     if (allow?.includes('p0') && slotSize(sl) === 3 && sl.kinds.length > 0 && sl.kinds.every((k) => k === 'set_0same')) continue;
     if (allow?.includes('specials') && slotSize(sl) >= 4 && sl.specials === 'only' && PROPS_DIFF(sl, noMix)) continue;

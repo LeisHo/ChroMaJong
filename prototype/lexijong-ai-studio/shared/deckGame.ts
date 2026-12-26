@@ -7,7 +7,7 @@
  */
 import { hkClassify, hkEvaluate, hkFourRule, hkPrepare, type HkSeat } from './hkMahjong.ts';
 import { setDeckBonusHook } from './mauveScoring.ts';
-import { TYPES, TYPE_INDEX, onePropertyKeysOk, onePropertyWin, activateDeck, setNoMixing, activeScoring, claimScopeFor, classifyTriple, copiesOf, groupMatchesSlot, makeGroup, scoreTileGroups, slotSize, type DeckSpec } from './mauveProbability.ts';
+import { setPlayerLook, TYPES, TYPE_INDEX, onePropertyKeysOk, onePropertyWin, activateDeck, setNoMixing, activeScoring, claimScopeFor, classifyTriple, copiesOf, groupMatchesSlot, makeGroup, scoreTileGroups, slotSize, type DeckSpec } from './mauveProbability.ts';
 import type { DeckConfig } from './deckConfig.ts';
 import { jackpotWin, type PlayerLook } from './jackpot.ts';
 import type { DeckScoring } from './deckScoring.ts';
@@ -196,7 +196,13 @@ export function deckEvaluate(concealed: TileTypeKey[], opts: DeckWinOpts): DeckW
     const hit = evalCache.get(key) ?? null;
     return hit ? { ...hit, groups: hit.groups.map((g) => [...g]), lines: hit.lines.map((l) => ({ ...l })) } : null;
   }
-  const res = deckEvaluateRaw(concealed, opts);
+  setPlayerLook(opts.look ?? null);
+  let res: DeckWin | null;
+  try {
+    res = deckEvaluateRaw(concealed, opts);
+  } finally {
+    setPlayerLook(undefined);
+  }
   evalCache.set(key, res);
   return res ? { ...res, groups: res.groups.map((g) => [...g]), lines: res.lines.map((l) => ({ ...l })) } : null;
 }

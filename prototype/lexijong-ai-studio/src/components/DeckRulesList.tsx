@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { X } from 'lucide-react';
-import { activateDeck, classifyTriple, copiesOf, groupMatchesSlot, makeGroup, slotSize, type SlotRule, estimateEnumeration, scoreTileGroups, type ConstructorResult, type HandRule } from '../../shared/mauveProbability.ts';
+import { activateDeck, classifyTriple, copiesOf, groupMatchesSlot, makeGroup, slotSize, type SlotRule, estimateEnumeration, withoutSevenPairs, scoreTileGroups, type ConstructorResult, type HandRule } from '../../shared/mauveProbability.ts';
 import { TILE_META, TYPES, TYPE_INDEX, PROPS, PROP_NAME, FILL_LABEL, SHAPE_NAME, SYMBOL_LABEL } from '../../shared/deckConfig.ts';
 import { calcKey, getCachedResult, putCachedResult } from './sketcher/resultCache.ts';
 import { SketchTile } from './sketcher/SketchTile.tsx';
@@ -77,6 +77,8 @@ export function useStudyResults(deck: DeckGameDef | null): Record<string, Constr
       const t = todo[i];
       w.postMessage({ jobId: i, spec: t.study.spec, deck: deck.deck, allDiff: deck.allDiff, dealSize: deck.dealSize, balance: {}, studyId: t.study.id, config: deck.cfg, scoring: deck.scoring });
     };
+    // A worker that cannot start (e.g. a file replaced by a newer deploy) ends the search instead of leaving it hanging.
+    w.onerror = (ev) => { ev.preventDefault?.(); w.terminate(); };
     w.onmessage = (e) => {
       const t = todo[i];
       if (e.data.result) {
@@ -178,7 +180,9 @@ function HandExample({ res, manual, study, deck, onShown }: { res?: ConstructorR
   const [n, setN] = useState(0);
   const list = useMemo(() => {
     const mine = validManual(manual);
-    const all = [...mine, ...(res?.diverseExample ? [res.diverseExample] : []), ...(res?.examples ?? [])] as string[][][];
+    const all0 = [...mine, ...(res?.diverseExample ? [res.diverseExample] : []), ...(res?.examples ?? [])] as string[][][];
+    // Seven-pairs hands are examples of Nico types only (saved ones stay in the saves, they are just not shown here).
+    const all = study?.spec ? withoutSevenPairs(study.spec as never, all0) : all0;
     if (!all.length && study && deck) return buildHands(study, deck);
     // A hand of nothing but pairs shows no set, so it cannot illustrate a set-matching type (WS=): those examples are skipped here, never removed from the saves.
     const h = study?.spec?.hand;

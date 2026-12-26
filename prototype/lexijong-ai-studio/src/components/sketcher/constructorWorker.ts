@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { activateDeck, countDealsExact, estimateByDeals, runConstructor, type ConstructorSpec, type DeckSpec } from '../../../shared/mauveProbability.ts';
+import { activateDeck, countDealsExact, estimateByDeals, runConstructor, withoutSevenPairs, type ConstructorSpec, type DeckSpec } from '../../../shared/mauveProbability.ts';
 import { buildExamples, scoringForBuild } from '../../../shared/exampleBuilder.ts';
 import type { DeckConfig } from '../../../shared/deckConfig.ts';
 import type { DeckScoring } from '../../../shared/deckScoring.ts';
@@ -44,6 +44,9 @@ self.onmessage = (e: MessageEvent<{ gen?: { want: number; existing: string[][][]
         if (est) result.sampled = est;
       }
     }
+    // Seven-pairs hands are examples of Nico types only.
+    if (Array.isArray(result.examples)) result.examples = withoutSevenPairs(spec, result.examples as string[][][]);
+    if (result.diverseExample && withoutSevenPairs(spec, [result.diverseExample as string[][]]).length === 0) result.diverseExample = undefined;
     (self as unknown as Worker).postMessage({ jobId, result });
   } catch (err) {
     (self as unknown as Worker).postMessage({ jobId, error: String(err) });

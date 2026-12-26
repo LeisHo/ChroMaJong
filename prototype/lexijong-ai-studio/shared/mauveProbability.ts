@@ -37,6 +37,7 @@ function applyNoMix(): void {
   SET_TYPES_CACHE = null;
   SET_GROUPS = null;
   JACKPOT_PATTERNS = null;
+  MIX_SEEN = false;
 }
 export function setNoMixing(props: string[]): void {
   GAME_NO_MIX = [...props];
@@ -79,6 +80,51 @@ const mixedColor = (rel: Record<string, 'same' | 'diff' | 'mixed'>, size = 3, al
   }
   return true;
 };
+
+/**
+ * "Sets can be mixed colors": slots (of the deck's set types and hand types, and of the type being counted) that are exempt from the no-mixing rule.
+ * While any exists, the set universe also holds the groups that break the rule; every slot-less reader then drops them again (see setKindOf),
+ * and each slot rejects them in groupMatchesSlot unless it carries the flag. With no flagged slot anywhere nothing changes.
+ */
+/** The deck's legacy exceptions (DeckConfig.noMixAllow) are edited as the "Sets can be mixed colors" tick on the All Different set type (P0) and on the Specials set. */
+export function mixExceptionKind(sl: SlotRule | undefined): 'p0' | 'specials' | null {
+  if (!sl || !PROPS.every((p) => sl.props?.[p]?.rel === 'diff')) return null;
+  const size = slotSize(sl);
+  if (size === 3 && sl.specials !== 'only') return 'p0';
+  if (size >= 4 && sl.specials === 'only') return 'specials';
+  return null;
+}
+let MIX_SCORING_REF: DeckScoring | null = null;
+let MIX_SCORING_SLOTS: SlotRule[] = [];
+let MIX_EXTRA = false; // the type being counted has a flagged slot (useSpecMix)
+function flaggedSlots(): SlotRule[] {
+  if (MIX_SCORING_REF === ACTIVE_SCORING) return MIX_SCORING_SLOTS;
+  const out: SlotRule[] = [];
+  for (const r of ACTIVE_SCORING.customSetRules ?? []) if (r.slot?.mixColors) out.push(r.slot);
+  for (const r of ACTIVE_SCORING.customHandRules ?? []) for (const sl of r.slots ?? []) if (sl.mixColors) out.push(sl);
+  MIX_SCORING_REF = ACTIVE_SCORING;
+  MIX_SCORING_SLOTS = out;
+  return out;
+}
+const mixAny = (): boolean => NO_MIX.length > 0 && (MIX_EXTRA || flaggedSlots().length > 0);
+let MIX_SEEN = false;
+function mixCacheCheck(): void {
+  const now = mixAny();
+  if (now !== MIX_SEEN) {
+    MIX_SEEN = now;
+    SET_TYPES_CACHE = null;
+    SET_GROUPS = null;
+  }
+}
+/** Called with the type about to be counted or checked: a flagged slot in it opens the set universe to mixed groups. */
+export function useSpecMix(spec: { slots: SlotRule[] } | undefined): void {
+  MIX_EXTRA = !!spec?.slots.some((sl) => sl.mixColors);
+  mixCacheCheck();
+}
+/** Does a flagged slot of the deck's rules accept this (mixed) group? Slot-less readers (claims, wins, hints) use this. */
+function mixAccepted(g: GroupType): boolean {
+  return flaggedSlots().some((sl) => groupMatchesSlot(g, sl));
+}
 
 /** "Specials don't count" only means something when specials are allowed in some group; with every group leaving them out, the box is ignored. */
 function normHand<T extends { slots: SlotRule[]; hand?: HandRule }>(r: T): T {
@@ -137,6 +183,7 @@ export function activateDeck(cfg: DeckConfig, scoring: DeckScoring): void {
     SET_GROUPS = null; // groups cache their custom-rule points
     if (oldSig !== customSetSignature(scoring)) SET_TYPES_CACHE = null; // custom rules can make new kinds of sets
   }
+  mixCacheCheck();
 }
 /** The custom rules that create new kinds of sets (a change to them changes which groups are sets). */
 function customSetSignature(sc: DeckScoring | undefined): string {
@@ -332,7 +379,7 @@ export function allSetTypes(): SetType[] {
           else ok = false;
         }
         if (!ok) continue;
-        if (mixes && !(CFG_ALLOW.includes('p0') && same === 0)) continue; // no mixing, except the all-different set when the deck allows it
+        if (mixes && !(CFG_ALLOW.includes('p0') && same === 0) && !mixAny()) continue; // no mixing, except the all-different set when the deck allows it, or a flagged set type
         const kind: MauveSetKind = kindOfShared(same);
         out.push({ tiles: [std[a].i, std[b].i, std[c].i], kind, special: false, rel });
       }
@@ -345,7 +392,7 @@ export function allSetTypes(): SetType[] {
         for (let c = b; c < TYPES.length; c++) {
           if (have.has(`${a}.${b}.${c}`)) continue;
           const g = makeGroup([a, b, c]);
-          if (mixedColor(g.rel, g.size, g.allSpecial)) continue;
+          if (mixedColor(g.rel, g.size, g.allSpecial) && !mixAny()) continue;
           if (!makers.some((r) => groupMatchesSlot(g, r.slot))) continue;
           have.add(`${a}.${b}.${c}`);
           const rel = {} as Record<PropName, 'same' | 'diff'>;
@@ -385,6 +432,21 @@ export interface SlotRule {
    * For a pair: 3 = identical pair, 2 = share two properties, and so on.
    */
   sharedCounts?: number[];
+  /**
+   * "Sets can be mixed colors" (needs the deck's no-mixing rule on): this rule's sets of 3 or more tiles are exempt from DeckConfig.noMix.
+   * Off / unset = the deck rule applies.
+   */
+  mixColors?: boolean;
+  /**
+   * "Must Be an Existing Tile" (groups of 1 or 2 tiles): the exact tile(s) of the group must also be in one of the hand's sets of 3 or 4.
+   * The setting applies to every group of that size in the hand type.
+   */
+  mustExist?: boolean;
+  /**
+   * "Must Match Identity" (hand types): every tile of this group must match the player's own color / shape / fill (all ticked ones).
+   * A player without that property cannot make the group. Odds, examples and the sketcher have no player: see identityOk.
+   */
+  matchIdentity?: { color?: boolean; shape?: boolean; fill?: boolean };
 }
 
 export type HandPropMode = 'any' | 'single' | 'two' | 'max_two' | 'three' | 'four' | 'not_single';
@@ -669,8 +731,65 @@ function tripleRowsOfQuad(g: GroupType): CustomSetRule[] {
   return ACTIVE_SCORING.customSetRules.filter((r) => r.points && slotSize(r.slot) === 3 && groupMatchesSlot(t3, r.slot));
 }
 
+/** What a player's identity says (same shape as PlayerLook in jackpot.ts). */
+export interface IdLook {
+  colors: string[];
+  symbols: string[];
+  shapes: string[];
+  fills: string[];
+}
+/**
+ * The player whose hand is being read (undefined = nobody: odds, examples, the sketcher). The game sets it around a hand evaluation (deckEvaluate).
+ * With a player, "Must Match Identity" means every tile of the group matches that player; null = a player with no identity, who cannot make such a group.
+ * With nobody, it means the group is made of ONE value of each ticked property (the identity is left open), so odds and examples are those of a
+ * player whose identity fits: the real chance for one player is lower, roughly that divided by the number of values.
+ */
+let PLAYER_LOOK: IdLook | null | undefined;
+export function setPlayerLook(look: IdLook | null | undefined): void {
+  PLAYER_LOOK = look;
+}
+function identityOk(g: GroupType, slot: SlotRule): boolean {
+  const mi = slot.matchIdentity;
+  if (!mi || (!mi.color && !mi.shape && !mi.fill)) return true;
+  const props: Array<'color' | 'shape' | 'fill'> = [];
+  if (mi.color) props.push('color');
+  if (mi.shape) props.push('shape');
+  if (mi.fill) props.push('fill');
+  // The value a tile shows for a property; null = matches anything (a Clover's fill).
+  const valOf = (t: TileTypeMeta, p: 'color' | 'shape' | 'fill'): string | null => {
+    if (p === 'color') return t.color;
+    if (p === 'shape') return t.special ? `special:${t.special}` : t.props.shape ?? '';
+    if (t.special) return t.fillWild ? null : t.specialFill ?? null;
+    return t.props.fill ?? '';
+  };
+  const metas = g.tiles.map((ti) => TYPES[ti]);
+  if (PLAYER_LOOK === undefined) {
+    for (const p of props) {
+      const vals = new Set<string>();
+      for (const t of metas) {
+        const v = valOf(t, p);
+        if (v !== null) vals.add(v);
+      }
+      if (vals.size > 1) return false;
+    }
+    return true;
+  }
+  const look = PLAYER_LOOK;
+  if (!look) return false;
+  for (const t of metas) {
+    if (mi.color && !look.colors.includes(t.color)) return false;
+    if (mi.shape && !(t.special ? look.symbols.includes(t.special) : look.shapes.includes(t.props.shape ?? ''))) return false;
+    if (mi.fill) {
+      const hit = t.special ? (!!t.fillWild && look.fills.length > 0) || (!!t.specialFill && look.fills.includes(t.specialFill)) : look.fills.includes('*') || look.fills.includes(t.props.fill ?? '');
+      if (!hit) return false;
+    }
+  }
+  return true;
+}
+
 export function groupMatchesSlot(g: GroupType, slot: SlotRule): boolean {
-  if (g.size >= 3 && mixedColor(g.rel, g.size, g.allSpecial)) return false;
+  if (slot.matchIdentity && !identityOk(g, slot)) return false;
+  if (g.size >= 3 && !slot.mixColors && mixedColor(g.rel, g.size, g.allSpecial)) return false;
   // A valid triple with no set kind (all-different while that set is switched off) still has the kind its matching properties give it.
   const gk = g.kind ?? (g.size === 3 && PROPS.every((q) => g.rel[q] !== 'mixed') ? (g.shared >= PROPS.length ? 'pure_triple' : (`set_${g.shared}same` as MauveSetKind)) : undefined);
   if (g.size === 3 && gk && gk !== ('custom' as MauveSetKind) && !slot.kinds.includes(gk)) return false;
@@ -701,7 +820,9 @@ export function generateGroups(slot: SlotRule, deck: DeckSpec): GroupType[] {
       if (slot.specials === 'exclude' && TYPES[i].special) continue;
       if (slot.specials === 'only' && !TYPES[i].special) continue;
       if (PROPS.some((p) => { const vals = propRule(slot, p).values; return vals.length > 0 && !vals.includes(propVal(TYPES[i], p)); })) continue;
-      pairs.push(makeGroup([i, i]));
+      const pg = makeGroup([i, i]);
+      if (slot.matchIdentity && !identityOk(pg, slot)) continue;
+      pairs.push(pg);
     }
     return pairs;
   }
@@ -1302,7 +1423,7 @@ function customMakerOf(g: GroupType): CustomSetRule | undefined {
 }
 function setKindOf(g: GroupType): MauveSetKind | null {
   if (g.size !== 3) return null;
-  if (mixedColor(g.rel, g.size, g.allSpecial)) return null;
+  if (mixedColor(g.rel, g.size, g.allSpecial) && !(mixAny() && mixAccepted(g))) return null;
   if (g.kind) return g.kind;
   let std: MauveSetKind | null;
   if (g.anySpecial) std = g.tiles[0] === g.tiles[1] && g.tiles[1] === g.tiles[2] && TYPES[g.tiles[0]].triple ? 'pure_triple' : null;
@@ -1656,6 +1777,13 @@ function handOk(vIn: number[], groupsIn: GroupType[], spec: ConstructorSpec): bo
   if (pure < h.pureMin || pure > h.pureMax) return false;
   if (specialKinds.size < h.specialTriplesMin) return false;
   if (h.distinctSets && new Set(groups.map((g) => g.key)).size !== groups.length) return false;
+  // "Must Be an Existing Tile": the tiles of every group of a flagged size (1 or 2 tiles) are also in one of the hand's sets of 3 or 4.
+  const mustSizes = new Set(specSlotsOf(spec).filter((sl) => sl.mustExist && slotSize(sl) <= 2).map((sl) => slotSize(sl)));
+  if (mustSizes.size > 0) {
+    const inSets = new Set<number>();
+    for (const g of groupsIn) if (g.size >= 3) for (const t of g.tiles) inSets.add(t);
+    for (const g of groupsIn) if (mustSizes.has(g.size) && g.tiles.some((t) => !inSets.has(t))) return false;
+  }
   if (h.noRepeats) {
     // The two identical tiles of a pair are allowed; every other tile (and the pair's tile too) may appear only once in the hand.
     const seenT = new Set<number>();
@@ -1711,6 +1839,7 @@ export function runConstructor(
   opts: { maxExamples?: number; allDiff?: boolean; dealSize?: number; balance?: Record<string, number>; studyId?: string } = {}
 ): ConstructorResult {
   const spec = quadsOn(normHand(specIn));
+  useSpecMix(spec);
   const TY = TYPES;
   const NT = TY.length;
   const maxExamples = opts.maxExamples ?? 8;
@@ -1741,7 +1870,8 @@ export function runConstructor(
     !spec.hand.matchValues &&
     !(spec.hand.repeatSets && spec.hand.repeatSets > 1) &&
     !spec.hand.family &&
-    !spec.hand.allSpecials;
+    !spec.hand.allSpecials &&
+    !spec.slots.some((sl) => sl.mustExist);
   let curLists = lists;
   const listFor = (depth: number) => (spec.uniform ? curLists[0] : curLists[depth]);
   const maxMult = Math.max(1, ...caps);
@@ -2402,6 +2532,7 @@ function estimateAtLeastOne(groups: GroupType[], deck: DeckSpec, dealSize: numbe
 export function makeDealCheck(specIn: ConstructorSpec, deck: DeckSpec, dealSize: number): { v: number[]; pool: number[]; check: () => boolean; hand: HandRule; pairSlotsOk: boolean; slowSearch: () => boolean; fastSearch: () => boolean } | null {
   let spec = specIn;
   spec = quadsOn(spec);
+  useSpecMix(spec);
   const NT = TYPES.length;
   const m = spec.uniform ? spec.numSets : Math.min(spec.numSets, spec.slots.length);
   if (specTileCount(spec) !== dealSize || m <= 0) return null;
@@ -2729,7 +2860,21 @@ function slotMismatch(g: GroupType, slot: SlotRule): string {
 /** A hand example is always a whole hand: every group of the type (sets and the pair), or seven pairs. Never one set or a hand missing its pair. */
 export function isCompleteHand(spec: ConstructorSpec, groups: string[][]): boolean {
   if (groups.length === spec.numSets && groups.every((g) => g.length >= 2)) return true;
-  return groups.length === 7 && groups.every((g) => g.length === 2) && spec.numSets >= 5;
+  // The Jackpot's 14th tile stands alone (1-tile group).
+  if (spec.hand?.jackpot && groups.length === spec.numSets && groups.every((g) => g.length >= 1)) return true;
+  // Seven pairs is a whole hand only for a type made of pairs alone (Nico). Other types count such hands in their odds but never show them as examples.
+  return groups.length === 7 && groups.every((g) => g.length === 2) && spec.numSets >= 5 && isPairsOnlyType(spec);
+}
+/** Examples without the seven-pairs hands, unless the type is itself made of pairs (Nico). Nothing is deleted: callers only choose what to show. */
+export function withoutSevenPairs<T extends string[][]>(spec: ConstructorSpec, examples: T[]): T[] {
+  if (isPairsOnlyType(spec)) return examples;
+  return examples.filter((e) => !(e.length >= 7 && e.every((g) => g.length === 2)));
+}
+/** A hand type made of pairs only (every group is a pair): seven pairs. */
+export function isPairsOnlyType(spec: ConstructorSpec): boolean {
+  const m = spec.uniform ? spec.numSets : Math.min(spec.numSets, spec.slots.length);
+  const slots = spec.uniform ? Array.from({ length: m }, () => spec.slots[0]) : spec.slots.slice(0, m);
+  return slots.length > 0 && slots.every((sl) => slotSize(sl) === 2);
 }
 export function handFitsType(spec: ConstructorSpec, groups: string[][]): boolean {
   if (!isCompleteHand(spec, groups)) return false;
@@ -2743,6 +2888,7 @@ export function handFitsType(spec: ConstructorSpec, groups: string[][]): boolean
  */
 export function explainHandMismatch(specIn: ConstructorSpec, groupsIn: string[][], studyId: string): string | null {
   const spec = quadsOn(normHand(specIn));
+  useSpecMix(spec);
   const groups = groupsIn.filter((g) => g.length > 0);
   if (groups.some((g) => g.some((k) => TYPE_INDEX[k] === undefined))) return 'The hand holds a tile that is not in this deck.';
   const gts = groups.map((g) => kindedGroup(g.map((k) => TYPE_INDEX[k])));

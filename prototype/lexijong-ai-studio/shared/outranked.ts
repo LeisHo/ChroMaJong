@@ -10,6 +10,10 @@ export function outrankedBy(groups: string[][], selfId: string, pOf: Record<stri
 }
 /** The name of the first type that outranks this hand for the type, or null. */
 export function outrankedByName(groups: string[][], selfId: string, pOf: Record<string, number>): string | null {
+  return outrankedDetail(groups, selfId, pOf)?.name ?? null;
+}
+/** Like outrankedByName, with the points of both types and whether it won on points or (equal points) on rarity. */
+export function outrankedDetail(groups: string[][], selfId: string, pOf: Record<string, number>): { name: string; points: number; myPoints: number } | null {
   let res;
   try { res = scoreTileGroups(groups, true); } catch { return null; }
   const matched = res.matchedTypes ?? [];
@@ -18,10 +22,10 @@ export function outrankedByName(groups: string[][], selfId: string, pOf: Record<
   const myP = pOf[selfId];
   for (const m of matched) {
     if (!m.id || m.id === selfId) continue;
-    if (m.points > myPoints) return m.name;
+    if (m.points > myPoints) return { name: m.name, points: m.points, myPoints };
     if (m.points === myPoints) {
       const op = pOf[m.id];
-      if (op !== undefined && myP !== undefined && op < myP) return m.name;
+      if (op !== undefined && myP !== undefined && op < myP) return { name: m.name, points: m.points, myPoints };
     }
   }
   return null;

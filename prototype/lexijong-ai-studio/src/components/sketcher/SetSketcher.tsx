@@ -39,7 +39,7 @@ import {
   type PropName,
 } from '../../../shared/mauveProbability.ts';
 import type { MauveSetKind, TileTypeKey } from '../../../shared/mauveTypes.ts';
-import type { SlotRule } from '../../../shared/mauveProbability.ts';
+import { mixExceptionKind, type SlotRule } from '../../../shared/mauveProbability.ts';
 import type { ClaimRule, CustomSetRule, CustomHandRule } from '../../../shared/deckScoring.ts';
 import { SketchTile as MauveTileView } from './SketchTile.tsx';
 import { followTilePick, useLookedKey } from './tilePicker.ts';
@@ -1934,6 +1934,18 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                       </select>
                       {row.claim && <span className="text-[#8DB8A2]">applies in test play</span>}
                       <span className="text-[#8DB8A2]">A winning tile can always be claimed, whatever the set.</span>
+                      {(() => {
+                        // The Specials set keeps the deck-wide no-mixing exception (it used to be a box in Rules).
+                        const r0 = row.tiles.length >= 4 ? slotFromKeys([...row.tiles].sort((x, y) => x.x - y.x).map((t) => t.key)) : null;
+                        if (!r0 || mixExceptionKind(r0.slot) !== 'specials' || !(config.noMix ?? []).includes('color')) return null;
+                        const on = (config.noMixAllow ?? []).includes('specials');
+                        return (
+                          <label className="inline-flex items-center gap-1 cursor-pointer" title="With no mixing of colors on, this set may still mix colors">
+                            <input type="checkbox" checked={on} onChange={(e) => { const cur = (config.noMixAllow ?? []).filter((x) => x !== 'specials'); const next = (e.target.checked ? [...cur, 'specials' as const] : cur).sort(); applyConfigHere({ ...config, noMixAllow: next.length ? next : undefined }); }} />
+                            Sets can be mixed colors
+                          </label>
+                        );
+                      })()}
                       {true && (
                         <>
                           <label className="inline-flex items-center gap-1 cursor-pointer" title="After you expose this set, draw one more tile, then discard">
@@ -2078,7 +2090,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
         </section>
 
         {/* Feature 3: constructor */}
-        <ConstructorPanel collapsed={collapsed.f3} onToggleCollapsed={() => setCollapsed((c) => ({ ...c, f3: !c.f3 }))} deck={deck} allDiff={allDiff} dealSize={dealSize} mode={mode} studies={constructors} onChange={setConstructors} config={config} scoring={scoring} onScoring={setScoring} onAddExample={addExampleRow} onStartExample={startExampleFor} />
+        <ConstructorPanel collapsed={collapsed.f3} onToggleCollapsed={() => setCollapsed((c) => ({ ...c, f3: !c.f3 }))} deck={deck} allDiff={allDiff} dealSize={dealSize} mode={mode} studies={constructors} onChange={setConstructors} config={config} scoring={scoring} onScoring={setScoring} onAddExample={addExampleRow} onStartExample={startExampleFor} onConfig={(c) => applyConfigHere(c)} />
 
         <ScoreBench mode={mode} dealSize={dealSize} deck={deck} scoring={scoring} allDiff={allDiff} collapsed={collapsedBench} onToggleCollapsed={() => setCollapsedBench((c) => !c)} />
         <RulesPanel scoring={scoring} config={config} collapsed={collapsedF4} onToggleCollapsed={() => setCollapsedF4((c) => !c)} onScoring={setScoring} onConfig={(c) => applyConfigHere(c)} />

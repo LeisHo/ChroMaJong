@@ -139,9 +139,9 @@ export function RulesPanel({
 
 
           <div className="space-y-1.5">
-            <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">No mixing (every set of 3 or 4)</div>
+            <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">No mixing (every set of 3 or 4) · colors are set above the hand types; the exceptions are the "Sets can be mixed colors" tick on the All Different set type and the Specials set</div>
             <div className="flex flex-wrap gap-3">
-              {([['color', 'Colors'], ['shape', 'Shapes'], ['fill', 'Fills (Solid / Fill / Hatch)']] as const).filter(([p]) => config.props.includes(p)).map(([p, label]) => (
+              {([['color', 'Colors'], ['shape', 'Shapes'], ['fill', 'Fills (Solid / Fill / Hatch)']] as const).filter(([p]) => p !== 'color' && config.props.includes(p)).map(([p, label]) => (
                 <label key={p} className="inline-flex items-center gap-1.5 text-xs cursor-pointer" title={`Every set of 3 or 4 tiles has one single ${p === 'fill' ? 'fill' : p}. Set types and hand types that need a set mixing it become impossible and are marked, not deleted. Off = the normal rules.`}>
                   <input
                     type="checkbox"
@@ -156,24 +156,6 @@ export function RulesPanel({
                 </label>
               ))}
             </div>
-            {(config.noMix ?? []).length > 0 && (
-              <div className="flex flex-wrap gap-3 pl-1">
-                {([['p0', 'Except All Different sets (P0)'], ['specials', 'Except the Specials set']] as const).map(([k, label]) => (
-                  <label key={k} className="inline-flex items-center gap-1.5 text-xs cursor-pointer" title="These sets may still mix even though no mixing is on. Every other set keeps the rule.">
-                    <input
-                      type="checkbox"
-                      checked={(config.noMixAllow ?? []).includes(k)}
-                      onChange={(e) => {
-                        const cur = (config.noMixAllow ?? []).filter((x) => x !== k);
-                        const next = e.target.checked ? [...cur, k] : cur;
-                        onConfig({ ...config, noMixAllow: next.length ? next : undefined });
-                      }}
-                    />
-                    {label}
-                  </label>
-                ))}
-              </div>
-            )}
           </div>
 
           <div className="space-y-1.5">

@@ -1635,3 +1635,10 @@ pushed yet when written.
 - Cause: the first COLOR seed (build-reworked.mts) skipped a group of another size when checking a set type's example, so 4-tile quads passed under P0, P1, P2, P3 and 3-tile sets under Q (13 of 20 in P1, 10 P0, 11 P2, 8 P3, 16 of 20 Q); and its hand check let seven-pairs hands through for types that are not Nico (S2 / S 12 of 19, S2 +* S 5, S2 - S 3, One Color - S in One Property 1 of 8).
 - Fix: each set type of COLOR and One Property gets an example rule (exactly one group of the type's size), each hand type one (not a seven-pairs hand): a small protected cache entry, applied at start and whenever caches are merged (GitHub pull, other tab), so a stale copy cannot bring the wrong ones back. Removed examples go to the example archive. Correct examples are added once (public/devpanel/set-examples-fix.json), the seed (reworked-examples.json) is corrected the same way. Nothing else in the cache is touched or trimmed.
 - Files: resultCache.ts (rewriteTypeExamples, rules), reworkedHandTypesDeck.ts (cleanSetExamples), public/devpanel/set-examples-fix.json, reworked-examples.json. Tools: analysis/reworked-deck-2026-12-26/ (setex-audit, hand-audit).
+
+2026-12-26 5:35 AM EST - Sketcher: new Rules checkboxes, Generate examples no longer hangs, clearer no-example notes
+- Rules: "Only 1 Color per Set" (global), "Sets can be mixed colors" (on P0 and on the Specials set; replaces the two "Except ..." boxes, same saved setting), "Must Be an Existing Tile", "Must Match Identity" (Color / Shape / Fill). All off by default: other decks score as before (checked on 15,000 hands in STUDY, COLOR, one property and single color: identical).
+- Generate examples / Recalculate can no longer hang: worker errors are shown, a 60 s watchdog says "Refresh the page".
+- The "no example" note names the types that take the hands; Jackpot examples work; seven-pairs hands are shown only as examples of Nico types.
+- DECK EDIT opens on the main deck.
+- Files: mauveProbability.ts, exampleBuilder.ts, outranked.ts, deckGame.ts, ConstructorPanel.tsx, SetSketcher.tsx, RulesPanel.tsx, handConflicts.ts, constructorWorker.ts, DeckRulesList.tsx

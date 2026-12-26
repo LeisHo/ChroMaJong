@@ -8,6 +8,7 @@ import type { DeckScoring } from '../../../shared/deckScoring.ts';
 import {
   defaultPropRule,
   jackpotPatterns,
+  mixExceptionKind,
   jackpotSpecialIdx,
   TYPES,
   TYPE_INDEX,
@@ -307,7 +308,7 @@ function Chip({ on, onClick, children, disabled, title }: { on: boolean; onClick
   );
 }
 
-export function SlotEditor({ rule, onChange, allDiff, hideSize, hideSpecials, kindBlock }: { rule: SlotRule; onChange: (r: SlotRule) => void; allDiff: boolean; hideSize?: boolean; hideSpecials?: boolean; kindBlock?: (kinds: MauveSetKind[]) => string | null }) {
+export function SlotEditor({ rule, onChange, allDiff, hideSize, hideSpecials, kindBlock, mustExistOffer, identityOffer }: { mustExistOffer?: boolean; identityOffer?: boolean; rule: SlotRule; onChange: (r: SlotRule) => void; allDiff: boolean; hideSize?: boolean; hideSpecials?: boolean; kindBlock?: (kinds: MauveSetKind[]) => string | null }) {
   const toggleKind = (k: MauveSetKind) =>
     onChange({ ...rule, kinds: rule.kinds.includes(k) ? rule.kinds.filter((x) => x !== k) : [...rule.kinds, k] });
   const setProp = (p: PropName, patch: Partial<SlotRule['props'][PropName]>) =>
@@ -360,6 +361,32 @@ export function SlotEditor({ rule, onChange, allDiff, hideSize, hideSpecials, ki
             ))}
           </div>
         )
+      )}
+      {identityOffer && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]" title="Every tile of this group must match the player's own identity (the property ticked). A player who has no such property cannot make this group. Odds and examples have no player: they count a group made of one value of the property, so the chance for one particular player is lower (about that divided by the number of values).">
+          <span className="text-[#8DB8A2] w-16">Must Match Identity</span>
+          {(['color', 'shape', 'fill'] as const).map((q) => (
+            <label key={q} className="inline-flex items-center gap-1 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(rule.matchIdentity?.[q])}
+                onChange={(e) => {
+                  const mi = { ...(rule.matchIdentity ?? {}), [q]: e.target.checked || undefined };
+                  onChange({ ...rule, matchIdentity: mi.color || mi.shape || mi.fill ? mi : undefined });
+                }}
+              />
+              {q === 'color' ? 'Color' : q === 'shape' ? 'Shape' : 'Fill'}
+            </label>
+          ))}
+        </div>
+      )}
+      {mustExistOffer && size <= 2 && (
+        <label className="flex flex-wrap items-center gap-1.5 text-[11px] cursor-pointer" title={`The ${size === 1 ? 'tile' : 'tiles'} of this ${size === 1 ? 'single' : 'pair'} must also be in one of the hand's sets of 3 or 4. Applies to every group of ${size} ${size === 1 ? 'tile' : 'tiles'} in this hand type.`}>
+          <span className="w-16" />
+          <input type="checkbox" checked={Boolean(rule.mustExist)} onChange={(e) => onChange({ ...rule, mustExist: e.target.checked || undefined })} />
+          Must Be an Existing Tile
+          <span className="text-[#5F8F77]">(also in one of the sets of 3 or 4)</span>
+        </label>
       )}
       {!hideSpecials && <div className="flex flex-wrap items-center gap-1">
         <span className="text-[11px] text-[#8DB8A2] w-16">Specials</span>
@@ -483,7 +510,9 @@ function StudyCard({
   onBusy,
   queued = false,
   onCancelQueued,
+  onConfig,
 }: {
+  onConfig?: (c: DeckConfig) => void;
   queued?: boolean;
   onCancelQueued?: (id: string) => void;
   cancelSignal?: number;
@@ -607,6 +636,13 @@ function StudyCard({
     const shownBefore = getCachedResult(specJson)?.result ?? (run.result as ConstructorResult | undefined);
     beforeRunRef.current = run;
     setRun({ status: 'running', progress: 0, specJson: shownBefore && run.specJson !== specJson ? run.specJson : specJson, ...(shownBefore ? { result: shownBefore, resultSig: getCachedResult(specJson)?.sig ?? run.resultSig } : {}) });
+    const recalcFail = (msg: string) => {
+      w.terminate();
+      if (jobRef.current !== jobId) return;
+      setRun((r) => ({ status: 'error', progress: 0, error: msg, specJson: r.result ? r.specJson : specJson, ...(r.result ? { result: r.result, resultSig: r.resultSig } : {}) }));
+    };
+    w.onerror = (ev) => { ev.preventDefault?.(); recalcFail('The calculation program could not run. Refresh the page (the site was probably updated) and try again.'); };
+    w.onmessageerror = () => recalcFail('The calculation program could not run. Refresh the page and try again.');
     w.onmessage = (e) => {
       if (e.data.jobId !== jobId) return;
       if (typeof e.data.progress === 'number') setRun((r) => ({ ...r, progress: e.data.progress, phase: e.data.phase }));
@@ -677,7 +713,7 @@ function StudyCard({
       if (fromArchive.length >= room || Date.now() - tA > 1500) break;
       if (exampleFits(g, deck, study, allDiff)) fromArchive.push(g);
     }
-    const onGen = (e: { data: { jobId: number; generated?: { examples: string[][][]; ms: number; note?: string }; error?: string } }) => {
+    const onGenInner = (e: { data: { jobId: number; generated?: { examples: string[][][]; ms: number; note?: string }; error?: string } }) => {
       if (e.data.jobId !== jobId) return;
       const out = e.data.generated as { examples: string[][][]; ms: number; note?: string } | undefined;
       if (out) {
@@ -714,8 +750,34 @@ function StudyCard({
         w.terminate();
       }
     };
+    const WORKER_GONE = 'The calculation program could not run. Refresh the page (the site was probably updated) and try again.';
+    let genDone = false;
+    const failGen = (msg: string) => {
+      if (genDone) return;
+      genDone = true;
+      clearTimeout(genWatch);
+      w.terminate();
+      if (jobRef.current !== jobId) return; // cancelled meanwhile
+      setGenState({ busy: false, msg: `Error: ${msg}` });
+    };
+    // Whatever goes wrong while handling the answer (full storage, bad data) ends in a message, never in a bar stuck at 97%.
+    const onGen = (e: Parameters<typeof onGenInner>[0]) => {
+      if (genDone || e.data.jobId !== jobId) return;
+      try {
+        if (e.data.generated || e.data.error) { genDone = true; clearTimeout(genWatch); }
+        onGenInner(e);
+      } catch (err) {
+        genDone = false;
+        failGen(`could not save the new examples (${String((err as Error)?.message ?? err).slice(0, 120)}). Refresh the page and try again.`);
+      }
+    };
+    // Safety net: the search stops itself after a few seconds, so no answer within a minute means the worker is stuck or gone.
+    const genWatch = setTimeout(() => failGen('no answer from the calculation program after 60 seconds. Refresh the page and try again.'), 60000);
+    w.onerror = (ev) => { ev.preventDefault?.(); failGen(WORKER_GONE); };
+    w.onmessageerror = () => failGen(WORKER_GONE);
     w.onmessage = onGen as never;
     if (fromArchive.length >= room) {
+      clearTimeout(genWatch);
       w.terminate();
       onGen({ data: { jobId, generated: { examples: [], ms: Date.now() - tA } } });
       return;
@@ -1100,8 +1162,28 @@ function StudyCard({
       const was = slotSize(next[i]);
       for (let j = 0; j < Math.min(next.length, m); j++) if (slotSize(next[j]) === was) next[j] = JSON.parse(JSON.stringify(r));
     } else next[i] = r;
+    // "Must Be an Existing Tile" is one setting per group size.
+    if (Boolean(r.mustExist) !== Boolean(spec.slots[i]?.mustExist) && slotSize(r) <= 2) {
+      for (let j = 0; j < next.length; j++) if (slotSize(next[j]) === slotSize(r)) next[j] = { ...next[j], mustExist: r.mustExist };
+    }
     setSpec({ slots: next });
   };
+  /** "Sets can be mixed colors": every group of 3 or more tiles of this type is exempt from the deck's no-mixing rule. */
+  // The All Different set type (P0) and the Specials set keep the deck-wide exception that used to be two boxes in Rules (DeckConfig.noMixAllow).
+  const exKind = kind === 'set' ? mixExceptionKind(spec.slots[0]) : null;
+  const setMixColors = (on: boolean) =>
+    exKind && onConfig
+      ? onConfig({ ...config, noMixAllow: ((c) => (c.length ? c : undefined))([...(config.noMixAllow ?? []).filter((x) => x !== exKind), ...(on ? [exKind] : [])].sort()) })
+      : onChange({
+      ...study,
+      spec: {
+        ...spec,
+        slots: spec.slots.map((x) => (slotSize(x) >= 3 ? { ...x, mixColors: on || undefined } : x)),
+        ...(spec.shared ? { shared: { ...spec.shared, mixColors: on || undefined } } : {}),
+      },
+    });
+  const colorRuleOn = (config.noMix ?? []).includes('color');
+  const mixOn = exKind ? (config.noMixAllow ?? []).includes(exKind) : spec.slots.some((x) => slotSize(x) >= 3 && x.mixColors);
 
   return (
     // content-visibility: cards scrolled out of view are not laid out or painted, so typing in one card does not make the browser redo the others.
@@ -1244,6 +1326,13 @@ function StudyCard({
                 className="mt-0.5 w-full resize-y bg-[#0A2418] border border-white/10 focus:border-[#C48A3F] outline-none rounded-lg px-2 py-1 text-[12px] text-[#E4F0E8] leading-snug"
               />
             </label>
+            {spec.slots.some((x) => slotSize(x) >= 3) && (
+              <label className={`flex flex-wrap items-center gap-1.5 text-[11px] ${colorRuleOn ? 'cursor-pointer' : 'opacity-50'}`} title={colorRuleOn ? `The sets of this ${kind === 'set' ? 'set type' : 'hand type'} may have tiles of different colors, although the deck allows only one color per set.` : 'Only has an effect when "Only 1 Color per Set" is ticked above the types.'}>
+                <input type="checkbox" checked={mixOn} disabled={!colorRuleOn} onChange={(e) => setMixColors(e.target.checked)} />
+                Sets can be mixed colors
+                {!colorRuleOn && <span className="text-[#5F8F77]">(not applicable: the deck has no color rule)</span>}
+              </label>
+            )}
             <div className="flex flex-wrap items-center gap-2 text-[11px]">
               <span className="text-[#8DB8A2] w-16">{kind === 'set' ? 'Set size' : 'Hand size'}</span>
               <button type="button" title="One fewer tile" onClick={shrinkHand} className="w-7 h-7 rounded-md bg-white/10 hover:bg-white/20 inline-flex items-center justify-center">
@@ -1380,6 +1469,8 @@ function StudyCard({
                 onChange={(r) => (spec.sharedAll && !spec.uniform ? setSpec({ shared: r }) : updateSlot(spec.uniform ? 0 : Math.min(slotTab, m - 1), r))}
                 allDiff={allDiff}
                 hideSize={!!spec.sharedAll && !spec.uniform}
+                mustExistOffer={kind === 'hand' && spec.slots.some((x) => slotSize(x) >= 3)}
+                identityOffer={kind === 'hand'}
                 hideSpecials={kind === 'hand' && m > 1 && specialsMode !== 'custom'}
                 kindBlock={kind === 'hand' && m > 1 ? (kinds) => newConflict(spec, spec.sharedAll && !spec.uniform ? { ...spec, shared: { ...(spec.shared ?? spec.slots[0]), kinds }, slots: spec.slots.map((x) => (slotSize(x) === 3 ? { ...x, kinds } : x)) } : { ...spec, slots: spec.slots.map((x, i) => (spec.uniform || i === Math.min(slotTab, m - 1) ? { ...x, kinds } : x)) }) : undefined}
               />
@@ -2010,7 +2101,9 @@ export function ConstructorPanel({
   onScoring,
   onAddExample,
   onStartExample,
+  onConfig,
 }: {
+  onConfig?: (c: DeckConfig) => void;
   onStartExample?: (label: string, kind: StudyKind, size: number) => void;
   config: DeckConfig;
   scoring: DeckScoring;
@@ -2152,6 +2245,20 @@ export function ConstructorPanel({
         <h2 className="font-semibold text-sm mr-2">3 · {mode === 'sets' ? 'Set' : 'Hand'} types</h2>
         {!collapsed && (
           <>
+        {onConfig && config.props.includes('color') && (
+          <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs border border-white/15 cursor-pointer" title="Every set of 3 or 4 tiles has one single color (the deck's no-mixing rule for colors). A set type or hand type can be made an exception with its own Sets can be mixed colors box. Off = the normal rules.">
+            <input
+              type="checkbox"
+              checked={(config.noMix ?? []).includes('color')}
+              onChange={(e) => {
+                const cur = (config.noMix ?? []).filter((x) => x !== 'color');
+                const next = e.target.checked ? [...cur, 'color'] : cur;
+                onConfig({ ...config, noMix: next.length ? next : undefined });
+              }}
+            />
+            Only 1 Color per Set
+          </label>
+        )}
         <button type="button" onClick={newBlank} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs bg-[#C82828] text-[#F5F0E1] font-bold">
           <Plus className="w-3.5 h-3.5" /> New {mode === 'sets' ? 'set' : 'hand'} type
         </button>
@@ -2221,6 +2328,7 @@ export function ConstructorPanel({
       {shown.filter((s) => !(hideOff && s.off)).map((s) => (
         <StudyCard
           key={s.id}
+          onConfig={onConfig}
           collapseSignal={collapseSignal}
           recalcCurrent={recalcCurrent}
           onRecalcDone={() => setRecalc((r) => (r && r.ids[r.i] === s.id ? (r.i + 1 >= r.ids.length ? null : { ...r, i: r.i + 1 }) : r))}
