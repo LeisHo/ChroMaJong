@@ -657,7 +657,7 @@ function StudyCard({
     const have = haveAll.filter((e) => exampleFits(e, deck, study, allDiff));
     const space = Math.max(0, MAX_EXAMPLES - have.length);
     /** One click adds at most this many (archive and newly built together). */
-    const room = Math.min(GEN_PER_CLICK, space);
+    const room = Math.min(study.kind === 'set' ? MAX_EXAMPLES : GEN_PER_CLICK, space);
     // Room is made by passing over the ones that no longer fit; with 50 that fit already, nothing new is added.
     if (space === 0) {
       putExampleState(study.id, { basis: exBasis, stale: false, done: true });

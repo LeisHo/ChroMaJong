@@ -1508,3 +1508,7 @@ pushed yet when written.
 - In "Cantonese - STUDY (single color)", P0 (all different) and the Specials set are the only sets that may mix colors; every other set stays one color. SP0 / S pays 2 and SP0 - S pays 3.
 - The deck already in the browser is updated once: the missing types come back, its own types get their own ids, and Leis's edits stay. Examples are reused from the other decks wherever they fit (public/devpanel/single-color-examples.json).
 - Files: shared/deckConfig.ts, shared/mauveProbability.ts, src/components/sketcher/handConflicts.ts, ConstructorPanel.tsx, RulesPanel.tsx, singleColorDeck.ts, public/devpanel/single-color-examples.json (new)
+
+2026-12-25 9:28 PM EST - Set types: more examples per click
+- Set types have the Generate examples button; each click fills up to 50 examples.
+- Files: src/components/sketcher/ConstructorPanel.tsx
