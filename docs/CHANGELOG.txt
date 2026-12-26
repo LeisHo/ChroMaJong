@@ -1728,3 +1728,9 @@ pushed yet when written.
 - New box "Dealt complete (flat)" in the sketcher's Rules and scoring, 50 in every deck until changed there. It replaces the hand's own points; Max points still caps it. Before, it paid Max points, or a built-in 200 when Max is 0.
 - Identity points still come on top when the dev panel's own setting for dealt hands is on. The Game rules list shows the deck's number. Changing it never marks results out of date.
 - Files: mauveScoring.ts, mauveEngine.ts, mauveTypes.ts, deckScoring.ts, useLocalMauveGame.ts, GameRulesList.tsx, DeckRulesList.tsx, LobbyScreen.tsx, RulesPanel.tsx, resultCache.ts
+
+
+2026-12-26 7:25 AM EST - Old "JP" hand type removed from COLOR (Leis: "get rid of it")
+- The older "JP" in "Cantonese - COLOR" had no conditions but was on at 30 points, so about 1 in 10 random complete hands was paid as JP. It is removed by exact id, also when an old tab brings it back. The newer JP, JP Special, JJ and JJ Special stay as they are.
+- COLOR EXPANDED's copy of the old type was already switched off and is not touched. Backup: saves/deck_j965e8ahq7d_reworked-backup-before-JP-removal-2026-12-26-1220Z.json.
+- Files: oneTimeFixes.ts

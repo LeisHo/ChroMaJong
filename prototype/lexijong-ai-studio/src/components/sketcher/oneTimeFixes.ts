@@ -156,8 +156,30 @@ export const restoreColorEdits = <V extends HasWorkspace>(v: V): V => {
   };
 };
 
+/**
+ * Leis, 12-26 (7:18 AM EST, "Yeah, get rid of it"): the older hand type "JP" in "Cantonese - COLOR" that had no conditions (30 points for nearly any hand) is removed, by exact id, in that deck only.
+ * The newer "JP" (c_jp_rw), a real jackpot with the same name, stays. Removed on every start, so an old tab or an older GitHub copy cannot bring it back.
+ * Backup: mauvejaune-setup/saves/deck_j965e8ahq7d_reworked-backup-before-JP-removal-2026-12-26-1220Z.json.
+ */
+const BLANK_JP_ID = 'c_gxzcpaipfsi';
+export const dropBlankJp = <V extends HasWorkspace>(v: V): V => {
+  const ws: any = v.workspace;
+  if (v.id !== 'deck_j965e8ahq7d_reworked' || !ws) return v;
+  const isJp = (r: any): boolean => r?.id === BLANK_JP_ID || r?.id === `hcon:${BLANK_JP_ID}` || r?.conId === BLANK_JP_ID;
+  const sc = ws.scoring;
+  if (!ws.constructors?.some(isJp) && !sc?.customHandRules?.some(isJp)) return v;
+  return {
+    ...v,
+    workspace: {
+      ...ws,
+      ...(Array.isArray(ws.constructors) ? { constructors: ws.constructors.filter((c: any) => !isJp(c)) } : {}),
+      ...(Array.isArray(sc?.customHandRules) ? { scoring: { ...sc, customHandRules: sc.customHandRules.filter((r: any) => !isJp(r)) } } : {}),
+    },
+  };
+};
+
 /** Every deck fix that must reach the saved data on start (not only while the sketcher is open). */
-export const applyColorDeckFixes = <V extends HasWorkspace>(v: V): V => noP0In33(p0ClaimAny(restoreColorEdits(dropOldStudyTypes(v))));
+export const applyColorDeckFixes = <V extends HasWorkspace>(v: V): V => noP0In33(p0ClaimAny(restoreColorEdits(dropBlankJp(dropOldStudyTypes(v)))));
 
 /**
  * One-time changes written into a deck's own data (so they sync and a later choice is never overridden):
