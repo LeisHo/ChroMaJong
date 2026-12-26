@@ -2098,7 +2098,17 @@ export function ConstructorPanel({
     onChange(studies.map((s) => ((s.kind ?? kindOfSpec(s.spec)) === kind ? sorted[k++] : s)));
     setSortDesc((d) => !d);
   };
-  const newBlank = () =>
+  // A new hand type starts at the deck's own hand size: sets of 3, plus a pair (or one set of 4) to fill the rest. A hand size of 12 keeps four sets of 3.
+  const newHandSizes = (n: number): number[] => {
+    const sets = Math.max(1, Math.floor(n / 3));
+    const rest = n - sets * 3;
+    if (rest === 0) return Array.from({ length: sets }, () => 3);
+    if (rest === 2) return [...Array.from({ length: sets }, () => 3), 2];
+    return [...Array.from({ length: Math.max(0, sets - 1) }, () => 3), 4]; // rest 1
+  };
+  const newBlank = () => {
+    const sizes = kind === 'set' ? [3] : newHandSizes(Math.max(3, Math.min(dealSize || 12, 30)));
+    const same = sizes.every((z) => z === sizes[0]);
     onChange([
       ...studies,
       {
@@ -2106,13 +2116,14 @@ export function ConstructorPanel({
         name: `${kind === 'set' ? 'Set type' : 'Hand type'} ${shown.length + 1}`,
         kind,
         spec: {
-          numSets: kind === 'set' ? 1 : 4,
-          uniform: true,
-          slots: [{ ...defaultSlot(), kinds: defaultSlot().kinds }],
-          hand: defaultHandRule(),
+          numSets: kind === 'set' ? 1 : same ? sizes.length : sizes.length,
+          uniform: kind === 'set' || same,
+          slots: kind === 'set' || same ? [{ ...defaultSlot(), kinds: defaultSlot().kinds }] : sizes.map((z) => defaultSlot(z)),
+          hand: { ...defaultHandRule(), pureMax: Math.max(defaultHandRule().pureMax, sizes.filter((z) => z === 3).length) },
         },
       },
     ]);
+  };
 
   return (
     <section className="rounded-2xl bg-[#0C2A1D] border border-white/10 p-3 sm:p-4 space-y-3">

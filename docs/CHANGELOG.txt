@@ -1529,3 +1529,7 @@ pushed yet when written.
 2026-12-25 10:31 PM EST - Fix: saving to GitHub was refused after the accidental copy deck was removed
 - Since 097b9c3 every save was refused (422 "would drop decks that were not deleted"): the removed copy deck was not reported as deleted. Decks removed on purpose by id (oneTimeFixes) are now sent as deleted with every save, so saves go through again and Cantonese - COLOR can be saved.
 - Files: src/components/sketcher/githubSync.ts
+
+2026-12-25 10:33 PM EST - DECK EDIT: a new hand type starts at the deck's hand size
+- A new hand type now starts with sets of 3 plus a pair to fill the deck's hand size (14 here: four sets of 3 and a pair), instead of always 12 tiles. Existing hand types do not change.
+- Files: src/components/sketcher/ConstructorPanel.tsx
