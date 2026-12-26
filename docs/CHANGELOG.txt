@@ -1602,3 +1602,7 @@ pushed yet when written.
 2026-12-26 4:44 AM EST - Dev panel loads only when DEV or SAVE is clicked
 - In dev mode the panel files (css, html, three scripts) are no longer loaded at startup. A plain DEV button is shown; the first click on DEV loads and opens the panel, and SAVE loads it closed, waits for the saved settings and saves (same payload as before). The Panel sizing quick button needs one more line in chroma-dev-settings.js, not yet pushed.
 - Files: devSettings.ts, DevPageButtons.tsx, DevQuickButtons.tsx
+
+2026-12-26 4:45 AM EST - Dev panel: Panel sizing quick button works on its first click
+- modesOff() in chroma-dev-settings.js also returns when window.chromaModesUnlocked is set, so the first click on Panel sizing (which loads the panel) no longer switches itself off again.
+- Files: chroma-dev-settings.js
