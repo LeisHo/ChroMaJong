@@ -1836,3 +1836,8 @@ pushed yet when written.
 2026-12-26 1:25 PM EST - Results cache: room for 6000 results, upload size checked before every save
 - Limits 6000 entries / 25M characters. Before each upload the real gzip size is measured; past 4,000,000 bytes only old results that can be recalculated are trimmed (their examples go to the archive); decks, points, pointers and archive are never touched. The sync panel shows a note when that happens.
 - Files: resultCache.ts, githubSync.ts, SyncStatus.tsx
+
+2026-12-26 2:35 PM EST - Recalculated results for the COLOR EXPANDED decks ship, and they reach GitHub
+- public/devpanel/results-seed.json is the recalculation thread's seed (id recalc-20261226-expanded, 823 entries). It is applied once per browser, add-only: nothing saved is removed, the newest copy of an entry wins, examples of both are kept.
+- New markSavesDirty: after a seed is applied, and at start when local results are newer than or missing from GitHub, the browser marks itself dirty so the next save uploads them (the seed alone would not have reached GitHub).
+- Files: githubSync.ts, resultsSeed.ts, public/devpanel/results-seed.json

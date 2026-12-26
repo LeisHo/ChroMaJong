@@ -1,4 +1,5 @@
 import { RESULTS_KEY, mergeResultCaches } from './resultCache.ts';
+import { markSavesDirty } from './githubSync.ts';
 
 /**
  * Calculated results that ship with the app (public/devpanel/results-seed.json). Each seed is applied to this browser's
@@ -20,6 +21,7 @@ export async function applyResultsSeed(): Promise<void> {
     const after = mergeResultCaches(before, JSON.stringify(seed.entries));
     if (after !== before) {
       localStorage.setItem(RESULTS_KEY, after);
+      markSavesDirty(); // the page reloads right away: the next start uploads it
       // Open pages keep results in memory: start over once so they show the new ones.
       location.reload();
     }

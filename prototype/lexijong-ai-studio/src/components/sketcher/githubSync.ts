@@ -39,6 +39,11 @@ const readMeta = (): Meta => {
 };
 const writeMeta = (m: Meta) => localStorage.setItem(SYNC_KEY, JSON.stringify(m));
 
+/** Something was written to the saves outside the usual write hook (a seed file): mark the browser's copy as not yet uploaded, so GitHub gets it. */
+export function markSavesDirty(): void {
+  try { writeMeta({ ...readMeta(), dirty: true }); } catch { /* no storage */ }
+}
+
 let state: SyncState = { kind: 'off' };
 const listeners = new Set<() => void>();
 /** Set while a save sits only in memory because the browser had no room; it stays in the panel until the save is written. */
@@ -742,6 +747,12 @@ export async function initSync(): Promise<void> {
   if (remoteResults && hasLocalSaves()) {
     const merged = mergeResultCaches(localStorage.getItem(RESULTS_KEY), remoteResults);
     if (merged !== localStorage.getItem(RESULTS_KEY)) localStorage.setItem(RESULTS_KEY, merged);
+    // Calculated results that this browser holds and GitHub does not (written before sync was running, e.g. by a seed file) are uploaded too.
+    try {
+      const loc = JSON.parse(localStorage.getItem(RESULTS_KEY) ?? '{}') as Record<string, { t?: number }>;
+      const rem = JSON.parse(remoteResults) as Record<string, { t?: number }>;
+      if (Object.keys(loc).some((k) => !(k in rem) || (loc[k]?.t ?? 0) > (rem[k]?.t ?? 0))) markSavesDirty();
+    } catch { /* unreadable: leave as is */ }
   }
   if (!remote) {
     if (hasLocalSaves()) return void (await pushNow());
