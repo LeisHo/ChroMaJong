@@ -1762,3 +1762,10 @@ pushed yet when written.
 2026-12-26 9:35 AM EST - Sketcher: special group choice for "Specials only" groups
 - A set or hand group set to "Specials only" can be limited to one special group (for example Flat or 3D). Results keys include the group members of rules that name a group; display-only group fields still never mark results out of date. Scoring checked identical on all four main decks (old vs new code, 15,000 hands).
 - Files: mauveProbability.ts, ConstructorPanel.tsx, RulesPanel.tsx, SetSketcher.tsx, resultCache.ts
+
+
+2026-12-26 8:15 AM EST - Folder clean-up for the global standard (thread "Bring project folder up to global standards"; approved by Leis 7:03 AM)
+- Archived, not deleted: docs/ROADMAP.md (frozen at 12-13) and docs/CODE_UPDATE_2026-12-14.md move to archive/docs/. Their content is covered by the standard docs and this changelog.
+- Two loose screenshots at the project root (hint-many-waits-1366.png, layout-1920x1080-hint.png) move to docs/screenshots/.
+- README.md now describes only what is in the repository, and no longer points to status docs that are not in it.
+- The app (prototype/lexijong-ai-studio), api/, saves/, sim/ and tools/ were not moved. Nothing in the code referred to the moved files (checked by search).
