@@ -1773,3 +1773,7 @@ pushed yet when written.
 2026-12-26 9:55 AM EST - Tile look: huge 3D edge on thick-border tiles fixed
 - The shape layer is now painted inside its own box (contain: paint), so a thick border no longer leaves a huge 3D edge. Display only.
 - Files: SketchTile.tsx
+
+2026-12-26 10:05 AM EST - Tile look: final fix for the huge 3D edge on thick borders
+- Replaces the 9:55 AM fix: the shape layer gets its own paint box (.shape-top), which stops the huge 3D edge on thick-border tiles and brings back the border on Swirl, Squiggle, Hatch and Cube tiles the way b121d56 drew it. Display only.
+- Files: SketchTile.tsx, index.css

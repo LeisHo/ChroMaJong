@@ -329,3 +329,6 @@ html.dev-mode .mm-main aside[aria-label="Set guide and tile pool"] { padding-bot
   [data-ro] .mm-score .mt-2 { margin-top: 2px !important; padding-top: 2px !important; }
   [data-ro] button { min-height: 34px !important; padding-top: 4px !important; padding-bottom: 4px !important; }
 }
+
+/* Shape-on-top copy of a tile picture: its full-face background is left to the copy under the border. */
+.shape-top svg rect[width="96"][height="112"] { display: none; }

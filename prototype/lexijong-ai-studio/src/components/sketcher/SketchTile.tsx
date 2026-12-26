@@ -1583,6 +1583,9 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
   const hbStripe = hbScale0 * 2 * (isHBFill ? hbL?.hatchW ?? 1 : bord.hatchW ?? 1);
   const hbPitch = hbStripe + hbScale0 * 3.2 * (isHBFill ? hbL?.hatchPitch ?? 1 : bord.hatchP ?? 1);
   // The pattern's shape rings: a hatched border fill uses its own look; other fills show the tile's own hatched look.
+  const hatchedFill = (tile.special ? tile.specialFill : tile.fill) === 'hatched';
+  // Only the big 3D objects can reach into the border: they are drawn again on top of it (small flat shapes never touch it, so they are drawn once)
+  const useTop = Math.abs(glyphShift) > 0.01 && !isPatternTile && !hatchedBasic && !hatchedFill && ['sphere', 'cube', 'pyramid'].includes(String(tile.special));
   const ringTile = tile.special ? { ...tile, specialFill: 'hatched' } : { ...tile, fill: 'hatched', props: { ...tile.props, fill: 'hatched' } };
   return (
     <Tag
@@ -1591,7 +1594,7 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
       onClick={onClick}
       title={title ?? tile.label}
       aria-label={tile.label}
-      style={Math.abs(glyphShift) > 0.01 && !isPatternTile ? { ...borderStyle, overflow: 'visible' } : borderStyle}
+      style={useTop ? { ...borderStyle, overflow: 'visible' } : borderStyle}
       className={`relative select-none overflow-hidden inline-flex items-center justify-center ${border} ${SIZE_CLASSES[size]} ${surface} ${onClick ? 'cursor-pointer hover:-translate-y-1 transition-transform duration-150' : ''} ${className}`}
     >
       {bord.sub && (
@@ -1608,12 +1611,21 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
           <SketchGlyph tile={glyphTile} />
         </span>
       ) : Math.abs(glyphShift) > 0.01 ? (
-        // The shape on top of the border: a layer over the whole tile (rounded like it); the shape's own area inside it stays the size of a usual border.
-        <span aria-hidden="true" className="absolute pointer-events-none overflow-hidden" style={{ inset: `${(-bwNow).toFixed(2)}px`, borderRadius: `${TILE_RADIUS[size]}px`, contain: 'paint' }}>
-          <span className="absolute flex items-center justify-center" style={{ inset: `${bw0.toFixed(2)}px` }}>
-            <SketchGlyph tile={glyphTile} />
+        // Background and hatching stay inside the border (clipped by it, never rescaled); the shape itself is drawn again on top, over the whole tile (rounded like it).
+        <>
+          <span aria-hidden="true" className="absolute inset-0 overflow-hidden pointer-events-none" style={{ borderRadius: `${Math.max(0, TILE_RADIUS[size] - bwNow).toFixed(2)}px`, contain: 'paint' }}>
+            <span className="absolute flex items-center justify-center" style={{ inset: `${glyphShift.toFixed(2)}px` }}>
+              <SketchGlyph tile={glyphTile} />
+            </span>
           </span>
-        </span>
+          {useTop && (
+            <span aria-hidden="true" className="shape-top absolute pointer-events-none overflow-hidden" style={{ inset: `${(-bwNow).toFixed(2)}px`, borderRadius: `${TILE_RADIUS[size]}px`, contain: 'paint' }}>
+              <span className="absolute flex items-center justify-center" style={{ inset: `${bw0.toFixed(2)}px` }}>
+                <SketchGlyph tile={glyphTile} />
+              </span>
+            </span>
+          )}
+        </>
       ) : (
         <SketchGlyph tile={glyphTile} />
       )}
