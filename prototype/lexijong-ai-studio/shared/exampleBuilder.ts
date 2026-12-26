@@ -16,6 +16,8 @@ import {
   copiesOf,
   generateGroups,
   makeGroup,
+  onePropertyKeysOk,
+  onePropertyWin,
   quadsOn,
   sharedNeed,
   scoreTileGroups,
@@ -182,6 +184,16 @@ export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
       }
     }
     if (hand.family) for (let i = 0; i < NT; i++) if (!TYPES[i].special && !tileInFamily(i, hand.family)) allowed[i] = false;
+    // One-property deck: the whole hand commits to one color, one shape or one fill; regular tiles outside it are left out (specials stay).
+    if (onePropertyWin()) {
+      const cands: Array<[string, string]> = [];
+      for (const p of ['color', 'shape', 'fill'] as const) if (PROPS.includes(p)) for (const v of valuesOf(p)) cands.push([p, v]);
+      for (const [p, v] of shuffle(cands)) {
+        if (!TYPES.some((t, i) => !t.special && allowed[i] && t.props[p] === v)) continue; // nothing left of this value under the type's own conditions
+        for (let i = 0; i < NT; i++) if (!TYPES[i].special && TYPES[i].props[p] !== v) allowed[i] = false;
+        break;
+      }
+    }
     const plan: Plan = { allowed, single: new Map(), repeatN: hand.repeatSets && hand.repeatSets > 1 ? hand.repeatSets : 0 };
     if (sharedNeed(hand) > 0) plan.sameProp = shuffle([...PROPS]).slice(0, sharedNeed(hand));
     if (hand.rainbow && hand.rainbow.min > 0) {
@@ -223,6 +235,7 @@ export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
   // ---- the final judge: is the finished hand paid under this very type? ----
   const ownRule = (activeScoring().customHandRules ?? []).find((r) => r.conId === opts.studyId);
   const paysThis = (groups: string[][]): boolean => {
+    if (onePropertyWin() && !onePropertyKeysOk(groups.flat())) return false; // a hand of mixed properties can never win in this deck
     if (!ownRule) return true; // nothing to check against (the type is not in the scoring)
     if (opts.unpaid) return handFitsType(specIn, groups);
     if (!(scoreTileGroups(groups, allDiff).paidTypes ?? []).includes(opts.studyId)) return false;
@@ -351,7 +364,7 @@ export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
     bump(x.groups, 1);
   }
   if (picked.length < opts.want) {
-    note = picked.length === 0 ? 'No hand found that pays this type (it may be impossible, or too tight to build quickly).' : `Only ${picked.length} found in ${Math.round((Date.now() - t0) / 100) / 10}s.`;
+    note = picked.length === 0 ? (onePropertyWin() ? 'No hand found. In this deck a winning hand must keep all its regular tiles to one color, one shape or one fill (specials ignored), so this type may be impossible here, or too tight to build quickly.' : 'No hand found that pays this type (it may be impossible, or too tight to build quickly).') : `Only ${picked.length} found in ${Math.round((Date.now() - t0) / 100) / 10}s.`;
   }
   return { examples: picked, checked, ms: Date.now() - t0, note };
 }

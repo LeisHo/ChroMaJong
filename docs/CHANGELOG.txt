@@ -1589,3 +1589,7 @@ pushed yet when written.
 - An exact copy of "Cantonese - COLOR" (made once, as it is when it runs; the 32 old switched-off types are left out of the copy, COLOR itself is never touched) with one rule change: a winning hand's regular tiles (specials ignored, the pair counts) must all share one color, or one shape, or one fill. Setting: Rules, "One property (winning hand)". The win check, odds counting and hand-type payout follow it; other decks score as before (checked on 14,000 hands).
 - Saved examples and results are not copied; calculate the odds in the copy. Jackpots are switched off in the copy.
 - Files: onePropertyDeck.ts, deckConfig.ts, mauveProbability.ts, deckGame.ts, RulesPanel.tsx, main.tsx
+
+2026-12-26 4:33 AM EST - One property deck: generated examples follow the rule
+- "Generate examples" in "Cantonese - COLOR (one property)" now builds hands whose regular tiles all share one color, one shape or one fill (specials stay), so types that were answered with "No hand found that pays this type" find hands. Every other deck builds examples as before (the new code only runs when the deck has the one-property rule).
+- Files: exampleBuilder.ts
