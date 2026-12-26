@@ -1495,3 +1495,7 @@ pushed yet when written.
 - Startup page, Game setup: "3D table" switch (solo, 4 players), off by default and remembered. When it is on, PLAY opens the game on the 3D table with the deck and settings of the startup page, without dev mode. Exit goes back to the startup page. If 3D can't start, the same game opens on the flat table.
 - 2D game: a double click on one of your tiles discards it on your discard step. Single clicks and the Draw/Discard button are unchanged.
 - 3D table: the dev tools, page buttons, SAVE, DEV and the dev panel are behind a "Dev tools" tab on the right edge, closed until clicked.
+
+2026-12-25 9:19 PM EST - DECK EDIT opens on the Hands tab
+- DECK EDIT now always opens on the Hands tab, not the Sets tab.
+- Files: src/components/sketcher/SetSketcher.tsx

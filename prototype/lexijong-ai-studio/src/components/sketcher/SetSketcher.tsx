@@ -580,7 +580,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
     () => (initial.matrix as { on: boolean; x: PropName; y: PropName } | undefined) ?? { on: false, x: 'count', y: 'color' }
   );
   const [playing, setPlaying] = useState(false);
-  const [mode, setMode] = useState<'sets' | 'hands'>(initial.mode ?? 'hands');
+  const [mode, setMode] = useState<'sets' | 'hands'>('hands');
   const [explore, setExplore] = useState<{ rowId: string; view: 'sets' | 'arr'; i: number } | null>(null);
   const originalsRef = useRef<Record<string, StudyRow['tiles']>>({});
   const [collapsed, setCollapsed] = useState<{ f1: boolean; f2: boolean; f3: boolean }>({ f1: true, f2: true, f3: true });
