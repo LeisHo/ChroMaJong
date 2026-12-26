@@ -1550,3 +1550,7 @@ pushed yet when written.
 - Its seed flags were renamed (b) so it comes back once, with its examples.
 - DECK EDIT opens on the main deck (Cantonese - STUDY) for display; the saved open deck is untouched until you switch.
 - Files: githubSync.ts, oneTimeFixes.ts, reworkedHandTypesDeck.ts, SetSketcher.tsx
+
+2026-12-25 11:03 PM EST - DECK EDIT lag fix
+- The saved calculation results are parsed once while their stored text is unchanged, and the generated-example fit check runs only when the deck or rules change.
+- Files: resultCache.ts, ConstructorPanel.tsx

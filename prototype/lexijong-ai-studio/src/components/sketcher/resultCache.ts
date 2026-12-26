@@ -95,9 +95,17 @@ function hash(s: string): string {
   return `${(h2 >>> 0).toString(36)}${(h1 >>> 0).toString(36)}${s.length.toString(36)}`;
 }
 
+// The parsed cache is kept while the stored text is unchanged: Deck edit asks for results hundreds of times per edit, and parsing several MB each time was the lag.
+let loadedRaw: string | null = null;
+let loadedAll: Record<string, Entry> = {};
 function load(): Record<string, Entry> {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, Entry>;
+    const raw = localStorage.getItem(KEY);
+    if (raw !== null && raw === loadedRaw) return loadedAll;
+    const all = JSON.parse(raw ?? '{}') as Record<string, Entry>;
+    loadedRaw = raw;
+    loadedAll = all;
+    return all;
   } catch {
     return {};
   }

@@ -861,10 +861,26 @@ function StudyCard({
       hand: { ...spec.hand, specialsFree: v === 'notScored' },
     });
   // What the collapsed card shows: the result (even an out-of-date one), or just generated examples when nothing was calculated.
-  const genFit = [...genEx.filter((e) => exampleFits(e, deck, study, allDiff)), ...carriedEx.fit].filter((e, i, a) => a.findIndex((x) => JSON.stringify(x) === JSON.stringify(e)) === i);
+  // Which generated examples fit the deck and rules now: worked out once per change (it used to run on every redraw, for up to 50 examples of every type).
+  const genSplit = useMemo(() => {
+    const fit: string[][][] = [];
+    const mis: string[][][] = [];
+    for (const e of genEx) (exampleFits(e, deck, study, allDiff) ? fit : mis).push(e);
+    return { fit, mis };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [genEx, deck, study.spec, study.kind, allDiff, config, scoring]);
+  const genFit = useMemo(() => {
+    const seen = new Set<string>();
+    return [...genSplit.fit, ...carriedEx.fit].filter((e) => {
+      const k = JSON.stringify(e);
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }, [genSplit, carriedEx]);
   const cRes = res && !stale && res.diverseExample ? res : genFit.length ? ({ examples: genFit, diverseExample: genFit[0] } as unknown as typeof res) : res && !stale ? res : undefined;
   // Generated / carried-over examples that do not fit the current deck or rules: kept, shown dimmed.
-  const genMisfit = [...genEx.filter((e) => !exampleFits(e, deck, study, allDiff)), ...carriedEx.misfit];
+  const genMisfit = [...genSplit.mis, ...carriedEx.misfit];
   // The rules and deck the examples depend on (points amounts and other settings that cannot change which hands fit are left out).
   const exBasis = useMemo(
     () => textHash(JSON.stringify({ spec: study.spec, deck, allDiff, props: config.props })),
