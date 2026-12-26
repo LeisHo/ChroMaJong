@@ -1769,3 +1769,7 @@ pushed yet when written.
 - Two loose screenshots at the project root (hint-many-waits-1366.png, layout-1920x1080-hint.png) move to docs/screenshots/.
 - README.md now describes only what is in the repository, and no longer points to status docs that are not in it.
 - The app (prototype/lexijong-ai-studio), api/, saves/, sim/ and tools/ were not moved. Nothing in the code referred to the moved files (checked by search).
+
+2026-12-26 9:55 AM EST - Tile look: huge 3D edge on thick-border tiles fixed
+- The shape layer is now painted inside its own box (contain: paint), so a thick border no longer leaves a huge 3D edge. Display only.
+- Files: SketchTile.tsx

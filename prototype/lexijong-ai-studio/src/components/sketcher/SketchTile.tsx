@@ -1609,7 +1609,7 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
         </span>
       ) : Math.abs(glyphShift) > 0.01 ? (
         // The shape on top of the border: a layer over the whole tile (rounded like it); the shape's own area inside it stays the size of a usual border.
-        <span aria-hidden="true" className="absolute pointer-events-none overflow-hidden" style={{ inset: `${(-bwNow).toFixed(2)}px`, borderRadius: `${TILE_RADIUS[size]}px` }}>
+        <span aria-hidden="true" className="absolute pointer-events-none overflow-hidden" style={{ inset: `${(-bwNow).toFixed(2)}px`, borderRadius: `${TILE_RADIUS[size]}px`, contain: 'paint' }}>
           <span className="absolute flex items-center justify-center" style={{ inset: `${bw0.toFixed(2)}px` }}>
             <SketchGlyph tile={glyphTile} />
           </span>
