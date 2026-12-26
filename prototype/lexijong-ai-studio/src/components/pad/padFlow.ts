@@ -3,6 +3,7 @@
  * other report panels: a row gives the hands or sets listed under it. A row is known by what it stands for (never by its position), so a wire follows it.
  */
 import { bestShared, outliers, similarities, type PadDeck } from './padDeck.ts';
+import { oneGives, wayItem, wayKey, waysOf } from './padSplit.ts';
 import { itemsIn, isData, wiresAt, type CalcItem, type Doc, type TilesItem } from './padModel.ts';
 
 export const rowKey = (kind: 'hand' | 'set', text: string) => `${kind}:${text}`;
@@ -14,8 +15,10 @@ export const itemKey = (id: string) => `item:${id}`;
 function rowGives(d: PadDeck, it: CalcItem, inputs: TilesItem[], key: string): TilesItem[] | null {
   if (it.op === 'score') { const one = inputs.find((i) => itemKey(i.id) === key); return one ? [one] : null; }
   if (it.op === 'show') return null;
+  if (it.op === 'split') { for (const i of inputs) if (i.kind === 'hand') for (const w of waysOf(d, i)) if (wayKey(i.id, w) === key) return [wayItem(i, w)]; return null; }
   const kind = key.startsWith('set') ? 'set' : 'hand';
   const list = inputs.filter((i) => i.kind === kind);
+  if (it.op === 'best' && list.length === 1) return oneGives(d, list[0], key.slice(kind.length + 1));
   if (list.length < 2) return null;
   const best = it.op === 'best' ? bestShared(d, list) : null;
   const rows = best?.rows ?? similarities(d, list);

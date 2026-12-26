@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ListOrdered, X } from 'lucide-react';
-import { handExamples, setsOf, type PadDeck, type Study } from './padDeck.ts';
+import { moreExamples, handExamples, noExample, setsOf, wasSearched, type PadDeck, type Study } from './padDeck.ts';
 import { cached, type Kind, type NewStock } from './PadLeft.tsx';
 import { PadButton } from './PadButton.tsx';
 import { Tiles } from './PadTiles.tsx';
@@ -20,19 +20,28 @@ const loadUi = (): { open: boolean; w: number } => {
 function Types({ title, kind, list, d, onGrab }: { title: string; kind: Kind; list: Study[]; d: PadDeck; onGrab: (e: React.PointerEvent, kind: Kind, s: NewStock) => void }) {
   // The first of the same lists the left panel shows.
   const example = (s: Study) => cached(d, `x:${kind}:${s.id}`, () => {
-    const g = kind === 'set' ? setsOf(d, s).slice(0, 1).map((x) => [x]) : handExamples(d, s).slice(0, 1);
+    const g = kind === 'set' ? setsOf(d, s).slice(0, 1).map((x) => [x]) : handExamples(d, s, 1);
     return g.map((groups) => ({ id: s.id, title: s.name, groups }));
   })[0];
+  // Types without a saved example get one looked for, one type at a time, so that the page never waits for all of them.
+  const [, setTurn] = useState(0);
+  const next = kind === 'hand' ? list.find((s) => !example(s) && !wasSearched(d, s)) : undefined;
+  useEffect(() => {
+    if (!next) return;
+    const t = setTimeout(() => { moreExamples(d, next); setTurn((n) => n + 1); }, 20);
+    return () => clearTimeout(t);
+  }, [next, d]);
+  const found = (s: Study): NewStock | undefined => { const g = kind === 'hand' && wasSearched(d, s) ? moreExamples(d, s)[0] : undefined; return g && { title: s.name, groups: g }; };
   const byPts = [...list].sort((a, b) => (b.points ?? 0) - (a.points ?? 0) || a.name.localeCompare(b.name));
   return (
     <section data-scoring={kind} className="space-y-1">
       <h2 className="text-xs font-semibold text-[#F4B942]">{title}</h2>
       {byPts.map((s) => {
-        const x = example(s);
+        const x = example(s) ?? found(s);
         return (
           <div key={s.id} data-type className="rounded-md border border-white/10 bg-[#12392A] px-1.5 py-1">
             <div className="flex gap-3 text-[11px]"><span className="flex-1 min-w-0 break-words">{s.name}</span><span className="shrink-0 tabular-nums text-emerald-300">{s.points ?? 0} pts</span></div>
-            {x ? <div title="Drag onto the pad" onPointerDown={(e) => onGrab(e, kind, x)} className="mt-0.5 w-fit max-w-full cursor-grab select-none"><Tiles groups={x.groups} wrap /></div> : <div className="text-[10px] text-[#8DB8A2]">{kind === 'set' ? 'This deck cannot make this set' : 'No example yet'}</div>}
+            {x ? <div title="Drag onto the pad" onPointerDown={(e) => onGrab(e, kind, x)} className="mt-0.5 w-fit max-w-full cursor-grab select-none"><Tiles groups={x.groups} wrap /></div> : <div className="text-[10px] text-[#8DB8A2]">{kind === 'set' ? 'This deck cannot make this set' : wasSearched(d, s) ? noExample(d, s) : 'Looking for an example…'}</div>}
           </div>
         );
       })}

@@ -373,7 +373,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
   // The main deck, re-read now and then (the copy saved on GitHub can arrive a moment after the page opens). The page only
   // re-renders when the deck actually changed.
   const deckRef = useRef<{ sig: string; deck: DeckGameDef | null }>({ sig: '', deck: null });
-  const deckIdRef = useRef<string>(loadViz().deckId);
+  const deckIdRef = useRef<string>('');
   const deckNamesRef = useRef('');
   const [deckList, setDeckList] = useState<{ id: string; name: string }[]>([]);
   const devValsRef = useRef(devVals);
@@ -410,7 +410,7 @@ export function HandVisualizer({ onBack }: { onBack: () => void }) {
     return { tiles: [...TYPES], types: handTypesOfDeck(), props: [...deck.cfg.props] as string[] };
   }, [deck]);
 
-  const [viz, setViz] = useState<VizState>(() => loadViz());
+  const [viz, setViz] = useState<VizState>(() => ({ ...loadViz(), deckId: '' })) // opens on the main deck; a deck picked here lasts until reload;
   // Picking another deck changes the hand types (and everything scored from them) on this page.
   useEffect(() => {
     if (deckIdRef.current === viz.deckId) return;

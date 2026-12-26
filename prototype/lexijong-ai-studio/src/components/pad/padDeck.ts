@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { activateDeck, activeScoring, claimScopeFor, classifyTriple, generateGroups, groupMatchesSlot, makeGroup, scoreTileGroups, slotSize, type ConstructorSpec } from '../../../shared/mauveProbability.ts';
+import { activateDeck, activeScoring, claimScopeFor, classifyTriple, copiesOf, generateGroups, groupMatchesSlot, handFitsType, isCompleteHand, makeGroup, scoreTileGroups, slotSize, type ConstructorSpec } from '../../../shared/mauveProbability.ts';
+import { buildExamples } from '../../../shared/exampleBuilder.ts';
 import { PROP_NAME, TYPES, TYPE_INDEX } from '../../../shared/deckConfig.ts';
 import type { DeckGameDef } from '../../../shared/deckGame.ts';
 import { loadPlayableDecks, resolveMainDeck } from '../../deckPlay.ts';
 import { getDevValues, useDevValues } from '../../devpanel/devSettings.ts';
-import { calcKey, getCachedResult } from '../sketcher/resultCache.ts';
+import { carriedCandidates } from '../sketcher/carryExamples.ts';
+import { calcKey, exampleSig, getArchive, getCachedResult, getStudyExamples, RESULTS_KEY } from '../sketcher/resultCache.ts';
 import { handTypesOfDeck, qualify, vizScoring } from '../viz/vizModel.ts';
 import { valueName } from '../viz/vizScene.ts';
 import type { CalcItem } from './padModel.ts';
@@ -15,8 +17,8 @@ export interface PadDeck { deck: DeckGameDef; sets: Study[]; hands: Study[]; pro
 const DECKS_KEY = 'mauvejaune.sketcher.variants.v1';
 export interface DeckName { id: string; name: string }
 /**
- * A sketcher deck by id, made active for scoring, and the decks there are to choose from. Without that deck in this browser: the main deck.
- * It is read again only when something about it can have changed: another tab saved the decks, or settings with a deck in them arrived from GitHub.
+ * A sketcher deck by id, made active for scoring, and the decks there are to choose from. No id, or not in this browser: the main deck.
+ * It is read again only when something about it can have changed: another tab saved the decks or their examples, or settings with a deck in them arrived from GitHub.
  * Nothing runs in between. A hidden page waits until it is looked at.
  */
 export function usePadDeck(id: string): { d: PadDeck | null; decks: DeckName[] } {
@@ -32,7 +34,7 @@ export function usePadDeck(id: string): { d: PadDeck | null; decks: DeckName[] }
     let stale = false;
     const run = () => { if (document.hidden) { stale = true; return; } stale = false; again(); };
     const soon = () => { clearTimeout(wait); wait = setTimeout(run, 150); };
-    const onStore = (e: StorageEvent) => { if (e.key === DECKS_KEY || e.key === null) soon(); };
+    const onStore = (e: StorageEvent) => { if (e.key === DECKS_KEY || e.key === RESULTS_KEY || e.key === null) soon(); };
     const onShow = () => { if (stale && !document.hidden) soon(); };
     window.addEventListener('storage', onStore);
     window.addEventListener('chroma-settings-status', soon);
@@ -65,30 +67,113 @@ function readDeck(id: string, vals: ReturnType<typeof getDevValues>): { deck: De
   const own = all.find((x) => x.id === id);
   const deck = own ?? resolveMainDeck(all, vals);
   const decks = all.map((x) => ({ id: x.id, name: x.name }));
-  return { deck, decks, own: !!own, sig: JSON.stringify([decks, deck && [deck.id, deck.name, deck.cfg, deck.deck, deck.dealSize, deck.scoring, deck.studies]]) };
+  return { deck, decks, own: !!own, sig: JSON.stringify([decks, deck && [deck.id, deck.name, deck.cfg, deck.deck, deck.dealSize, deck.scoring, deck.studies], examplesSize()]) };
 }
 
-/** Examples of a hand type: made by hand, then calculated in this browser, else the ones saved with the deck. */
-export function handExamples(d: PadDeck, s: Study): string[][][] {
-  const k = d.deck;
-  const r = getCachedResult(calcKey(s.spec, k.deck, k.allDiff, k.dealSize, k.cfg, k.scoring))?.result;
-  const found = r?.examples?.length ? (r.examples as string[][][]) : s.savedExamples?.examples ?? [];
+/** Changes whenever examples are added or removed. */
+const examplesSize = (): number => { try { return localStorage.getItem(RESULTS_KEY)?.length ?? 0; } catch { return 0; } };
+
+/** Which of the deck's hand types a hand meets, with their points, and which of them pay; null when the deck can't make it. Scored once per hand: the lists of all types share it. */
+interface Marks { paid: string[]; meets: Map<string, { name: string; points: number }> }
+const MARKS = new WeakMap<PadDeck, Map<string, Marks | null>>();
+function marksOf(d: PadDeck, h: string[][]): Marks | null {
+  let m = MARKS.get(d);
+  if (!m) MARKS.set(d, (m = new Map()));
+  const sig = exampleSig(h);
+  let v = m.get(sig);
+  if (v === undefined) m.set(sig, (v = mark(d, h)));
+  return v;
+}
+function mark(d: PadDeck, h: string[][]): Marks | null {
+  const used = new Map<string, number>();
+  for (const k of h.flat()) {
+    const n = (used.get(k) ?? 0) + 1;
+    if (TYPE_INDEX[k] === undefined || n > copiesOf(TYPE_INDEX[k], d.deck.deck)) return null;
+    used.set(k, n);
+  }
+  // Nothing but pairs only wins in a deck with a hand type for it.
+  if (h.length > 5 && h.every((g) => g.length === 2) && !pairsWin(d)) return null;
+  try {
+    const r = scoreTileGroups(h, true);
+    return { paid: r.paidTypes ?? [], meets: new Map((r.matchedTypes ?? []).map((t) => [t.id ?? '', { name: t.name, points: t.points }])) };
+  } catch {
+    return null;
+  }
+}
+/** The type with more points that a hand of this type also meets (an example never shows such a hand). */
+const better = (m: Marks, id: string) => [...m.meets.values()].sort((a, b) => b.points - a.points).find((t) => t.points > (m.meets.get(id)?.points ?? 0));
+/** Does the hand show this type, and none that scores more? `paid`: the points have to go to this type (not to a twin with the same points). */
+function exampleFits(d: PadDeck, s: Study, h: string[][], paid = true): boolean {
+  const m = marksOf(d, h);
+  if (!m || !isCompleteHand(s.spec, h)) return false;
+  if (!s.points) { try { return handFitsType(s.spec, h); } catch { return false; } } // a type without points is never scored
+  return (paid ? m.paid.includes(s.id) : m.meets.has(s.id)) && !better(m, s.id);
+}
+/** Has the deck a hand type made of pairs only? */
+export const pairsWin = (d: PadDeck): boolean => (activeScoring().customHandRules ?? []).some((r) => !!r.points && r.slots.length * 2 === d.deck.dealSize && r.slots.every((s) => slotSize(s) === 2));
+const saved = (d: PadDeck, s: Study): string[][][] => {
+  const k = d.deck, r = getCachedResult(calcKey(s.spec, k.deck, k.allDiff, k.dealSize, k.cfg, k.scoring))?.result;
   const div = (r?.diverseExample as string[][] | undefined) ?? s.savedExamples?.diverse;
-  const seen = new Set<string>();
-  return [...(s.manual ?? []), ...(div ? [div] : []), ...found].filter((h) => { const g = JSON.stringify(h); return h?.length > 0 && !seen.has(g) && !!seen.add(g); });
+  return [...(div ? [div] : []), ...((r?.examples as string[][][] | undefined) ?? []), ...getStudyExamples(s.id), ...(s.savedExamples?.examples ?? [])].filter((h) => h?.length > 0);
+};
+/**
+ * Examples of a hand type, wherever the sketcher keeps them: made by hand, calculated for the deck as it is now, generated for the type or calculated
+ * for an earlier version of the deck, saved with the deck. Only those that still fit, at most `n`.
+ */
+export function handExamples(d: PadDeck, s: Study, n = Infinity): string[][][] {
+  const manual = (s.manual ?? []).filter((h) => h?.length > 0);
+  return first([...manual, ...saved(d, s)], (h) => manual.includes(h) || exampleFits(d, s, h), n);
+}
+const first = (l: string[][][], ok: (h: string[][]) => boolean, n = 8): string[][][] => {
+  const out = new Map<string, string[][]>();
+  for (const h of l) if (ok(h)) { out.set(exampleSig(h), h); if (out.size >= n) break; }
+  return [...out.values()];
+};
+/**
+ * For a type without examples of its own: hands carried over from an earlier deck or saved for other types that fit it, hands that meet it while a twin with
+ * the same points is paid, else hands built from its rules. Found once per deck and type, and not saved. It can take a quarter of a second, so it is only
+ * asked for while the list it is shown in is open.
+ */
+const FOUND = new WeakMap<PadDeck, Map<string, string[][][]>>();
+export const wasSearched = (d: PadDeck, s: Study): boolean => !!FOUND.get(d)?.has(s.id);
+export function moreExamples(d: PadDeck, s: Study): string[][][] {
+  let m = FOUND.get(d);
+  if (!m) FOUND.set(d, (m = new Map()));
+  let v = m.get(s.id);
+  if (!v) m.set(s.id, (v = search(d, s)));
+  return v;
+}
+function search(d: PadDeck, s: Study): string[][][] {
+  const strict = (h: string[][]) => exampleFits(d, s, h);
+  const old = carriedCandidates(s.id, d.deck.cfg).map((c) => c.find(strict)).filter((h): h is string[][] => !!h);
+  if (old.length) return first(old, () => true);
+  const all = [...saved(d, s), ...getArchive().map((a) => a.g)];
+  for (const ok of [strict, (h: string[][]) => exampleFits(d, s, h, false)]) { const l = first(all, ok); if (l.length) return l; }
+  // The builder keeps to hands without a better type when there are any; a type that always comes with one still gets hands it is paid for.
+  try { return buildExamples(s.spec, d.deck.deck, { allDiff: true, studyId: s.id, want: 4, maxMs: 250, unpaid: !s.points }).examples.filter((h) => !s.points || marksOf(d, h)?.paid.includes(s.id)); } catch { return []; }
+}
+/** Why a hand type shows no example. */
+export function noExample(d: PadDeck, s: Study): string {
+  const n = new Map<string, number>();
+  for (const h of [...saved(d, s), ...getArchive().map((a) => a.g)]) { const m = marksOf(d, h), b = m?.meets.has(s.id) ? better(m, s.id) : undefined; if (b) n.set(b.name, (n.get(b.name) ?? 0) + 1); }
+  const top = [...n].sort((a, b) => b[1] - a[1])[0];
+  return top ? `No example: the saved hands that fit it also fit ${top[0]}, which scores more` : 'No hand found that shows this type in this deck';
 }
 /** Every set of a set type that this deck can make. */
 export const setsOf = (d: PadDeck, s: Study): string[][] => generateGroups(s.spec.slots[0], d.deck.deck).map((g) => g.tiles.map((i) => TYPES[i].key));
 
 const known = (g: string[]) => g.length > 0 && g.every((k) => TYPE_INDEX[k] !== undefined);
+/** Four different special tiles: always a set, also in a deck where every other set has one color. */
+export const isSpecialsSet = (g: string[]): boolean => g.length === 4 && new Set(g).size === 4 && g.every((k) => TYPES[TYPE_INDEX[k]]?.special);
 export function setLabel(d: PadDeck, g: string[]): string {
   if (g.length === 2) return 'Pair';
   const hit = matchedSetTypes(d, g)[0];
   if (hit) return hit.name;
   if (g.length === 3) return classifyTriple(g, true)?.label ?? 'Not a set';
+  if (isSpecialsSet(g)) return 'Specials set';
   return g.length === 4 && g.every((k) => k === g[0]) ? 'Quad' : `${g.length} tiles`;
 }
-function matchedSetTypes(d: PadDeck, g: string[]): Study[] {
+export function matchedSetTypes(d: PadDeck, g: string[]): Study[] {
   if (!known(g)) return [];
   const gt = makeGroup(g.map((k) => TYPE_INDEX[k]));
   return d.sets.filter((s) => slotSize(s.spec.slots[0]) === g.length && groupMatchesSlot(gt, s.spec.slots[0])).sort((a, b) => (b.points ?? 0) - (a.points ?? 0));
@@ -171,7 +256,7 @@ function plainType(d: PadDeck, n: number): Study | undefined {
  * Every hand type a hand meets (also the ones a higher type outranks when scoring), or every set type a set meets. For sets "at least" counts:
  * a 2-match set is also a 1-match set, a Triple is both, and a Quad is also a Triple.
  */
-const typesOf = perDeck((d, kind, groups): Array<{ name: string; points: number }> => {
+export const typesOf = perDeck((d, kind, groups): Array<{ name: string; points: number }> => {
   if (kind === 'hand') { const h = handInfo(d, groups); return [...h.paid, ...h.also]; }
   const g = groups[0] ?? [];
   if (!known(g)) return [];

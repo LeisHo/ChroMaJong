@@ -7,7 +7,6 @@ import { loadPlayableDecks, resolveMainDeck } from '../../deckPlay.ts';
 import { getDevValues } from '../../devpanel/devSettings.ts';
 import { soundFX } from '../../utils/sound.ts';
 import type { DieFace } from '../../../shared/identity.ts';
-import { STUDY_DECK_ID } from '../sketcher/oneTimeFixes.ts';
 import { activeDeckGame } from '../../../shared/deckGame.ts';
 import { useTileLook } from '../sketcher/tileLook.ts';
 import { breakFaces, ChipSource, chipTints, faceKey, IdentitySource, identityFaces, paintChip, paintDealerDie, paintDie, paintValueChip, useChipKinds } from './chipArt.tsx';
@@ -124,7 +123,7 @@ function Panel({ g, s, patch, open, setOpen }: { g: Group; s: Settings; patch: (
  * tests and game switches are away, and the look set on this page applies. `onNo3d` when the table can't be shown on this device.
  */
 export default function Table3DPage({ onBack, main, onNo3d }: { onBack: () => void; main?: LocalMauveSetupConfig; onNo3d?: () => void }) {
-  const [saved, setS] = useState<Settings>(loadSettings);
+  const [saved, setS] = useState<Settings>(() => ({ ...loadSettings(), deckId: '' })) /* the deck picked here lasts until reload; every opening starts on the main deck */;
   const s = useMemo<Settings>(() => (main ? { ...saved, play: true, hk: false, sc: false } : saved), [saved, main]);
   const keep = useRef(saved);
   keep.current = saved;
@@ -194,7 +193,7 @@ export default function Table3DPage({ onBack, main, onNo3d }: { onBack: () => vo
   // The deck: its tiles and how many of each. Read without activating it, so a game in progress keeps its own deck.
   const [decks] = useState(() => loadPlayableDecks());
   const [waiting] = useState(() => activeDeckGame()); // a game on the main page: gameplay mode plays with its deck too, there can only be one
-  const chosen = useMemo(() => decks.find((d) => d.id === s.deckId) ?? decks.find((d) => d.id === STUDY_DECK_ID) ?? resolveMainDeck(decks, getDevValues()), [decks, s.deckId]);
+  const chosen = useMemo(() => decks.find((d) => d.id === s.deckId) ?? resolveMainDeck(decks, getDevValues()), [decks, s.deckId]);
   const base = main ? main.deck ?? null : s.hk ? HK_GAME : (s.play ? waiting : null) ?? chosen;
   // TEST switch: sets must be one color. A copy of the deck, so the saved deck is never touched.
   const deck = useMemo(() => (base && s.sc && s.play && !s.hk ? { ...base, singleColorSets: true } : base), [base, s.sc, s.play, s.hk]);

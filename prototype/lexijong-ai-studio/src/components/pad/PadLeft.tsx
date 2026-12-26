@@ -6,7 +6,7 @@ import { SketchTile } from '../sketcher/SketchTile.tsx';
 import { bestSplit } from '../sketcher/ScoreBench.tsx';
 import { parseHandsText } from '../sketcher/handShare.ts';
 import { loadViz } from '../viz/vizModel.ts';
-import { handExamples, setLabel, setsOf, type PadDeck, type Study } from './padDeck.ts';
+import { moreExamples, handExamples, noExample, setLabel, setsOf, type PadDeck, type Study } from './padDeck.ts';
 import { autoName, LEFT_W, padUid, type Stock } from './padModel.ts';
 import { PadButton } from './PadButton.tsx';
 import { Tiles } from './PadTiles.tsx';
@@ -118,7 +118,7 @@ export function PadLeft({ d, hands, sets, width, onWidth, openIds, toggle, onAdd
     else onAdd(build.kind, [{ id: padUid('s'), ...s }]);
     setBuild(null);
   };
-  const examples = (s: Study) => cached(d!, `h${s.id}`, () => handExamples(d!, s).map((g, i) => ({ id: `${s.id}:${i}`, title: `${s.name} example ${i + 1}`, groups: g })));
+  const examples = (s: Study) => cached(d!, `h${s.id}`, () => { const l = handExamples(d!, s); return (l.length ? l : moreExamples(d!, s)).map((g, i) => ({ id: `${s.id}:${i}`, title: `${s.name} example ${i + 1}`, groups: g })); });
   const setList = (s: Study) => cached(d!, `s${s.id}`, () => setsOf(d!, s).map((g, i) => ({ id: `${s.id}:${i}`, title: s.name, groups: [g] })));
   const pts = (s: Study) => `${s.name} · ${s.points ?? 0} pts`;
   return (
@@ -160,7 +160,7 @@ export function PadLeft({ d, hands, sets, width, onWidth, openIds, toggle, onAdd
             <>
               <Fold id="h:mine" title={`My hands (${hands.length})`} color="#F4B942" open={is('h:mine')} toggle={toggle} load={() => <List list={hands} kind="hand" onGrab={onGrab} onDelete={(id) => onDelete('hand', id)} onRename={(id, v) => onRename('hand', id, v)} empty="Import a copied hand or make one with the New hand button." />} />
               <Fold id="h:viz" title={`From the Hand visualizer (${vizHands.length})`} color="#F4B942" open={is('h:viz')} toggle={toggle} load={() => <List list={vizHands} kind="hand" onGrab={onGrab} empty="The visualizer has no hands yet." />} />
-              {d.hands.map((s) => <Fold key={s.id} id={`h:${s.id}`} title={pts(s)} open={is(`h:${s.id}`)} toggle={toggle} load={() => <List list={examples(s)} kind="hand" onGrab={onGrab} empty="No examples yet. Calculate this hand type in the Set sketcher." />} />)}
+              {d.hands.map((s) => <Fold key={s.id} id={`h:${s.id}`} title={pts(s)} open={is(`h:${s.id}`)} toggle={toggle} load={() => <List list={examples(s)} kind="hand" onGrab={onGrab} empty={examples(s).length ? '' : noExample(d, s)} />} />)}
             </>
           )} />
           <Fold id="sets" title="Sets" open={is('sets')} toggle={toggle} load={() => (

@@ -1614,3 +1614,19 @@ pushed yet when written.
 2026-12-26 5:14 AM EST - Saving: an item deleted after an empty first write no longer comes back
 - When nothing is stored yet (or it cannot be read), the first write now counts as what this tab has seen, so a later delete of one of its items is a delete and not an item this tab never saw. Deleting a deck still works, is saved and stays deleted.
 - Files: githubSync.ts
+
+2026-12-26 5:21 AM EST - Sketchpad: examples for every deck, one-hand panels
+- Hand types without examples (all of Cantonese - COLOR): the Sketchpad only read examples of a calculation. It now reads every place the sketcher keeps them (made by hand, calculated, generated or seeded per type, carried over, archive), keeps only the ones that still fit, and for a type with none saved finds or builds a few when its list is open (not saved). Where there can't be one it says which better type always comes with it.
+- Shared type panel with one hand: the sets its tiles can make, and the hand types it wins or can still win. With one set: the set types it matches. Every row has an output. Two or more inputs work as before.
+- New Best splits panel (S E or Shift+E): the 5 best ways to cut one hand into sets, loose tiles in their own dashed box. Ranked by fewest tiles missing to a full hand, then by the points of the hand (full) or of the best hand type it can still become. Follows the deck's rules (one color per set and its exceptions, one property, Specials set, pairs-only hands, jackpots). Each row gives that way out as a hand.
+- Nothing is worked out unless a hand, a wire or the deck changes.
+- Files: src/components/pad/ PadLeft.tsx, PadScoring.tsx, PadTiles.tsx, Sketchpad.tsx, padDeck.ts, padFlow.ts, padModel.ts, padSplit.ts (new)
+
+2026-12-26 5:21 AM EST - Sketchpad opens on the main deck
+- It opens on the main deck (now Cantonese - STUDY) instead of the last one used. A deck picked in the dropdown stays until the page is reloaded and is not saved. The deck id saved before is kept but no longer read.
+- Files: src/components/pad/ Sketchpad.tsx, padDeck.ts, padModel.ts
+
+2026-12-26 5:21 AM EST - Main deck on every page
+- The default main deck is "Cantonese - STUDY". DECK EDIT, the 3D table page and the Hand Visualizer open on the main deck; a deck picked there lasts until reload and is not saved.
+- Opening STUDY in DECK EDIT also tidies a leftover hand rule of "Nico - S" (7 points) that was already switched off: it stops being a hand rule, as it should be.
+- Files: deckPlay.ts, SetSketcher.tsx, Table3DPage.tsx, HandVisualizer.tsx

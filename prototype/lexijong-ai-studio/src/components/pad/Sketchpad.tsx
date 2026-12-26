@@ -1,4 +1,4 @@
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, Bold, Calculator, ChevronRight, Circle, Crown, GitCompareArrows, Italic, LayoutGrid, LineSquiggle, Maximize, MousePointer2, MoveUpRight, Pentagon, Redo2, Square, Type, Undo2, type LucideIcon } from 'lucide-react';
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, Bold, Calculator, ChevronRight, Circle, Crown, GitCompareArrows, Italic, LayoutGrid, Split, LineSquiggle, Maximize, MousePointer2, MoveUpRight, Pentagon, Redo2, Square, Type, Undo2, type LucideIcon } from 'lucide-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { parseHandsText } from '../sketcher/handShare.ts';
 import { copyText } from '../sketcher/CopyHandButton.tsx';
@@ -17,7 +17,7 @@ import {
 } from './padModel.ts';
 import { snap, snapTargets, type Block, type Guide, type Part } from './padSnap.ts';
 
-type Tool = 'select' | 'text' | 'draw' | 'arrow' | 'rect' | 'ellipse' | 'poly' | 'score' | 'compare' | 'best' | 'show';
+type Tool = 'select' | 'text' | 'draw' | 'arrow' | 'rect' | 'ellipse' | 'poly' | 'score' | 'compare' | 'best' | 'show' | 'split';
 type P = { x: number; y: number };
 type View = { x: number; y: number; z: number };
 /** Name, shortcut and tip of every tool. Annotation tools use their first letter; panels S and then a letter, or Shift with that letter. */
@@ -32,15 +32,16 @@ const TOOLS: Array<[Tool, string, string, string]> = [
   ['score', 'Score panel', 'sa', 'Click the pad to place a panel that lists the points of the hands and sets wired to it'],
   ['compare', 'Similarities panel', 'sb', 'Click the pad to place a panel that lists what the hands or sets wired to it have in common'],
   ['show', 'Tile display', 'sd', 'Click the pad to place a panel that shows the hands and sets wired to it as tiles. A row of another panel can be wired into it too'],
-  ['best', 'Shared type panel', 'sc', 'Click the pad to place a panel that shows the highest hand type (or set type) the wired ones share'],
+  ['best', 'Shared type panel', 'sc', 'Click the pad to place a panel that shows the highest hand type (or set type) the wired ones share. With one hand wired to it: the sets and hand types that hand can win'],
+  ['split', 'Best splits panel', 'se', 'Click the pad to place a panel that shows the 5 best ways to cut one hand into sets, with the loose tiles apart. The hand does not have to be finished'],
 ];
 /** How the toolbar is divided. */
 const TOOL_GROUPS: Array<[string, Tool[]]> = [
   ['Select', ['select']],
   ['Annotations', ['text', 'draw', 'arrow', 'rect', 'ellipse', 'poly']],
-  ['Computation panels', ['score', 'compare', 'best', 'show']],
+  ['Computation panels', ['score', 'compare', 'best', 'show', 'split']],
 ];
-const ICONS: Record<Tool, LucideIcon> = { select: MousePointer2, text: Type, draw: LineSquiggle, arrow: MoveUpRight, rect: Square, ellipse: Circle, poly: Pentagon, score: Calculator, compare: GitCompareArrows, best: Crown, show: LayoutGrid };
+const ICONS: Record<Tool, LucideIcon> = { select: MousePointer2, text: Type, draw: LineSquiggle, arrow: MoveUpRight, rect: Square, ellipse: Circle, poly: Pentagon, score: Calculator, compare: GitCompareArrows, best: Crown, show: LayoutGrid, split: Split };
 const btnGroup = 'flex flex-wrap gap-1 rounded-xl border border-white/15 bg-black/25 p-1';
 const SWATCHES: Array<[string, string]> = [['#F5F0E1', 'Cream'], ['#F4B942', 'Gold'], ['#C82828', 'Red'], ['#E07B39', 'Orange'], ['#4CAF6E', 'Green'], ['#3B82F6', 'Blue'], ['#A06CD5', 'Purple'], ['#1C1C1C', 'Black']];
 
@@ -157,8 +158,11 @@ export function Sketchpad() {
   const [sketch, setSketch] = useState(start.id);
   const [sketches, setSketches] = useState(start.sketches);
   const [doc, setDoc] = useState<Doc>(() => ({ items: start.items, groups: start.groups, wires: start.wires }));
-  const [stock, setStock] = useState<{ hands: Stock[]; sets: Stock[]; leftW: number; deck: string }>(() => ({ hands: start.hands, sets: start.sets, leftW: start.leftW, deck: start.deck }));
-  const { d, decks } = usePadDeck(stock.deck);
+  const [stock, setStock] = useState<{ hands: Stock[]; sets: Stock[]; leftW: number }>(() => ({ hands: start.hands, sets: start.sets, leftW: start.leftW }));
+  /** The deck picked here, until the page is reloaded. Empty: the main deck, as on every page. */
+  const [deckId, setDeckId] = useState('');
+  const { d, decks } = usePadDeck(deckId);
+  const deckShown = deckId || d?.deck.id || '';
   const [style, setStyle] = useState<PadStyle>(start.style);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [wireSel, setWireSel] = useState<string | null>(null);
@@ -251,7 +255,7 @@ export function Sketchpad() {
     const other = p.id !== n.sketch;
     const read = { items: p.items, groups: p.groups, wires: p.wires };
     const nd = !other && JSON.stringify(read) === JSON.stringify(n.doc) ? n.doc : read;
-    const ns = { hands: p.hands, sets: p.sets, leftW: p.leftW, deck: p.deck };
+    const ns = { hands: p.hands, sets: p.sets, leftW: p.leftW };
     saved.current = { doc: nd, stock: ns, style: p.style };
     library.current = ns;
     count.current = { hand: Math.max(count.current.hand, p.count.hand), set: Math.max(count.current.set, p.count.set) };
@@ -613,7 +617,7 @@ export function Sketchpad() {
     });
   };
 
-  const startCreate = (e0: React.PointerEvent, t: Exclude<Tool, 'select' | 'text' | 'poly' | 'score' | 'compare' | 'best' | 'show'>) => {
+  const startCreate = (e0: React.PointerEvent, t: Exclude<Tool, 'select' | 'text' | 'poly' | 'score' | 'compare' | 'best' | 'show' | 'split'>) => {
     const p0 = world(e0);
     const o = { x: r1(p0.x), y: r1(p0.y) };
     const id = padUid();
@@ -698,7 +702,7 @@ export function Sketchpad() {
       setToolState('select');
       return;
     }
-    if (tool === 'score' || tool === 'compare' || tool === 'best' || tool === 'show') { add({ id: padUid(), type: 'calc', op: tool, x: r1(p.x), y: r1(p.y), ...(tool === 'show' ? { w: SHOW_W } : {}) }); setToolState('select'); return; }
+    if (tool === 'score' || tool === 'compare' || tool === 'best' || tool === 'show' || tool === 'split') { add({ id: padUid(), type: 'calc', op: tool, x: r1(p.x), y: r1(p.y), ...(tool === 'show' || tool === 'split' ? { w: SHOW_W } : {}) }); setToolState('select'); return; }
     if (tool === 'poly') {
       const pts = now.current.poly?.pts ?? [];
       const near = (i: number, px: number) => Math.hypot(p.x - pts[i], p.y - pts[i + 1]) * now.current.view.z < px;
@@ -929,7 +933,7 @@ export function Sketchpad() {
   const chosen = doc.items.filter((i) => sel.has(i.id));
   const shape = chosen.find(isShape);
   const txt = chosen.find((i): i is TextItem => i.type === 'text');
-  const lineOff = chosen.length ? !shape : tool === 'text' || tool === 'score' || tool === 'compare' || tool === 'best' || tool === 'show';
+  const lineOff = chosen.length ? !shape : tool === 'text' || tool === 'score' || tool === 'compare' || tool === 'best' || tool === 'show' || tool === 'split';
   const textOff = chosen.length ? !txt : tool !== 'text' && tool !== 'select';
   const line: LineStyle = shape ?? style;
   const fillOf = shape ? ('fill' in shape ? shape.fill ?? null : null) : style.fill;
@@ -1047,10 +1051,10 @@ export function Sketchpad() {
           <PadButton small icon={Bold} disabled={textOff} on={text.bold} name="Bold" tip="Make the text bold" onClick={() => restyle({ bold: !text.bold })} />
           <PadButton small icon={Italic} disabled={textOff} on={text.italic} name="Italic" tip="Make the text italic" onClick={() => restyle({ italic: !text.italic })} />
         </div>
-        <label className="ml-auto inline-flex items-center gap-1.5" title="The deck whose hand types, sets and points are used. Changes made to it in Deck edit show up here by themselves">
+        <label className="ml-auto inline-flex items-center gap-1.5" title="The deck whose hand types, sets and points are used. Opens on the main deck; another one stays until you reload the page. Changes made to it in Deck edit show up here by themselves">
           <strong>Deck</strong>
-          <select aria-label="Deck" value={decks.some((x) => x.id === stock.deck) ? stock.deck : ''} onChange={(e) => { const deck = e.target.value; e.target.blur(); setStock((s) => ({ ...s, deck })); }} className="w-52 h-7 px-2 rounded-lg text-xs font-semibold bg-[#0A1F16] border border-white/15">
-            {!decks.some((x) => x.id === stock.deck) && <option value="" disabled>{d ? `${d.deck.name} (chosen deck not found)` : 'Waiting for the decks…'}</option>}
+          <select aria-label="Deck" value={decks.some((x) => x.id === deckShown) ? deckShown : ''} onChange={(e) => { const deck = e.target.value; e.target.blur(); setDeckId(deck); }} className="w-52 h-7 px-2 rounded-lg text-xs font-semibold bg-[#0A1F16] border border-white/15">
+            {!decks.some((x) => x.id === deckShown) && <option value="" disabled>{d ? `${d.deck.name}${deckId ? ' (chosen deck not found)' : ''}` : 'Waiting for the decks…'}</option>}
             {decks.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </select>
         </label>

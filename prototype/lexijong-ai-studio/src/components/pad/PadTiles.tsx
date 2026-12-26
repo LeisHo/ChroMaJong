@@ -6,6 +6,7 @@ import { bestShared, handInfo, outliers, pointsOf, setInfo, similarities, type P
 import { autoName, nameOf } from './padModel.ts';
 import type { CalcItem, TilesItem } from './padModel.ts';
 import { itemKey, outlierKey, rowKey } from './padFlow.ts';
+import { oneOf, wayKey, waysOf, type OneRow, type Way } from './padSplit.ts';
 
 /** Tiles only, set by set. A tile this deck does not have shows as an empty red tile (its key is in the tooltip). */
 export function Tiles({ groups, left, wrap = false }: { groups: string[][]; left?: string[]; wrap?: boolean }) {
@@ -139,7 +140,7 @@ function sorted(d: PadDeck, it: CalcItem, inputs: TilesItem[]) {
 }
 
 /** How wide a hand or set is with its tiles at normal size, all in one line (the sizes used by Tiles). */
-const lineWidth = (i: TilesItem) => [...i.groups, ...(i.left?.length ? [i.left] : [])].reduce((w, g) => w + g.length * 26 + 4 + 4, -4);
+const lineWidth = (i: Pick<TilesItem, 'groups' | 'left'>) => [...i.groups, ...(i.left?.length ? [i.left] : [])].reduce((w, g) => w + g.length * 26 + 4 + 4, -4);
 /** Every hand and set wired to the panel, as tiles. All tiles have one size, the largest at which the widest hand fits in one line; below 60% the lines wrap instead. */
 function Show({ it, inputs, d, onCalc }: CalcProps & { d: PadDeck }) {
   const rows = sorted(d, it, inputs);
@@ -220,22 +221,91 @@ function Shares({ id, op, kind, list, d, titled, onRows }: { id: string; onRows:
     </div>
   );
 }
+/** One hand or set on its own: the sets it can make, and the hand types (or set types) it wins or can still win. */
+function One({ id, i, d, titled, onRows }: { id: string; i: TilesItem; d: PadDeck; titled: boolean; onRows: CalcProps['onRows'] }) {
+  const [open, setOpen] = useState<string[]>([]);
+  const ref = useRowSpots(id, i.kind, onRows);
+  const o = oneOf(d, i);
+  const flip = (k: string) => setOpen((l) => (l.includes(k) ? l.filter((x) => x !== k) : [...l, k]));
+  const row = (r: OneRow, dim = false) => {
+    const line = <><span className="flex-1 min-w-0 break-words">{r.text}</span><span className="shrink-0 tabular-nums"><span className={dim ? '' : 'text-[#F4B942]'}>{r.points} pts</span>{r.sets.length > 0 && <span className="text-[#8DB8A2]"> · {r.sets.length}</span>}</span></>;
+    return (
+      <div key={r.key} data-entry className={`relative ${dim ? 'text-[#98a49d]' : ''}`}>
+        <RowNub id={id} row={rowKey(i.kind, r.key)} />
+        {r.sets.length ? (
+          <button type="button" data-pad-btn aria-expanded={open.includes(r.key)} onClick={() => flip(r.key)} className="flex w-full items-start gap-1 rounded text-left hover:bg-white/10"><ChevronDown className={`mt-0.5 h-3 w-3 shrink-0 transition-transform ${open.includes(r.key) ? '' : '-rotate-90'}`} />{line}</button>
+        ) : <div className="flex gap-3">{line}</div>}
+        {open.includes(r.key) && <div className="py-0.5 pl-4"><Tiles groups={r.sets} wrap /></div>}
+      </div>
+    );
+  };
+  const none = (text: string) => <div className="text-[11px] text-[#98a49d]">{text}</div>;
+  if (i.kind === 'set') return <div ref={ref} data-one="set" className="space-y-0.5 text-[12px]"><Head>{titled ? `${nameOf(i)}: set types it matches` : 'Set types it matches'}</Head>{o.wins.length ? o.wins.map((r) => row(r)) : none('None in this deck')}</div>;
+  return (
+    <div ref={ref} data-one="hand" className="space-y-0.5 text-[12px]">
+      {titled && <div className="font-semibold">{nameOf(i)}</div>}
+      <Head>{o.full ? 'Hand types it wins' : o.missing < 0 ? 'Hand types' : `Hand types it can still win, ${tilesAway(o.missing)}`}</Head>
+      {o.wins.length ? o.wins.map((r) => row(r)) : none(o.full ? 'No hand type' : o.missing < 0 ? 'Its tiles make no set or pair yet' : 'None')}
+      {o.also.length > 0 && <Head>Also fits, not scored</Head>}
+      {o.also.map((r) => row(r, true))}
+      <Head>Sets its tiles can make</Head>
+      {o.sets.length ? o.sets.map((r) => row(r)) : none('None')}
+    </div>
+  );
+}
+const tilesAway = (n: number) => (n ? `${n} ${n === 1 ? 'tile' : 'tiles'} from a full hand` : 'Full hand');
+
+/** The best ways to cut a hand into sets, each with its leftover tiles in a dashed box of their own. All tiles have one size, as in the tile display. */
+function Split({ it, inputs, d, onRows }: CalcProps & { d: PadDeck }) {
+  const hands = inputs.filter((i) => i.kind === 'hand');
+  const ref = useRowSpots(it.id, 'split', onRows);
+  const list = hands.map((i) => ({ i, ways: waysOf(d, i) }));
+  const inner = (it.w ?? SHOW_W) - 18;
+  const wide = Math.max(1, ...list.flatMap(({ ways }) => ways.map((w) => lineWidth({ groups: w.groups, left: w.left }))));
+  const size = Math.min(1.5, Math.max(0.6, inner / (wide + 8)));
+  const says = (w: Way) => (w.missing ? (w.types[0] ? `can still become ${w.types[0].name}` : 'no hand type left') : w.types.length ? w.types.map((t) => t.name).join(' + ') : 'no hand type');
+  return (
+    <div ref={ref} data-split className="space-y-1.5">
+      {!list.length && <div className="text-[11px] text-[#98a49d]">Wire a hand here</div>}
+      {list.map(({ i, ways }) => (
+        <div key={i.id} className="space-y-1.5">
+          {list.length > 1 && <Head>{nameOf(i)}</Head>}
+          {ways.map((w, n) => (
+            <div key={w.key} data-way className="relative">
+              <RowNub id={it.id} row={wayKey(i.id, w)} />
+              <div title={w.missing ? `Hand types it can still become: ${w.types.map((t) => `${t.name} (${t.points})`).join(', ') || 'none'}` : undefined} className="flex gap-2 text-[11px] leading-tight">
+                <span className="flex-1 min-w-0 break-words">{n + 1}. <span className={w.missing ? '' : 'text-emerald-300'}>{tilesAway(w.missing)}</span><span className="text-[#98a49d]">, {says(w)}</span></span>
+                <span className="shrink-0 text-[#F4B942] tabular-nums">{w.points} pts</span>
+              </div>
+              <div style={{ zoom: size }}><Tiles groups={w.groups} left={w.left} wrap /></div>
+            </div>
+          ))}
+          {!ways.length && <div className="text-[11px] text-[#98a49d]">Its tiles make no set or pair in this deck</div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Hands are compared with hands and sets with sets; with both wired, each kind gets its own part. */
 function Compare({ it, inputs, d, onRows }: CalcProps & { d: PadDeck }) {
   const hands = useMemo(() => inputs.filter((i) => i.kind === 'hand'), [inputs]);
   const sets = useMemo(() => inputs.filter((i) => i.kind === 'set'), [inputs]);
-  if (!inputs.length) return <span className="text-[11px] text-[#98a49d]">Wire two or more hands or sets here</span>;
   const op = it.op === 'best' ? 'best' : 'compare';
-  return <>{hands.length > 0 && <Shares id={it.id} onRows={onRows} op={op} kind="hand" list={hands} d={d} titled={sets.length > 0} />}{sets.length > 0 && <Shares id={it.id} onRows={onRows} op={op} kind="set" list={sets} d={d} titled={hands.length > 0} />}</>;
+  if (!inputs.length) return <span className="text-[11px] text-[#98a49d]">{op === 'best' ? 'Wire a hand here to see its sets and hand types, or more to see what they share' : 'Wire two or more hands or sets here'}</span>;
+  const part = (kind: 'hand' | 'set', list: TilesItem[], titled: boolean) => (op === 'best' && list.length === 1
+    ? <One key={kind} id={it.id} onRows={onRows} i={list[0]} d={d} titled={titled} />
+    : list.length > 0 && <Shares key={kind} id={it.id} onRows={onRows} op={op} kind={kind} list={list} d={d} titled={titled} />);
+  return <>{part('hand', hands, sets.length > 0)}{part('set', sets, hands.length > 0)}</>;
 }
 
 /** A panel that reports on the hands and sets wired to it. */
 export function CalcPanel(p: CalcProps & { naming: boolean; onName: (id: string, name: string | null) => void }) {
-  const title = p.it.op === 'score' ? 'Score' : p.it.op === 'best' ? 'Highest shared type' : p.it.op === 'show' ? 'Tile display' : 'Similarities';
+  const title = p.it.op === 'score' ? 'Score' : p.it.op === 'best' ? 'Highest shared type' : p.it.op === 'show' ? 'Tile display' : p.it.op === 'split' ? 'Best splits' : 'Similarities';
   return (
     <div style={{ width: p.it.w }} className={`${p.it.w ? '' : 'w-max max-w-80'} min-w-36 rounded-lg border border-[#F4B942]/60 bg-[#1C1C1C] text-[#F5F0E1] shadow-lg`}>
       <div data-pad-title title="Double-click to rename" className="relative border-b border-white/15 px-2 py-1 text-[11px] font-semibold text-[#F4B942] break-words">{p.it.name ?? title}{p.naming && <NameField it={p.it} auto={title} onName={p.onName} />}</div>
-      <div className="px-2 py-1">{!p.d ? <span className="text-[11px]">Waiting for the main deck…</span> : p.it.op === 'score' ? <Score {...p} d={p.d} /> : p.it.op === 'show' ? <Show {...p} d={p.d} /> : <Compare {...p} d={p.d} />}</div>
+      <div className="px-2 py-1">{!p.d ? <span className="text-[11px]">Waiting for the main deck…</span> : p.it.op === 'score' ? <Score {...p} d={p.d} /> : p.it.op === 'show' ? <Show {...p} d={p.d} /> : p.it.op === 'split' ? <Split {...p} d={p.d} /> : <Compare {...p} d={p.d} />}</div>
     </div>
   );
 }

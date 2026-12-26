@@ -63,7 +63,7 @@ export function selectedMainDeck(): DeckGameDef | null {
  * deck with id deck_a0y4kyxufza (named "Pair copy" at first, now "Cantonese"). Decks this browser has win; otherwise the copy saved with the dev panel settings on GitHub is used.
  */
 /** The deck the main game uses when none is chosen in the dev panel (was "Pair copy", now "Cantonese"). */
-export const DEFAULT_MAIN_DECK_ID = 'deck_a0y4kyxufza';
+export const DEFAULT_MAIN_DECK_ID = 'deck_j965e8ahq7d'; // Cantonese - STUDY (Leis, 12-25)
 
 export function resolveMainDeck(decks: DeckGameDef[], devVals: Record<string, string | number | boolean>): DeckGameDef | null {
   const id = devVals.selectGsMainDeck;

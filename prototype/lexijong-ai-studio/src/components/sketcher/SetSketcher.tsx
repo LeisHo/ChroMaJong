@@ -43,7 +43,7 @@ import type { SlotRule } from '../../../shared/mauveProbability.ts';
 import type { ClaimRule, CustomSetRule, CustomHandRule } from '../../../shared/deckScoring.ts';
 import { SketchTile as MauveTileView } from './SketchTile.tsx';
 import { followTilePick, useLookedKey } from './tilePicker.ts';
-import { useDevValues } from '../../devpanel/devSettings.ts';
+import { useDevValues, getDevValues } from '../../devpanel/devSettings.ts';
 import { buildDeckFile, readDeckFile, importDeckEntries } from './deckFile.ts';
 import { ConstructorPanel } from './ConstructorPanel.tsx';
 import { GameRulesNotes } from './GameRulesText.tsx';
@@ -60,7 +60,7 @@ import { clearExploreCache, exploreHand, isJackpotKeys } from './handExplorer.ts
 import { CopyHandButton, CopyExampleButton } from './CopyHandButton.tsx';
 import { withOneTimeFixes, notRemovedDeck, STUDY_DECK_ID } from './oneTimeFixes.ts';
 import { declareDeckDeleted } from './githubSync.ts';
-import { MAIN_DECK_KEY } from '../../deckPlay.ts';
+import { loadPlayableDecks, resolveMainDeck } from '../../deckPlay.ts';
 import { analyzeChange, migrateWorkspace, normalizeSpec, scoringWithProps } from './deckMigrate.ts';
 import {
   downloadJson,
@@ -547,7 +547,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
     // Deck edit opens on the main deck (chosen in the dev panel, found by id); not found = the last one used, as before. Display only: the saved
     // open deck is left alone until a deck is switched here (see the save below), so opening the page never counts as a change.
     let mainId: string | null = null;
-    try { mainId = localStorage.getItem(MAIN_DECK_KEY); } catch { /* none */ }
+    try { mainId = resolveMainDeck(loadPlayableDecks(), getDevValues())?.id ?? null; } catch { /* none */ }
     const shownId = mainId && kept.some((v) => v.id === mainId) ? mainId : activeId;
     return { ...st, activeId: shownId, storedActiveId: st.activeId, variants: withOneTimeFixes(kept) };
   }, []);
