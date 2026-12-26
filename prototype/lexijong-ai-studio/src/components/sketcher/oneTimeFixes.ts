@@ -5,7 +5,7 @@ const FIX_DECKS = new Set(['deck_a0y4kyxufza', 'deck_j965e8ahq7d']);
 
 interface Row { kind?: string; name?: string; exposeOnTurn?: boolean; exposeSeeded?: boolean }
 interface Ctor { name?: string; id?: string; off?: boolean; offSeeded?: boolean; spec: { hand: { sameProp?: boolean; sharedProps?: number; matchTypes?: string } } }
-interface HasWorkspace { id: string; workspace: { rows?: Row[]; config?: DeckConfig; constructors?: Ctor[] } }
+interface HasWorkspace { id: string; name?: string; workspace: { rows?: Row[]; config?: DeckConfig; constructors?: Ctor[] } }
 
 /** The study deck's four "WS=P2" types need two shared properties (Leis: the number after P is how many). Only while they still hold the old "one in common" setting. */
 const WS_P2 = new Set(['WS=P2 / S', 'WS=P2 +* S', 'WS=P2 + P3 / S', 'WS=P2 + P3 +* S']);
@@ -25,6 +25,8 @@ const wsNeed = (c: Ctor) => WS_P2.has((c.name ?? '').trim()) && c.spec.hand.same
  */
 export function withOneTimeFixes<V extends HasWorkspace>(variants: V[]): V[] {
   return variants.map((v) => {
+    // Leis, 12-25 (9:48 PM EST): the visual-test duplicate is renamed once; only while it still has the old name, so a later rename sticks. Name only.
+    if (v.id === 'deck_hxcmdg9pu6b' && (v.name ?? '').trim() === 'Cantonese - STUDY copy') v = { ...v, name: 'Deck Style Tests' };
     if (!FIX_DECKS.has(v.id) || !v.workspace) return v;
     const ws = v.workspace;
     const rowsNeed = ws.rows?.some((r) => r.kind === 'set' && r.name === 'Specials' && !r.exposeSeeded);
@@ -44,7 +46,7 @@ export function withOneTimeFixes<V extends HasWorkspace>(variants: V[]): V[] {
 }
 
 /**
- * Leis, 12-23: the six "Cantonese - STUDY (other copy)" decks that a sync bug made are removed, for good, by id (never by name). Backups of them and of the whole save are in
+ * Leis, 12-23: the six "Cantonese - STUDY (other copy)" decks (and one later accidental copy) that a sync bug made are removed, for good, by id (never by name). Backups of them and of the whole save are in
  * mauvejaune-setup/saves/. Any other deck (a duplicate made on purpose) is left alone.
  */
 export const REMOVED_DECK_IDS = new Set([
@@ -54,6 +56,8 @@ export const REMOVED_DECK_IDS = new Set([
   'deck_j965e8ahq7d_other_1r68z',
   'deck_j965e8ahq7d_other_1rql8',
   'deck_j965e8ahq7d_other_eacyd',
+  // Leis, 12-25 (9:49 PM EST): the accidental copy of the visual-test deck. Backup: mauvejaune-setup/saves/deck_hxcmdg9pu6b_other_uu2gp-backup-2026-12-25.json.
+  'deck_hxcmdg9pu6b_other_uu2gp',
 ]);
 /** The deck that is opened when the open one was removed. */
 export const STUDY_DECK_ID = 'deck_j965e8ahq7d';

@@ -1512,3 +1512,8 @@ pushed yet when written.
 2026-12-25 9:28 PM EST - Set types: more examples per click
 - Set types have the Generate examples button; each click fills up to 50 examples.
 - Files: src/components/sketcher/ConstructorPanel.tsx
+
+2026-12-25 9:50 PM EST - Visual-test deck renamed; accidental copy removed
+- "Cantonese - STUDY copy" (deck_hxcmdg9pu6b) is renamed to "Deck Style Tests", once, only while it still has the old name.
+- The accidental copy deck_hxcmdg9pu6b_other_uu2gp is removed for good (backup: mauvejaune-setup/saves/deck_hxcmdg9pu6b_other_uu2gp-backup-2026-12-25.json).
+- Files: src/components/sketcher/oneTimeFixes.ts
