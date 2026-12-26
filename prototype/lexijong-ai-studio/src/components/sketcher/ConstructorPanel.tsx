@@ -28,6 +28,8 @@ import {
   jackpotWays,
   ratio,
   scoreTileGroups,
+  groupMatchesSlot,
+  makeGroup,
   explainHandMismatch,
   handRuleReplaces,
   quadsOn,
@@ -432,6 +434,19 @@ function exampleFits(ex: string[][], deck: DeckSpec, study: ConstructorStudy, al
     if (ix === undefined) return false;
     used[k] = (used[k] ?? 0) + 1;
     if (used[k] > copiesOf(ix, deck)) return false;
+  }
+  if (study.kind === 'set') {
+    // A set type's example is one group: it must fit the set type's own pattern under the deck's rules (so "no mixing" decks never show a mixed set).
+    try {
+      const slot = study.spec.slots[0];
+      for (const g of ex) {
+        if (g.length < 3 || !slot || g.length !== (slot.size ?? 3)) continue;
+        if (!groupMatchesSlot(makeGroup(g.map((k) => TYPE_INDEX[k])), slot)) return false;
+      }
+    } catch {
+      return false;
+    }
+    return true;
   }
   if ((study.kind ?? 'hand') === 'hand') {
     try {
@@ -838,7 +853,7 @@ function StudyCard({
   /** Why a whole-hand option cannot be set (it would clash with the current settings), or null. */
   const hb = (patch: Partial<HandRule>): string | null => newConflict(spec, { ...spec, hand: { ...spec.hand, ...patch } });
   const clashes = kind === 'hand' ? handConflicts(spec) : [];
-  const noMixText = noMixClash(spec, config.noMix);
+  const noMixText = noMixClash(spec, config.noMix, config.noMixAllow);
   const setSpecialsMode = (v: 'scored' | 'notScored' | 'none') =>
     setSpec({
       slots: spec.slots.map((x) => ({ ...x, specials: v === 'none' ? ('exclude' as const) : ('allow' as const) })),
@@ -1173,7 +1188,7 @@ function StudyCard({
         >
           {run.status === 'running' || queued ? <Minus className="w-4 h-4" /> : <RotateCw className="w-4 h-4" />}
         </button>
-        {(study.kind ?? 'hand') === 'hand' && (
+        {(
           <button
             type="button"
             disabled={run.status === 'running' && !genState.busy}

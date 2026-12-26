@@ -28,6 +28,7 @@ let VAL_ID_CACHE: Record<string, number[]> | null = null;
 let NO_MIX: string[] = [];
 let GAME_NO_MIX: string[] = []; // set by the game (setNoMixing)
 let CFG_NO_MIX: string[] = []; // saved with the deck (DeckConfig.noMix), set by activateDeck
+let CFG_ALLOW: string[] = []; // saved with the deck (DeckConfig.noMixAllow): groups that may still mix (see mixedColor)
 function applyNoMix(): void {
   const next = [...new Set([...GAME_NO_MIX, ...CFG_NO_MIX])].sort();
   if (next.join() === NO_MIX.join()) return;
@@ -44,7 +45,15 @@ export const noMixing = (): string[] => NO_MIX;
 export const setSingleColorSets = (on: boolean): void => setNoMixing(on ? ['color'] : []);
 export const singleColorSets = (): boolean => NO_MIX.includes('color');
 /** Does a group of 3+ tiles break a no-mixing rule (a listed property that is not the same on every tile)? */
-const mixedColor = (rel: Record<string, 'same' | 'diff' | 'mixed'>): boolean => NO_MIX.some((p) => PROPS.includes(p) && rel[p] !== 'same');
+const mixedColor = (rel: Record<string, 'same' | 'diff' | 'mixed'>, size = 3, allSpecial = false): boolean => {
+  if (!NO_MIX.some((p) => PROPS.includes(p) && rel[p] !== 'same')) return false;
+  // Exceptions (DeckConfig.noMixAllow): only a group where EVERY property differs. 3 tiles = the P0 set; 4+ special tiles = the Specials set.
+  if (CFG_ALLOW.length > 0 && PROPS.every((p) => rel[p] === 'diff')) {
+    if (size === 3 && CFG_ALLOW.includes('p0')) return false;
+    if (size >= 4 && allSpecial && CFG_ALLOW.includes('specials')) return false;
+  }
+  return true;
+};
 
 /** "Specials don't count" only means something when specials are allowed in some group; with every group leaving them out, the box is ignored. */
 function normHand<T extends { slots: SlotRule[]; hand?: HandRule }>(r: T): T {
@@ -88,6 +97,7 @@ export function activateDeck(cfg: DeckConfig, scoring: DeckScoring): void {
     ACTIVE_CONFIG_REF = cfg;
     applyConfig(cfg);
     CFG_NO_MIX = cfg.noMix ?? [];
+    CFG_ALLOW = cfg.noMixAllow ?? [];
     applyNoMix();
     SET_TYPES_CACHE = null;
     SET_GROUPS = null;
@@ -286,7 +296,7 @@ export function allSetTypes(): SetType[] {
         const rel = {} as Record<PropName, 'same' | 'diff'>;
         let ok = true;
         let same = 0;
-        if (NO_MIX.some((q) => PROPS.includes(q) && !(propVal(ts[0], q) === propVal(ts[1], q) && propVal(ts[1], q) === propVal(ts[2], q)))) continue;
+        const mixes = NO_MIX.some((q) => PROPS.includes(q) && !(propVal(ts[0], q) === propVal(ts[1], q) && propVal(ts[1], q) === propVal(ts[2], q)));
         for (const p of PROPS) {
           const [x, y, z] = ts.map((t) => propVal(t, p));
           if (x === y && y === z) {
@@ -296,6 +306,7 @@ export function allSetTypes(): SetType[] {
           else ok = false;
         }
         if (!ok) continue;
+        if (mixes && !(CFG_ALLOW.includes('p0') && same === 0)) continue; // no mixing, except the all-different set when the deck allows it
         const kind: MauveSetKind = kindOfShared(same);
         out.push({ tiles: [std[a].i, std[b].i, std[c].i], kind, special: false, rel });
       }
@@ -308,7 +319,7 @@ export function allSetTypes(): SetType[] {
         for (let c = b; c < TYPES.length; c++) {
           if (have.has(`${a}.${b}.${c}`)) continue;
           const g = makeGroup([a, b, c]);
-          if (mixedColor(g.rel)) continue;
+          if (mixedColor(g.rel, g.size, g.allSpecial)) continue;
           if (!makers.some((r) => groupMatchesSlot(g, r.slot))) continue;
           have.add(`${a}.${b}.${c}`);
           const rel = {} as Record<PropName, 'same' | 'diff'>;
@@ -629,7 +640,7 @@ function tripleRowsOfQuad(g: GroupType): CustomSetRule[] {
 }
 
 export function groupMatchesSlot(g: GroupType, slot: SlotRule): boolean {
-  if (g.size >= 3 && mixedColor(g.rel)) return false;
+  if (g.size >= 3 && mixedColor(g.rel, g.size, g.allSpecial)) return false;
   // A valid triple with no set kind (all-different while that set is switched off) still has the kind its matching properties give it.
   const gk = g.kind ?? (g.size === 3 && PROPS.every((q) => g.rel[q] !== 'mixed') ? (g.shared >= PROPS.length ? 'pure_triple' : (`set_${g.shared}same` as MauveSetKind)) : undefined);
   if (g.size === 3 && gk && gk !== ('custom' as MauveSetKind) && !slot.kinds.includes(gk)) return false;
@@ -1260,7 +1271,7 @@ function customMakerOf(g: GroupType): CustomSetRule | undefined {
 }
 function setKindOf(g: GroupType): MauveSetKind | null {
   if (g.size !== 3) return null;
-  if (mixedColor(g.rel)) return null;
+  if (mixedColor(g.rel, g.size, g.allSpecial)) return null;
   if (g.kind) return g.kind;
   let std: MauveSetKind | null;
   if (g.anySpecial) std = g.tiles[0] === g.tiles[1] && g.tiles[1] === g.tiles[2] && TYPES[g.tiles[0]].triple ? 'pure_triple' : null;

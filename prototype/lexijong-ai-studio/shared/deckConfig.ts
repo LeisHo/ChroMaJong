@@ -121,6 +121,8 @@ export interface DeckConfig {
   specials: SpecialDef[];
   /** NO MIXING (deck rule): properties ('color' | 'shape' | 'fill') that every set of 3 or 4 must keep to one value. Off / empty = today's rules. */
   noMix?: string[];
+  /** Exceptions to noMix (Leis 12-26): 'p0' = the all-different set (P0) may still mix, 'specials' = the Specials set (4 different specials) may still mix. Every other set keeps the rule. Unset = no exception. */
+  noMixAllow?: Array<'p0' | 'specials'>;
 }
 
 export const DEFAULT_CONFIG: DeckConfig = {

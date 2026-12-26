@@ -56,16 +56,21 @@ export function newConflict(cur: ConstructorSpec, next: ConstructorSpec): string
   return c ? c.text : null;
 }
 
+/** Every listed property must differ on the slot (the Specials set: four different specials). */
+const PROPS_DIFF = (sl: { props: Record<string, { rel?: string } | undefined> }, noMix: string[]): boolean => noMix.every((p) => sl.props[p]?.rel === 'diff');
 const SAME_OF_KIND: Record<string, number> = { pure_triple: 3, set_2same: 2, set_1same: 1, set_0same: 0 };
 /**
  * NO MIXING (deck rule, DeckConfig.noMix): a set of 3 or 4 must keep each listed property to one value. A set or hand type that needs a set
  * mixing one of them can never be made in this deck. Returns the reason, or null. Nothing is changed or deleted for such a type.
  */
-export function noMixClash(spec: ConstructorSpec, noMix: string[] | undefined): string | null {
+export function noMixClash(spec: ConstructorSpec, noMix: string[] | undefined, allow?: string[]): string | null {
   if (!noMix || noMix.length === 0) return null;
   const sets = groupSlots(spec).filter((x) => slotSize(x) >= 3);
   const names = noMix.join(' / ');
   for (const sl of sets) {
+    // Exceptions the deck allows (DeckConfig.noMixAllow): the all-different set (P0) and the Specials set stay possible.
+    if (allow?.includes('p0') && slotSize(sl) === 3 && sl.kinds.length > 0 && sl.kinds.every((k) => k === 'set_0same')) continue;
+    if (allow?.includes('specials') && slotSize(sl) >= 4 && sl.specials === 'only' && PROPS_DIFF(sl, noMix)) continue;
     const bad = noMix.find((p) => sl.props[p]?.rel === 'diff' || sl.props[p]?.rel === 'mixed');
     if (bad) return `This deck allows no mixing of ${names}, but a set here needs different ${bad} values.`;
     if (slotSize(sl) === 3 && sl.kinds.length > 0 && sl.kinds.every((k) => (SAME_OF_KIND[k] ?? 0) < noMix.length)) {

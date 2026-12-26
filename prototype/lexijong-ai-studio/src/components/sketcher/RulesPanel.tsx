@@ -156,6 +156,24 @@ export function RulesPanel({
                 </label>
               ))}
             </div>
+            {(config.noMix ?? []).length > 0 && (
+              <div className="flex flex-wrap gap-3 pl-1">
+                {([['p0', 'Except All Different sets (P0)'], ['specials', 'Except the Specials set']] as const).map(([k, label]) => (
+                  <label key={k} className="inline-flex items-center gap-1.5 text-xs cursor-pointer" title="These sets may still mix even though no mixing is on. Every other set keeps the rule.">
+                    <input
+                      type="checkbox"
+                      checked={(config.noMixAllow ?? []).includes(k)}
+                      onChange={(e) => {
+                        const cur = (config.noMixAllow ?? []).filter((x) => x !== k);
+                        const next = e.target.checked ? [...cur, k] : cur;
+                        onConfig({ ...config, noMixAllow: next.length ? next : undefined });
+                      }}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="space-y-1.5">

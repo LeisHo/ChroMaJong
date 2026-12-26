@@ -1503,3 +1503,8 @@ pushed yet when written.
 2026-12-25 9:20 PM EST - Dev panel starts closed
 - The dev panel is closed after every page load. It opens with the DEV button (or the D key); saved settings still apply while it is closed.
 - Files: public/devpanel/dev-panel.js
+
+2026-12-25 9:24 PM EST - Single-color deck: P0, Specials set and SP0 are back
+- In "Cantonese - STUDY (single color)", P0 (all different) and the Specials set are the only sets that may mix colors; every other set stays one color. SP0 / S pays 2 and SP0 - S pays 3.
+- The deck already in the browser is updated once: the missing types come back, its own types get their own ids, and Leis's edits stay. Examples are reused from the other decks wherever they fit (public/devpanel/single-color-examples.json).
+- Files: shared/deckConfig.ts, shared/mauveProbability.ts, src/components/sketcher/handConflicts.ts, ConstructorPanel.tsx, RulesPanel.tsx, singleColorDeck.ts, public/devpanel/single-color-examples.json (new)
