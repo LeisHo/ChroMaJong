@@ -268,10 +268,28 @@ export function loadTileLook(look0: TileLook): void {
 export function legacyTileLook(): TileLook {
   return read();
 }
+/** Per-deck tile look (Leis, 12-26): while a deck is being edited, tile look edits go to that deck (workspace.tileLook) through this sink, never into a named style. */
+let deckSink: ((look: TileLook) => void) | null = null;
+export function setDeckLookSink(fn: ((look: TileLook) => void) | null): void {
+  deckSink = fn;
+}
+export const hasDeckLookSink = (): boolean => deckSink !== null;
+/** Show a deck's own look; a deck that has none yet shows the picked style's look, and its first edit gives it one. */
+let styleLookFallback: (() => TileLook) | null = null;
+export function setStyleLookFallback(fn: () => TileLook): void {
+  styleLookFallback = fn;
+}
+export function commitLookToDeck(look: TileLook): void {
+  commit(look);
+}
+export function showDeckLook(look: TileLook | undefined): void {
+  loadTileLook(look ?? styleLookFallback?.() ?? EMPTY);
+}
 function commit(next: TileLook): void {
   current = next;
   applyEdgeColor(next);
-  onCommit?.(next);
+  if (deckSink) deckSink(next);
+  else onCommit?.(next);
   listeners.forEach((l) => l());
 }
 export const getTileLook = (): TileLook => current;
@@ -333,7 +351,7 @@ export function setInnerLine3d(key: string, v: { w: number; color?: string } | u
   commit({ ...current, innerLine3d: Object.keys(o).length ? o : undefined });
 }
 /** Whole-face pattern settings of one tile. c1 = filled, c2 = empty, c3 = the lines between; lw = line thickness; fw / ew = filled / empty band thickness (chevrons). */
-export interface PatternLook { size?: number; thick?: number; gap?: number; min?: number; max?: number; c1?: string; c2?: string; c3?: string; lw?: number; fw?: number; ew?: number; mix?: boolean }
+export interface PatternLook { size?: number; thick?: number; gap?: number; min?: number; max?: number; c1?: string; c2?: string; c3?: string; lw?: number; fw?: number; ew?: number; mix?: boolean; bias?: number }
 export function setPattern(id: string, v: PatternLook | undefined): void {
   const o = { ...current.patterns };
   if (v && Object.keys(v).length) o[id] = v;

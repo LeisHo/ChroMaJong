@@ -96,6 +96,8 @@ export const SPECIAL_SYMBOLS: Array<{ id: string; label: string; classic: boolea
   { id: 'dots', label: 'Random dots', classic: false },
   { id: 'chevron', label: 'Zigzag chevrons', classic: false },
 ];
+/** Pattern shapes no longer offered in any picker (old tiles that still use one keep drawing). */
+export const RETIRED_SYMBOLS = ['scribble'];
 export const FACE_PATTERNS = ['fullface', 'checker', 'scribble', 'dots', 'chevron'];
 export const SYMBOL_LABEL: Record<string, string> = Object.fromEntries(SPECIAL_SYMBOLS.map((s) => [s.id, s.label]));
 /** Shapes made only of curves; every other shape is made only of straight lines. */

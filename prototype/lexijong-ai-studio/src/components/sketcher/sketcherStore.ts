@@ -2,6 +2,7 @@ import type { ConstructorSpec, DeckSpec, PropName } from '../../../shared/mauveP
 import type { TileTypeKey } from '../../../shared/mauveTypes.ts';
 import type { DeckConfig } from '../../../shared/deckConfig.ts';
 import type { DeckScoring } from '../../../shared/deckScoring.ts';
+import type { TileLook } from './tileLook.ts';
 
 export interface PlacedTile {
   uid: string;
@@ -81,6 +82,8 @@ export interface Workspace {
   /** Which kind of study is shown: sets or hands. */
   mode?: 'sets' | 'hands';
   display?: PlacedTile[];
+  /** This deck's own tile look (colors, borders, shapes, fills, 3D, patterns); a deck without one shows the picked tile style. */
+  tileLook?: TileLook;
   rows: StudyRow[];
   constructors: ConstructorStudy[];
 }

@@ -58,6 +58,8 @@ import { PlayGame, whyNotPlayable } from './PlayGame.tsx';
 import { AllSavesButtons } from './AllSavesButtons.tsx';
 import { clearExploreCache, exploreHand, isJackpotKeys } from './handExplorer.ts';
 import { CopyHandButton, CopyExampleButton } from './CopyHandButton.tsx';
+import { setDeckLookSink, showDeckLook, type TileLook } from './tileLook.ts';
+import { showMainDeckLook } from './deckLooks.ts';
 import { withOneTimeFixes, notRemovedDeck, STUDY_DECK_ID } from './oneTimeFixes.ts';
 import { declareDeckDeleted } from './githubSync.ts';
 import { loadPlayableDecks, resolveMainDeck } from '../../deckPlay.ts';
@@ -558,6 +560,8 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   const initial = useMemo(() => prepareWorkspace((store0.variants.find((v) => v.id === store0.activeId) ?? store0.variants[0]).workspace), [store0]);
   const [config, setConfig] = useState<DeckConfig>(initial.config);
   const [scoring, setScoring] = useState<DeckScoring>(initial.scoring);
+  // The tile look of this deck (workspace.tileLook): edits in Tile look go here, never into a named style.
+  const [deckLook, setDeckLook] = useState<TileLook | undefined>(initial.tileLook);
   // The engine works on the active deck: switch it during render so every child sees it.
   activateDeck(config, scoring);
   const lastScoringRef = useRef(scoring);
@@ -697,12 +701,23 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Tile look edits belong to the deck being edited; leaving Deck edit shows the main deck's look again.
+  useEffect(() => {
+    setDeckLookSink((look) => setDeckLook(look));
+    showDeckLook(initial.tileLook);
+    return () => {
+      setDeckLookSink(null);
+      showMainDeckLook();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Autosave the workspace
   useEffect(() => {
-    const ws: Workspace = { version: 1, config, scoring, deck, dealSize, showDuplicates, sortOrder, matrix, mode, display, rows, constructors };
+    const ws: Workspace = { version: 1, config, scoring, deck, dealSize, showDuplicates, sortOrder, matrix, mode, display, rows, constructors, ...(deckLook ? { tileLook: deckLook } : {}) };
     const t = setTimeout(() => setVariants((vs) => vs.map((v) => (v.id === activeVariantId ? { ...v, workspace: ws } : v))), 300);
     return () => clearTimeout(t);
-  }, [config, scoring, deck, dealSize, showDuplicates, sortOrder, matrix, mode, display, rows, constructors, activeVariantId]);
+  }, [config, scoring, deck, dealSize, showDuplicates, sortOrder, matrix, mode, display, rows, constructors, deckLook, activeVariantId]);
   useEffect(() => {
     // Until a deck is switched in here, the saved open deck stays what it was (the main deck shown at the start is not written).
     const t = setTimeout(() => saveVariantStore({ activeId: switchedRef.current ? activeVariantId : store0.storedActiveId, variants }), 200);
@@ -1035,7 +1050,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
     });
 
   // ---------------- studies ----------------
-  const currentWorkspace = (): Workspace => ({ version: 1, config, scoring, deck, dealSize, showDuplicates, sortOrder, matrix, mode, display, rows, constructors });
+  const currentWorkspace = (): Workspace => ({ version: 1, config, scoring, deck, dealSize, showDuplicates, sortOrder, matrix, mode, display, rows, constructors, ...(deckLook ? { tileLook: deckLook } : {}) });
   const applyWorkspace = (raw: Workspace) => {
     const ws = prepareWorkspace(raw);
     setConfig(ws.config);
@@ -1048,6 +1063,8 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
     setMode(ws.mode ?? 'hands');
     setRows(ws.rows);
     setConstructors(ws.constructors);
+    setDeckLook(ws.tileLook);
+    showDeckLook(ws.tileLook);
     setExplore(null);
     originalsRef.current = {};
     setActiveRowId(ws.rows[0]?.id ?? null);

@@ -1001,8 +1001,8 @@ function rng(seed: number): () => number {
 const FACE = { x0: -4, y0: -5, x1: 52, y1: 69 };
 /** Random dots, no overlap, sizes between min and max and at least `gap` apart. Worked out once per setting, then reused by every tile. */
 const dotCache = new Map<string, Array<[number, number, number]>>();
-function dotLayout(gap: number, min: number, max: number): Array<[number, number, number]> {
-  const key = `${gap}|${min}|${max}`;
+function dotLayout(gap: number, min: number, max: number, bias?: number): Array<[number, number, number]> {
+  const key = `${gap}|${min}|${max}|${bias ?? ''}`;
   const hit = dotCache.get(key);
   if (hit) return hit;
   const lo = Math.min(min, max);
@@ -1010,7 +1010,13 @@ function dotLayout(gap: number, min: number, max: number): Array<[number, number
   const r = rng(20261226);
   const out: Array<[number, number, number]> = [];
   for (let tries = 0; tries < 6000 && out.length < 400; tries++) {
-    const rad = lo + (hi - lo) * r() * r(); // more small ones between the big ones
+    // Size bias: unset = the first look (product of two draws, average 0.25 of the way from smallest to largest); a set value b makes the
+    // average share b (0 = nearly all smallest, 1 = nearly all largest, 0.5 = even). Always two draws, so the positions stay the same.
+    const r1 = r();
+    const r2 = r();
+    const b = bias === undefined ? undefined : Math.min(0.98, Math.max(0.02, bias));
+    const t = b === undefined ? r1 * r2 : Math.pow(r1, (1 - b) / b);
+    const rad = lo + (hi - lo) * t;
     const x = FACE.x0 + r() * (FACE.x1 - FACE.x0);
     const y = FACE.y0 + r() * (FACE.y1 - FACE.y0);
     if (out.every(([cx, cy, cr]) => Math.hypot(cx - x, cy - y) >= cr + rad + gap)) out.push([x, y, rad]);
@@ -1086,21 +1092,18 @@ function FacePattern({ id, color, ink, bg }: { id: string; color: string; ink: s
       </g>
     );
   }
-  const dots = dotLayout(P.gap ?? 0.8, P.min ?? 1.2, P.max ?? 6);
+  const dots = dotLayout(P.gap ?? 0.8, P.min ?? 1.2, P.max ?? 6, P.bias);
   // "Spread the third color": about half the circles take it, picked once with a fixed shuffle, so every copy matches.
   const second = P.mix ? mixSet(dots.length) : null;
   return (
     <g>
       <rect x={FACE.x0} y={FACE.y0} width={W} height={H} fill={c2} />
-      {dots.map(([cx, cy, cr], i) =>
-        second ? (
-          <circle key={i} cx={cx} cy={cy} r={cr} fill={second.has(i) ? c3 : c1} />
-        ) : lw > 0 && cr > lw ? (
-          <circle key={i} cx={cx} cy={cy} r={cr - lw / 2} fill={c1} stroke={c3} strokeWidth={lw} />
-        ) : (
-          <circle key={i} cx={cx} cy={cy} r={cr} fill={c1} />
-        ),
-      )}
+      {/* Outline: positive = outward under the circles (circles always on top), negative = an inline inside the circle's own edge. */}
+      {!second && lw > 0 && dots.map(([cx, cy, cr], i) => <circle key={`o${i}`} cx={cx} cy={cy} r={cr + lw} fill={c3} />)}
+      {dots.map(([cx, cy, cr], i) => (
+        <circle key={i} cx={cx} cy={cy} r={cr} fill={second ? (second.has(i) ? c3 : c1) : !second && lw < 0 ? c3 : c1} />
+      ))}
+      {!second && lw < 0 && dots.map(([cx, cy, cr], i) => (cr + lw > 0 ? <circle key={`n${i}`} cx={cx} cy={cy} r={cr + lw} fill={c1} /> : null))}
     </g>
   );
 }

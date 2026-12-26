@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { setTileStyle } from '../../utils/tileStyle.tsx';
-import { legacyTileLook, loadTileLook, setLookPersist, type TileLook } from './tileLook.ts';
+import { commitLookToDeck, getTileLook, hasDeckLookSink, legacyTileLook, loadTileLook, setLookPersist, setStyleLookFallback, type TileLook } from './tileLook.ts';
 
 /**
  * Named tile styles. A style is how outline and hatch tiles are drawn (A or B) plus the tile look (sizes, spacing,
@@ -67,13 +67,15 @@ export function activateTileStyle(id: string): void {
   state = { ...state, activeId: id };
   setTileStyle(st.base);
   loadTileLook(st.look);
+  // While a deck is edited, picking a style copies its look into that deck (later edits stay in the deck).
+  if (hasDeckLookSink()) commitLookToDeck(st.look);
   save();
   listeners.forEach((l) => l());
 }
 export function addTileStyle(name: string): void {
   const cur = activeStyle();
   const id = `s${Date.now().toString(36)}`;
-  const st: TileStyleDef = { id, name: name.trim() || 'New style', base: 'b', look: cur?.look ?? EMPTY_LOOK };
+  const st: TileStyleDef = { id, name: name.trim() || 'New style', base: 'b', look: hasDeckLookSink() ? getTileLook() : cur?.look ?? EMPTY_LOOK };
   state = { ...state, styles: [...state.styles, st] };
   activateTileStyle(id);
 }
@@ -94,7 +96,8 @@ export function setTileStyleBase(id: string, _base: 'a' | 'b'): void {
   if (id === state.activeId) setTileStyle('b');
 }
 
-// Edits of the tile look go into the picked style.
+setStyleLookFallback(() => activeStyle()?.look ?? EMPTY_LOOK);
+// Edits of the tile look go into the picked style (when no deck is being edited).
 setLookPersist((look) => {
   set({ ...state, styles: state.styles.map((x) => (x.id === state.activeId ? { ...x, look } : x)) });
 });

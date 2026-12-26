@@ -13,6 +13,7 @@ import {
   MAX_NUMBER,
   PROP_NAME,
   SPECIAL_SYMBOLS,
+  RETIRED_SYMBOLS,
   SYMBOL_LABEL,
   TILE_META,
   TYPES,
@@ -66,7 +67,7 @@ function ShapePicker({ value, color, onChange, plus = false, exclude = [], only 
           </div>
           {only === undefined && <div className="my-2 border-t border-white/20" />}
           <div className="grid grid-cols-6 gap-1.5">
-            {only !== 'regular' && SPECIAL_SYMBOLS.filter((s) => !exclude.includes(s.id) && !REGULAR_SHAPES.includes(s.id)).map((s) => (
+            {only !== 'regular' && SPECIAL_SYMBOLS.filter((s) => !exclude.includes(s.id) && !RETIRED_SYMBOLS.includes(s.id) && !REGULAR_SHAPES.includes(s.id)).map((s) => (
               <button key={s.id} type="button" aria-label={s.label} title={s.label} onClick={() => { onChange(s.id); setOpen(false); }} className={`p-0.5 rounded-lg ${value === s.id ? 'ring-2 ring-[#C48A3F]' : 'hover:bg-white/10'}`}>
                 {icon(s.id)}
               </button>

@@ -1707,3 +1707,9 @@ pushed yet when written.
 - Copied to the local project copy on Leis's computer the files it was missing or had older copies of: docs/CHANGELOG.txt, GAMEPLAY_ANALYSIS_LOG.md, SIM_REPORT.md, SIM_REPORT_2026-12-20.md, SIM_RESULTS_2026-12-20.xlsx, tools/decode-saves.mjs, tools/list-annotations.mjs.
 - Checked: the changelog has entries for every day from 12-13 to 12-26, kept by the threads themselves since 12-20, so nothing needed backfilling. The APPEND-ONLY footer now sits mid-file because later entries were appended below it; it was left there (append-only rule).
 - Not done yet: folder moves and archiving (the list is in HANDOFF.md, "Pending folder moves"). They wait until the three threads editing the app are done, so their paths don't change under them.
+
+2026-12-26 7:50 AM EST - Tile look is saved per deck
+- Each deck keeps its own tile look (workspace.tileLook in the deck's entry). Every deck gets a copy of yesterday's look once (flag chromajong.seeded.decklooks.20261226); after that a change in one deck no longer changes the others.
+- The Scribbles pattern is gone from the pickers, and that tile is removed once from Deck Style Tests (flag chromajong.seeded.noscribble.20261226).
+- Dots outline is drawn outward under the circles, with a slider that goes negative for an inline outline and a size bias slider (unset = the previous layout).
+- Files: tileLook.ts, tileStyles.ts, SetSketcher.tsx, SketchTile.tsx, TileLookPanel.tsx, AddTilesPanel.tsx, sketcherStore.ts, deckLooks.ts (new), yesterdayTileLook.ts (new), main.tsx, deckConfig.ts

@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Pin, PinOff, Pipette, RotateCcw, Trash2 } from 'lucide-react';
 import { cleanPreviewHtml, saveShownPreviews, saveTilePreviews, uniquifyIds, useTilePreviews } from './tilePreviews.ts';
-import { ALL_COLORS, BASE_VALUES, COLOR_HEX, FILL_LABEL, MAX_NUMBER, FACE_PATTERNS, SHAPE_NAME, SPECIAL_SYMBOLS, SYMBOL_LABEL, type ModelTile } from '../../../shared/deckConfig.ts';
+import { ALL_COLORS, BASE_VALUES, COLOR_HEX, FILL_LABEL, MAX_NUMBER, FACE_PATTERNS, RETIRED_SYMBOLS, SHAPE_NAME, SPECIAL_SYMBOLS, SYMBOL_LABEL, type ModelTile } from '../../../shared/deckConfig.ts';
 import { ShapeIcon, SketchTile, SymbolIcon } from './SketchTile.tsx';
 import {
   fillKey,
@@ -43,7 +43,7 @@ import { useTileStyle } from '../../utils/tileStyle.tsx';
 import { setLookFollow, startTilePick, stopTilePick, useTilePicking, type PickedTile } from './tilePicker.ts';
 
 const REGULAR = BASE_VALUES.shape;
-const SYMBOLS = SPECIAL_SYMBOLS.filter((s) => !REGULAR.includes(s.id));
+const SYMBOLS = SPECIAL_SYMBOLS.filter((s) => !REGULAR.includes(s.id) && !RETIRED_SYMBOLS.includes(s.id));
 
 type EyeDropperCtor = new () => { open: () => Promise<{ sRGBHex: string }> };
 const eyeDropper = (): EyeDropperCtor | undefined => (typeof window === 'undefined' ? undefined : (window as unknown as { EyeDropper?: EyeDropperCtor }).EyeDropper);
@@ -279,6 +279,11 @@ function BorderList({ entry, tip, ownHex, onWrite }: { entry: { subList: Array<{
           <input type="checkbox" checked={entry.subAlt} onChange={(e) => onWrite(list, e.target.checked)} />
           Alternate with white
         </label>
+        {list.length > 0 && (
+          <button type="button" className="px-2 py-0.5 rounded border border-white/20 hover:bg-white/10 text-[11px]" title="Remove every added border at once; the main border stays." onClick={() => onWrite([], entry.subAlt)}>
+            Delete all borders
+          </button>
+        )}
       </div>
       {list.map((l, i) => (
         <div
@@ -760,10 +765,11 @@ export function TileLookPanel() {
                       <input type="checkbox" checked={Boolean(P.mix)} onChange={(e) => put({ mix: e.target.checked ? true : undefined })} />
                       Spread the third color over the circles (otherwise it outlines every circle)
                     </label>
-                    {!P.mix && num('Outline thickness (0 = none)', 'lw', 0.4, 0, 3, 0.1)}
+                    {!P.mix && num('Outline thickness (0 = none, below 0 = inside)', 'lw', 0.4, -3, 3, 0.1)}
                     {num('Spacing between circles', 'gap', 0.8, 0, 6, 0.1)}
                     {num('Smallest circle', 'min', 1.2, 0.5, 12, 0.1)}
                     {num('Largest circle', 'max', 6, 0.5, 14, 0.1)}
+                    {num('Size bias (0 = small, 1 = large)', 'bias', 0.25, 0, 1, 0.01)}
                   </>)}
                 </div>
               );

@@ -14,6 +14,7 @@ import { seedSingleColorDeck } from './components/sketcher/singleColorDeck.ts';
 import { seedReworkedDeck } from './components/sketcher/reworkedHandTypesDeck.ts';
 import { seedOnePropertyDeck } from './components/sketcher/onePropertyDeck.ts';
 import { seedExpandedDeck } from './components/sketcher/expandedDeck.ts';
+import { removeScribbleTile, seedDeckLooks, showMainDeckLook } from './components/sketcher/deckLooks.ts';
 import { seedJackpotHandTypes } from './components/sketcher/jackpotHandTypes.ts';
 import {applyResultsSeed} from './components/sketcher/resultsSeed.ts';
 import { initDevSettings, loadDevPanelIfAllowed } from './devpanel/devSettings.ts';
@@ -29,6 +30,7 @@ initAppText();
 initEditGuard();
 initTileFit();
 initUndoHistory();
+showMainDeckLook(); // every page draws the main deck's own tile look (Deck edit shows the deck being edited)
 void applyResultsSeed();
 startSync();
 // One-time: puts the deck "Pair copy" back (after startSync so the change is uploaded); see restoreDeck.ts.
@@ -39,6 +41,8 @@ seedReworkedDeck();
 seedJackpotHandTypes();
 seedOnePropertyDeck();
 seedExpandedDeck();
+seedDeckLooks();
+removeScribbleTile();
 void restorePairCopyResults();
 
 createRoot(document.getElementById('root')!).render(
