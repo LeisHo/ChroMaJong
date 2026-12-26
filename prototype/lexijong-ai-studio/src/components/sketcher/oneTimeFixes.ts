@@ -341,6 +341,29 @@ export const plusStarTwinsOffFix = <V extends HasWorkspace>(v: V): V => {
   };
 };
 /**
+ * Leis, 12-26 (10:25 AM EST, "yeah"): the same twins off in COLOR and One property, once; kept with points and examples. Only a type that is still on: a later switch-on stays on.
+ */
+const TWIN_OFF_OTHER: Record<string, string[]> = {
+  deck_j965e8ahq7d_reworked: ['c_rw_twovalues_sm_pr_rw', 'c_rw_onecolor_sm_pr_rw'],
+  deck_j965e8ahq7d_oneprop: ['c_rw_twovalues_sm_pr_op', 'c_rw_onecolor_sm_pr_op'],
+};
+export const plusStarTwinsOffOtherFix = <V extends HasWorkspace>(v: V): V => {
+  const ws: any = v.workspace;
+  const ids = TWIN_OFF_OTHER[v.id];
+  if (!ids || !ws || ws.twinsOffOtherSeeded) return v;
+  const cons: any[] = ws.constructors ?? [];
+  if (!cons.some((c) => ids.includes(c.id))) return v;
+  return {
+    ...v,
+    workspace: {
+      ...ws,
+      twinsOffOtherSeeded: true,
+      constructors: cons.map((c) => (ids.includes(c.id) && !c.off ? { ...c, off: true } : c)),
+      ...(ws.scoring ? { scoring: { ...ws.scoring, customHandRules: (ws.scoring.customHandRules ?? []).filter((r: any) => !ids.includes(r.conId)) } } : {}),
+    },
+  };
+};
+/**
  * Leis, 12-26: Leis's copy of COLOR EXPANDED had the same type ids as the original (suffix "_ex"), so results and generated examples saved by type id brought the original deck's hands into the copy.
  * Once, as the last fix of the load, every id of the copy that ends in "_ex" ends in "_cx" instead (types, rows, rules, claim rules, examples inside the workspace). Nothing is dropped.
  * (Results and examples that sit in the results cache under the old ids belong to the original deck; the copy had none saved.)
@@ -401,6 +424,7 @@ export function withOneTimeFixes<V extends HasWorkspace>(variants: V[]): V[] {
     v = jackpotsReplaceFix(v);
     v = specialsFamilyFix(v);
     v = plusStarTwinsOffFix(v);
+    v = plusStarTwinsOffOtherFix(v);
     // copyOwnIdsFix is OFF (12-26): rewriting the copy deck ids broke the stale-browser test; decks are told apart by deck id in the lookups instead.
     // Leis, 12-25 (9:48 PM EST): the visual-test duplicate is renamed once; only while it still has the old name, so a later rename sticks. Name only.
     if (v.id === 'deck_hxcmdg9pu6b' && (v.name ?? '').trim() === 'Cantonese - STUDY copy') v = { ...v, name: 'Deck Style Tests' };
