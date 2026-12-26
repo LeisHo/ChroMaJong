@@ -1593,3 +1593,8 @@ pushed yet when written.
 2026-12-26 4:33 AM EST - One property deck: generated examples follow the rule
 - "Generate examples" in "Cantonese - COLOR (one property)" now builds hands whose regular tiles all share one color, one shape or one fill (specials stay), so types that were answered with "No hand found that pays this type" find hands. Every other deck builds examples as before (the new code only runs when the deck has the one-property rule).
 - Files: exampleBuilder.ts
+
+2026-12-26 4:42 AM EST - Old STUDY hand types removed from COLOR and COLOR (one property)
+- The old-named hand types (SP.., WS.., W.., Nico, and SP1 / S) that were still switched off are removed from "Cantonese - COLOR" (33) and "Cantonese - COLOR (one property)" (SP1 / S). A listed type that is switched on stays. Kept: every set type (P0, P1, P2, P3/T, Q), the Clovers and Specials rows, all hand types with new names and the four jackpots. Other decks are untouched.
+- Done on every start, so a stale tab or an older GitHub copy cannot bring them back. Backups: saves/color-decks-backup-before-old-types-removal-2026-12-26-0934Z.json and the earlier deck_j965e8ahq7d_reworked backup.
+- Files: oneTimeFixes.ts

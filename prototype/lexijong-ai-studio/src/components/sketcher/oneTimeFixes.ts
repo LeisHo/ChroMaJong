@@ -38,8 +38,49 @@ export const p0ClaimAny = <V extends HasWorkspace>(v: V): V => {
     },
   };
 };
+/**
+ * Leis, 12-26 (typed, EST night): in "Cantonese - COLOR" and "Cantonese - COLOR (one property)" the hand types that came from the old STUDY deck are removed
+ * (the old names: SP.., WS.., W.., Nico, and SP1 / S too). Kept: every set type (P0, P1, P2, P3 / T, Q), the Clovers and Specials rows, the hand types with new names
+ * (All Different, Triples, Curves, Quads, ...) and the four jackpots. Only a listed type that is still SWITCHED OFF is removed, by exact id, in that deck only;
+ * one Leis switched on stays. Removed on every start (a stale tab or an older GitHub copy that brings one back is cleaned again, like the P0 change).
+ * Backups: mauvejaune-setup/saves/ (deck_j965e8ahq7d_reworked-backup-*, deck_j965e8ahq7d_oneprop-backup-*).
+ */
+const OLD_STUDY_TYPE_IDS: Record<string, Set<string>> = {
+  deck_j965e8ahq7d_reworked: new Set([
+  'c_3y80sy0iaif_rw', 'c_4jrfv6b76a7_rw', 'c_ad5ein82s7z_rw', 'c_akvehtrqzun_rw',
+  'c_bq1thjdsq1u_rw', 'c_c293cpqchvy_rw', 'c_cljk2rzwxus_rw', 'c_d82iabpnyh7_rw',
+  'c_e13lhb1zqbm_rw', 'c_erw13wfjmgo_rw', 'c_g66h77eqfqu_rw', 'c_hwi8iluz33z_rw',
+  'c_i43punyzokt_rw', 'c_iynz8eu97wl_rw', 'c_l3r7jlnu1lu_rw', 'c_m21zlp65mv3_rw',
+  'c_mkl9wzq5ada_rw', 'c_oojxheq9hhj_rw', 'c_os9gt4ppz3x_rw', 'c_p4mo1jq2jbu_rw',
+  'c_pomnfnppwbo_rw', 'c_qknqmjt7za1_rw', 'c_qz8yq3q41l8_rw', 'c_rgfk0rokecx_rw',
+  'c_rnl2isogih0_rw', 'c_s3ogpjcldre_rw', 'c_sj3wmc4dxe7_rw', 'c_t42ndp1qreo_rw',
+  'c_ts03930iqee_rw', 'c_ucp8x78ki05_rw', 'c_uw8e7x5lno8_rw', 'c_we58lbdxui9_rw',
+    'c_vd2053mna5f_rw', // SP1 / S
+  ]),
+  deck_j965e8ahq7d_oneprop: new Set(['c_vd2053mna5f_op']), // the copy never had the other 32
+};
+export const dropOldStudyTypes = <V extends HasWorkspace>(v: V): V => {
+  const list = OLD_STUDY_TYPE_IDS[v.id];
+  const ws: any = v.workspace;
+  const cons: any[] | undefined = ws?.constructors;
+  if (!list || !cons?.some((c) => list.has(c.id) && c.off === true)) return v;
+  const gone = new Set(cons.filter((c) => list.has(c.id) && c.off === true).map((c) => c.id as string));
+  const isGone = (r: any): boolean => !!r && (gone.has(r.conId) || gone.has(String(r.id ?? '').replace(/^hcon:/, '')));
+  const sc = ws.scoring;
+  return {
+    ...v,
+    workspace: {
+      ...ws,
+      constructors: cons.filter((c) => !gone.has(c.id)),
+      ...(sc ? { scoring: { ...sc,
+        ...(Array.isArray(sc.customHandRules) ? { customHandRules: sc.customHandRules.filter((r: any) => !isGone(r)) } : {}),
+        ...(Array.isArray(sc.claimRules) ? { claimRules: sc.claimRules.filter((r: any) => !isGone(r)) } : {}) } } : {}),
+    },
+  };
+};
+
 /** Every deck fix that must reach the saved data on start (not only while the sketcher is open). */
-export const applyColorDeckFixes = <V extends HasWorkspace>(v: V): V => p0ClaimAny(v);
+export const applyColorDeckFixes = <V extends HasWorkspace>(v: V): V => p0ClaimAny(dropOldStudyTypes(v));
 
 /**
  * One-time changes written into a deck's own data (so they sync and a later choice is never overridden):
