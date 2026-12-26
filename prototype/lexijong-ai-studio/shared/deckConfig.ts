@@ -89,7 +89,14 @@ export const SPECIAL_SYMBOLS: Array<{ id: string; label: string; classic: boolea
   { id: 'square_large', label: 'Large square', classic: false },
   { id: 'line_d1', label: 'Line, bottom-left to top-right', classic: false },
   { id: 'line_d2', label: 'Line, top-left to bottom-right', classic: false },
+  // whole-face patterns (no shape): the tile face in the tile's color and background (Leis, 12-26)
+  { id: 'fullface', label: 'Full face', classic: false },
+  { id: 'checker', label: 'Checkerboard', classic: false },
+  { id: 'scribble', label: 'Scribbles', classic: false },
+  { id: 'dots', label: 'Random dots', classic: false },
+  { id: 'chevron', label: 'Zigzag chevrons', classic: false },
 ];
+export const FACE_PATTERNS = ['fullface', 'checker', 'scribble', 'dots', 'chevron'];
 export const SYMBOL_LABEL: Record<string, string> = Object.fromEntries(SPECIAL_SYMBOLS.map((s) => [s.id, s.label]));
 /** Shapes made only of curves; every other shape is made only of straight lines. */
 export const CURVED_SHAPES = ['circle', 'clover', 'moon', 'heart', 'swirl', 'squiggle', 'semicircle', 'dog', 'circle_small', 'sphere', 'circle_quarter', 'circle_half', 'circle_three_quarter'];

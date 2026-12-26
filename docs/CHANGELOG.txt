@@ -1690,3 +1690,8 @@ pushed yet when written.
 - New hand types in that deck: JP7 / JP7 Color (concealed) and JJ7 / JJ7 Color / JJ7 Any (the four flat specials exposed, the three 3D ones concealed). Points left blank for Leis.
 - Added once as a new deck, no other deck is touched. Tile look: 3D shades are per tile, the 3D shape outline is keyed by shape and color, and Leis's saved middle shade #3d7bff moves to the blue 3D tile only.
 - Files: expandedDeck.ts (new), jackpot.ts, mauveProbability.ts, deckGame.ts, exampleBuilder.ts, deckConfig.ts, main.tsx, onePropertyDeck.ts, SketchTile.tsx, SetSketcher.tsx, TileLookPanel.tsx, tileLook.ts, solid3d.ts, Solid3dView.tsx, tileArt.tsx
+
+2026-12-26 7:05 AM EST - Tile look: inner lines on 3D tiles fixed, five whole-face special tile choices
+- 3D tiles: the background no longer turns white, the inner lines are drawn on top, with a thickness and color setting.
+- Whole-face special tile choices: Full face, Checkerboard, Scribbles, Random dots, Zigzag chevrons. Saved per tile inside the tile style (look.patterns, look.innerLine3d); no existing tile, deck or saves entry changes.
+- Files: deckConfig.ts, SketchTile.tsx, TileLookPanel.tsx, tileLook.ts

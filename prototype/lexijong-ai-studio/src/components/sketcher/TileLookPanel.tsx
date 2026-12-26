@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Pin, PinOff, Pipette, RotateCcw, Trash2 } from 'lucide-react';
 import { cleanPreviewHtml, saveShownPreviews, saveTilePreviews, uniquifyIds, useTilePreviews } from './tilePreviews.ts';
-import { ALL_COLORS, BASE_VALUES, COLOR_HEX, FILL_LABEL, MAX_NUMBER, SHAPE_NAME, SPECIAL_SYMBOLS, SYMBOL_LABEL, type ModelTile } from '../../../shared/deckConfig.ts';
+import { ALL_COLORS, BASE_VALUES, COLOR_HEX, FILL_LABEL, MAX_NUMBER, FACE_PATTERNS, SHAPE_NAME, SPECIAL_SYMBOLS, SYMBOL_LABEL, type ModelTile } from '../../../shared/deckConfig.ts';
 import { ShapeIcon, SketchTile, SymbolIcon } from './SketchTile.tsx';
 import {
   fillKey,
@@ -18,7 +18,7 @@ import {
   setShade3d,
   setSolid3d,
   setSolidOut3d,
-  setInner3d, setShaded3d, setHatchIn3d, setHatchOut3d,
+  setInner3d, setInnerLine3d, setPattern, setShaded3d, setHatchIn3d, setHatchOut3d,
   setRot3d,
   shades3d,
   setColorLook,
@@ -645,6 +645,44 @@ export function TileLookPanel() {
                 </>
               )}
             </div>
+            {FACE_PATTERNS.includes(shape) && (() => {
+              const P = (look.patterns?.[tk] ?? {}) as Record<string, number | string | boolean | undefined>;
+              const put = (patch: Record<string, number | string | boolean | undefined>) => {
+                const m = { ...P, ...patch };
+                if (typeof m.min === 'number' && typeof m.max === 'number' && m.min > m.max) { if ('min' in patch) m.max = m.min; else m.min = m.max; }
+                setPattern(tk, Object.fromEntries(Object.entries(m).filter(([, v]) => v !== undefined)));
+              };
+              const num = (label: string, key: string, def: number, mn: number, mx: number, st: number) => (
+                <Slider key={key} label={label} scope="this tile" value={(P[key] as number | undefined) ?? def} def={def} min={mn} max={mx} step={st} digits={1} onChange={(v) => put({ [key]: v })} onReset={() => put({ [key]: undefined })} />
+              );
+              const col = (label: string, key: string, def: string) => (
+                <label key={key} className="inline-flex items-center gap-1.5 text-[11px]">
+                  {label}
+                  <input type="color" value={(P[key] as string | undefined) ?? def} onChange={(e) => put({ [key]: e.target.value })} />
+                  <button type="button" className="underline" onClick={() => put({ [key]: undefined })}>Reset</button>
+                </label>
+              );
+              const faceHex = color === 'white' ? '#26302B' : '#FFFDF8';
+              return (
+                <div className="flex flex-col gap-1 mt-1">
+                  {shape === 'fullface' && col('Face color', 'c1', baseHex)}
+                  {shape === 'checker' && (<>{col('Filled squares', 'c1', baseHex)}{col('Empty squares', 'c2', faceHex)}{col('Lines between', 'c3', '#FFFFFF')}{num('Square size', 'size', 8, 2, 24, 0.5)}{num('Line thickness (0 = none)', 'lw', 0.4, 0, 3, 0.1)}</>)}
+                  {shape === 'chevron' && (<>{col('Filled bands', 'c1', baseHex)}{col('Empty bands', 'c2', faceHex)}{col('Lines between', 'c3', '#FFFFFF')}{num('Line thickness (0 = none)', 'lw', 0.4, 0, 3, 0.1)}{num('Filled band thickness', 'fw', 7, 2, 20, 0.5)}{num('Empty band thickness', 'ew', 7, 2, 20, 0.5)}</>)}
+                  {shape === 'scribble' && (<>{col('Line color', 'c1', baseHex)}{col('Background', 'c2', faceHex)}{num('Line thickness', 'thick', 1.6, 0.4, 5, 0.1)}</>)}
+                  {shape === 'dots' && (<>
+                    {col('Background', 'c2', faceHex)}{col('Circles', 'c1', baseHex)}{col('Third color', 'c3', '#FFFFFF')}
+                    <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer">
+                      <input type="checkbox" checked={Boolean(P.mix)} onChange={(e) => put({ mix: e.target.checked ? true : undefined })} />
+                      Spread the third color over the circles (otherwise it outlines every circle)
+                    </label>
+                    {!P.mix && num('Outline thickness (0 = none)', 'lw', 0.4, 0, 3, 0.1)}
+                    {num('Spacing between circles', 'gap', 0.8, 0, 6, 0.1)}
+                    {num('Smallest circle', 'min', 1.2, 0.5, 12, 0.1)}
+                    {num('Largest circle', 'max', 6, 0.5, 14, 0.1)}
+                  </>)}
+                </div>
+              );
+            })()}
             {['cube', 'sphere', 'pyramid'].includes(shape) && (
               <div className="space-y-1.5">
                 <div data-tx="ssh" className="text-[11px] font-semibold text-[#D0E4D8]">3D shading (light from the top right)</div>
@@ -705,6 +743,16 @@ export function TileLookPanel() {
                   <input type="checkbox" checked={Boolean(look.inner3d?.[shape])} onChange={(e) => setInner3d(shape, e.target.checked)} />
                   Fill mode: also show the inner lines (the outlines of the parts)
                 </label>
+                {look.inner3d?.[shape] && (
+                  <>
+                    <Slider label="Inner line thickness" scope="this tile" value={look.innerLine3d?.[tk]?.w ?? 0.08} def={0.08} min={0.02} max={0.4} step={0.01} digits={2} onChange={(v) => setInnerLine3d(tk, { ...look.innerLine3d?.[tk], w: v })} onReset={() => setInnerLine3d(tk, { ...look.innerLine3d?.[tk], w: 0.08 })} />
+                    <label className="inline-flex items-center gap-1.5 text-[11px]">
+                      Inner line color
+                      <input type="color" value={look.innerLine3d?.[tk]?.color ?? shades3d(baseHex, look, tk)[2]} onChange={(e) => setInnerLine3d(tk, { w: look.innerLine3d?.[tk]?.w ?? 0.08, color: e.target.value })} />
+                      <button type="button" className="underline" onClick={() => setInnerLine3d(tk, { w: look.innerLine3d?.[tk]?.w ?? 0.08 })}>Reset</button>
+                    </label>
+                  </>
+                )}
                 <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer">
                   <input type="checkbox" checked={Boolean(look.shaded3d?.[shape])} onChange={(e) => setShaded3d(shape, e.target.checked)} />
                   Fill mode: show the whole shaded shape (the parts in their own colors)

@@ -1,7 +1,7 @@
 import { createContext, Fragment, useContext, useId, type ReactNode } from 'react';
 import { MauveTileGlyph, MauveTileView, getGlyphSlots } from '../MauveTileView.tsx';
 import type { GlyphSlot } from '../MauveTileView.tsx';
-import { COLOR_HEX, type ModelTile } from '../../../shared/deckConfig.ts';
+import { COLOR_HEX, FACE_PATTERNS, type ModelTile } from '../../../shared/deckConfig.ts';
 import { useTileStyle } from '../../utils/tileStyle.tsx';
 import { DEFAULT_ROT3, polySymbol, solidParts } from './solid3d.ts';
 import { handleTilePick } from './tilePicker.ts';
@@ -953,6 +953,158 @@ function shapeOutline3d(id3: string, tileColor: string, parts: Array<{ sym: stri
   );
 }
 
+/** "Inner lines" of a 3D shape (look.inner3d on, look.innerLine3d[shape|color] = thickness + color): the outline of each part of the solid shape, drawn ON TOP of the tile, so the background, border and shape never change. */
+function innerLines3d(id3: string, tileColor: string, parts: Array<{ sym: string; shade: number }>, cols: string[]): React.ReactNode {
+  if (!getTileLook().inner3d?.[id3]) return null;
+  const il = getTileLook().innerLine3d?.[`${id3}|${tileColor}`];
+  const w = (il?.w ?? 0.08) * 2;
+  const col = il?.color ?? cols[2];
+  if (parts.some((q) => q.sym.startsWith('sphere'))) return <circle cx={0} cy={0} r={0.775 * 1.25} fill="none" stroke={col} strokeWidth={w} />;
+  return (
+    <>
+      {parts.map((q, i) => {
+        if (!q.sym.startsWith('poly:')) return null;
+        const pts = q.sym.slice(5).split(' ').map((c) => c.split(',').map((v) => Number(v) * 1.25).join(',')).join(' ');
+        return <polygon key={i} points={pts} fill="none" stroke={col} strokeWidth={w} strokeLinejoin="round" />;
+      })}
+    </>
+  );
+}
+
+
+/** Seeded random numbers: the patterns below are fixed drawings, identical on every copy, size and reload. */
+function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const FACE = { x0: -4, y0: -5, x1: 52, y1: 69 };
+/** Random dots, no overlap, sizes between min and max and at least `gap` apart. Worked out once per setting, then reused by every tile. */
+const dotCache = new Map<string, Array<[number, number, number]>>();
+function dotLayout(gap: number, min: number, max: number): Array<[number, number, number]> {
+  const key = `${gap}|${min}|${max}`;
+  const hit = dotCache.get(key);
+  if (hit) return hit;
+  const lo = Math.min(min, max);
+  const hi = Math.max(min, max);
+  const r = rng(20261226);
+  const out: Array<[number, number, number]> = [];
+  for (let tries = 0; tries < 6000 && out.length < 400; tries++) {
+    const rad = lo + (hi - lo) * r() * r(); // more small ones between the big ones
+    const x = FACE.x0 + r() * (FACE.x1 - FACE.x0);
+    const y = FACE.y0 + r() * (FACE.y1 - FACE.y0);
+    if (out.every(([cx, cy, cr]) => Math.hypot(cx - x, cy - y) >= cr + rad + gap)) out.push([x, y, rad]);
+  }
+  if (dotCache.size > 20) dotCache.clear();
+  dotCache.set(key, out);
+  return out;
+}
+/** One fixed scribble: a long smooth random path over the whole face. */
+const scribbleCache = new Map<number, string>();
+function scribblePath(): string {
+  const hit = scribbleCache.get(0);
+  if (hit) return hit;
+  const r = rng(77123);
+  let x = 6;
+  let y = 8;
+  let d = `M${x} ${y}`;
+  for (let i = 0; i < 110; i++) {
+    const nx = Math.min(FACE.x1, Math.max(FACE.x0, x + (r() - 0.5) * 30));
+    const ny = Math.min(FACE.y1, Math.max(FACE.y0, y + (r() - 0.5) * 30));
+    d += ` Q${(x + (r() - 0.5) * 36).toFixed(1)} ${(y + (r() - 0.5) * 36).toFixed(1)} ${nx.toFixed(1)} ${ny.toFixed(1)}`;
+    x = nx;
+    y = ny;
+  }
+  scribbleCache.set(0, d);
+  return d;
+}
+/** The whole-face patterns (Full face, Checkerboard, Scribbles, Random dots, Zigzag chevrons): drawn straight on the tile face in viewbox units; the borders are drawn over them. Colors: c1 filled (default the tile's color), c2 empty (default the face), c3 the lines between (default white). */
+function FacePattern({ id, color, ink, bg }: { id: string; color: string; ink: string; bg: string }): ReactNode {
+  const P = getTileLook().patterns?.[`${id}|${color}`] ?? {};
+  const c1 = P.c1 ?? ink;
+  const c2 = P.c2 ?? bg;
+  const c3 = P.c3 ?? '#FFFFFF';
+  const lw = P.lw ?? 0.4;
+  const W = FACE.x1 - FACE.x0;
+  const H = FACE.y1 - FACE.y0;
+  if (id === 'fullface') return <rect x={FACE.x0} y={FACE.y0} width={W} height={H} fill={c1} />;
+  if (id === 'checker') {
+    const s = P.size ?? 8;
+    const cells: ReactNode[] = [];
+    const lines: ReactNode[] = [];
+    for (let j = 0; FACE.y0 + j * s < FACE.y1; j++) for (let i = 0; FACE.x0 + i * s < FACE.x1; i++) if ((i + j) % 2 === 0) cells.push(<rect key={`${i}-${j}`} x={FACE.x0 + i * s} y={FACE.y0 + j * s} width={s} height={s} fill={c1} />);
+    if (lw > 0) {
+      for (let i = 0; FACE.x0 + i * s <= FACE.x1; i++) lines.push(<line key={`v${i}`} x1={FACE.x0 + i * s} y1={FACE.y0} x2={FACE.x0 + i * s} y2={FACE.y1} stroke={c3} strokeWidth={lw} />);
+      for (let j = 0; FACE.y0 + j * s <= FACE.y1; j++) lines.push(<line key={`h${j}`} x1={FACE.x0} y1={FACE.y0 + j * s} x2={FACE.x1} y2={FACE.y0 + j * s} stroke={c3} strokeWidth={lw} />);
+    }
+    return <g><rect x={FACE.x0} y={FACE.y0} width={W} height={H} fill={c2} />{cells}{lines}</g>;
+  }
+  if (id === 'chevron') {
+    const fw = P.fw ?? 7;
+    const ew = P.ew ?? 7;
+    const per = fw + ew;
+    const half = 8.4;
+    const amp = 6.3;
+    const cos = half / Math.hypot(half, amp);
+    const rowsAt = (extra: number, col: string): ReactNode[] => {
+      const out: ReactNode[] = [];
+      for (let k = 0; FACE.y0 - amp + k * per < FACE.y1 + amp; k++) {
+        const y0 = FACE.y0 + k * per;
+        let pts = '';
+        for (let i = 0; FACE.x0 - half + i * half < FACE.x1 + half; i++) pts += `${(FACE.x0 - half + i * half).toFixed(2)},${(y0 + (i % 2 ? amp : 0)).toFixed(2)} `;
+        out.push(<polyline key={k} points={pts} fill="none" stroke={col} strokeWidth={(fw + extra) * cos} strokeLinejoin="miter" strokeMiterlimit={6} />);
+      }
+      return out;
+    };
+    return <g><rect x={FACE.x0} y={FACE.y0} width={W} height={H} fill={c2} />{lw > 0 && rowsAt(2 * lw, c3)}{rowsAt(0, c1)}</g>;
+  }
+  if (id === 'scribble') {
+    return (
+      <g>
+        <rect x={FACE.x0} y={FACE.y0} width={W} height={H} fill={c2} />
+        <path d={scribblePath()} fill="none" stroke={c1} strokeWidth={P.thick ?? 1.6} strokeLinecap="round" strokeLinejoin="round" />
+      </g>
+    );
+  }
+  const dots = dotLayout(P.gap ?? 0.8, P.min ?? 1.2, P.max ?? 6);
+  // "Spread the third color": about half the circles take it, picked once with a fixed shuffle, so every copy matches.
+  const second = P.mix ? mixSet(dots.length) : null;
+  return (
+    <g>
+      <rect x={FACE.x0} y={FACE.y0} width={W} height={H} fill={c2} />
+      {dots.map(([cx, cy, cr], i) =>
+        second ? (
+          <circle key={i} cx={cx} cy={cy} r={cr} fill={second.has(i) ? c3 : c1} />
+        ) : lw > 0 && cr > lw ? (
+          <circle key={i} cx={cx} cy={cy} r={cr - lw / 2} fill={c1} stroke={c3} strokeWidth={lw} />
+        ) : (
+          <circle key={i} cx={cx} cy={cy} r={cr} fill={c1} />
+        ),
+      )}
+    </g>
+  );
+}
+const mixCache = new Map<number, Set<number>>();
+function mixSet(n: number): Set<number> {
+  const hit = mixCache.get(n);
+  if (hit) return hit;
+  const r = rng(5150);
+  const idx = Array.from({ length: n }, (_, i) => i);
+  for (let i = n - 1; i > 0; i--) {
+    const j = Math.floor(r() * (i + 1));
+    [idx[i], idx[j]] = [idx[j], idx[i]];
+  }
+  const out = new Set(idx.slice(0, Math.floor(n / 2)));
+  if (mixCache.size > 20) mixCache.clear();
+  mixCache.set(n, out);
+  return out;
+}
+
 function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean }) {
   const L = useContext(LookCtx);
   const hatchId = useId().replace(/:/g, '');
@@ -980,7 +1132,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
         {tile.color === 'white' && <rect x={-24} y={-24} width={96} height={112} fill={WHITE_FACE} />}
         {sl3.map((sl, i) => (
           <Fragment key={i}>
-          {fm === 'outlined' && !getTileLook().inner3d?.[id3] ? (
+          {fm === 'outlined' ? (
             <Outer3D key={i} sl={sl} parts={parts} cols={cols} face={L.shapeColor ?? face3} ink={base} uid={`${hatchId}o${i}`} depth={OUTLINE_WIDTH * L.outline * 0.4} shaded={Boolean(getTileLook().shaded3d?.[id3])} single={sl3.length === 1} cell={sl3.length > 1 ? cellPolygon(sl3, i) : undefined} />
           ) : fm === 'hatched' ? (
             <Hatch3D key={i} sl={sl} parts={parts} cols={cols} uid={`${hatchId}h${i}`} edgeMul={L.outline * 0.4} wMul={L.hatchW * 0.5} pMul={L.hatchPitch * 0.5} inside={getTileLook().hatchIn3d?.[id3] !== false} outside={getTileLook().hatchOut3d?.[id3] !== false} single={sl3.length === 1} cell={sl3.length > 1 ? cellPolygon(sl3, i) : undefined} />
@@ -1007,12 +1159,25 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
               ))}
             </g>
           )}
+          {getTileLook().inner3d?.[id3] && (
+            <g transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot}) scale(${sl.r * 0.95 * ((sl as { fx?: number }).fx ?? 1)} ${sl.r * 0.95 * ((sl as { fy?: number }).fy ?? 1)})`}>
+              {innerLines3d(id3, tile.color, parts, cols)}
+            </g>
+          )}
           </Fragment>
         ))}
-        {fm === 'outlined' && !getTileLook().inner3d?.[id3] && (resolveBorder(getTileLook(), tile).mul ?? 1) > 0 && (
+        {fm === 'outlined' && (resolveBorder(getTileLook(), tile).mul ?? 1) > 0 && (
           // A thin face-colored line between the border and the colored background, so the border never blends into the background sections.
           <rect x={-1.53} y={-2.04} width={51.06} height={68.08} rx={3} fill="none" stroke={face3} strokeWidth={2.4} />
         )}
+      </svg>
+    );
+  }
+  if (tile.special && FACE_PATTERNS.includes(tile.special)) {
+    const pInk = L.shapeColor ?? getTileLook().colors[`sp:${tile.color}`] ?? COLOR_FILL[tile.color] ?? tile.color;
+    return (
+      <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
+        <FacePattern id={tile.special} color={tile.color} ink={pInk} bg={faceOf(tile.color)} />
       </svg>
     );
   }

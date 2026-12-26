@@ -95,6 +95,10 @@ export interface TileLook {
   outer3d?: Record<string, boolean>;
   /** 3D outline mode: also draw the outlines of the parts between them. */
   inner3d?: Record<string, boolean>;
+  /** Settings of the whole-face patterns, by tile (key symbol|color): each tile keeps its own. */
+  patterns?: Record<string, PatternLook>;
+  /** Thickness and color of the inner lines of one 3D tile (key shape|color). */
+  innerLine3d?: Record<string, { w: number; color?: string }>;
   /** 3D hatch mode: offset lines inside (default on, stored as false when off) and outside (default off) the shape. */
   hatchIn3d?: Record<string, boolean>;
   hatchOut3d?: Record<string, boolean>;
@@ -316,6 +320,20 @@ export function setSolidOut3d(id: string, v: { w: number; color?: string } | und
   else delete o[id];
   commit({ ...current, solidOut3d: Object.keys(o).length ? o : undefined });
 }
+export function setInnerLine3d(key: string, v: { w: number; color?: string } | undefined): void {
+  const o = { ...current.innerLine3d };
+  if (v) o[key] = v;
+  else delete o[key];
+  commit({ ...current, innerLine3d: Object.keys(o).length ? o : undefined });
+}
+/** Whole-face pattern settings of one tile. c1 = filled, c2 = empty, c3 = the lines between; lw = line thickness; fw / ew = filled / empty band thickness (chevrons). */
+export interface PatternLook { size?: number; thick?: number; gap?: number; min?: number; max?: number; c1?: string; c2?: string; c3?: string; lw?: number; fw?: number; ew?: number; mix?: boolean }
+export function setPattern(id: string, v: PatternLook | undefined): void {
+  const o = { ...current.patterns };
+  if (v && Object.keys(v).length) o[id] = v;
+  else delete o[id];
+  commit({ ...current, patterns: Object.keys(o).length ? o : undefined });
+}
 export function setOuter3d(id: string, on: boolean): void {
   const outer3d = { ...current.outer3d };
   // Outer outline only is the default; the box being off is stored as false.
@@ -440,6 +458,8 @@ export const isDefaultLook = (l: TileLook): boolean =>
   Object.keys(l.solidOut3d ?? {}).length === 0 &&
   Object.keys(l.outer3d ?? {}).length === 0 &&
   Object.keys(l.inner3d ?? {}).length === 0 &&
+  Object.keys(l.innerLine3d ?? {}).length === 0 &&
+  Object.keys(l.patterns ?? {}).length === 0 &&
   Object.keys(l.hatchIn3d ?? {}).length === 0 &&
   Object.keys(l.hatchOut3d ?? {}).length === 0 &&
   Object.keys(l.shaded3d ?? {}).length === 0 &&
