@@ -4,6 +4,7 @@ import { setRemoteAppText } from './appText.ts';
 import { storeChanged } from './changeBus.ts';
 import { setRemoteRulesList } from './rulesList.ts';
 import { setRemoteBlockLayout } from './blockLayout.ts';
+import { STUDY_DECK_ID } from '../components/sketcher/oneTimeFixes.ts';
 
 /**
  * The app's side of the dev panel (public/devpanel/). The panel keeps its settings as a flat map of control id -> value
@@ -145,11 +146,19 @@ async function fetchRemote(url: string): Promise<DevVals | null> {
         /* ignore */
       }
     }
-    return p && p.controls && typeof p.controls === 'object' ? noModes(p.controls as DevVals) : null;
+    if (!(p && p.controls && typeof p.controls === 'object')) return null;
+    const ctl = noModes(p.controls as DevVals);
+    // One-time change (Leis, 12-25 8:26 PM EST): the main deck is "Cantonese - STUDY". Settings saved before that moment that still name the old default
+    // deck (Cantonese) are read as STUDY; any Save after it (a later choice, even Cantonese again) is taken as it is.
+    const saved = typeof p.savedAt === 'string' ? Date.parse(p.savedAt) : NaN;
+    if (ctl.selectGsMainDeck === 'deck_a0y4kyxufza' && !(saved >= MAIN_STUDY_FROM)) ctl.selectGsMainDeck = STUDY_DECK_ID;
+    return ctl;
   } catch {
     return null;
   }
 }
+/** 2026-12-26 01:26 UTC. */
+const MAIN_STUDY_FROM = Date.UTC(2026, 11, 26, 1, 26, 0);
 
 export function initDevSettings(): void {
   if (typeof window === 'undefined') return;

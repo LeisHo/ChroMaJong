@@ -1468,3 +1468,7 @@ pushed yet when written.
 2026-12-25 8:17 PM EST - 3D table: thinner color edge around discards
 - The player color around a discarded tile is 20% as wide as before. From farther away it stays one screen point wide, so it doesn't break up into specks. The white edge of the newest discard is unchanged.
 - "Player color edge" (Settings, Materials and colors) now gives the width you see; a width set earlier is converted to 20% once.
+
+2026-12-25 8:33 PM EST - "Cantonese - STUDY" is the main deck
+- The game's main deck is now deck_j965e8ahq7d. Synced settings saved before 8:26 PM EST 12-25 that still name the old Cantonese deck are read as STUDY; a main deck saved after that is kept.
+- Files: src/devpanel/devSettings.ts
