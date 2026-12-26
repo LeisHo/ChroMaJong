@@ -1221,7 +1221,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
       {/* Header */}
       <header className="sticky top-0 z-30 bg-[#0C2A1D]/95 backdrop-blur border-b border-white/10">
         <div className="max-w-[1400px] mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
-          <h1 className="text-xl font-semibold">Set sketcher</h1>
+          <h1 className="text-xl font-semibold">Deck edit</h1>
           <span className="text-xs text-[#8DB8A2]">
             <strong data-tx="page-sub" className="text-[#C48A3F] text-sm tabular-nums">{N} tiles in the deck</strong> · <span data-tx="page-tert">{ALL_MAUVE_TILE_TYPES.length} types</span>
             {overrideCount > 0 && (

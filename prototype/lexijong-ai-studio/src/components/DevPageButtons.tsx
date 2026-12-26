@@ -96,7 +96,7 @@ export function DevPageButtons() {
   );
   const rows = (
     <>
-      {cur === 'sketcher' ? b('MAIN PAGE', 'main', 'Back to the main page') : b('SET SKETCHER', 'sketcher', 'Open the set sketcher')}
+      {cur === 'sketcher' ? b('MAIN PAGE', 'main', 'Back to the main page') : b('DECK EDIT', 'sketcher', 'Open deck edit')}
       {cur === 'viz' ? b('MAIN PAGE', 'main', 'Back to the main page') : b('HAND VISUALIZER', 'viz', 'Open the 3D hand visualizer')}
       {cur === 'pad' ? b('MAIN PAGE', 'main', 'Back to the main page') : b('SKETCHPAD', 'pad', 'Open the sketchpad')}
       {cur === 'table3d' ? b('MAIN PAGE', 'main', 'Back to the main page') : b('3D TABLE', 'table3d', 'Open the 3D table test page')}

@@ -1481,3 +1481,8 @@ pushed yet when written.
 2026-12-25 8:57 PM EST - Test: single-color sets (3D table)
 - New checkbox "Test: single-color sets" in the 3D table settings, off by default: every set of 3 or more tiles must be one color, so set types and hand types that need mixed colors are never made. Never saved with a deck.
 - Files: shared/mauveProbability.ts, shared/deckGame.ts, shared/deckConfig.ts (optional noMix field only), src/components/table3d/Table3DPage.tsx, tableSettings.ts
+
+2026-12-25 8:58 PM EST - Set Sketcher is now DECK EDIT; "no mixing" boxes per deck
+- Set Sketcher is shown as DECK EDIT (button, page title, hints).
+- Each deck gets "no mixing" checkboxes for colors, shapes and fills, all off by default. Hand types that need a mixed property are marked "not possible in this deck (no mixing)".
+- Files: src/components/DevPageButtons.tsx, DeckRulesList.tsx, pad/Sketchpad.tsx, sketcher/SetSketcher.tsx, RulesPanel.tsx, ConstructorPanel.tsx, handConflicts.ts

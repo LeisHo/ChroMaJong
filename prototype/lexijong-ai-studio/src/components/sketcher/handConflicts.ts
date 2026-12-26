@@ -55,3 +55,22 @@ export function newConflict(cur: ConstructorSpec, next: ConstructorSpec): string
   const c = handConflicts(next).find((x) => !had.has(x.id));
   return c ? c.text : null;
 }
+
+const SAME_OF_KIND: Record<string, number> = { pure_triple: 3, set_2same: 2, set_1same: 1, set_0same: 0 };
+/**
+ * NO MIXING (deck rule, DeckConfig.noMix): a set of 3 or 4 must keep each listed property to one value. A set or hand type that needs a set
+ * mixing one of them can never be made in this deck. Returns the reason, or null. Nothing is changed or deleted for such a type.
+ */
+export function noMixClash(spec: ConstructorSpec, noMix: string[] | undefined): string | null {
+  if (!noMix || noMix.length === 0) return null;
+  const sets = groupSlots(spec).filter((x) => slotSize(x) >= 3);
+  const names = noMix.join(' / ');
+  for (const sl of sets) {
+    const bad = noMix.find((p) => sl.props[p]?.rel === 'diff' || sl.props[p]?.rel === 'mixed');
+    if (bad) return `This deck allows no mixing of ${names}, but a set here needs different ${bad} values.`;
+    if (slotSize(sl) === 3 && sl.kinds.length > 0 && sl.kinds.every((k) => (SAME_OF_KIND[k] ?? 0) < noMix.length)) {
+      return `This deck allows no mixing of ${names}, but the set kinds allowed here (${sl.kinds.join(', ')}) all mix at least one of them.`;
+    }
+  }
+  return null;
+}

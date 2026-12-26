@@ -1047,7 +1047,7 @@ export function Sketchpad() {
           <PadButton small icon={Bold} disabled={textOff} on={text.bold} name="Bold" tip="Make the text bold" onClick={() => restyle({ bold: !text.bold })} />
           <PadButton small icon={Italic} disabled={textOff} on={text.italic} name="Italic" tip="Make the text italic" onClick={() => restyle({ italic: !text.italic })} />
         </div>
-        <label className="ml-auto inline-flex items-center gap-1.5" title="The deck whose hand types, sets and points are used. Changes made to it in the Set Sketcher show up here by themselves">
+        <label className="ml-auto inline-flex items-center gap-1.5" title="The deck whose hand types, sets and points are used. Changes made to it in Deck edit show up here by themselves">
           <strong>Deck</strong>
           <select aria-label="Deck" value={decks.some((x) => x.id === stock.deck) ? stock.deck : ''} onChange={(e) => { const deck = e.target.value; e.target.blur(); setStock((s) => ({ ...s, deck })); }} className="w-52 h-7 px-2 rounded-lg text-xs font-semibold bg-[#0A1F16] border border-white/15">
             {!decks.some((x) => x.id === stock.deck) && <option value="" disabled>{d ? `${d.deck.name} (chosen deck not found)` : 'Waiting for the decks…'}</option>}

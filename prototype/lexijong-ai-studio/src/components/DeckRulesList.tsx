@@ -219,7 +219,7 @@ function HandExample({ res, manual, study, deck, onShown }: { res?: ConstructorR
     ro.observe(box);
     return () => ro.disconnect();
   }, [cur]);
-  if (!cur) return <div className="text-[11px] text-[#8DB8A2]">{res ? 'No example yet (calculate this hand type in the Set sketcher, then Save in the dev panel)' : 'Finding an example...'}</div>;
+  if (!cur) return <div className="text-[11px] text-[#8DB8A2]">{res ? 'No example yet (calculate this hand type in Deck edit, then Save in the dev panel)' : 'Finding an example...'}</div>;
   // Every hand display is drawn at the same scale (the hand tile slider times the shared fit, tileFit.ts): no growing of single rows to fill their space.
   const zoom = 1;
   void maxNat; void avail; void natH;

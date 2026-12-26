@@ -57,7 +57,7 @@ type MauveSetKind = string;
 const pr = (rule: SlotRule, p: PropName): PropRule => rule.props[p] ?? defaultPropRule();
 import { adoptLegacyGen, calcKey, exampleSig, getArchive, getCachedResult, getCarried, getExampleState, getGenExamples, getLastResult, pointsSig, sigSame, putArchive, putCachedResult, putExampleState, putGenExamples, seedArchiveFromResults, setLastResult } from './resultCache.ts';
 import { handFacts, textHash } from './exampleArchive.ts';
-import { handConflicts, newConflict } from './handConflicts.ts';
+import { handConflicts, newConflict, noMixClash } from './handConflicts.ts';
 import { carriedCandidates } from './carryExamples.ts';
 import { makeUid, type ConstructorStudy, type StudyKind } from './sketcherStore.ts';
 
@@ -838,6 +838,7 @@ function StudyCard({
   /** Why a whole-hand option cannot be set (it would clash with the current settings), or null. */
   const hb = (patch: Partial<HandRule>): string | null => newConflict(spec, { ...spec, hand: { ...spec.hand, ...patch } });
   const clashes = kind === 'hand' ? handConflicts(spec) : [];
+  const noMixText = noMixClash(spec, config.noMix);
   const setSpecialsMode = (v: 'scored' | 'notScored' | 'none') =>
     setSpec({
       slots: spec.slots.map((x) => ({ ...x, specials: v === 'none' ? ('exclude' as const) : ('allow' as const) })),
@@ -1184,6 +1185,7 @@ function StudyCard({
           </button>
         )}
         {genState.msg && <span className="text-[11px] text-[#BCD6C6]">{genState.msg}</span>}
+        {noMixText && <span className="text-[10px] font-sans font-semibold text-red-300" title={noMixText}>not possible in this deck (no mixing)</span>}
         {clashes.length > 0 && <span className="text-[10px] font-sans text-amber-300" title={clashes.map((c) => c.text).join('\n')}>settings clash: {clashes[0].text}{clashes.length > 1 ? ` (+${clashes.length - 1} more)` : ''}</span>}
         {exStale && <span className="text-[10px] font-sans text-red-300" title="Some examples no longer fit this type's rules or the deck. Press Generate examples.">examples out of date</span>}
         {open && startExampleBtn}

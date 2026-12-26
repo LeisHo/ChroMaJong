@@ -139,6 +139,26 @@ export function RulesPanel({
 
 
           <div className="space-y-1.5">
+            <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">No mixing (every set of 3 or 4)</div>
+            <div className="flex flex-wrap gap-3">
+              {([['color', 'Colors'], ['shape', 'Shapes'], ['fill', 'Fills (Solid / Fill / Hatch)']] as const).filter(([p]) => config.props.includes(p)).map(([p, label]) => (
+                <label key={p} className="inline-flex items-center gap-1.5 text-xs cursor-pointer" title={`Every set of 3 or 4 tiles has one single ${p === 'fill' ? 'fill' : p}. Set types and hand types that need a set mixing it become impossible and are marked, not deleted. Off = the normal rules.`}>
+                  <input
+                    type="checkbox"
+                    checked={(config.noMix ?? []).includes(p)}
+                    onChange={(e) => {
+                      const cur = (config.noMix ?? []).filter((x) => x !== p);
+                      const next = e.target.checked ? [...cur, p] : cur;
+                      onConfig({ ...config, noMix: next.length ? next : undefined });
+                    }}
+                  />
+                  No mixing of {label.toLowerCase()}
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
             <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Special tiles</div>
             <div className="flex flex-wrap gap-2">
               {config.specials.map((s, i) => {
