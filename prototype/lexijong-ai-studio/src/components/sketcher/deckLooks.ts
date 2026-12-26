@@ -125,3 +125,30 @@ export function removeScribbleTile(): void {
     }
   })();
 }
+
+const RING_FLAG = 'chromajong.seeded.solidring.20261226';
+/** The color decks that get the white border + thin tile-color line on Solid tiles (Leis 12-26; the setting is per deck, in Tile look). */
+const SOLID_RING_DECKS = ['deck_j965e8ahq7d_reworked', 'deck_j965e8ahq7d_oneprop', 'deck_j965e8ahq7d_expanded', 'deck_u6tz1pej87y'];
+/** One time: switch the Solid-tile border on in those decks. Only decks that have their own look and no choice made yet; a look Leis set by hand on the Solid fill is not touched (the rule steps aside for it). */
+export function seedSolidRing(): void {
+  void (async () => {
+    try {
+      if (localStorage.getItem(RING_FLAG)) return;
+      if (!(await whenSyncSettled())) return;
+      if (localStorage.getItem(RING_FLAG)) return;
+      await sleep(3000);
+      const st = readVariants();
+      if (!st?.variants?.length) return;
+      if (st.variants.some((v: Any) => SOLID_RING_DECKS.includes(v.id) && v.workspace && !v.workspace.tileLook)) return; // the per-deck look is not there yet: next start
+      const todo = st.variants.filter((v: Any) => SOLID_RING_DECKS.includes(v.id) && v.workspace?.tileLook && v.workspace.tileLook.solidRing === undefined);
+      if (todo.length) {
+        const variants = st.variants.map((v: Any) => (todo.includes(v) ? { ...v, workspace: { ...v.workspace, tileLook: { ...v.workspace.tileLook, solidRing: true } } } : v));
+        localStorage.setItem(VARIANTS_KEY, JSON.stringify({ ...st, variants }));
+      }
+      localStorage.setItem(RING_FLAG, '1');
+      if (todo.length && !sessionStorage.getItem('chromajong.solidring.reloaded')) { sessionStorage.setItem('chromajong.solidring.reloaded', '1'); window.location.reload(); }
+    } catch {
+      /* tried again next start */
+    }
+  })();
+}

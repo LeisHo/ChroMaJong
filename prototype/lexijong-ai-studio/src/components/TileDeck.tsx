@@ -403,8 +403,13 @@ export function TileDeckSection({ deck, results, hand }: { deck: DeckGameDef | n
             <br />
             The Clover tile's properties do not correspond to any standard tile.
           </p>
-          <div className="flex justify-center items-start gap-y-3">
-            {specials.map((t) => {
+          {(() => {
+            const solidSp = specials.filter((t) => ['cube', 'sphere', 'pyramid'].includes(String(t.special)));
+            const flatSp = specials.filter((t) => !solidSp.includes(t));
+            const mixed = solidSp.length > 0 && flatSp.length > 0;
+            const row = (list: typeof specials) => (
+              <div className="flex justify-center items-start gap-y-3">
+            {list.map((t) => {
               const clover = t.special === 'clover';
               return (
                 <div key={t.key} className="flex flex-col items-center gap-1 w-[108px] shrink-0">
@@ -418,7 +423,15 @@ export function TileDeckSection({ deck, results, hand }: { deck: DeckGameDef | n
                 </div>
               );
             })}
-          </div>
+              </div>
+            );
+            return mixed ? (
+              <div className="space-y-2">
+                <div><div className="text-[11px] font-semibold text-[#F5F0E1] text-center pb-1">Flat</div>{row(flatSp)}</div>
+                <div><div className="text-[11px] font-semibold text-[#F5F0E1] text-center pb-1">3D</div>{row(solidSp)}</div>
+              </div>
+            ) : row(specials);
+          })()}
         </div>
       )}
       <p className="text-[#BCD6C6]">Combine different tiles to create different sets. Combine sets to create hands. Rare hands are worth more points!</p>

@@ -1283,6 +1283,25 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
   const outlineB = styleB && !tile.special && tile.fill === 'outlined';
   const bg = (tile.special ? getTileLook().colors[`sp:${tile.color}`] : undefined) ?? COLOR_FILL[tile.color] ?? tile.color;
   const id3 = tile.special ?? tile.shape;
+  // Outline around a flat shape (Leis 12-26): thickness and color per tile (key shape|color), off by default; the 3D tiles have their own.
+  const soKey = `${id3}|${tile.color}`;
+  const so = THREE_D.includes(id3) || FACE_PATTERNS.includes(id3) ? undefined : getTileLook().shapeOutline?.[soKey];
+  const ow = (node: ReactNode): ReactNode =>
+    so && so.w > 0 ? (
+      <>
+        <defs>
+          <filter id={`${hatchId}so`} x="-30%" y="-30%" width="160%" height="160%">
+            <feMorphology in="SourceAlpha" operator="dilate" radius={so.w} result="grow" />
+            <feFlood floodColor={so.color ?? '#FFFFFF'} result="col" />
+            <feComposite in="col" in2="grow" operator="in" result="ring" />
+            <feMerge><feMergeNode in="ring" /><feMergeNode in="SourceGraphic" /></feMerge>
+          </filter>
+        </defs>
+        <g filter={`url(#${hatchId}so)`}>{node}</g>
+      </>
+    ) : (
+      node
+    );
   if (THREE_D.includes(id3)) {
     // A 3D shape: three flat parts, each in its own shade of the tile color (light from the top right).
     // "Always show the solid shape": the tile keeps its own Fill / Hatch pattern and the solid shape is laid over it.
@@ -1375,7 +1394,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
     return (
       <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
         <rect x={-24} y={-24} width={96} height={112} fill={spOutB ? (tile.color === 'white' ? WHITE_FACE : bg) : faceOf(tile.color)} />
-        {spOutB ? (
+        {ow(spOutB ? (
           <g transform={`translate(${sl.cx} ${sl.cy}) rotate(${(sl as { rot?: number }).rot ?? 0}) scale(${sl.r * 0.95})`}>
             <SymbolUnit symbol={tile.special} bg={bg} ink={L.shapeColor ?? SHAPE_WHITE} wt={(L.weight ?? 0) / (sl.r * 0.95)} />
           </g>
@@ -1383,7 +1402,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
           <g transform={rotG(sl)}>
             <SymbolStyled symbol={tile.special} slot={sl} fillMode={tile.specialFill} color={tile.color} uid={`${hatchId}sp`} styleB={styleB} />
           </g>
-        )}
+        ))}
       </svg>
     );
   }
@@ -1395,9 +1414,11 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
     return (
       <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
         <rect x={-24} y={-24} width={96} height={112} fill={spFace} />
+        {ow(
         <g transform={`translate(${24 + L.dx} ${32 + L.dy}) rotate(${L.rotate}) scale(${15 * L.scale * (L.flipX ? -1 : 1)} ${15 * L.scale * (L.flipY ? -1 : 1)})`}>
           <SymbolUnit symbol={tile.special} bg={spFace} ink={spInk} wt={(L.weight ?? 0) / (15 * L.scale)} mode={tile.specialFill === 'filled' && LINE_TYPE.includes(tile.special) ? { kind: 'grow', s: tile.special === 'swirl' ? 0.09 : 0.3 } : undefined} />
         </g>
+        )}
       </svg>
     );
   }
@@ -1409,7 +1430,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
     return (
       <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
         {faceRect}
-        {basicSlots.map((sl, i) =>
+        {ow(basicSlots.map((sl, i) =>
           styleB && tile.fill === 'hatched' && basicSlots.length > 1 ? (
             <g key={i}>
               <clipPath id={`${hatchId}cell${i}`}>
@@ -1426,7 +1447,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
               <BasicShape shape={tile.shape} slot={sl} fillMode={tile.fill} color={tile.color} clipId={`${hatchId}c${i}`} styleB={styleB} />
             </g>
           )
-        )}
+        ))}
       </svg>
     );
   }
@@ -1438,7 +1459,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
     return (
       <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
         {faceRect}
-        {slots.map((sl, i) =>
+        {ow(slots.map((sl, i) =>
           outlineB ? (
             <g key={i} transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot}) scale(${sl.r * 0.95 * ((sl as { fx?: number }).fx ?? 1)} ${sl.r * 0.95 * ((sl as { fy?: number }).fy ?? 1)})`}>
               <SymbolUnit symbol={tile.shape} bg={bg} ink={L.shapeColor ?? SHAPE_WHITE} wt={(L.weight ?? 0) / (sl.r * 0.95)} />
@@ -1461,18 +1482,18 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
               <SymbolUnit symbol={tile.shape} bg={faceOf(tile.color)} ink={ink} solid wt={(L.weight ?? 0) / (sl.r * 0.95)} mode={LINE_TYPE.includes(tile.shape) ? { kind: 'grow', s: tile.shape === 'swirl' ? 0.09 : 0.3 } : undefined} />
             </g>
           )
-        )}
+        ))}
       </svg>
     );
   }
   return (
     <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
       {faceRect}
-      {slots.map((s, i) => (
+      {ow(slots.map((s, i) => (
         <g key={i} transform={rotG(s)}>
           <ShapeAt shape={tile.shape} slot={s} fillMode={tile.fill} color={tile.color} hatchId={hatchId} styleB={styleB} />
         </g>
-      ))}
+      )))}
     </svg>
   );
 }
@@ -1540,6 +1561,10 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
   const baseBorder = isSpecial ? (size === 'dict' ? 2.3 : size === 'xs' ? 3.5 : size === 'sm' ? 4.2 : 5.6) : borderB ? (size === 'dict' ? 1.7 : size === 'xs' ? 2.6 : size === 'sm' ? 3.15 : 4.2) : size === 'dict' ? 1.4 : size === 'xs' ? 2 : 2.5;
   // the border's real width now: the look's own thickness, or the class width (smaller below the sm breakpoint)
   const bwNow = bord.mul !== undefined ? baseBorder * bord.mul : typeof window !== 'undefined' && window.matchMedia('(min-width: 640px)').matches ? baseBorder : baseBorder * 0.8;
+  // The shape's drawing area is the one a tile with the usual border would have, whatever the border's thickness is (Leis 12-26): it never shrinks or grows with the border.
+  const bw0 = typeof window !== 'undefined' && window.matchMedia('(min-width: 640px)').matches ? baseBorder : baseBorder * 0.8;
+  const glyphShift = bw0 - bwNow;
+  const isPatternTile = Boolean(tile.special && FACE_PATTERNS.includes(tile.special));
   let borderStyle: React.CSSProperties | undefined =
     bord.mul !== undefined || bord.color !== undefined
       ? { ...(bord.mul !== undefined ? { borderWidth: `${(baseBorder * bord.mul).toFixed(2)}px` } : {}), ...(bord.color && !selected ? { borderColor: bord.color === 'self' ? ownHex : bord.color } : {}) }
@@ -1566,7 +1591,7 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
       onClick={onClick}
       title={title ?? tile.label}
       aria-label={tile.label}
-      style={borderStyle}
+      style={Math.abs(glyphShift) > 0.01 && !isPatternTile ? { ...borderStyle, overflow: 'visible' } : borderStyle}
       className={`relative select-none overflow-hidden inline-flex items-center justify-center ${border} ${SIZE_CLASSES[size]} ${surface} ${onClick ? 'cursor-pointer hover:-translate-y-1 transition-transform duration-150' : ''} ${className}`}
     >
       {bord.sub && (
@@ -1578,6 +1603,17 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
       )}
       {hatchedBasic ? (
         <MauveTileGlyph color={tile.color as never} count={tile.count as never} form="hatch" shape={tile.shape as never} />
+      ) : Math.abs(glyphShift) > 0.01 && isPatternTile ? (
+        <span aria-hidden="true" className="absolute flex items-center justify-center pointer-events-none" style={{ inset: `${glyphShift.toFixed(2)}px` }}>
+          <SketchGlyph tile={glyphTile} />
+        </span>
+      ) : Math.abs(glyphShift) > 0.01 ? (
+        // The shape on top of the border: a layer over the whole tile (rounded like it); the shape's own area inside it stays the size of a usual border.
+        <span aria-hidden="true" className="absolute pointer-events-none overflow-hidden" style={{ inset: `${(-bwNow).toFixed(2)}px`, borderRadius: `${TILE_RADIUS[size]}px` }}>
+          <span className="absolute flex items-center justify-center" style={{ inset: `${bw0.toFixed(2)}px` }}>
+            <SketchGlyph tile={glyphTile} />
+          </span>
+        </span>
       ) : (
         <SketchGlyph tile={glyphTile} />
       )}

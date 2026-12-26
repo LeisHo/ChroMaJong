@@ -1751,3 +1751,10 @@ pushed yet when written.
 - Borders: a "fully concentric" option fills the whole tile with borders, with gradient colors (a color bar with as many stops as wanted). Optional new border fields only (conc, concW, concOv, gradOn, grad); nothing is migrated.
 - Random dots fill gaps. No data is moved.
 - Files: TileLookPanel.tsx, tileLook.ts, SketchTile.tsx, tileArt.tsx
+
+2026-12-26 9:25 AM EST - Tile look: border thickness keeps the shape size, white ring on Solid tiles, shape on top of borders
+- Border thickness never changes the shape's size or hatching (the shape is drawn on top of the border); the 3D table's tile pictures draw the shape on top of the borders too (patterns excepted).
+- Solid tiles: a white border plus a thin tile-color line (per-deck setting solidRing). A one-time seed switches it on in COLOR, COLOR (one property), COLOR EXPANDED and COLOR EXPANDED copy, only in decks that already have their own look (flag chromajong.seeded.solidring.20261226).
+- Optional outline around flat shapes (look.shapeOutline, off by default).
+- How to play: special tiles are listed under "Flat" and "3D" subtitles when a deck has both.
+- Files: SketchTile.tsx, tileLook.ts, TileLookPanel.tsx, deckLooks.ts, main.tsx, TileDeck.tsx, tileArt.tsx

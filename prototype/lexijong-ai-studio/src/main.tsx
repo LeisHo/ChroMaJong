@@ -14,7 +14,7 @@ import { seedSingleColorDeck } from './components/sketcher/singleColorDeck.ts';
 import { seedReworkedDeck } from './components/sketcher/reworkedHandTypesDeck.ts';
 import { seedOnePropertyDeck } from './components/sketcher/onePropertyDeck.ts';
 import { seedExpandedDeck } from './components/sketcher/expandedDeck.ts';
-import { removeScribbleTile, seedDeckLooks, showMainDeckLook } from './components/sketcher/deckLooks.ts';
+import { removeScribbleTile, seedDeckLooks, seedSolidRing, showMainDeckLook } from './components/sketcher/deckLooks.ts';
 import { seedJackpotHandTypes } from './components/sketcher/jackpotHandTypes.ts';
 import {applyResultsSeed} from './components/sketcher/resultsSeed.ts';
 import { initDevSettings, loadDevPanelIfAllowed } from './devpanel/devSettings.ts';
@@ -43,6 +43,7 @@ seedOnePropertyDeck();
 seedExpandedDeck();
 seedDeckLooks();
 removeScribbleTile();
+seedSolidRing();
 void restorePairCopyResults();
 
 createRoot(document.getElementById('root')!).render(

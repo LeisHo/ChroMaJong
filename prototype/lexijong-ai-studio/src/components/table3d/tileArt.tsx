@@ -1,7 +1,7 @@
 import type { ModelTile } from '../../../shared/deckConfig.ts';
 import { GameTileFace } from '../sketcher/SketchTile.tsx';
 import { getTileLook, resolveBorder, concLines, resolveColor } from '../sketcher/tileLook.ts';
-import { COLOR_HEX } from '../../../shared/deckConfig.ts';
+import { COLOR_HEX, FACE_PATTERNS } from '../../../shared/deckConfig.ts';
 
 /**
  * The game's own tile drawings, painted into one picture (a grid of tile faces) for the 3D tiles.
@@ -103,7 +103,18 @@ export async function buildAtlas(host: HTMLElement, tiles: ModelTile[], aspect: 
     } else if (b.color && !/^#f{3}(f{3})?$/i.test(b.color)) {
       frame(ringW, b.color === 'self' ? own : b.color);
     }
+    if (!isFacePattern(t)) {
+      // the shape is drawn on top of every border it overlaps (like the 2D tile): the face's own picture again, without its full-face background
+      const top = svgs[0].cloneNode(true) as SVGSVGElement;
+      top.querySelectorAll('rect').forEach((r) => { if (Number(r.getAttribute('width')) >= 90 && Number(r.getAttribute('height')) >= 100) r.remove(); });
+      await paintSvg(ctx, top, w, h);
+    }
     out.drawImage(cell, (i % cols) * cw + pad, Math.floor(i / cols) * ch + pad);
   }));
   return { canvas, cols, rows, index };
+}
+
+/** Whole-face patterns keep their borders on top (the exception to shape-on-top). */
+function isFacePattern(t: ModelTile): boolean {
+  return Boolean(t.special && FACE_PATTERNS.includes(t.special));
 }

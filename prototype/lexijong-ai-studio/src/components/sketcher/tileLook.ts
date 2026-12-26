@@ -93,6 +93,8 @@ export interface TileLook {
   borders?: Record<string, BorderLook>;
   /** Older single border settings (before borders were kept per fill). Used where a fill has none of its own. */
   borderMul?: number;
+  /** Color decks (Leis 12-26): standard Solid tiles get the white border plus a thin second line in the tile's own color. Per deck; a border set by hand on the Solid fill wins. */
+  solidRing?: boolean;
   borderColor?: string;
   /** Colors of the three parts of the 3D shapes: lightest (top right), middle, darkest (bottom left). Blank = shaded from the tile's own color. */
   shade3d?: Array<string | undefined>;
@@ -106,6 +108,8 @@ export interface TileLook {
   solid3d?: Record<string, boolean>;
   /** "Shape outline" on the solid shape shown over a Fill / Hatch tile: present = on. w in symbol units, color default = third (darkest) shade. */
   solidOut3d?: Record<string, { w: number; color?: string }>;
+  /** Outline around a flat shape (Leis 12-26), key shape|color of the tile: w in tile units (0 / unset = none), color (white by default). */
+  shapeOutline?: Record<string, { w: number; color?: string }>;
   /** 3D shapes (by shape id) whose outline mode draws only the outer outline, none between the parts. */
   outer3d?: Record<string, boolean>;
   /** 3D outline mode: also draw the outlines of the parts between them. */
@@ -327,6 +331,14 @@ export function setColorLook(key: string, hex: string | undefined): void {
   if (hex === undefined) delete colors[key];
   else colors[key] = hex;
   commit({ ...current, colors });
+}
+export function setSolidRing(on: boolean): void {
+  commit({ ...current, solidRing: on || undefined });
+}
+export function setShapeOutline(key: string, v: { w: number; color?: string } | undefined): void {
+  const o = { ...current.shapeOutline };
+  if (v && v.w > 0) o[key] = v; else delete o[key];
+  commit({ ...current, shapeOutline: Object.keys(o).length ? o : undefined });
 }
 export function setBorderEntry(key: string, patch: BorderLook): void {
   const merged = clean({ ...current.borders?.[key], ...patch });
@@ -692,6 +704,14 @@ function toneFor(look: TileLook, t: LookTile, c: string | undefined, src?: strin
   const tb = baseOf(look, t.color, Boolean(t.special));
   return fb && tb ? shiftTone(c, fb, tb) : c;
 }
+function ringOf(look: TileLook, t: LookTile, own: BorderLook | undefined, reg: BorderLook | undefined): Array<{ c?: string; w?: number; a?: boolean; s?: string; o?: Record<string, string> }> | undefined {
+  if (!look.solidRing || t.special || fillName(t) !== 'filled') return undefined;
+  const e = { ...reg, ...own };
+  if (e.sub || e.subColor || e.subLines?.length || e.subList?.length || e.conc) return undefined; // set by hand: it wins
+  return SOLID_RING_LINE;
+}
+/** The thin second line of a standard Solid tile in a color deck: the thickness of the thin colored line on the red Plus (about 4.5 px on the big tile), as a list line. */
+const SOLID_RING_LINE = [{ c: 'self', w: 2, s: 'fixed' }];
 export function resolveBorder(look: TileLook, t: LookTile): { mul: number | undefined; color: string | undefined; sub: boolean; subMul: number | undefined; subColor: string | undefined; subLines: string[] | undefined; subList: Array<{ c?: string; w?: number; a?: boolean; s?: string; o?: Record<string, string> }>; subAlt: boolean; subRes: SubRes[]; stored: boolean; conc: ConcSpec | undefined; hatch: boolean; hatchW: number | undefined; hatchP: number | undefined; hatchS: number | undefined } {
   const fn = fillName(t);
   const ownShape = t.special ? look.borders?.[borderKey(fn, true, shapeOf(t))] : undefined;
@@ -701,13 +721,13 @@ export function resolveBorder(look: TileLook, t: LookTile): { mul: number | unde
   return {
     mul: own?.mul ?? reg?.mul ?? look.borderMul,
     color: toneFor(look, t, own?.color ?? reg?.color, (own?.color !== undefined ? own?.cs : reg?.cs)) ?? look.borderColor,
-    sub: Boolean(own?.conc ?? reg?.conc) || Boolean(own?.sub ?? reg?.sub) || Boolean((own?.subLines ?? reg?.subLines)?.length) || Boolean((own?.subList ?? reg?.subList)?.length),
+    sub: Boolean(ringOf(look, t, own, reg)) || Boolean(own?.conc ?? reg?.conc) || Boolean(own?.sub ?? reg?.sub) || Boolean((own?.subLines ?? reg?.subLines)?.length) || Boolean((own?.subList ?? reg?.subList)?.length),
     subMul: own?.subMul ?? reg?.subMul,
     subColor: toneFor(look, t, own?.subColor ?? reg?.subColor, own?.subColor !== undefined ? own?.cs : reg?.cs),
     subLines: (own?.subLines ?? reg?.subLines)?.map((c) => toneFor(look, t, c, own?.subLines ? own?.cs : reg?.cs) ?? c),
-    subList: subListOf({ ...reg, ...own }),
+    subList: ringOf(look, t, own, reg) ?? subListOf({ ...reg, ...own }),
     subAlt: Boolean(own?.subAlt ?? reg?.subAlt),
-    subRes: resolveSubList(subListOf({ ...reg, ...own }), Boolean(own?.subAlt ?? reg?.subAlt)).map((r) => ({ ...r, c: (t.color && r.o?.[t.color]) || (toneFor(look, t, r.c, r.s, Boolean((own?.subList ?? reg?.subList)?.length)) ?? r.c) })),
+    subRes: resolveSubList(ringOf(look, t, own, reg) ?? subListOf({ ...reg, ...own }), Boolean(own?.subAlt ?? reg?.subAlt)).map((r) => ({ ...r, c: (t.color && r.o?.[t.color]) || (toneFor(look, t, r.c, r.s, Boolean((own?.subList ?? reg?.subList)?.length)) ?? r.c) })),
     stored: Boolean((own?.subList ?? reg?.subList)?.length),
     conc: (() => {
       const e = { ...reg, ...own };

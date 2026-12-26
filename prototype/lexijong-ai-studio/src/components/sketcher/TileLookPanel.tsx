@@ -36,6 +36,8 @@ import {
   replaceTileLook,
   savedLookOf,
   resolveSubList,
+  setSolidRing,
+  setShapeOutline,
   inferSourceColor,
   concLines,
   type BorderLook,
@@ -711,6 +713,21 @@ export function TileLookPanel() {
                   Mirror on y axis
                 </label>
               </div>
+              {!is3dShape && !isPattern && (() => {
+                const so = look.shapeOutline?.[tk];
+                return (
+                  <div className="flex flex-col gap-1">
+                    <Slider label="Shape outline thickness (0 = none)" scope={`${color} ${shape} tiles`} value={so?.w ?? 0} def={0} min={0} max={3} step={0.1} digits={1} onChange={(v) => setShapeOutline(tk, { w: v, color: so?.color })} onReset={() => setShapeOutline(tk, undefined)} />
+                    {so && (
+                      <label className="inline-flex items-center gap-1.5 text-[11px]">
+                        Outline color
+                        <input type="color" value={so.color ?? '#FFFFFF'} onChange={(e) => setShapeOutline(tk, { w: so.w, color: e.target.value })} />
+                        <button type="button" className="underline" onClick={() => setShapeOutline(tk, { w: so.w })}>White</button>
+                      </label>
+                    )}
+                  </div>
+                );
+              })()}
               {effCount > 1 && (
                 <Slider label="Rotation offset per shape" onPickTile={() => pickFrom('rotation offset', (p) => setShapeLook(sk, { rotateStep: lookOf(p).rotateStep || undefined }))} scope={`${sameShape} (each next shape turns this much more)`} value={R.rotateStep} def={0} min={-90} max={90} step={1} digits={0} onChange={(v) => setShapeLook(sk, { rotateStep: v })} onReset={rs(() => setShapeLook(sk, { rotateStep: undefined }))} />
               )}
@@ -969,6 +986,12 @@ export function TileLookPanel() {
                 />
               ) : (
                 <div className="text-[11px] text-[#8DB8A2]">This color is only for trying a tile out; its shape, size and fill settings still carry over to the deck tiles. Pick a deck color to change its base color.</div>
+              )}
+              {!asSpecial && fill === 'filled' && (
+                <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title="Color decks: the Solid tiles get the white border plus a thin second line in the tile's own color. Set for this deck only. A border you set by hand on the Solid fill stays as you set it.">
+                  <input type="checkbox" checked={Boolean(look.solidRing)} onChange={(e) => setSolidRing(e.target.checked)} />
+                  White border + thin tile-color line on Solid tiles (this deck)
+                </label>
               )}
               <Slider label="Border thickness" onPickTile={() => pickFrom('border thickness', (p) => setBorderEntry(bk, { mul: p.borderMul }))} scope={`${sameBorder} (0 = no border)`} value={B.mul ?? 1} def={1} min={0} max={4} step={0.1} digits={1} onChange={(v) => setBorderEntry(bk, { mul: v })} onReset={rs(() => setBorderEntry(bk, { mul: undefined }))} />
               <ColorField
