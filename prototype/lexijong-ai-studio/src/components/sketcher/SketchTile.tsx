@@ -43,6 +43,11 @@ function subShadow(t: number, color: string, lines: string[] | undefined, own: s
   const list = lines?.length ? lines.map((c) => (c === 'self' ? own : c)) : [color];
   return list.map((c, i) => `inset 0 0 0 ${(t * (i + 1)).toFixed(2)}px ${c}`).join(', '); // the first (smallest) ring is on top, the next ones show beyond it
 }
+/** The added borders as inset rings: each line's thickness is t times its multiplier, and every line sits outside the ones before it (an exact offset of the border). */
+function subShadowRes(t: number, res: Array<{ c: string; m: number }>, own: string): string {
+  let cum = 0;
+  return res.map(({ c, m }) => { cum += t * m; return `inset 0 0 0 ${cum.toFixed(2)}px ${c === 'self' ? own : c}`; }).join(', ');
+}
 /** Corner radius of each tile size (the rounded-[..px] of SIZE_CLASSES). The subborder's corners are the tile's radius minus the border width, so every line is an exact offset of the one outside it. */
 const TILE_RADIUS: Record<string, number> = { dict: 5, xs: 6, sm: 7, rack: 9, md: 9, lg: 11, xl: 13 };
 const SIZE_CLASSES: Record<string, string> = {
@@ -185,6 +190,16 @@ function SymbolShape({ symbol, bg, ink = CREAM, mode = PLAIN, solid = false }: {
         </g>
       );
     }
+    case 'fullface':
+      return <rect x={-1} y={-1.3} width={2} height={2.6} {...f} />;
+    case 'checker':
+      return <g {...f}><rect x={-1} y={-1.3} width={1} height={1.3} /><rect x={0} y={0} width={1} height={1.3} /></g>;
+    case 'chevron':
+      return <polyline points="-1,-0.9 0,-0.3 1,-0.9 1,-0.1 0,0.5 -1,-0.1" {...f} />;
+    case 'dots':
+      return <g {...f}><circle cx={-0.4} cy={-0.5} r={0.5} /><circle cx={0.6} cy={0.1} r={0.35} /><circle cx={-0.3} cy={0.75} r={0.25} /></g>;
+    case 'scribble':
+      return <polyline points="-1,-0.8 0.9,-0.5 -0.9,-0.1 0.9,0.3 -0.8,0.6 0.8,0.9" fill="none" stroke={ink} strokeWidth={0.18} strokeLinecap="round" strokeLinejoin="round" />;
     case 'moon':
       return <path d="M0.3 -0.95 A1 1 0 1 0 0.3 0.95 A0.78 0.78 0 1 1 0.3 -0.95 Z" {...f} />;
     case 'sun':
@@ -1387,7 +1402,7 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
         <span
           aria-hidden="true"
           className="absolute inset-0 pointer-events-none"
-          style={{ borderRadius: `${Math.max(0, TILE_RADIUS[size] - bwNow).toFixed(2)}px`, boxShadow: subShadow(Math.max(1, baseBorder * 0.4) * (bord.subMul ?? 1), bord.subColor === 'self' ? ownHex : bord.subColor ?? '#E9C98F', bord.subLines, ownHex) }}
+          style={{ borderRadius: `${Math.max(0, TILE_RADIUS[size] - bwNow).toFixed(2)}px`, boxShadow: bord.subRes.length ? subShadowRes(Math.max(1, baseBorder * 0.4), bord.subRes, ownHex) : subShadow(Math.max(1, baseBorder * 0.4) * (bord.subMul ?? 1), bord.subColor === 'self' ? ownHex : bord.subColor ?? '#E9C98F', bord.subLines, ownHex) }}
         />
       )}
       {hatchedBasic ? (

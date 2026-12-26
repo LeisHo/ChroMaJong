@@ -53,6 +53,10 @@ export interface BorderLook {
   subColor?: string;
   /** Several thin lines inside the main border instead of one (Leis 12-26, the 3D specials): their colors from the outside in ('self' = the tile's own color), each of the subborder's thickness. Replaces sub / subColor when set. */
   subLines?: string[];
+  /** The list of added borders, outside in (Tile look "Add border", Leis 12-26): c = its own color (blank = like the line above; 'self' = the tile's color), w = its own thickness (blank = like the line above; a multiplier like subMul). Replaces sub / subMul / subColor / subLines when set. */
+  subList?: Array<{ c?: string; w?: number }>;
+  /** "Alternate with white": every second added border is white, the others in the tile's color (a line's own color still wins). */
+  subAlt?: boolean;
   /** Visual only: the border ring shows hatch lines (for fills other than the special "hatched border" fill). */
   hatch?: boolean;
   hatchW?: number;
@@ -83,6 +87,8 @@ export interface TileLook {
   borderColor?: string;
   /** Colors of the three parts of the 3D shapes: lightest (top right), middle, darkest (bottom left). Blank = shaded from the tile's own color. */
   shade3d?: Array<string | undefined>;
+  /** Set once the COLOR EXPANDED tile look was merged into this style (expandedDeck.ts); never redone. */
+  expandedSeeded?: boolean;
   /** The three shades of each 3D tile (shape|color) on its own; legacy `shade3d` is migrated into it once (Leis, 12-26). */
   shade3dBy?: Record<string, Array<string | undefined>>;
   /** Angles of the 3D shapes (x, y, z in degrees) by shape id. */
@@ -538,7 +544,27 @@ export function resolveLook(look: TileLook, t: LookTile): ResolvedLook {
     hatchOut: (fOwn?.hatchOut ?? fReg?.hatchOut) !== false,
   };
 }
-export function resolveBorder(look: TileLook, t: LookTile): { mul: number | undefined; color: string | undefined; sub: boolean; subMul: number | undefined; subColor: string | undefined; subLines: string[] | undefined; hatch: boolean; hatchW: number | undefined; hatchP: number | undefined; hatchS: number | undefined } {
+/** One added border with everything resolved: its color ('self' = the tile's own) and thickness multiplier. */
+export interface SubRes { c: string; m: number }
+/** The added borders of a border entry as an editable list: the new list, or the old subborder / sublines turned into one (same look). */
+export function subListOf(e: BorderLook | undefined): Array<{ c?: string; w?: number }> {
+  if (!e) return [];
+  if (e.subList?.length) return e.subList;
+  if (e.subLines?.length) return e.subLines.map((c, i) => ({ c, ...(i === 0 && e.subMul !== undefined ? { w: e.subMul } : {}) }));
+  if (e.sub) return [{ c: e.subColor ?? '#E9C98F', ...(e.subMul !== undefined ? { w: e.subMul } : {}) }];
+  return [];
+}
+/** Colors and thicknesses of the list, each line following the one above where it has none of its own. */
+export function resolveSubList(list: Array<{ c?: string; w?: number }>, alt: boolean): SubRes[] {
+  const out: SubRes[] = [];
+  list.forEach((l, i) => {
+    const m = l.w ?? (i ? out[i - 1].m : 1);
+    const c = alt ? l.c ?? (i % 2 ? '#FFFFFF' : 'self') : l.c ?? (i ? out[i - 1].c : 'self');
+    out.push({ c, m });
+  });
+  return out;
+}
+export function resolveBorder(look: TileLook, t: LookTile): { mul: number | undefined; color: string | undefined; sub: boolean; subMul: number | undefined; subColor: string | undefined; subLines: string[] | undefined; subList: Array<{ c?: string; w?: number }>; subAlt: boolean; subRes: SubRes[]; hatch: boolean; hatchW: number | undefined; hatchP: number | undefined; hatchS: number | undefined } {
   const fn = fillName(t);
   const ownShape = t.special ? look.borders?.[borderKey(fn, true, shapeOf(t))] : undefined;
   const ownOld = t.special ? look.borders?.[borderKey(fn, true)] : undefined;
@@ -547,10 +573,13 @@ export function resolveBorder(look: TileLook, t: LookTile): { mul: number | unde
   return {
     mul: own?.mul ?? reg?.mul ?? look.borderMul,
     color: own?.color ?? reg?.color ?? look.borderColor,
-    sub: Boolean(own?.sub ?? reg?.sub) || Boolean((own?.subLines ?? reg?.subLines)?.length),
+    sub: Boolean(own?.sub ?? reg?.sub) || Boolean((own?.subLines ?? reg?.subLines)?.length) || Boolean((own?.subList ?? reg?.subList)?.length),
     subMul: own?.subMul ?? reg?.subMul,
     subColor: own?.subColor ?? reg?.subColor,
     subLines: own?.subLines ?? reg?.subLines,
+    subList: subListOf({ ...reg, ...own }),
+    subAlt: Boolean(own?.subAlt ?? reg?.subAlt),
+    subRes: resolveSubList(subListOf({ ...reg, ...own }), Boolean(own?.subAlt ?? reg?.subAlt)),
     hatch: Boolean(own?.hatch ?? reg?.hatch),
     hatchW: own?.hatchW ?? reg?.hatchW,
     hatchP: own?.hatchP ?? reg?.hatchP,

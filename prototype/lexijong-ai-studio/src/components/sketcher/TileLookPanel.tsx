@@ -233,6 +233,90 @@ const PREVIEW_H = 172;
 const hexOf = (c: string, special: boolean): string => resolveColor(getTileLook(), c, special) ?? COLOR_HEX[c] ?? c;
 const chip = (on: boolean) => `px-2 py-1 rounded-lg border text-xs ${on ? 'border-[#C48A3F] bg-[#C48A3F]/20' : 'border-white/15 hover:border-white/30'}`;
 
+/** "Add border": the borders inside the main one, outside in. Each can be deleted, dragged up or down, and follows the line above unless it has its own color or thickness. */
+function BorderList({ entry, tip, ownHex, onWrite }: { entry: { subList: Array<{ c?: string; w?: number }>; subAlt: boolean; subRes: Array<{ c: string; m: number }> }; tip: string; ownHex: string; onWrite: (list: Array<{ c?: string; w?: number }>, alt: boolean) => void }) {
+  const list = entry.subList;
+  const res = entry.subRes;
+  const [drag, setDrag] = useState<number | null>(null);
+  const hex = (c: string) => (c === 'self' ? ownHex : c);
+  /** The line that ends up on top keeps the color and thickness it was showing. */
+  const settle = (next: Array<{ c?: string; w?: number }>, shown: Array<{ c: string; m: number }>) => {
+    if (!next.length) return next;
+    const out = next.map((x) => ({ ...x }));
+    if (out[0].c === undefined) out[0].c = shown[0].c;
+    if (out[0].w === undefined) out[0].w = shown[0].m;
+    return out;
+  };
+  const move = (from: number, to: number) => {
+    if (from === to) return;
+    const l = list.map((x) => ({ ...x }));
+    const r = res.slice();
+    const [x] = l.splice(from, 1);
+    const [y] = r.splice(from, 1);
+    l.splice(to, 0, x);
+    r.splice(to, 0, y);
+    onWrite(settle(l, r), entry.subAlt);
+  };
+  const remove = (i: number) => {
+    const l = list.filter((_x, k) => k !== i);
+    const r = res.filter((_x, k) => k !== i);
+    onWrite(settle(l, r), entry.subAlt);
+  };
+  const patch = (i: number, p: { c?: string | null; w?: number | null }) => {
+    const l = list.map((x) => ({ ...x }));
+    const x = l[i];
+    if (p.c !== undefined) { if (p.c === null) delete x.c; else x.c = p.c; }
+    if (p.w !== undefined) { if (p.w === null) delete x.w; else x.w = p.w; }
+    onWrite(l, entry.subAlt);
+  };
+  return (
+    <div className="flex flex-col gap-1" title={tip}>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className="px-2 py-0.5 rounded border border-white/20 hover:bg-white/10 text-[11px]" onClick={() => onWrite(list.length ? [...list, {}] : [{}], entry.subAlt)}>
+          Add border
+        </button>
+        <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title="The first border in its color, the second white, the third in the tile's color, the fourth white, and so on. A border with its own color still keeps it.">
+          <input type="checkbox" checked={entry.subAlt} onChange={(e) => onWrite(list, e.target.checked)} />
+          Alternate with white
+        </label>
+      </div>
+      {list.map((l, i) => (
+        <div
+          key={i}
+          draggable
+          onDragStart={() => setDrag(i)}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={() => { if (drag !== null) move(drag, i); setDrag(null); }}
+          onDragEnd={() => setDrag(null)}
+          className={`flex flex-wrap items-center gap-2 rounded border border-white/10 px-1.5 py-1 text-[11px] ${drag === i ? 'opacity-50' : ''}`}
+        >
+          <span className="cursor-grab select-none text-[#8DB8A2]" title="Drag up or down: higher in the list is further out on the tile">⠿</span>
+          <span className="w-14">Border {i + 1}</span>
+          {l.c !== undefined || i === 0 ? (
+            <>
+              <input type="color" aria-label={`Border ${i + 1} color`} value={hex(res[i].c).length === 7 ? hex(res[i].c) : '#ffffff'} onChange={(e) => patch(i, { c: e.target.value })} />
+              <label className="inline-flex items-center gap-1"><input type="checkbox" checked={l.c === 'self'} onChange={(e) => patch(i, { c: e.target.checked ? 'self' : res[i].c === 'self' ? '#FFFFFF' : res[i].c })} />tile color</label>
+              {i > 0 && <button type="button" className="underline" onClick={() => patch(i, { c: null })}>Like above</button>}
+            </>
+          ) : (
+            <button type="button" className="underline" onClick={() => patch(i, { c: res[i].c })}>{entry.subAlt ? 'Color: alternating' : 'Color: like above'} (set its own)</button>
+          )}
+          {l.w !== undefined || i === 0 ? (
+            <>
+              <input type="range" aria-label={`Border ${i + 1} thickness`} min={0.2} max={12} step={0.1} value={res[i].m} onChange={(e) => patch(i, { w: Number(e.target.value) })} className="w-28" />
+              <span className="w-8 tabular-nums">{res[i].m.toFixed(1)}</span>
+              {i > 0 && <button type="button" className="underline" onClick={() => patch(i, { w: null })}>Like above</button>}
+            </>
+          ) : (
+            <button type="button" className="underline" onClick={() => patch(i, { w: res[i].m })}>Thickness: like above (set its own)</button>
+          )}
+          <button type="button" aria-label={`Delete border ${i + 1}`} className="ml-auto px-1.5 rounded hover:bg-red-600/60" onClick={() => remove(i)}>✕</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function TileLookPanel() {
   const look = useTileLook();
   const { styles, activeId } = useTileStyles();
@@ -305,7 +389,8 @@ export function TileLookPanel() {
   const ED = eyeDropper();
 
   const effCount = asSpecial ? 1 : count;
-  const effFill = asSpecial ? fill : fill === 'none' ? 'hatched' : fill;
+  const isPattern = asSpecial && FACE_PATTERNS.includes(shape);
+  const effFill = isPattern ? 'none' : asSpecial ? fill : fill === 'none' ? 'hatched' : fill;
   const tile: ModelTile = {
     key: `look_${asSpecial ? 'sp_' : ''}${color}_${effCount}_${shape}_${effFill}`,
     props: { color, count: String(effCount), shape, fill: asSpecial ? 'outlined' : effFill },
@@ -418,13 +503,13 @@ export function TileLookPanel() {
                 </button>
               ))}
             </div>
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Fill">
+            {!isPattern && <div className="flex flex-wrap gap-1.5" role="group" aria-label="Fill">
               {fillOptions.map((f) => (
                 <button key={f} type="button" aria-pressed={effFill === f} onClick={() => setFill(f)} className={chip(effFill === f)}>
                   {fillLabel(f)}
                 </button>
               ))}
-            </div>
+            </div>}
             <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Color">
               {ALL_COLORS.map((c) => (
                 <button key={c} type="button" aria-label={c} aria-pressed={color === c} title={c[0].toUpperCase() + c.slice(1)} onClick={() => setColor(c)} className={`w-7 h-7 rounded-full border-2 ${color === c ? 'border-[#C48A3F] scale-110' : 'border-white/30'}`} style={{ background: look.colors[c] ?? COLOR_HEX[c] }} />
@@ -837,28 +922,12 @@ export function TileLookPanel() {
                   )}
                 </>
               )}
-              <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title={sameBorder}>
-                <input type="checkbox" checked={B.sub} onChange={(e) => setBorderEntry(bk, { sub: e.target.checked || undefined })} />
-                Add a subborder (a thinner border inside the main border)
-              </label>
-              {B.sub && (
-                <>
-                  <Slider label="Subborder thickness" scope={sameBorder} value={B.subMul ?? 1} def={1} min={0.2} max={12} step={0.1} digits={1} onChange={(v) => setBorderEntry(bk, { subMul: v })} onReset={rs(() => setBorderEntry(bk, { subMul: undefined }))} />
-                  <label className="flex items-center gap-1.5 text-[11px]" title={sameBorder}>
-                    Several sublines, outside in (colors or "self", comma apart; blank = one subborder)
-                    <input className="flex-1 min-w-0 rounded bg-black/30 border border-white/10 px-1 py-0.5" defaultValue={(B.subLines ?? []).join(', ')} key={(B.subLines ?? []).join(',')}
-                      onBlur={(e) => { const v = e.target.value.split(',').map((x) => x.trim()).filter(Boolean).map((x) => (/^(self|#[0-9a-f]{3,8}|white)$/i.test(x) ? (x.toLowerCase() === 'white' ? '#FFFFFF' : x) : '')).filter(Boolean); setBorderEntry(bk, { subLines: v.length ? v : undefined }); }} />
-                  </label>
-                  <ColorField
-                    label="Subborder color"
-                    value={B.subColor === 'self' ? ownHexPanel : B.subColor ?? '#E9C98F'}
-                    isSet={B.subColor !== undefined}
-                    selfColor={{ on: B.subColor === 'self', set: (on) => setBorderEntry(bk, { subColor: on ? 'self' : '#E9C98F' }) }}
-                    onChange={(h) => setBorderEntry(bk, { subColor: h })}
-                    onReset={rs(() => setBorderEntry(bk, { subColor: undefined }))}
-                  />
-                </>
-              )}
+              <BorderList
+                entry={B}
+                tip={sameBorder}
+                ownHex={ownHexPanel}
+                onWrite={(list, alt) => setBorderEntry(bk, { subList: list.length ? list : undefined, subAlt: alt || undefined, sub: list.length ? true : undefined, subLines: undefined, subColor: undefined, subMul: undefined })}
+              />
             </div>
           </div>
         </div>

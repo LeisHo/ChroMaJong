@@ -176,18 +176,20 @@ export function makeExpandedDeck(source: Any): Any {
  * solid object whatever the fill, a thick border in the tile's own color, then thin lines outside in: white, color, white, color, white (the Solid tile ends with one more color line) (look.borders subLines, Leis 12-26 11:24 UTC). Idempotent.
  */
 export function withExpandedLook(look: Any): Any {
+  if (look.expandedSeeded) return look; // done once for this style (the marker travels with the saves, so a merge or a second tab can never redo it over Leis's edits)
   const solid3d = { ...(look.solid3d ?? {}) };
   const borders = { ...(look.borders ?? {}) };
   const solidOut3d = { ...(look.solidOut3d ?? {}) };
   for (const s of NEW_SPECIALS) {
-    solid3d[s.symbol] = true;
+    if (solid3d[s.symbol] === undefined) solid3d[s.symbol] = true; // a value Leis already has stays
     const ok = `${s.symbol}|${s.color}`;
     if (!solidOut3d[ok]) solidOut3d[ok] = { w: 0.12, color: '#FFFFFF' }; // white shape outline (Leis, 6:32 AM EST); one already set in the saves stays
     // outside in: thick base color (the main border), then thin white, color, white, color, white; the Solid tile (white background) gets one more color line at the end
     const lines = ['#FFFFFF', 'self', '#FFFFFF', 'self', '#FFFFFF', ...(s.fill === 'filled' ? ['self'] : [])];
-    borders[`sp:${s.symbol}|${s.fill}`] = { ...(borders[`sp:${s.symbol}|${s.fill}`] ?? {}), color: 'self', mul: 1.4, sub: true, subColor: 'self', subMul: 0.8, subLines: lines };
+    const bk = `sp:${s.symbol}|${s.fill}`;
+    if (!borders[bk]) borders[bk] = { color: 'self', mul: 1.4, sub: true, subColor: 'self', subMul: 0.8, subLines: lines }; // an existing border entry (Leis's edit) stays as it is
   }
-  return { ...look, solid3d, solidOut3d, borders };
+  return { ...look, solid3d, solidOut3d, borders, expandedSeeded: true };
 }
 function patchTileStyles(): void {
   const raw = localStorage.getItem(STYLES_KEY);

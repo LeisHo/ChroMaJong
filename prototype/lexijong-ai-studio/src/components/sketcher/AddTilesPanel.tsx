@@ -8,6 +8,7 @@ import {
   COLOR_HEX,
   valuesOf,
   type BaseProp,
+  FACE_PATTERNS,
   FILL_LABEL,
   MAX_NUMBER,
   PROP_NAME,
@@ -108,12 +109,15 @@ export function AddTilesPanel({
   const inactive = ALL_BASE_PROPS.filter((p) => !config.props.includes(p));
 
   const addSpecial = (symbol: string = shape) => {
-    const sf = specialFill || undefined;
-    if (config.specials.some((x) => x.symbol === symbol && x.color === color && x.fill === sf && Boolean(x.fillWild) === fillWild)) {
+    // A whole-face pattern has no fill type: it is a special with no fill (color only), like "No fill" (Leis, 12-26).
+    const pattern = FACE_PATTERNS.includes(symbol);
+    const sf = pattern ? undefined : specialFill || undefined;
+    const wild = pattern ? false : fillWild;
+    if (config.specials.some((x) => x.symbol === symbol && x.color === color && x.fill === sf && Boolean(x.fillWild) === wild)) {
       setNotice('Already in the deck');
       return;
     }
-    onRequest({ ...config, specials: [...config.specials, { symbol, color, triple: CLASSIC_SPECIALS.includes(symbol), ...(sf ? { fill: sf } : {}), ...(fillWild ? { fillWild: true } : {}) }] }, 'add special');
+    onRequest({ ...config, specials: [...config.specials, { symbol, color, triple: CLASSIC_SPECIALS.includes(symbol), ...(sf ? { fill: sf } : {}), ...(wild ? { fillWild: true } : {}) }] }, 'add special');
     setNotice(null);
   };
   /** Add or remove a whole value of a property: the deck gains / loses every combination with it. */
@@ -267,6 +271,7 @@ export function AddTilesPanel({
                 <button key={c} type="button" onClick={() => setColor(c)} aria-label={c} aria-pressed={color === c} title={c[0].toUpperCase() + c.slice(1)} className={`w-7 h-7 rounded-full border-2 ${color === c ? 'border-[#C48A3F] scale-110' : c === 'white' ? 'border-white/40' : c === 'black' ? 'border-white/30' : 'border-transparent opacity-80'}`} style={{ background: COLOR_HEX[c] }} />
               ))}
             </div>
+            {!FACE_PATTERNS.includes(shape) && (<>
             <select value={specialFill} onChange={(e) => setSpecialFill(e.target.value)} aria-label="Fill of the special" title="Fill of the special. With a fill it also counts toward fill patterns (needs Fill as a property); with none it only counts toward color." className={sel}>
               <option value="">No fill</option>
               {BASE_VALUES.fill.map((f) => (
@@ -280,6 +285,7 @@ export function AddTilesPanel({
               <input type="checkbox" checked={fillWild} onChange={(e) => setFillWild(e.target.checked)} />
               Scored as all fills
             </label>
+            </>)}
             <button type="button" onClick={() => addSpecial()} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#C82828] text-[#F5F0E1] font-bold">
               <Plus className="w-3.5 h-3.5" /> Add special
             </button>
@@ -309,14 +315,14 @@ export function AddTilesPanel({
                         <X className="w-3 h-3" />
                       </button>
                     </div>
-                    <label className="mt-1 flex items-center gap-1 text-[10px] text-[#D0E4D8] cursor-pointer" title="In whole-hand fill conditions (all filled, all outlined, all hatched...) this special fits whatever the fill is. Not used where specials are excluded or not counted.">
+                    {!FACE_PATTERNS.includes(s.symbol) && <label className="mt-1 flex items-center gap-1 text-[10px] text-[#D0E4D8] cursor-pointer" title="In whole-hand fill conditions (all filled, all outlined, all hatched...) this special fits whatever the fill is. Not used where specials are excluded or not counted.">
                       <input
                         type="checkbox"
                         checked={Boolean(s.fillWild)}
                         onChange={(e) => onRequest({ ...config, specials: config.specials.map((x, k) => (k === i ? { ...x, fillWild: e.target.checked || undefined } : x)) }, 'set special scoring')}
                       />
                       Scored as all fills
-                    </label>
+                    </label>}
                   </div>
                 ) : null;
               })}

@@ -1695,3 +1695,9 @@ pushed yet when written.
 - 3D tiles: the background no longer turns white, the inner lines are drawn on top, with a thickness and color setting.
 - Whole-face special tile choices: Full face, Checkerboard, Scribbles, Random dots, Zigzag chevrons. Saved per tile inside the tile style (look.patterns, look.innerLine3d); no existing tile, deck or saves entry changes.
 - Files: deckConfig.ts, SketchTile.tsx, TileLookPanel.tsx, tileLook.ts
+
+2026-12-26 7:12 AM EST - Tile look: "Add border" list, whole-face patterns have no fill, look seed made safe
+- Tile look: "Add border" list (add, delete, drag to reorder, Alternate with white) replaces the old sub-border checkbox, slider, color and text box. Saved looks render the same (old settings are read as a list).
+- The five whole-face special tile patterns have no fill type: fill choices are hidden for them in Tile look and Add tiles.
+- The COLOR EXPANDED look seed never overwrites an existing border entry, sets solid3d only when it is undefined, and leaves a marker (expandedSeeded) in each tile style, so a merge or a second tab cannot run it again.
+- Files: SketchTile.tsx, TileLookPanel.tsx, tileLook.ts, AddTilesPanel.tsx, expandedDeck.ts, tileArt.tsx
