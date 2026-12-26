@@ -1544,3 +1544,9 @@ pushed yet when written.
 - Chips: the outer ring has the chip's own color.
 - Animations: "Set identities" runs whichever way is switched on; "Play a whole round" now does the same, the draw for the first dealer included.
 - Files: src/components/table3d/
+
+2026-12-25 11:02 PM EST - Deck list fix (COLOR deck no longer lost by a second tab)
+- A deck missing from an older tab's list is only counted as deleted when the delete button (or a deliberate removal) did it, so "Cantonese - COLOR" can no longer land in deckGone.
+- Its seed flags were renamed (b) so it comes back once, with its examples.
+- DECK EDIT opens on the main deck (Cantonese - STUDY) for display; the saved open deck is untouched until you switch.
+- Files: githubSync.ts, oneTimeFixes.ts, reworkedHandTypesDeck.ts, SetSketcher.tsx

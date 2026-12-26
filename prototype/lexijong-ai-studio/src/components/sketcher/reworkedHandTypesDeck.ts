@@ -16,8 +16,8 @@ import { SINGLE_COLOR_DECK_ID, makeSingleColorDeck, upgradeSingleColorDeck } fro
  */
 export const REWORKED_DECK_ID = 'deck_j965e8ahq7d_reworked';
 const STUDY_ID = 'deck_j965e8ahq7d';
-const FLAG = 'chromajong.seeded.reworkeddeck.20261226';
-const FLAG_EX = 'chromajong.seeded.reworkeddeck.examples.20261226';
+const FLAG = 'chromajong.seeded.reworkeddeck.20261226b';
+const FLAG_EX = 'chromajong.seeded.reworkeddeck.examples.20261226b';
 const VARIANTS_KEY = 'mauvejaune.sketcher.variants.v1';
 const OLD = '_sc';
 const SUF = '_rw';

@@ -59,6 +59,11 @@ export const REMOVED_DECK_IDS = new Set([
   // Leis, 12-25 (9:49 PM EST): the accidental copy of the visual-test deck. Backup: mauvejaune-setup/saves/deck_hxcmdg9pu6b_other_uu2gp-backup-2026-12-25.json.
   'deck_hxcmdg9pu6b_other_uu2gp',
 ]);
+/**
+ * 12-26: "Cantonese - COLOR" was marked deleted by mistake (a tab that loaded before the seed wrote its old list back, which counted as a delete; Leis never saw the deck).
+ * These ids are never treated as deleted, whatever the delete records (own or GitHub's) say.
+ */
+export const NOT_DELETED_DECK_IDS = new Set(['deck_j965e8ahq7d_reworked']);
 /** The deck that is opened when the open one was removed. */
 export const STUDY_DECK_ID = 'deck_j965e8ahq7d';
 export const notRemovedDeck = (i: { id: string }): boolean => !REMOVED_DECK_IDS.has(i.id);

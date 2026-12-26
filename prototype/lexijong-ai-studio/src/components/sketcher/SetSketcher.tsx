@@ -59,6 +59,8 @@ import { AllSavesButtons } from './AllSavesButtons.tsx';
 import { clearExploreCache, exploreHand, isJackpotKeys } from './handExplorer.ts';
 import { CopyHandButton, CopyExampleButton } from './CopyHandButton.tsx';
 import { withOneTimeFixes, notRemovedDeck, STUDY_DECK_ID } from './oneTimeFixes.ts';
+import { declareDeckDeleted } from './githubSync.ts';
+import { MAIN_DECK_KEY } from '../../deckPlay.ts';
 import { analyzeChange, migrateWorkspace, normalizeSpec, scoringWithProps } from './deckMigrate.ts';
 import {
   downloadJson,
@@ -542,10 +544,17 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
     const st = loadVariantStore(defaultWorkspace);
     const kept = st.variants.filter(notRemovedDeck);
     const activeId = kept.some((v) => v.id === st.activeId) ? st.activeId : (kept.find((v) => v.id === STUDY_DECK_ID)?.id ?? kept[0]?.id ?? st.activeId);
-    return { ...st, activeId, variants: withOneTimeFixes(kept) };
+    // Deck edit opens on the main deck (chosen in the dev panel, found by id); not found = the last one used, as before. Display only: the saved
+    // open deck is left alone until a deck is switched here (see the save below), so opening the page never counts as a change.
+    let mainId: string | null = null;
+    try { mainId = localStorage.getItem(MAIN_DECK_KEY); } catch { /* none */ }
+    const shownId = mainId && kept.some((v) => v.id === mainId) ? mainId : activeId;
+    return { ...st, activeId: shownId, storedActiveId: st.activeId, variants: withOneTimeFixes(kept) };
   }, []);
   const [variants, setVariants] = useState<DeckVariant[]>(store0.variants);
   const [activeVariantId, setActiveVariantId] = useState(store0.activeId);
+  const switchedRef = useRef(false);
+  if (activeVariantId !== store0.activeId) switchedRef.current = true;
   const initial = useMemo(() => prepareWorkspace((store0.variants.find((v) => v.id === store0.activeId) ?? store0.variants[0]).workspace), [store0]);
   const [config, setConfig] = useState<DeckConfig>(initial.config);
   const [scoring, setScoring] = useState<DeckScoring>(initial.scoring);
@@ -695,7 +704,8 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
     return () => clearTimeout(t);
   }, [config, scoring, deck, dealSize, showDuplicates, sortOrder, matrix, mode, display, rows, constructors, activeVariantId]);
   useEffect(() => {
-    const t = setTimeout(() => saveVariantStore({ activeId: activeVariantId, variants }), 200);
+    // Until a deck is switched in here, the saved open deck stays what it was (the main deck shown at the start is not written).
+    const t = setTimeout(() => saveVariantStore({ activeId: switchedRef.current ? activeVariantId : store0.storedActiveId, variants }), 200);
     return () => clearTimeout(t);
   }, [variants, activeVariantId]);
 
@@ -1073,6 +1083,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   const deleteVariant = () => {
     if (variants.length <= 1) return;
     const rest = variants.filter((v) => v.id !== activeVariantId);
+    declareDeckDeleted(activeVariantId);
     setVariants(rest);
     setActiveVariantId(rest[0].id);
     applyWorkspace(rest[0].workspace);

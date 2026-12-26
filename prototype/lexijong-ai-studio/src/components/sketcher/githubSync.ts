@@ -1,4 +1,4 @@
-import { withOneTimeFixes, notRemovedDeck, REMOVED_DECK_IDS, STUDY_DECK_ID } from './oneTimeFixes.ts';
+import { withOneTimeFixes, notRemovedDeck, REMOVED_DECK_IDS, NOT_DELETED_DECK_IDS, STUDY_DECK_ID } from './oneTimeFixes.ts';
 import { useSyncExternalStore } from 'react';
 import { mergeResultCaches, RESULTS_KEY } from './resultCache.ts';
 import { TILE_LIB_KEY } from './tileLibrary.ts';
@@ -191,6 +191,10 @@ type Item = { id: string; name?: string };
 /** Items someone really deleted (pressed delete): `${list key}|${item id}`. Only these count as deleted when a side lacks an item; a side that merely does not have an item (an older tab wrote its old list over the shared storage) never removes it. */
 export const TOMB_KEY = 'mauvejaune.sketcher.deleted.v2'; // v2: the v1 records (made by test browsers on 12-23) are not used any more
 /** Saves that are lists of items with an id, merged item by item (never as a whole), so a browser that is behind cannot roll back an item it did not change. */
+const DECKS_KEY = 'mauvejaune.sketcher.variants.v1';
+/** Decks the person deleted on purpose in this tab (the delete button). A deck missing from a write is only ever a delete when it is here (or removed by id in oneTimeFixes). */
+const explicitDeckDeletes = new Set<string>();
+export const declareDeckDeleted = (id: string): void => void explicitDeckDeletes.add(id);
 const LISTS: Record<string, { get: (v: any) => Item[] | null; set: (v: any, items: Item[]) => any }> = {
   // The six removed "(other copy)" decks never come back from GitHub, another tab or a phone: they are left out of every side before merging.
   'mauvejaune.sketcher.variants.v1': { get: (v) => (Array.isArray(v?.variants) ? v.variants.filter(notRemovedDeck) : null), set: (v, items) => ({ ...v, variants: items, activeId: items.some((i) => i.id === v.activeId) ? v.activeId : (items.find((i) => i.id === STUDY_DECK_ID)?.id ?? items[0]?.id) }) },
@@ -289,7 +293,7 @@ export function mergeList(k: string, localText: string | null, remoteText: strin
 /** The deleted-item records of this browser (and of GitHub's copy, when given). */
 function deadOf(remoteText?: string): Set<string> {
   const out = new Set<string>();
-  for (const t of [localStorage.getItem(TOMB_KEY), remoteText ?? null]) for (const i of itemsOf(TOMB_KEY, t) ?? []) out.add(i.id);
+  for (const t of [localStorage.getItem(TOMB_KEY), remoteText ?? null]) for (const i of itemsOf(TOMB_KEY, t) ?? []) if (!(i.id.startsWith(`${DECKS_KEY}|`) && NOT_DELETED_DECK_IDS.has(i.id.slice(DECKS_KEY.length + 1)))) out.add(i.id);
   return out;
 }
 
@@ -581,7 +585,8 @@ export function startSync(): void {
         let gone: string[] = [];
         for (const c of cur) {
           if (mineIds.has(c.id)) continue;
-          if (sn.has(c.id)) gone.push(c.id);
+          // A deck missing from a write is NOT a delete (a tab that loaded before another tab or the seed added it writes its old list): only the delete button or a removal by id is.
+          if (sn.has(c.id) && (k !== DECKS_KEY || explicitDeckDeletes.has(c.id) || REMOVED_DECK_IDS.has(c.id))) gone.push(c.id);
           else {
             out.push(c);
             kept = true;
