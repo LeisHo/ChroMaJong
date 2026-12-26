@@ -1,6 +1,6 @@
 import { whenSyncSettled } from './githubSync.ts';
 import { applyColorDeckFixes } from './oneTimeFixes.ts';
-import { getGenExamples, putGenExamplesKeepAll } from './resultCache.ts';
+import { getGenExamples, putGenExamplesKeepAll, rewriteTypeExamples } from './resultCache.ts';
 import { SINGLE_COLOR_DECK_ID, makeSingleColorDeck, upgradeSingleColorDeck } from './singleColorDeck.ts';
 
 /**
@@ -274,8 +274,41 @@ async function applyColorDeckFixesOnStart(): Promise<void> {
   }
 }
 
+/**
+ * 12-26 (Leis saw P3 and Q sets under P0, and seven-pairs hands in hand types that are not Nico): the first seed let a group of another size pass for a set type (quads under P0..P3, triples under Q). Each set type of COLOR (and its one-property copy)
+ * now has an example rule (a set type: one group of its size; a hand type: not a seven-pairs hand) (resultCache.ts: applied here every start and again whenever caches are merged, so a stale tab or GitHub copy cannot bring the wrong ones back; what is taken
+ * out is archived, never lost). Once, the correct examples of public/devpanel/set-examples-fix.json (made with the deck's own rules) are added to each COLOR set type.
+ * Only these two decks' own set types (ids ending _rw / _op) are touched.
+ */
+const FLAG_SETEX = 'chromajong.seeded.setexamples.20261226';
+async function cleanSetExamples(): Promise<void> {
+  try {
+    if (!(await whenSyncSettled())) return;
+    const raw = localStorage.getItem(VARIANTS_KEY);
+    if (!raw) return;
+    const decks = ((JSON.parse(raw) as { variants?: Any[] }).variants ?? []).filter((v) => v.id === REWORKED_DECK_ID || v.id === 'deck_j965e8ahq7d_oneprop');
+    if (!decks.length) return;
+    let fix: Record<string, string[][][]> | null = null;
+    if (!localStorage.getItem(FLAG_SETEX)) {
+      const r = await fetch('/devpanel/set-examples-fix.json', { cache: 'no-store' }).catch(() => null);
+      if (r?.ok) fix = (await r.json()) as Record<string, string[][][]>;
+    }
+    for (const d of decks) {
+      for (const c of (d.workspace?.constructors ?? []) as Any[]) {
+        if (!/_(rw|op)$/.test(String(c.id))) continue;
+        const rule = c.kind === 'set' ? { size: c.spec?.slots?.[0]?.size ?? 3 } : /nico/i.test(String(c.name)) ? null : { noSevenPairs: true }; // a seven-pairs hand is only an example of a Nico type
+        if (rule) rewriteTypeExamples(c.id, rule, d.id === REWORKED_DECK_ID && fix ? fix[c.id] ?? [] : []);
+      }
+    }
+    if (fix) localStorage.setItem(FLAG_SETEX, '1');
+  } catch {
+    /* tried again next start */
+  }
+}
+
 export function seedReworkedDeck(): void {
   void applyColorDeckFixesOnStart();
+  void cleanSetExamples();
   void (async () => {
     try {
       if (localStorage.getItem(FLAG) && localStorage.getItem(FLAG_EX)) return;

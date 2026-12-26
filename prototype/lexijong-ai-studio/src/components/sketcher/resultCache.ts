@@ -258,6 +258,90 @@ export function putGenExamplesKeepAll(lists: Record<string, string[][][]>): void
   }
 }
 /**
+ * "Example size" rules (12-26): a set type's example is exactly one group of the type's size. A rule is a small protected entry (hash of 'rej|' + type id) that syncs like every cache entry; whenever caches are
+ * merged (GitHub pull, another tab) it is applied again, so examples of another size that a stale copy brings back are taken out again. What is taken out goes to the example archive (never lost).
+ */
+const REJ_PREFIX = 'rej|';
+const REJ_HEAD = '{"examplesOnly":true,"rej":1';
+const sizeKeep = (size: number) => (ex: string[][]): boolean => Array.isArray(ex) && ex.length === 1 && Array.isArray(ex[0]) && ex[0].length === size;
+/** A seven-pairs hand (Nico) is only an example of a Nico type: 7 or more groups, every one a pair. */
+const isSevenPairs = (ex: string[][]): boolean => Array.isArray(ex) && ex.length >= 7 && ex.every((g) => Array.isArray(g) && g.length === 2);
+export interface ExampleRule { size?: number; noSevenPairs?: boolean }
+const ruleKeep = (r: ExampleRule) => (ex: string[][]): boolean => (r.size === undefined || sizeKeep(r.size)(ex)) && !(r.noSevenPairs && isSevenPairs(ex));
+/** Takes the examples that fail `keep` out of one type's generated list and last saved result (into the archive). Returns the kept generated list and whether anything changed. */
+function filterTypeExamples(all: Record<string, Entry>, studyId: string, keep: (ex: string[][]) => boolean, now: number): { gen: string[][][]; changed: boolean } {
+  const bad: string[][][] = [];
+  let changed = false;
+  const part = (list: string[][][]): string[][][] => {
+    const good: string[][][] = [];
+    for (const ex of list) (keep(ex) ? good : bad).push(ex);
+    return good;
+  };
+  let gen: string[][][] = [];
+  const genKey = hash(GEN_PREFIX + studyId);
+  try {
+    if (all[genKey]) {
+      const v = JSON.parse(all[genKey].r) as { examples?: string[][][] };
+      gen = v.examples ?? [];
+      const good = part(gen);
+      if (good.length !== gen.length) { all[genKey] = { ...all[genKey], t: now, r: JSON.stringify({ ...v, examples: good }) }; changed = true; }
+      gen = good;
+    }
+    const lastKey = pointerTarget(all[hash(LAST_PREFIX + studyId)]);
+    if (lastKey && all[lastKey]) {
+      const v = JSON.parse(all[lastKey].r) as { examples?: string[][][] };
+      if (Array.isArray(v.examples)) {
+        const good = part(v.examples);
+        if (good.length !== v.examples.length) { all[lastKey] = { ...all[lastKey], r: JSON.stringify({ ...v, examples: good }) }; memory.delete(lastKey); changed = true; }
+      }
+    }
+  } catch {
+    // an entry that cannot be read is left as it is
+  }
+  for (const g of bad) {
+    const k = hash(ARCH_PREFIX + exampleSig(g));
+    if (!all[k]) all[k] = { t: now, r: JSON.stringify({ examplesOnly: true, arch: 1, g }) };
+  }
+  return { gen, changed };
+}
+function applySizeRules(all: Record<string, Entry>, now: number): void {
+  for (const e of Object.values(all)) {
+    if (typeof e?.r !== 'string' || !e.r.startsWith(REJ_HEAD)) continue;
+    try {
+      const rule = JSON.parse(e.r) as { id?: string } & ExampleRule;
+      if (typeof rule.id === 'string' && (typeof rule.size === 'number' || rule.noSevenPairs)) filterTypeExamples(all, rule.id, ruleKeep(rule), now);
+    } catch {
+      // skip
+    }
+  }
+}
+/**
+ * Makes "a set type's example is one group of `size` tiles" a rule for this type (see above), applies it now, and adds `add` to the generated list (new, passing, 50 at most). Written without trimming, so no
+ * saved result is dropped by this. Returns what changed.
+ */
+export function rewriteTypeExamples(studyId: string, rule: ExampleRule, add: string[][][] = []): { added: number } {
+  try {
+    const all = load();
+    const now = Date.now();
+    const ruleKey = hash(REJ_PREFIX + studyId);
+    const ruleText = JSON.stringify({ examplesOnly: true, rej: 1, id: studyId, ...(rule.size !== undefined ? { size: rule.size } : {}), ...(rule.noSevenPairs ? { noSevenPairs: 1 } : {}) });
+    let changed = false;
+    if (all[ruleKey]?.r !== ruleText) { all[ruleKey] = { t: now, r: ruleText }; changed = true; }
+    const keep = ruleKeep(rule);
+    const f = filterTypeExamples(all, studyId, keep, now);
+    changed = changed || f.changed;
+    const seen = new Set(f.gen.map(exampleSig));
+    const next = [...f.gen];
+    let added = 0;
+    for (const ex of add) if (next.length < 50 && keep(ex) && !seen.has(exampleSig(ex))) { seen.add(exampleSig(ex)); next.push(ex); added++; }
+    if (added) { all[hash(GEN_PREFIX + studyId)] = { t: now, r: JSON.stringify({ examplesOnly: true, examples: next }) }; changed = true; }
+    if (changed) localStorage.setItem(KEY, JSON.stringify(all));
+    return { added };
+  } catch {
+    return { added: 0 };
+  }
+}
+/**
  * The example archive: every example hand is stored once (under its own hash, whatever hand type it came from) with its own facts, so any
  * hand type whose rules it fits can use it later. Archive entries live in this same results cache, as small "examplesOnly" entries that
  * are never trimmed: every version of the app already keeps, merges and syncs such entries, so a tab on an older version cannot lose them.
@@ -430,6 +514,7 @@ export function mergeResultCaches(a: string | null | undefined, b: string | null
     if (!all[k]) all[k] = e;
     else all[k] = (e?.t ?? 0) > (all[k].t ?? 0) ? joinExamples(e, all[k]) : joinExamples(all[k], e);
   }
+  applySizeRules(all, Date.now());
   return JSON.stringify(trimEntries(all));
 }
 
