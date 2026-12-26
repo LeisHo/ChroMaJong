@@ -58,6 +58,12 @@ export interface BorderLook {
   subList?: Array<{ c?: string; w?: number; a?: boolean; s?: string; o?: Record<string, string> }>;
   /** The tile color that `color`, `subColor` and `subLines` were picked on (their tone is carried to the other tile colors); unset = worked out from the hue. */
   cs?: string;
+  /** FULLY CONCENTRIC (Leis 12-26): borders fill the tile down to the middle, as many as fit, each inside the last. concW = thickness of every generated line (multiplier like a list line's w); concOv = lines changed by hand, by index; grad = color stops (p 0..1) when gradOn. */
+  conc?: boolean;
+  concW?: number;
+  concOv?: Record<string, { c?: string; w?: number; s?: string; o?: Record<string, string> }>;
+  gradOn?: boolean;
+  grad?: Array<{ p: number; c: string; s?: string }>;
   /** "Alternate with white": every second added border is white, the others in the tile's color (a line's own color still wins). */
   subAlt?: boolean;
   /** Visual only: the border ring shows hatch lines (for fills other than the special "hatched border" fill). */
@@ -631,6 +637,38 @@ export function inferSourceColor(hex: string): string | undefined {
   }
   return best;
 }
+
+/** What a tile needs to draw a fully concentric border (colors already carried to the tile's color). */
+export interface ConcSpec { w: number; alt: boolean; stops?: Array<{ p: number; c: string }>; ov: Record<string, { c?: string; w?: number }> }
+const lerpHex = (a: string, b: string, k: number): string => {
+  const x = hexRgb(a), y = hexRgb(b);
+  if (!x || !y) return a;
+  return `#${((1 << 24) | (Math.round(x[0] + (y[0] - x[0]) * k) << 16) | (Math.round(x[1] + (y[1] - x[1]) * k) << 8) | Math.round(x[2] + (y[2] - x[2]) * k)).toString(16).slice(1)}`;
+};
+/** The color of a gradient at position p (0..1) from its stops. */
+export function gradientAt(stops: Array<{ p: number; c: string }>, p: number): string {
+  const s = [...stops].sort((a, b) => a.p - b.p);
+  if (!s.length) return '#FFFFFF';
+  if (p <= s[0].p) return s[0].c;
+  for (let i = 1; i < s.length; i++) if (p <= s[i].p) return lerpHex(s[i - 1].c, s[i].c, (p - s[i - 1].p) / Math.max(1e-6, s[i].p - s[i - 1].p));
+  return s[s.length - 1].c;
+}
+/** The generated lines of a fully concentric border: thickness `w * unit` px each (or the line's own), until `depth` px are filled; never more than 60 and none thinner than half a pixel. */
+export function concLines(c: ConcSpec, depth: number, unit: number): SubRes[] {
+  const ws: number[] = [];
+  let cum = 0;
+  while (cum < depth && ws.length < 60) {
+    const m = Math.max(0.5 / Math.max(unit, 0.01), c.ov[ws.length]?.w ?? c.w);
+    ws.push(m);
+    cum += m * unit;
+  }
+  const n = ws.length;
+  return ws.map((m, i) => {
+    const own = c.ov[i]?.c;
+    const auto = c.alt && i % 2 === 1 ? '#FFFFFF' : c.stops?.length ? gradientAt(c.stops, n > 1 ? i / (n - 1) : 0) : 'self';
+    return { c: own ?? auto, m };
+  });
+}
 /** The deck's base color of a tile color. */
 const baseOf = (look: TileLook, color: string, special: boolean): string | undefined => (special ? look.colors[`sp:${color}`] : undefined) ?? look.colors[color] ?? COLOR_HEX[color];
 /** A border color picked on tile color `from`, carried to tile color `to`: same hue difference, same lightness and chroma relation, in OKLCH. Gray, white and black stay. */
@@ -654,7 +692,7 @@ function toneFor(look: TileLook, t: LookTile, c: string | undefined, src?: strin
   const tb = baseOf(look, t.color, Boolean(t.special));
   return fb && tb ? shiftTone(c, fb, tb) : c;
 }
-export function resolveBorder(look: TileLook, t: LookTile): { mul: number | undefined; color: string | undefined; sub: boolean; subMul: number | undefined; subColor: string | undefined; subLines: string[] | undefined; subList: Array<{ c?: string; w?: number; a?: boolean; s?: string; o?: Record<string, string> }>; subAlt: boolean; subRes: SubRes[]; stored: boolean; hatch: boolean; hatchW: number | undefined; hatchP: number | undefined; hatchS: number | undefined } {
+export function resolveBorder(look: TileLook, t: LookTile): { mul: number | undefined; color: string | undefined; sub: boolean; subMul: number | undefined; subColor: string | undefined; subLines: string[] | undefined; subList: Array<{ c?: string; w?: number; a?: boolean; s?: string; o?: Record<string, string> }>; subAlt: boolean; subRes: SubRes[]; stored: boolean; conc: ConcSpec | undefined; hatch: boolean; hatchW: number | undefined; hatchP: number | undefined; hatchS: number | undefined } {
   const fn = fillName(t);
   const ownShape = t.special ? look.borders?.[borderKey(fn, true, shapeOf(t))] : undefined;
   const ownOld = t.special ? look.borders?.[borderKey(fn, true)] : undefined;
@@ -663,7 +701,7 @@ export function resolveBorder(look: TileLook, t: LookTile): { mul: number | unde
   return {
     mul: own?.mul ?? reg?.mul ?? look.borderMul,
     color: toneFor(look, t, own?.color ?? reg?.color, (own?.color !== undefined ? own?.cs : reg?.cs)) ?? look.borderColor,
-    sub: Boolean(own?.sub ?? reg?.sub) || Boolean((own?.subLines ?? reg?.subLines)?.length) || Boolean((own?.subList ?? reg?.subList)?.length),
+    sub: Boolean(own?.conc ?? reg?.conc) || Boolean(own?.sub ?? reg?.sub) || Boolean((own?.subLines ?? reg?.subLines)?.length) || Boolean((own?.subList ?? reg?.subList)?.length),
     subMul: own?.subMul ?? reg?.subMul,
     subColor: toneFor(look, t, own?.subColor ?? reg?.subColor, own?.subColor !== undefined ? own?.cs : reg?.cs),
     subLines: (own?.subLines ?? reg?.subLines)?.map((c) => toneFor(look, t, c, own?.subLines ? own?.cs : reg?.cs) ?? c),
@@ -671,6 +709,13 @@ export function resolveBorder(look: TileLook, t: LookTile): { mul: number | unde
     subAlt: Boolean(own?.subAlt ?? reg?.subAlt),
     subRes: resolveSubList(subListOf({ ...reg, ...own }), Boolean(own?.subAlt ?? reg?.subAlt)).map((r) => ({ ...r, c: (t.color && r.o?.[t.color]) || (toneFor(look, t, r.c, r.s, Boolean((own?.subList ?? reg?.subList)?.length)) ?? r.c) })),
     stored: Boolean((own?.subList ?? reg?.subList)?.length),
+    conc: (() => {
+      const e = { ...reg, ...own };
+      if (!e.conc) return undefined;
+      const ov: Record<string, { c?: string; w?: number }> = {};
+      for (const [k, v] of Object.entries(e.concOv ?? {})) ov[k] = { w: v.w, c: (t.color && v.o?.[t.color]) || toneFor(look, t, v.c, v.s) };
+      return { w: e.concW ?? 1, alt: Boolean(e.subAlt), stops: e.gradOn && e.grad?.length ? e.grad.map((g) => ({ p: g.p, c: toneFor(look, t, g.c, g.s) ?? g.c })) : undefined, ov };
+    })(),
     hatch: Boolean(own?.hatch ?? reg?.hatch),
     hatchW: own?.hatchW ?? reg?.hatchW,
     hatchP: own?.hatchP ?? reg?.hatchP,

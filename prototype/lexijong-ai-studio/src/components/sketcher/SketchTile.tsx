@@ -5,7 +5,7 @@ import { COLOR_HEX, FACE_PATTERNS, type ModelTile } from '../../../shared/deckCo
 import { useTileStyle } from '../../utils/tileStyle.tsx';
 import { DEFAULT_ROT3, polySymbol, solidParts } from './solid3d.ts';
 import { handleTilePick } from './tilePicker.ts';
-import { DEFAULT_RESOLVED, shades3d, getTileLook, lookTouches, resolveBorder, resolveColor, resolveLook, subscribeTileLook, useTileLook, type ResolvedLook } from './tileLook.ts';
+import { DEFAULT_RESOLVED, shades3d, getTileLook, lookTouches, resolveBorder, concLines, resolveColor, resolveLook, subscribeTileLook, useTileLook, type ResolvedLook } from './tileLook.ts';
 
 /** Per-tile visual tweaks (shift, scale, spacing, outline and hatch) for the tile being drawn. */
 const LookCtx = createContext<ResolvedLook>(DEFAULT_RESOLVED);
@@ -49,6 +49,8 @@ function subShadowRes(t: number, res: Array<{ c: string; m: number }>, own: stri
   return res.map(({ c, m }) => { cum += t * m; return `inset 0 0 0 ${cum.toFixed(2)}px ${c === 'self' ? own : c}`; }).join(', ');
 }
 /** Corner radius of each tile size (the rounded-[..px] of SIZE_CLASSES). The subborder's corners are the tile's radius minus the border width, so every line is an exact offset of the one outside it. */
+/** Narrowest width of each tile size in px (the depth the fully concentric borders fill is half of it). */
+const TILE_MIN_W: Record<string, number> = { dict: 24, xs: 32, sm: 40, rack: 48, md: 48, lg: 64, xl: 80 };
 const TILE_RADIUS: Record<string, number> = { dict: 5, xs: 6, sm: 7, rack: 9, md: 9, lg: 11, xl: 13 };
 const SIZE_CLASSES: Record<string, string> = {
   dict: 'w-6 h-[30px] rounded-[5px]',
@@ -1048,21 +1050,77 @@ function blendToGrid(base: Dot[], nFace: number, rand: number, gap: number, lo: 
         if (d >= need) continue;
         const ex = need - d;
         const sum = out[i][2] + out[j][2];
-        out[i][2] = Math.max(0, out[i][2] - (ex * out[i][2]) / sum);
-        out[j][2] = Math.max(0, out[j][2] - (ex * out[j][2]) / sum);
+        // shrink within the size range first (never below the smallest size); what still touches is dropped below
+        out[i][2] = Math.max(Math.min(lo, out[i][2]), out[i][2] - (ex * out[i][2]) / sum);
+        out[j][2] = Math.max(Math.min(lo, out[j][2]), out[j][2] - (ex * out[j][2]) / sum);
       }
     }
   }
-  return out.filter((d) => d[2] > 0.05);
+  const kept: Dot[] = [];
+  for (const d of out) {
+    if (d[2] <= 0.05) continue;
+    if (kept.every((k) => Math.hypot(k[0] - d[0], k[1] - d[1]) >= k[2] + d[2] + gap - 1e-6)) kept.push(d);
+  }
+  return kept;
+}
+/**
+ * Fill the gaps (Leis, 12-26): after the layout is made, smaller circles go wherever one fits, never below the smallest size and always with the full spacing.
+ * Candidate places are fixed (seeded) and each has its own fixed draw u; a place is used when u < randomness, so fillers come in gradually as randomness goes up
+ * (none at 0, the grid stays clean). The face is filled first, the wide area after, so the face does not depend on whether the pattern was moved.
+ */
+function fillGaps(base: Dot[], gap: number, lo: number, hi: number, rand: number, ext: boolean): Dot[] {
+  if (rand <= 0) return base;
+  const out = base.map((d) => [...d] as Dot);
+  const CELL = 14;
+  const grid = new Map<string, number[]>();
+  const keyOf = (x: number, y: number) => `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`;
+  out.forEach((d, i) => { const k = keyOf(d[0], d[1]); (grid.get(k) ?? grid.set(k, []).get(k)!).push(i); });
+  const reach = Math.ceil((hi * 2 + gap) / CELL) + 1;
+  const room = (x: number, y: number): number => {
+    let best = Infinity;
+    const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL);
+    for (let gx = cx - reach; gx <= cx + reach; gx++) for (let gy = cy - reach; gy <= cy + reach; gy++) for (const i of grid.get(`${gx},${gy}`) ?? []) { const d = out[i]; best = Math.min(best, Math.hypot(d[0] - x, d[1] - y) - d[2] - gap); }
+    return best;
+  };
+  const stage = (x0: number, y0: number, x1: number, y1: number, step: number, seed: number, skipFace: boolean) => {
+    const r = rng(seed);
+    const cands: Array<[number, number, number]> = [];
+    for (let x = x0; x <= x1; x += step) for (let y = y0; y <= y1; y += step) {
+      const px = x + (r() - 0.5) * step, py = y + (r() - 0.5) * step, u = r();
+      if (skipFace && px >= FACE.x0 && px <= FACE.x1 && py >= FACE.y0 && py <= FACE.y1) continue;
+      cands.push([px, py, u]);
+    }
+    for (let i = cands.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [cands[i], cands[j]] = [cands[j], cands[i]]; }
+    for (const [x, y, u] of cands) {
+      if (rand < 1 && u >= rand) continue;
+      const fit = room(x, y);
+      if (fit < lo) continue;
+      const rad = Math.min(hi, fit);
+      out.push([x, y, rad]);
+      const k = keyOf(x, y); (grid.get(k) ?? grid.set(k, []).get(k)!).push(out.length - 1);
+    }
+  };
+  stage(FACE.x0, FACE.y0, FACE.x1, FACE.y1, Math.max(0.8, lo * 0.7), 4242, false);
+  if (ext) stage(BIG.x0, BIG.y0, BIG.x1, BIG.y1, Math.max(1.6, lo), 4243, true);
+  return out;
 }
 function dotLayout(gap: number, min: number, max: number, bias?: number, ext?: boolean, rand?: number): Array<[number, number, number]> {
+  const key = `F|${gap}|${min}|${max}|${bias ?? ''}|${ext ? 'x' : ''}|${rand ?? ''}`;
+  const hit = dotCache.get(key);
+  if (hit) return hit;
+  const out = fillGaps(dotLayoutRaw(gap, min, max, bias, ext, rand), gap, Math.min(min, max), Math.max(min, max), rand ?? 1, Boolean(ext));
+  if (dotCache.size > 40) dotCache.clear();
+  dotCache.set(key, out);
+  return out;
+}
+function dotLayoutRaw(gap: number, min: number, max: number, bias?: number, ext?: boolean, rand?: number): Array<[number, number, number]> {
   if (rand !== undefined && rand < 1) {
     const key = `${gap}|${min}|${max}|${bias ?? ''}|${ext ? 'x' : ''}|r${rand}`;
     const hit = dotCache.get(key);
     if (hit) return hit;
     const lo = Math.min(min, max);
     const hi = Math.max(min, max);
-    const base = dotLayout(gap, min, max, bias, ext);
+    const base = dotLayoutRaw(gap, min, max, bias, ext);
     const nFace = base.filter(([x, y]) => x >= FACE.x0 && x <= FACE.x1 && y >= FACE.y0 && y <= FACE.y1).length;
     // face circles first in the list: reorder so index < nFace means "in the face"
     const sorted = [...base.filter(([x, y]) => x >= FACE.x0 && x <= FACE.x1 && y >= FACE.y0 && y <= FACE.y1), ...base.filter(([x, y]) => !(x >= FACE.x0 && x <= FACE.x1 && y >= FACE.y0 && y <= FACE.y1))];
@@ -1515,7 +1573,7 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
         <span
           aria-hidden="true"
           className="absolute inset-0 pointer-events-none"
-          style={{ borderRadius: `${Math.max(0, TILE_RADIUS[size] - bwNow).toFixed(2)}px`, boxShadow: bord.subRes.length ? subShadowRes(Math.max(1, baseBorder * 0.4), bord.subRes, ownHex) : subShadow(Math.max(1, baseBorder * 0.4) * (bord.subMul ?? 1), bord.subColor === 'self' ? ownHex : bord.subColor ?? '#E9C98F', bord.subLines, ownHex) }}
+          style={{ borderRadius: `${Math.max(0, TILE_RADIUS[size] - bwNow).toFixed(2)}px`, boxShadow: bord.conc ? subShadowRes(Math.max(1, baseBorder * 0.4), concLines(bord.conc, Math.max(0, TILE_MIN_W[size] / 2 - bwNow), Math.max(1, baseBorder * 0.4)), ownHex) : bord.subRes.length ? subShadowRes(Math.max(1, baseBorder * 0.4), bord.subRes, ownHex) : subShadow(Math.max(1, baseBorder * 0.4) * (bord.subMul ?? 1), bord.subColor === 'self' ? ownHex : bord.subColor ?? '#E9C98F', bord.subLines, ownHex) }}
         />
       )}
       {hatchedBasic ? (

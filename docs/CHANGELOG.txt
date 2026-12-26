@@ -1746,3 +1746,8 @@ pushed yet when written.
 - Dev panel settings: the server (api/save-settings.js) merges two devices' settings against the version the page loaded (_base), so one device's Save no longer replaces the other's. A save without _base replaces the file as before. Dev panel Save still goes to GitHub.
 - Deck-removal and deck-protection rules are unchanged.
 - Files: githubSync.ts, savesBundle.ts, api/save-settings.js, dev-panel.js
+
+2026-12-26 8:55 AM EST - Tile look: fully concentric borders with gradient colors, random dots gap filling
+- Borders: a "fully concentric" option fills the whole tile with borders, with gradient colors (a color bar with as many stops as wanted). Optional new border fields only (conc, concW, concOv, gradOn, grad); nothing is migrated.
+- Random dots fill gaps. No data is moved.
+- Files: TileLookPanel.tsx, tileLook.ts, SketchTile.tsx, tileArt.tsx

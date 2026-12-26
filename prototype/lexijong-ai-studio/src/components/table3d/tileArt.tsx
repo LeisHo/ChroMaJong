@@ -1,6 +1,6 @@
 import type { ModelTile } from '../../../shared/deckConfig.ts';
 import { GameTileFace } from '../sketcher/SketchTile.tsx';
-import { getTileLook, resolveBorder, resolveColor } from '../sketcher/tileLook.ts';
+import { getTileLook, resolveBorder, concLines, resolveColor } from '../sketcher/tileLook.ts';
 import { COLOR_HEX } from '../../../shared/deckConfig.ts';
 
 /**
@@ -76,12 +76,13 @@ export async function buildAtlas(host: HTMLElement, tiles: ModelTile[], aspect: 
     const ringW = base * (b.mul ?? 1) * px;
     const subW = Math.max(1, base * 0.4) * (b.subMul ?? 1) * px;
     const subC = b.subColor === 'self' ? own : b.subColor ?? '#E9C98F';
-    if (b.subRes.length) {
+    const subRes = b.conc ? concLines(b.conc, Math.max(0, w / 2 - ringW), Math.max(1, base * 0.4) * px) : b.subRes;
+    if (subRes.length) {
       // the added borders: each line's own thickness, every one inside the main border and the ones before it; the widest ring is drawn first so the thinner ones stay visible on top
       const t0 = Math.max(1, base * 0.4) * px;
       const cum: number[] = [];
-      b.subRes.forEach((x, i) => cum.push((cum[i - 1] ?? 0) + t0 * x.m));
-      for (let i = b.subRes.length - 1; i >= 0; i--) frame(ringW + cum[i], b.subRes[i].c === 'self' ? own : b.subRes[i].c);
+      subRes.forEach((x, i) => cum.push((cum[i - 1] ?? 0) + t0 * x.m));
+      for (let i = subRes.length - 1; i >= 0; i--) frame(ringW + cum[i], subRes[i].c === 'self' ? own : subRes[i].c);
     } else if (b.subLines?.length) {
       // several sublines (the 3D specials): thickness subW each, inside the main border; the widest ring is drawn first so the thinner ones stay visible on top
       const n = b.subLines.length;

@@ -37,6 +37,8 @@ import {
   savedLookOf,
   resolveSubList,
   inferSourceColor,
+  concLines,
+  type BorderLook,
 } from './tileLook.ts';
 import { Solid3dView } from './Solid3dView.tsx';
 import { DEFAULT_ROT3, type Rot3 } from './solid3d.ts';
@@ -236,7 +238,7 @@ const hexOf = (c: string, special: boolean): string => resolveColor(getTileLook(
 const chip = (on: boolean) => `px-2 py-1 rounded-lg border text-xs ${on ? 'border-[#C48A3F] bg-[#C48A3F]/20' : 'border-white/15 hover:border-white/30'}`;
 
 /** "Add border": the borders inside the main one, outside in. Each can be deleted, dragged up or down, and follows the line above unless it has its own color or thickness. */
-function BorderList({ entry, tip, ownHex, tileColor, onWrite }: { tileColor: string; entry: { stored?: boolean; subList: Array<{ c?: string; w?: number; a?: boolean; s?: string; o?: Record<string, string> }>; subAlt: boolean; subRes: Array<{ c: string; m: number }> }; tip: string; ownHex: string; onWrite: (list: Array<{ c?: string; w?: number; a?: boolean; s?: string; o?: Record<string, string> }>, alt: boolean) => void }) {
+function BorderList({ entry, tip, ownHex, tileColor, onWrite, cb, onConc, concRes }: { tileColor: string; cb: BorderLook; onConc: (patch: BorderLook) => void; concRes: Array<{ c: string; m: number }> | null; entry: { stored?: boolean; subList: Array<{ c?: string; w?: number; a?: boolean; s?: string; o?: Record<string, string> }>; subAlt: boolean; subRes: Array<{ c: string; m: number }> }; tip: string; ownHex: string; onWrite: (list: Array<{ c?: string; w?: number; a?: boolean; s?: string; o?: Record<string, string> }>, alt: boolean) => void }) {
   const res = entry.subRes;
   // A line without a color of its own used to follow the line above for ever. Now a color is copied once and then stays: lines of an older list get theirs written
   // the first time the list is edited (the color each line shows without "Alternate"), so nothing changes in how they look.
@@ -282,12 +284,69 @@ function BorderList({ entry, tip, ownHex, tileColor, onWrite }: { tileColor: str
     if (p.w !== undefined) { x.w = p.w ?? x.w; }
     onWrite(l, entry.subAlt);
   };
+  if (cb.conc) {
+    // FULLY CONCENTRIC: the generated borders, each can still be changed by hand (its own color / thickness); "auto" brings the automatic value back.
+    const ov = cb.concOv ?? {};
+    const setOv = (i: number, patchv: { c?: string | null; w?: number | null; only?: boolean }) => {
+      const cur = { ...(ov[String(i)] ?? {}) };
+      if (patchv.c === null) { delete cur.c; delete cur.s; delete cur.o; }
+      else if (patchv.c !== undefined) { if (patchv.only) cur.o = { ...cur.o, [tileColor]: patchv.c }; else { cur.c = patchv.c; cur.s = tileColor; delete cur.o; } }
+      if (patchv.w === null) delete cur.w; else if (patchv.w !== undefined) cur.w = patchv.w;
+      const next = { ...ov };
+      if (Object.keys(cur).length) next[String(i)] = cur; else delete next[String(i)];
+      onConc({ concOv: Object.keys(next).length ? next : undefined });
+    };
+    const stops = (cb.grad ?? []).map((g) => ({ pos: g.p, color: g.c }));
+    return (
+      <div className="flex flex-col gap-1" title={tip}>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title="Borders fill the whole tile down to the middle, each inside the last.">
+            <input type="checkbox" checked onChange={() => onConc({ conc: undefined })} />
+            Fully concentric
+          </label>
+          <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title="Every second border white, the others in their color.">
+            <input type="checkbox" checked={entry.subAlt} onChange={(e) => onWrite(list, e.target.checked)} />
+            Alternate with white
+          </label>
+          <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title="Each border takes the color of the bar at its place: the first at 0, the last at 1.">
+            <input type="checkbox" checked={Boolean(cb.gradOn)} onChange={(e) => onConc({ gradOn: e.target.checked || undefined, grad: e.target.checked && !cb.grad?.length ? [{ p: 0, c: '#FFFFFF', s: tileColor }, { p: 1, c: '#000000', s: tileColor }] : cb.grad })} />
+            Gradient colors
+          </label>
+          <label className="inline-flex items-center gap-1.5 text-[11px]">
+            Thickness of every border
+            <input type="range" min={0.3} max={6} step={0.1} value={cb.concW ?? 1} onChange={(e) => onConc({ concW: Number(e.target.value) })} className="w-24" />
+            <span className="tabular-nums">{(cb.concW ?? 1).toFixed(1)}</span>
+          </label>
+        </div>
+        {cb.gradOn && (
+          <GradientBar stops={stops} onChange={(s) => onConc({ grad: s.map((x) => ({ p: x.pos, c: x.color, s: cb.grad?.find((g) => g.p === x.pos && g.c === x.color)?.s ?? tileColor })) })} />
+        )}
+        <div className="text-[10px] text-[#8DB8A2]">{concRes?.length ?? 0} borders fill the tile. A line you change keeps its own color and thickness; the others follow the settings above.</div>
+        <div className="max-h-56 overflow-y-auto flex flex-col gap-1">
+          {(concRes ?? []).map((r, i) => (
+            <div key={i} className="flex flex-wrap items-center gap-2 rounded border border-white/10 px-1.5 py-0.5 text-[11px]">
+              <span className="w-14">Border {i + 1}</span>
+              <input type="color" aria-label={`Border ${i + 1} color`} value={hex(r.c).length === 7 ? hex(r.c) : '#ffffff'} onChange={(e) => setOv(i, { c: e.target.value, only: only[i] })} />
+              <label className="inline-flex items-center gap-1"><input type="checkbox" checked={Boolean(ov[String(i)]?.o?.[tileColor]) || only[i] === true} onChange={(e) => { setOnly((o2) => ({ ...o2, [i]: e.target.checked })); if (!e.target.checked && ov[String(i)]?.o?.[tileColor]) { const o3 = { ...ov[String(i)].o }; delete o3[tileColor]; onConc({ concOv: { ...ov, [String(i)]: { ...ov[String(i)], o: Object.keys(o3).length ? o3 : undefined } } }); } }} />this color only</label>
+              <input type="range" aria-label={`Border ${i + 1} thickness`} min={0.2} max={12} step={0.1} value={r.m} onChange={(e) => setOv(i, { w: Number(e.target.value) })} className="w-24" />
+              <span className="w-8 tabular-nums">{r.m.toFixed(1)}</span>
+              {ov[String(i)] && <button type="button" className="underline" onClick={() => setOv(i, { c: null, w: null })}>Auto</button>}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col gap-1" title={tip}>
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className="px-2 py-0.5 rounded border border-white/20 hover:bg-white/10 text-[11px]" onClick={() => onWrite(list.length ? [...list, { c: plain[plain.length - 1].c, a: true, w: plain[plain.length - 1].m, ...(plain[plain.length - 1].s ? { s: plain[plain.length - 1].s } : {}) }] : [{}], entry.subAlt)}>
           Add border
         </button>
+        <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title="Borders fill the whole tile down to the middle, each inside the last. Your own list is kept for when this is unticked.">
+          <input type="checkbox" checked={false} onChange={() => onConc({ conc: true })} />
+          Fully concentric
+        </label>
         <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title="The first border in its color, the second white, the third in the tile's color, the fourth white, and so on. A border with its own color still keeps it.">
           <input type="checkbox" checked={entry.subAlt} onChange={(e) => onWrite(list, e.target.checked)} />
           Alternate with white
@@ -941,6 +1000,9 @@ export function TileLookPanel() {
                 tip={sameBorder}
                 ownHex={ownHexPanel}
                 tileColor={color}
+                cb={look.borders?.[bk] ?? {}}
+                onConc={(patchc) => setBorderEntry(bk, patchc)}
+                concRes={B.conc ? concLines(B.conc, 36, 2.2) : null}
                 onWrite={(list, alt) => setBorderEntry(bk, { subList: list.length ? list : undefined, subAlt: alt || undefined, sub: list.length ? true : undefined, subLines: undefined, subColor: undefined, subMul: undefined })}
               />
             </div>
