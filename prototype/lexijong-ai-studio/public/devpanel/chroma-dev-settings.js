@@ -753,7 +753,7 @@
         var userActed = false;
         document.addEventListener('pointerdown', function (ev) { if (ev.isTrusted) userActed = true; }, true);
         function modesOff() {
-            if (userActed) return;
+            if (userActed || window.chromaModesUnlocked) return;
             var cb = document.getElementById('chkUiPanelEdit');
             if (cb && cb.checked) { cb.checked = false; cb.dispatchEvent(new Event('input', { bubbles: true })); cb.dispatchEvent(new Event('change', { bubbles: true })); }
             setValue('chkUiPanelEdit', false);
