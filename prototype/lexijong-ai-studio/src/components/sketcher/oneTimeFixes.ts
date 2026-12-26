@@ -1,3 +1,4 @@
+import { OLD_VERY_SPECIAL_ID, specialsFamilyTypes } from './specialsFamily.ts';
 import { OLD_JACKPOT_IDS, jackpotThreeTypes } from './jackpot3.ts';
 import type { DeckConfig } from '../../../shared/deckConfig.ts';
 
@@ -298,6 +299,27 @@ export const jackpotsReplaceFix = <V extends HasWorkspace>(v: V): V => {
     },
   };
 };
+/**
+ * Leis, 12-26: Kind of Special, Very Special and Only Specials (specialsFamily.ts) replace the old Very Special in both COLOR EXPANDED decks, once per deck. The old type goes by exact id
+ * (its results and examples stay in the results cache and the example archive). A type that is already there (a later edit of Leis) is left as it is.
+ */
+export const specialsFamilyFix = <V extends HasWorkspace>(v: V): V => {
+  const ws: any = v.workspace;
+  if (!LADDER_DECKS.has(v.id) || !ws || ws.specialsFamilySeeded) return v;
+  const cons: any[] = ws.constructors ?? [];
+  const fresh = specialsFamilyTypes().filter((t) => !cons.some((c) => c.id === t.id));
+  const rules: any[] = ws.scoring?.customHandRules ?? [];
+  const ruleOf = (c: any): any => ({ id: `hcon:${c.id}`, name: c.name, points: c.points, slots: c.spec.slots.slice(0, c.spec.numSets), conId: c.id, hand: c.spec.hand });
+  return {
+    ...v,
+    workspace: {
+      ...ws,
+      specialsFamilySeeded: true,
+      constructors: [...cons.filter((c) => c.id !== OLD_VERY_SPECIAL_ID), ...fresh],
+      ...(ws.scoring ? { scoring: { ...ws.scoring, customHandRules: [...rules.filter((r) => r.conId !== OLD_VERY_SPECIAL_ID), ...fresh.filter((c) => (c.points ?? 0) > 0).map(ruleOf)] } } : {}),
+    },
+  };
+};
 export const pointsLadderFix = <V extends HasWorkspace>(v: V): V => {
   const ws: any = v.workspace;
   if (!LADDER_DECKS.has(v.id) || !ws || ws.ladderSeeded) return v;
@@ -333,6 +355,7 @@ export function withOneTimeFixes<V extends HasWorkspace>(variants: V[]): V[] {
     v = specialsSetFix(v);
     v = pointsLadderFix(v);
     v = jackpotsReplaceFix(v);
+    v = specialsFamilyFix(v);
     // Leis, 12-25 (9:48 PM EST): the visual-test duplicate is renamed once; only while it still has the old name, so a later rename sticks. Name only.
     if (v.id === 'deck_hxcmdg9pu6b' && (v.name ?? '').trim() === 'Cantonese - STUDY copy') v = { ...v, name: 'Deck Style Tests' };
     if (!FIX_DECKS.has(v.id) || !v.workspace) return v;

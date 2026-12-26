@@ -8,6 +8,7 @@
  * Call activateDeck(config, scoring) first (the engine must know the deck and the type's own scoring rule).
  */
 import { outrankedDetail } from './outranked.ts';
+import { fallbackFor } from './exampleFallback.ts';
 import { jackpotWin, jackpotSecond, type PlayerLook } from './jackpot.ts';
 import {
   handFitsType,
@@ -31,6 +32,7 @@ import {
   type GroupType,
   type HandPropMode,
   useSpecMix,
+  typeGroupOf,
 } from './mauveProbability.ts';
 import type { CustomHandRule } from './deckScoring.ts';
 
@@ -76,6 +78,8 @@ export interface BuildResult {
   ms: number;
   /** Why fewer than wanted were found. */
   note?: string;
+  /** The hands are paid as another, higher type: no hand of the type's own was found (shared/exampleFallback.ts). */
+  fallback?: boolean;
 }
 
 const sigOf = (ex: string[][]): string => ex.map((g) => [...g].sort().join('.')).sort().join('|');
@@ -165,7 +169,7 @@ function buildJackpotExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
     const sg = sigOf(groups);
     if (seen.has(sg)) continue;
     if (!jackpotWin(groups.flat() as never, [], { extra: j.extra, concealed: j.concealed }, look)) continue;
-    if (!opts.unpaid && !(scoreTileGroups(groups, Boolean(opts.allDiff)).paidTypes ?? []).includes(opts.studyId)) continue;
+    // (Jackpots are paid by their own rule, not by scoreTileGroups, so a paid check here would reject every hand; jackpotWin above is the judge. Blank points do not matter either.)
     seen.add(sg);
     picked.push(groups);
   }
@@ -232,7 +236,7 @@ function buildJp7Examples(specIn: ConstructorSpec, deck: DeckSpec, opts: BuildOp
     const expo = jj ? [groups[0]] : [];
     const inHand = jj ? groups.slice(1).flat() : groups.flat();
     if (!jackpotWin(inHand as never, expo as never, specIn.hand.jackpot as never, look)) continue;
-    if (!opts.unpaid && !(scoreTileGroups(groups, Boolean(opts.allDiff)).paidTypes ?? []).includes(opts.studyId)) continue;
+    // (Jackpots are paid by their own rule, so jackpotWin above is the judge; blank points do not matter.)
     seen.add(sg);
     picked.push(groups);
   }
@@ -246,7 +250,11 @@ export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
   const spec = quadsOn(specIn);
   useSpecMix(spec);
   const t0 = Date.now();
-  const maxMs = opts.maxMs ?? 2500;
+  const maxMs0 = opts.maxMs ?? 2500;
+  // Types that may show fallback hands (shared/exampleFallback.ts) search three times as long for a hand of their own before giving up.
+  const useFallback = fallbackFor(opts.studyId) && !opts.unpaid;
+  const maxMsLong = useFallback ? maxMs0 * 3 : maxMs0;
+  const maxMs = maxMs0;
   const rand = rng(opts.seed ?? 12345);
   const allDiff = Boolean(opts.allDiff);
   const m = spec.uniform ? spec.numSets : Math.min(spec.numSets, spec.slots.length);
@@ -311,6 +319,8 @@ export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
     single: Map<number, { p: string; v: string }>;
     /** Slot index that must hold every special. */
     allSpecialsSlot?: number;
+    /** Slot index -> the special tile whose Triple/Quad (or pair) it must be (hand.specialsRepresented). */
+    pinTile?: Map<number, number>;
     /** The first `n` slots in "repeat" order must be identical groups. */
     repeatN: number;
   }
@@ -350,6 +360,16 @@ export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
       const idx = shuffle(slots.map((sl, i) => (slotSize(sl) === 3 ? i : -1)).filter((i) => i >= 0));
       vals.forEach((v, k) => idx[k] !== undefined && plan.single.set(idx[k], { p, v }));
     }
+    if (hand.specialsRepresented) {
+      const need = TYPES.map((t, i) => (t.special && hand.specialsRepresented!.groups.includes(typeGroupOf(i) ?? '') ? i : -1)).filter((i) => i >= 0);
+      const bigSlots = shuffle(slots.map((sl, i) => (slotSize(sl) >= 3 ? i : -1)).filter((i) => i >= 0));
+      const pairSlots = slots.map((sl, i) => (slotSize(sl) === 2 ? i : -1)).filter((i) => i >= 0);
+      const order = shuffle([...need]);
+      plan.pinTile = new Map();
+      // with pairCounts one of the specials may be the pair
+      if (hand.specialsRepresented.pairCounts && pairSlots.length && order.length > 1 && rand() < 0.5) plan.pinTile.set(pairSlots[0], order.pop()!);
+      order.forEach((t, k) => bigSlots[k] !== undefined && plan.pinTile!.set(bigSlots[k], t));
+    }
     if (hand.allSpecials) {
       const spIdx = TYPES.map((t, i) => (t.special ? i : -1)).filter((i) => i >= 0);
       const cands = slots
@@ -369,7 +389,9 @@ export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
     baseLists.map((list, si) => {
       const pin = plan.single.get(si);
       const sp = plan.allSpecialsSlot === si ? TYPES.map((t, i) => (t.special ? i : -1)).filter((i) => i >= 0) : null;
+      const pinT = plan.pinTile?.get(si);
       return list.filter((g) => {
+        if (pinT !== undefined && !g.tiles.every((t) => t === pinT)) return false;
         if (specialsFree && isSpecialTriple(g) && !pin && !sp) return true;
         if (hand.specialsSet && isSpecialsSet(g) && !pin && !sp) return true;
         if (!g.tiles.every((t) => plan.allowed[t])) return false;
@@ -382,6 +404,8 @@ export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
 
   // ---- the final judge: is the finished hand paid under this very type? ----
   const ownRule = (activeScoring().customHandRules ?? []).find((r) => r.conId === opts.studyId);
+  /** Hands that fit this type but are paid as a higher type (kept for the fallback). */
+  const fbHands: string[][][] = [];
   const paysThis = (groups: string[][]): boolean => {
     if (onePropertyWin() && !onePropertyKeysOk(groups.flat())) return false; // a hand of mixed properties can never win in this deck
     if (!ownRule) return true; // nothing to check against (the type is not in the scoring)
@@ -390,6 +414,7 @@ export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
     if (!(sc.paidTypes ?? []).includes(opts.studyId)) {
       // Fits the rules but another type is paid instead: remember which one, for the "no example" note.
       const mine = (sc.matchedTypes ?? []).find((x) => x.id === opts.studyId);
+      if (useFallback && mine && fbHands.length < 60) fbHands.push(groups);
       for (const id of sc.paidTypes ?? []) {
         const o = (sc.matchedTypes ?? []).find((x) => x.id === id);
         if (!o || !mine || o.id === opts.studyId) continue;
@@ -404,6 +429,7 @@ export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
     if (!opts.oddsById) return true;
     const out = outrankedDetail(groups, opts.studyId, opts.oddsById);
     if (!out) return true;
+    if (useFallback && fbHands.length < 60) fbHands.push(groups);
     const e = outranks.get(out.name) ?? { n: 0, points: out.points, myPoints: out.myPoints };
     e.n++;
     outranks.set(out.name, e);
@@ -434,7 +460,7 @@ export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
     let nodes = 0;
     const NODE_CAP = 3000;
     const dfs = (depth: number): boolean => {
-      if (Date.now() - t0 > maxMs || pool.length >= target) return true;
+      if (Date.now() - t0 > (pool.length ? maxMs0 : maxMsLong) || pool.length >= target) return true;
       if (depth === m) {
         checked++;
         const groups = chosen.map((g) => g.tiles.map((t) => TYPES[t].key as string));
@@ -501,13 +527,21 @@ export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
   };
 
   let note: string | undefined;
-  while (pool.length < target && Date.now() - t0 <= maxMs) {
+  while (pool.length < target && Date.now() - t0 <= (pool.length ? maxMs0 : maxMsLong)) {
     const before = pool.length;
     tryPlan(makePlan());
     plans++;
     if (plans > 3000 && pool.length === before && pool.length === 0) break;
   }
 
+  // No hand of the type's own: the hands that fit it but are paid as a higher type (only for the decks and types in shared/exampleFallback.ts).
+  let usedFallback = false;
+  if (pool.length === 0 && fbHands.length) {
+    const uniq = new Map<string, string[][]>();
+    for (const g of fbHands) uniq.set(sigOf(g), g);
+    for (const g of uniq.values()) if (!seen.has(sigOf(g))) pool.push({ ex: g, groups: g.map((grp) => makeGroup(grp.map((k) => TYPES.findIndex((t) => t.key === k)).filter((i) => i >= 0))) });
+    usedFallback = pool.length > 0;
+  }
   // ---- choose the most varied of what was found ----
   const tally = new Map<string, number>();
   const bump = (g: GroupType[], d: number) => {
@@ -544,5 +578,5 @@ export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
   if (picked.length < opts.want) {
     note = picked.length === 0 ? (onePropertyWin() ? 'No hand found. In this deck a winning hand must keep all its regular tiles to one color, one shape or one fill (specials ignored), so this type may be impossible here, or too tight to build quickly.' : (outranks.size ? outrankNote(outranks) : 'No hand found that pays this type (it may be impossible, or too tight to build quickly).')) : `Only ${picked.length} found in ${Math.round((Date.now() - t0) / 100) / 10}s.`;
   }
-  return { examples: picked, checked, ms: Date.now() - t0, note };
+  return { examples: picked, checked, ms: Date.now() - t0, note: usedFallback ? 'No hand of its own found: these hands fit the type but are paid as a higher type.' : note, ...(usedFallback ? { fallback: true } : {}) };
 }

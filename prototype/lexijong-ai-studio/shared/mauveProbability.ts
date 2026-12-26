@@ -155,7 +155,7 @@ export function sevenPairsApply(slots: SlotRule[], h: HandRule | undefined): boo
   const tiles = slots.reduce((n, x) => n + slotSize(x), 0);
   if (tiles % 2 !== 0 || tiles < 4 || slots.every((x) => slotSize(x) === 2)) return false;
   const valueRule = PROPS.some((p) => (h.props[p] ?? 'any') !== 'any') || !!h.family;
-  const setRule = h.pureMin > 0 || h.specialTriplesMin > 0 || h.distinctSets || h.noRepeats || sharedNeed(h) > 0 || h.matchTypes || h.matchValues || (h.repeatSets ?? 0) > 1 || h.rainbow || h.allSpecials;
+  const setRule = h.pureMin > 0 || h.specialTriplesMin > 0 || h.distinctSets || h.noRepeats || sharedNeed(h) > 0 || h.matchTypes || h.matchValues || (h.repeatSets ?? 0) > 1 || h.rainbow || h.allSpecials || h.specialsRepresented;
   if (!valueRule || setRule) return false;
   return handRuleLevels({ slots, hand: h } as unknown as CustomHandRule).sets === undefined; // a type that fixes how every set matches is about the sets
 }
@@ -491,6 +491,13 @@ export interface HandRule {
   allSpecials?: 'any' | 'notPair';
   /** With allSpecials: the Specials set (4 different specials in one group) does not count; each special must sit in its own group (a Triple, a Quad, or the pair). */
   allSpecialsOwn?: boolean;
+  /**
+   * Leis 12-26 (Kind of Special, Very Special): every special of the named groups (ids from the deck's special groups) must be the tile of its own group of identical tiles: a Triple or a Quad of it, or
+   * (pairCounts) the pair. The Specials set (4 different specials) never counts. Other specials may be anywhere.
+   */
+  specialsRepresented?: { groups: string[]; pairCounts?: boolean };
+  /** Types with the same stack group never stack with each other: the one paying the most is paid. */
+  stackGroup?: string;
   /** No tile appears twice anywhere in the hand, except the two identical tiles of a pair (the pair's tile still can't appear elsewhere). */
   noRepeats?: boolean;
   /**
@@ -806,6 +813,17 @@ function tileInSlotGroups(i: number, slot: SlotRule): boolean {
   if (slot.specials !== 'only' || !slot.specialGroups?.length) return true;
   const g = typeGroupOf(i);
   return g !== undefined && slot.specialGroups.includes(g);
+}
+/** The special tiles (type indexes) of the named groups that are not the tile of an identical group (Triple/Quad, or the pair when it counts) in these groups. */
+export function specialsRepMissing(rep: { groups: string[]; pairCounts?: boolean }, gs: GroupType[]): number[] {
+  const miss: number[] = [];
+  for (let i = 0; i < TYPES.length; i++) {
+    if (!TYPES[i].special) continue;
+    const gid = typeGroupOf(i);
+    if (gid === undefined || !rep.groups.includes(gid)) continue;
+    if (!gs.some((g) => g.tiles.every((t) => t === i) && (g.size >= 3 || (rep.pairCounts && g.size === 2)))) miss.push(i);
+  }
+  return miss;
 }
 export function groupMatchesSlot(g: GroupType, slot: SlotRule): boolean {
   if (slot.matchIdentity && !identityOk(g, slot)) return false;
@@ -1194,10 +1212,12 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
     //                    B = what the whole hand shares (one / two values of some properties, all curves).
     // Everything else (special-content, rainbow, repeat, no-repeat ... types) is paid as before: unless a stricter matched type replaces it or it contradicts a paid one.
     const isB = (r: CustomHandRule) => wholeProp(r) || !!r.hand?.family;
-    const isOther = (r: CustomHandRule) => !isB(r) && (specialsContent(r) || !!r.hand?.rainbow || !!r.hand?.repeatSets || !!r.hand?.matchValues || !!r.hand?.matchTypes || !!r.hand?.noRepeats || !!r.hand?.distinctSets);
+    const isOther = (r: CustomHandRule) => !isB(r) && (specialsContent(r) || !!r.hand?.stackGroup || !!r.hand?.rainbow || !!r.hand?.repeatSets || !!r.hand?.matchValues || !!r.hand?.matchTypes || !!r.hand?.noRepeats || !!r.hand?.distinctSets);
     const bTypes = matchedHand.filter(isB).filter((r) => !matchedHand.some((o) => o !== r && handRuleTieStricter(o, r)));
     const aTypes = matchedHand.filter((r) => !isB(r) && !isOther(r));
-    const otherTypes = matchedHand.filter(isOther);
+    // Types of one stack group (Kind of Special, Very Special, Only Specials) never stack: the one paying the most stays (a tie goes to the stricter, then the first).
+    const groupLoser = (r: CustomHandRule): boolean => !!r.hand?.stackGroup && matchedHand.some((o) => o !== r && o.hand?.stackGroup === r.hand!.stackGroup && (o.points > r.points || (o.points === r.points && (handRuleReplaces(o, r) || (!handRuleReplaces(r, o) && matchedHand.indexOf(o) < matchedHand.indexOf(r))))));
+    const otherTypes = matchedHand.filter(isOther).filter((r) => !groupLoser(r));
     // The properties a whole-hand type is about (the ones whose condition holds in this hand); an all-curves hand is about shape.
     const bProps = (r: CustomHandRule): PropName[] => (r.hand?.family ? (['shape'] as PropName[]) : matchedProps(r));
     // Properties every set of the hand matches on (values may differ).
@@ -1287,7 +1307,7 @@ function handRuleLevels(r: CustomHandRule): { sets: number | undefined; size: st
   return { sets: mixed ? undefined : sets, size: [...sizes].filter((n) => n >= 3).sort().join(','), props, need };
 }
 /** The type is about which special tiles the hand holds (every special / at least N special triples), not about how its sets match. */
-const specialsContent = (r: CustomHandRule): boolean => !!r.hand && (!!r.hand.allSpecials || r.hand.specialTriplesMin > 0);
+const specialsContent = (r: CustomHandRule): boolean => !!r.hand && (!!r.hand.allSpecials || !!r.hand.specialsRepresented || r.hand.specialTriplesMin > 0);
 /** Two hand types contradict each other when they need different set levels (1 / 2 properties, triples), different group sizes (triples vs quads), or a different number of whole-hand single-value properties. */
 function handRulesConflict(a: CustomHandRule, b: CustomHandRule, overlap?: (a: CustomHandRule, b: CustomHandRule) => boolean): boolean {
   const x = handRuleLevels(a);
@@ -1366,7 +1386,7 @@ const slotCache = new Map<string, { sub: boolean; eq: boolean }>();
  * into one value, so versions of one type (e.g. "- S" and "/ S") are not told apart by a box that changes nothing.
  */
 export function effectivePairs(h: HandRule): 'none' | 'on' | 'off' | 'legacy' {
-  const legacyCounts = Object.values(h.props ?? {}).some((m) => m && m !== 'any') || Boolean(h.family) || Boolean(h.allSpecials) || Boolean(h.noRepeats) || Boolean(h.distinctSets);
+  const legacyCounts = Object.values(h.props ?? {}).some((m) => m && m !== 'any') || Boolean(h.family) || Boolean(h.allSpecials) || Boolean(h.specialsRepresented) || Boolean(h.noRepeats) || Boolean(h.distinctSets);
   const newOnly = sharedNeed(h) > 0 || Boolean(h.matchValues) || Boolean(h.matchTypes) || (h.repeatSets ?? 0) > 0 || Boolean(h.rainbow);
   if (!legacyCounts && !newOnly) return 'none';
   if (h.pairsCount === true) return 'on';
@@ -1440,6 +1460,10 @@ export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule, contain
   const spMode = (r: CustomHandRule): number => (r.hand?.specialsFree ? 2 : r.slots.every((sl) => sl.specials === 'exclude') ? 0 : 1);
   // A "same properties in every set" type never stacks with the plain 1-/2-match type of the same level, whatever its specials setting (a hand that fits both pays the WS= one only).
   if (spMode(hi) > spMode(lo) && !wsOverPlain) return false;
+  if (b.specialsRepresented) {
+    // hi must need at least the specials lo needs, and not count the pair where lo does not
+    if (!a.specialsRepresented || !b.specialsRepresented.groups.every((g) => a.specialsRepresented!.groups.includes(g)) || (a.specialsRepresented.pairCounts && !b.specialsRepresented.pairCounts)) return false;
+  }
   if ((a.family ?? '') !== (b.family ?? '')) return false;
   if (JSON.stringify(a.rainbow ?? null) !== JSON.stringify(b.rainbow ?? null)) return false;
   if ((a.repeatSets ?? 0) !== (b.repeatSets ?? 0)) return false;
@@ -1834,6 +1858,7 @@ function handOk(vIn: number[], groupsIn: GroupType[], spec: ConstructorSpec): bo
     for (let i = 0; i < TYPES.length; i++) if (v[i] > 0 && !tileInFamily(i, h.family)) return false;
   }
   if (!wholePropsHold(v, h)) return false;
+  if (h.specialsRepresented && specialsRepMissing(h.specialsRepresented, groupsIn).length) return false;
   if (h.allSpecials && NEUTRAL_SPECIALS) return false;
   if (h.allSpecials) {
     const have = new Set<number>();
@@ -1947,6 +1972,7 @@ export function runConstructor(
     !(spec.hand.repeatSets && spec.hand.repeatSets > 1) &&
     !spec.hand.family &&
     !spec.hand.allSpecials &&
+    !spec.hand.specialsRepresented &&
     !spec.slots.some((sl) => sl.mustExist);
   let curLists = lists;
   const listFor = (depth: number) => (spec.uniform ? curLists[0] : curLists[depth]);
@@ -3056,6 +3082,10 @@ export function explainHandMismatch(specIn: ConstructorSpec, groupsIn: string[][
   {
     const why = matchLevelProblem(h, wg);
     if (why) return why;
+  }
+  if (h.specialsRepresented) {
+    const miss = specialsRepMissing(h.specialsRepresented, wg0);
+    if (miss.length) return `Needs a Triple (or Quad${h.specialsRepresented.pairCounts ? ', or the pair' : ''}) of every special of the group; missing ${miss.length}.`;
   }
   if (h.allSpecials) {
     const have = new Set<number>();

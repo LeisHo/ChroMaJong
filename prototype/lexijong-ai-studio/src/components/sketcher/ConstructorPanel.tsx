@@ -52,6 +52,7 @@ import {
   type SlotRule,
 } from '../../../shared/mauveProbability.ts';
 import { outrankedBy, outrankedByName } from '../../../shared/outranked.ts';
+import { fallbackFor } from '../../../shared/exampleFallback.ts';
 import type { TileColor } from '../../../shared/mauveTypes.ts';
 import { MauveTileGlyph } from '../MauveTileView.tsx';
 import { SketchTile as MauveTileView } from './SketchTile.tsx';
@@ -478,8 +479,40 @@ let OUTRANK_SIG = '';
 /** For a type whose every hand also fits a switched-on type that scores more (or is rarer): that type's name, by id (from the rules, not from examples). */
 let OUTRANK_COVER: Record<string, string> = {};
 
-/** An example still fits when every tile exists in the deck with enough copies and (for a hand type) the hand is paid under this type. */
+/**
+ * Examples (Leis, 12-26; shared/exampleFallback.ts, one switch): in the decks the switch names, a type with at least one hand of its own shows only such hands; a type with none shows hands that
+ * fit it but are paid as a higher type (labelled under the example). The hands known for the type are the saved generated ones and the last result's.
+ */
+const PROPER_MEMO = new Map<string, boolean>();
+function hasProperExample(deck: DeckSpec, study: ConstructorStudy, allDiff: boolean): boolean {
+  const pool: string[][][] = [...getGenExamples(study.id), ...((getLastResult(study.id)?.result.examples as string[][][] | undefined) ?? [])];
+  const key = `${study.id}|${pool.length}|${OUTRANK_SIG}|${study.points}|${study.off}|${JSON.stringify(study.spec).length}`;
+  const hit = PROPER_MEMO.get(key);
+  if (hit !== undefined) return hit;
+  const r = pool.some((e) => exampleFitsStrict(e, deck, study, allDiff, false));
+  if (PROPER_MEMO.size > 400) PROPER_MEMO.clear();
+  PROPER_MEMO.set(key, r);
+  return r;
+}
 function exampleFits(ex: string[][], deck: DeckSpec, study: ConstructorStudy, allDiff: boolean): boolean {
+  if (exampleFitsStrict(ex, deck, study, allDiff, false)) return true;
+  if (!fallbackFor(study.id) || (study.kind ?? 'hand') !== 'hand' || !study.points || study.off) return false;
+  return !hasProperExample(deck, study, allDiff) && exampleFitsStrict(ex, deck, study, allDiff, true);
+}
+/** "(will be scored as ...)": the type(s) that really pay a shown hand when it is not a hand of this type's own. Worked out from the rules and points as they are now. */
+function scoredAsLabel(ex: string[][], study: ConstructorStudy, allDiff: boolean): string | null {
+  if (!fallbackFor(study.id) || (study.kind ?? 'hand') !== 'hand' || !study.points || study.off) return null;
+  try {
+    const sc = scoreTileGroups(ex, allDiff);
+    if ((sc.paidTypes ?? []).includes(study.id) && !outrankedBy(ex, study.id, OUTRANK_ODDS)) return null;
+    const names = (sc.matchedTypes ?? []).filter((m) => m.id && (sc.paidTypes ?? []).includes(m.id)).map((m) => m.name);
+    return names.length ? names.join(' + ') : null;
+  } catch {
+    return null;
+  }
+}
+/** An example still fits when every tile exists in the deck with enough copies and (for a hand type) the hand is paid under this type (allowOutranked: or fits it but is paid as a higher type). */
+function exampleFitsStrict(ex: string[][], deck: DeckSpec, study: ConstructorStudy, allDiff: boolean, allowOutranked: boolean): boolean {
   const used: Record<string, number> = {};
   for (const g of ex) for (const k of g) {
     const ix = TYPE_INDEX[k];
@@ -504,7 +537,10 @@ function exampleFits(ex: string[][], deck: DeckSpec, study: ConstructorStudy, al
     try {
       // A type with points is checked by being paid under it; a type with no points (or switched off) is never paid, so its examples are checked against its rules.
       if (!isCompleteHand(study.spec, ex)) return false;
-      if (study.points && !study.off) return (scoreTileGroups(ex, allDiff).paidTypes ?? []).includes(study.id) && !outrankedBy(ex, study.id, OUTRANK_ODDS);
+      if (study.points && !study.off) {
+        if ((scoreTileGroups(ex, allDiff).paidTypes ?? []).includes(study.id) && !outrankedBy(ex, study.id, OUTRANK_ODDS)) return true;
+        return allowOutranked && handFitsType(study.spec, ex);
+      }
       return handFitsType(study.spec, ex);
     } catch {
       return false;
@@ -1036,9 +1072,15 @@ function StudyCard({
   }, [res, genMisfit.length, exBasis, genState.busy, study.points, study.off]);
   /** Odds-or-examples missing: no hands to show for this type at all. */
   /** No example because every hand of this type also fits a type that scores more (or is rarer): said on the card instead of showing a wrong hand. */
+  // Said only when the rules prove it (handRuleReplaces: every hand of the type also fits that type). Hands found by a search prove nothing: one hand made of quads is enough to
+  // blame Quads (Leis 12-26), so a found hand only gets a softer note (hands found so far).
   const coveredBy = useMemo(() => {
     if (kind !== 'hand' || !study.points || study.off) return null;
-    if (OUTRANK_COVER[study.id]) return OUTRANK_COVER[study.id];
+    return OUTRANK_COVER[study.id] ?? null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [study.points, study.off, study.spec, OUTRANK_SIG, OUTRANK_COVER[study.id]]);
+  const foundCover = useMemo(() => {
+    if (kind !== 'hand' || !study.points || study.off || coveredBy) return null;
     try {
       for (const e of [...resMisfit, ...genMisfit]) {
         if (!isCompleteHand(study.spec, e) || !handFitsType(study.spec, e)) continue;
@@ -1048,7 +1090,7 @@ function StudyCard({
     } catch { /* no note */ }
     return null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resMisfit.length, genMisfit.length, study.points, study.off, study.spec, OUTRANK_SIG, OUTRANK_COVER[study.id]]);
+  }, [resMisfit.length, genMisfit.length, study.points, study.off, study.spec, OUTRANK_SIG, coveredBy]);
   const noExamples = kind === 'hand' && (res?.examples?.length ?? 0) === 0 && genFit.length === 0 && !coveredBy;
   // Cancel: stops this card's calculation and example search; the earlier odds and examples stay as they were.
   /** Stops this card's calculation and example search (earlier odds and examples stay). */
@@ -1817,6 +1859,10 @@ function StudyCard({
                           ))}
                         </div>
                         <div className="min-w-[200px] flex-1">
+                          {(() => {
+                            const as = scoredAsLabel(cur, study, allDiff);
+                            return as ? <div className="text-xs font-semibold text-amber-300 mb-1">(will be scored as {as})</div> : null;
+                          })()}
                           <ExampleBreakdown groups={cur} allDiff={allDiff} ctx={{ typeName: study.name, typeId: study.id, spec, dealSize }} />
                         </div>
                       </div>
@@ -1980,7 +2026,7 @@ function StudyCard({
                   {raisedP !== undefined && ' · shown at least as common as a stricter type it contains'}
                 </div>
                 <div className="text-[11px] text-amber-300">
-                  {(res?.examples?.length ?? 0) === 0 && genFit.length === 0 && coveredBy ? `No example hands: every hand of this type also fits ${coveredBy}, which scores more or is rarer.` : ''}
+                  {(res?.examples?.length ?? 0) === 0 && genFit.length === 0 && coveredBy ? `No example hands: every hand of this type also fits ${coveredBy}, which scores more or is rarer.` : (res?.examples?.length ?? 0) === 0 && genFit.length === 0 && foundCover ? `No hand of its own found yet: the hands found so far were paid as ${foundCover}. Press Generate examples to search again.` : ''}
                 </div>
                 {res.expectedInDeal !== undefined && (
                   <div className="text-[11px] text-emerald-300 font-mono tabular-nums">
