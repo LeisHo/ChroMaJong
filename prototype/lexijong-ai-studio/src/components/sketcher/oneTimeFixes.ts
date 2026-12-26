@@ -406,6 +406,43 @@ export const pointsLadderFix = <V extends HasWorkspace>(v: V): V => {
     },
   };
 };
+/**
+ * Leis, 12-26 (10:29 AM EST): Jackpot, Triples, Curves and Quads score 20 to 40: Triples 25, Curves 30, Quads 40, the three jackpots 20 / 21 / 22 (one more per harder step, the coordinator's pick).
+ * Triples is more common than Curves by the odds (5.0e-10 against 2.7e-10 in the 14-tile count), so 25 and 30 stay in that order. Once, in both COLOR EXPANDED decks, and a box is only
+ * changed while it still holds the value it had before this message (what Leis typed since stays). Changing points makes no odds out of date.
+ */
+const TOP_POINTS: Array<{ deck: string; id: string; from: number | undefined; to: number }> = [
+  { deck: 'deck_j965e8ahq7d_expanded', id: 'c_5z52hkd5zpg_ex', from: 20, to: 25 },
+  { deck: 'deck_j965e8ahq7d_expanded', id: 'c_nuxnol0kp9w_ex', from: 35, to: 40 },
+  { deck: 'deck_j965e8ahq7d_expanded', id: 'c_jackpot3_ex', from: 35, to: 20 },
+  { deck: 'deck_j965e8ahq7d_expanded', id: 'c_jackpot3s_ex', from: 35, to: 21 },
+  { deck: 'deck_j965e8ahq7d_expanded', id: 'c_jackpot3i_ex', from: 35, to: 22 },
+  { deck: 'deck_u6tz1pej87y', id: 'c_5z52hkd5zpg_ex', from: 30, to: 25 },
+  { deck: 'deck_u6tz1pej87y', id: 'c_49ms7uouft1_ex', from: 40, to: 30 },
+  { deck: 'deck_u6tz1pej87y', id: 'c_nuxnol0kp9w_ex', from: 50, to: 40 },
+  { deck: 'deck_u6tz1pej87y', id: 'c_jackpot3_ex', from: undefined, to: 20 },
+  { deck: 'deck_u6tz1pej87y', id: 'c_jackpot3s_ex', from: undefined, to: 21 },
+  { deck: 'deck_u6tz1pej87y', id: 'c_jackpot3i_ex', from: undefined, to: 22 },
+];
+export const topPointsFix = <V extends HasWorkspace>(v: V): V => {
+  const ws: any = v.workspace;
+  if (!LADDER_DECKS.has(v.id) || !ws || ws.topPointsSeeded) return v;
+  const cons: any[] = ws.constructors ?? [];
+  const rules: any[] = ws.scoring?.customHandRules ?? [];
+  const todo = TOP_POINTS.filter((l) => { const c = cons.find((x) => x.id === l.id); return l.deck === v.id && c && (c.points ?? undefined) === l.from; });
+  if (!cons.some((c) => TOP_POINTS.some((l) => l.deck === v.id && l.id === c.id))) return v;
+  const to = (id: string) => todo.find((l) => l.id === id)?.to;
+  return {
+    ...v,
+    workspace: {
+      ...ws,
+      topPointsSeeded: true,
+      constructors: cons.map((c) => (to(c.id) !== undefined ? { ...c, points: to(c.id) } : c)),
+      ...(ws.scoring ? { scoring: { ...ws.scoring, customHandRules: [...rules.map((r) => (r.conId && to(r.conId) !== undefined ? { ...r, points: to(r.conId) } : r)),
+        ...todo.filter((l) => !rules.some((r) => r.conId === l.id)).map((l) => { const c = cons.find((x) => x.id === l.id); return { id: `hcon:${c.id}`, name: c.name, points: l.to, slots: c.spec.uniform ? Array.from({ length: c.spec.numSets }, () => c.spec.slots[0]) : c.spec.slots.slice(0, c.spec.numSets), conId: c.id, hand: c.spec.hand }; })] } } : {}),
+    },
+  };
+};
 export const specialsSetFix = <V extends HasWorkspace>(v: V): V => {
   const ids = SCORED_SS_IDS[v.id];
   const ws: any = v.workspace;
@@ -423,6 +460,7 @@ export function withOneTimeFixes<V extends HasWorkspace>(variants: V[]): V[] {
     v = pointsLadderFix(v);
     v = jackpotsReplaceFix(v);
     v = specialsFamilyFix(v);
+    v = topPointsFix(v);
     v = plusStarTwinsOffFix(v);
     v = plusStarTwinsOffOtherFix(v);
     // copyOwnIdsFix is OFF (12-26): rewriting the copy deck ids broke the stale-browser test; decks are told apart by deck id in the lookups instead.

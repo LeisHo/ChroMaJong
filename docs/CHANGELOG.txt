@@ -1820,3 +1820,7 @@ pushed yet when written.
 2026-12-26 11:55 AM EST - COLOR and One property: the two "+ Pair" twins of "+* S" switched off (Leis: "yeah")
 - S2 +* S + Pair and One Color +* S + Pair are now the same rule as their plain +* S types, so they are switched off once in COLOR and COLOR (one property), as already done in the two EXPANDED decks. Kept with their points and examples; only a type that is still on is switched off, and a later switch-on stays on.
 - Files: oneTimeFixes.ts
+
+2026-12-26 12:15 PM EST - Top points: Jackpot, Triples, Curves and Quads score 20 to 40 (Leis's scale)
+- Triples 25, Curves 30, Quads 40, the three jackpots 20 / 21 / 22 in the two COLOR EXPANDED decks. Placing by odds: Triples (5.0e-10) is more common than Curves (2.7e-10), so 25 and 30 stay in that order. Once per deck; a box changes only while it still holds the value it had before Leis's message, so numbers he typed since stay. Hand rules updated or created. No odds are made out of date.
+- Files: oneTimeFixes.ts
