@@ -208,6 +208,7 @@ export function buildTypes(cfg: DeckConfig): ModelTile[] {
     const fill = vals.fill ?? 'filled';
     const shape = vals.shape ?? 'circle';
     const color = vals.color ?? 'red';
+    const colorOnly = !!special && (special.group === '3d' || (!special.group && special.dimension === '3d'));
     let label: string;
     if (special) label = `${cap(color)} ${SYMBOL_LABEL[special.symbol] ?? special.symbol}${special.fillWild ? ' (wild)' : special.fill ? ` (${(FILL_LABEL[special.fill] ?? special.fill).toLowerCase()})` : ''}`;
     else {
@@ -226,8 +227,9 @@ export function buildTypes(cfg: DeckConfig): ModelTile[] {
       shape,
       fill,
       special: special?.symbol,
-      specialFill: special?.fill,
-      fillWild: special?.fillWild || undefined,
+      // 3D specials have a color only (Leis, 12-26): no shape and no fill value in any rule, whatever their look carries
+      specialFill: colorOnly ? undefined : special?.fill,
+      fillWild: colorOnly ? undefined : special?.fillWild || undefined,
       triple: special ? special.triple : true,
       label,
       shortCode: special ? `${color[0].toUpperCase()}${special.symbol.slice(0, 3).toUpperCase()}` : `${countN}${color[0].toUpperCase()}${shape[0].toUpperCase()}`,

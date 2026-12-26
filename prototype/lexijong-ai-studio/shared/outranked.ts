@@ -1,4 +1,4 @@
-import { scoreTileGroups } from './mauveProbability.ts';
+import { scoreTileGroups, handRuleTieStricter, activeHandRule } from './mauveProbability.ts';
 
 /**
  * Examples of a hand type must show that type, not a stronger one: a hand that also fits another switched-on type that scores more points,
@@ -24,6 +24,9 @@ export function outrankedDetail(groups: string[][], selfId: string, pOf: Record<
     if (!m.id || m.id === selfId) continue;
     if (m.points > myPoints) return { name: m.name, points: m.points, myPoints };
     if (m.points === myPoints) {
+      // same points: a type that accepts only hands this one accepts pays instead (from the settings, so it works before anything is calculated)
+      const mine = activeHandRule(selfId), theirs = activeHandRule(m.id);
+      if (mine && theirs && handRuleTieStricter(theirs, mine)) return { name: m.name, points: m.points, myPoints };
       const op = pOf[m.id];
       if (op !== undefined && myP !== undefined && op < myP) return { name: m.name, points: m.points, myPoints };
     }

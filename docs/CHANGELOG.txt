@@ -1788,3 +1788,10 @@ pushed yet when written.
 - New per-type checkbox "Specials set counts" for types with Scored specials. It is unticked once, by exact id, on today's "+* S" types (6 in STUDY, Deck Style Tests and single color, 4 in COLOR, COLOR (one property), COLOR EXPANDED and its copy: S2 +* S, S2 +* S + Pair, One Color +* S, One Color +* S + Pair). Every other type keeps its behavior; a later tick sticks.
 - Checked on a copy of Leis's saves: only those types changed, no deck or result lost (2,882 results kept). In decks with four specials, scoring of random and built hands is unchanged; in decks with more, results keys change only for types that wave the Specials set through.
 - Files: mauveProbability.ts, exampleBuilder.ts, handTypesLeft.ts, deckConfig.ts, ConstructorPanel.tsx, oneTimeFixes.ts, resultCache.ts
+
+2026-12-26 11:20 AM EST - Fifth rules batch: new points ladder in COLOR EXPANDED, jackpot 3D group, same-points tie goes to the stricter type
+- COLOR EXPANDED and COLOR EXPANDED copy: new base points for 25 types (the / S types 1, 2, 3, 3, 4, 5, 6, 7, 9, 6 and the + Pair, +* S and - S variations by rising probability), once per deck by exact id, and only where the box still holds its seeded value. A number Leis typed stays.
+- 3D specials count by color only in rules; the polka-dots special counts as a curved tile.
+- When two types pay the same points, the stricter type is shown (labels only; totals are identical: old vs new scoring on 4,000 hands per main deck).
+- The jackpot engine accepts a 3D group and the new pair kinds.
+- Files: mauveProbability.ts, outranked.ts, jackpot.ts, exampleBuilder.ts, deckConfig.ts, oneTimeFixes.ts

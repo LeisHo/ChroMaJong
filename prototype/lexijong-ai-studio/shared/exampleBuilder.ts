@@ -8,7 +8,7 @@
  * Call activateDeck(config, scoring) first (the engine must know the deck and the type's own scoring rule).
  */
 import { outrankedDetail } from './outranked.ts';
-import { jackpotWin, type PlayerLook } from './jackpot.ts';
+import { jackpotWin, jackpotSecond, type PlayerLook } from './jackpot.ts';
 import {
   handFitsType,
   PROPS,
@@ -180,13 +180,13 @@ function buildJackpotExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
 function buildJp7Examples(specIn: ConstructorSpec, deck: DeckSpec, opts: BuildOptions): BuildResult {
   const t0 = Date.now();
   const maxMs = opts.maxMs ?? 2500;
-  const j = specIn.hand.jackpot as { kind?: 'jp7' | 'jj7'; pair?: 'special' | 'own' | 'color' | 'any'; second?: string[]; claimAny?: boolean };
+  const j = specIn.hand.jackpot as { kind?: 'jp7' | 'jj7'; pair?: 'special' | 'own' | 'color' | 'any' | 'plain' | 'identity'; second?: string[]; secondGroup?: string; claimAny?: boolean };
   const jj = j.kind === 'jj7';
   if (onePropertyWin()) return { examples: [], checked: 0, ms: 0, note: 'This hand can never win in this deck: a winning hand here keeps all its regular tiles to one color, one shape or one fill.' };
   let seed = opts.seed ?? 4321;
   const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
   const pick = <T,>(a: T[]): T => a[Math.floor(rand() * a.length)];
-  const second = new Set(j.second ?? []);
+  const second = jackpotSecond(j as never);
   const specials = TYPES.map((t, i) => (t.special ? i : -1)).filter((i) => i >= 0);
   const four = specials.filter((i) => !second.has(TYPES[i].special!));
   const three = specials.filter((i) => second.has(TYPES[i].special!));
@@ -209,9 +209,16 @@ function buildJp7Examples(specIn: ConstructorSpec, deck: DeckSpec, opts: BuildOp
       sets.push(g);
     }
     if (sets.length !== 2) continue;
-    const x = pick(jj && j.pair === 'any' ? TYPES.map((_t, i) => i) : specials);
-    const look: PlayerLook | null = j.pair === 'color' ? { colors: [TYPES[x].color], symbols: [], shapes: [], fills: [] } : null;
-    const need = (i: number) => (jj ? 2 : 1) + (specials.includes(i) ? 1 : 0) + (sets.flat().filter((y) => y === i).length);
+    const x = pick(jj && (j.pair === 'any' || j.pair === 'plain') ? (j.pair === 'plain' ? regular : TYPES.map((_t, i) => i)) : specials);
+    let look: PlayerLook | null = j.pair === 'color' ? { colors: [TYPES[x].color], symbols: [], shapes: [], fills: [] } : null;
+    if (j.pair === 'identity') {
+      // the player's identity matches the special pair in one of color, shape or fill (picked at random among the ones the tile has)
+      const m = TYPES[x];
+      const ways: PlayerLook[] = [{ colors: [m.color], symbols: [], shapes: [], fills: [] }, { colors: [], symbols: [m.special!], shapes: [], fills: [] }];
+      if (m.specialFill) ways.push({ colors: [], symbols: [], shapes: [], fills: [m.specialFill] });
+      look = pick(ways);
+    }
+    const need = (i: number) => (jj ? 2 : 1) + (specials.includes(i) ? 1 : 0) + (j.pair === 'plain' ? 0 : sets.flat().filter((y) => y === i).length) + (j.pair === 'plain' ? sets.flat().filter((y) => y === i).length : 0);
     if (need(x) > cap(x)) continue;
     const loose = jj ? [TYPES[x].key as string, TYPES[x].key as string] : [TYPES[x].key as string];
     const groups = [four.map((i) => TYPES[i].key as string), three.map((i) => TYPES[i].key as string), ...sets.map((g) => g.map((i) => TYPES[i].key as string)), loose];
@@ -224,7 +231,7 @@ function buildJp7Examples(specIn: ConstructorSpec, deck: DeckSpec, opts: BuildOp
     seen.add(sg);
     picked.push(groups);
   }
-  const who = jj ? (j.pair === 'color' ? " The pair is a special in the player's own color." : j.pair === 'any' ? ' The pair is any two identical tiles.' : ' The pair is any special.') : j.pair === 'color' ? " The loose tile is a second copy of a special in the player's own color." : ' The loose tile is a second copy of any special.';
+  const who = jj ? (j.pair === 'identity' ? " The pair is a special that matches the player's identity in color, shape or fill." : j.pair === 'plain' ? ' The pair is a regular tile that appears nowhere else in the hand.' : j.pair === 'color' ? " The pair is a special in the player's own color." : j.pair === 'any' ? ' The pair is any two identical tiles.' : ' The pair is any special.') : j.pair === 'color' ? " The loose tile is a second copy of a special in the player's own color." : ' The loose tile is a second copy of any special.';
   return { examples: picked, checked, ms: Date.now() - t0, note: picked.length ? (jj ? `JJ7: the four flat specials exposed, 15 tiles.${who}` : `JP7: nothing exposed, 14 tiles.${who}`) : jj ? 'No JJ7 hand found.' : 'No JP7 hand found.' };
 }
 

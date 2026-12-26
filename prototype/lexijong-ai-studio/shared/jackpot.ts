@@ -10,6 +10,7 @@ import { TILE_META, TYPES, PROPS } from './deckConfig.ts';
 import type { ModelTile } from './deckConfig.ts';
 import type { TileTypeKey } from './mauveTypes.ts';
 import { identityValues, type IdentityState } from './identity.ts';
+import { typeGroupOf } from './mauveProbability.ts';
 
 /** 'special' = any special; 'color' = a special in the player's color; 'any' = special or regular tile sharing the player's color, shape or fill. */
 export type JackpotExtra = 'special' | 'color' | 'any';
@@ -21,11 +22,13 @@ export interface JackpotSpec {
   kind?: 'jp' | 'jp7' | 'jj7';
   /** JP7 hands (COLOR EXPANDED): the symbols of the second, three-tile specials set (the new specials). Every other special belongs to the Specials set of four. */
   second?: string[];
+  /** Jackpot hands of COLOR EXPANDED: the second set is every special of this group (id, e.g. '3d') in the deck, read when the hand is judged; wins over `second`. */
+  secondGroup?: string;
   /** JP7 hands: any winning tile may be claimed. Unset = only a winning tile that finishes one of the two specials sets (same rule as JP). The one place to change that rule. */
   claimAny?: boolean;
   /** JJ7 hands: the pair is 'special' (any of the seven), 'color' (a special in the player's color) or 'any' (any two identical tiles). */
   /** JP hands: the pair must be 'special' (any special), 'own' (the player's own special) or 'color' (any tile in the player's color, special or regular). */
-  pair?: 'special' | 'own' | 'color' | 'any';
+  pair?: 'special' | 'own' | 'color' | 'any' | 'plain' | 'identity';
 }
 /** What a player's identity says about colors, shapes (special symbols or Dot/Line/Face values) and fills. Empty arrays = no identity. */
 export interface PlayerLook {
@@ -183,6 +186,27 @@ function p0Sets(keys: TileTypeKey[], n: number): TileTypeKey[][] | null {
   return rec(keys.map((_, i) => i));
 }
 
+
+/**
+ * The special symbols of the "second" set (the 3D specials): by group when the type names one (so a deck that swaps its 3D tiles keeps working), else the stored list.
+ */
+export function jackpotSecond(spec: JackpotSpec): Set<string> {
+  if (spec.secondGroup) return new Set(TYPES.map((t, i) => (t.special && typeGroupOf(i) === spec.secondGroup ? t.special : '')).filter(Boolean));
+  return new Set(spec.second ?? []);
+}
+/**
+ * Special tiles that also count as a Dot / Line / Face shape for a player whose identity shape is one of those (symbol -> shape values). Empty on purpose: Leis has not
+ * decided whether Sphere and Cube count for Dot and Face. The one place to add it, e.g. { sphere: ['Dot'], cube: ['Face'] }.
+ */
+export const SPECIAL_AS_SHAPE: Record<string, string[]> = {};
+/** Does this special tile match the player's identity in color, shape or fill (one match is enough)? */
+export function specialMatchesIdentity(m: ModelTile, look: PlayerLook | null): boolean {
+  if (!look || !m.special) return false;
+  if (look.colors.includes(m.color)) return true;
+  if ((SPECIAL_AS_SHAPE[m.special] ?? []).some((v) => look.shapes.includes(v))) return true; // no special matches on shape unless listed above
+  return look.fills.length > 0 && (!!m.fillWild || (!!m.specialFill && look.fills.includes(m.specialFill)));
+}
+
 function pairOk(m: ModelTile, spec: JackpotSpec, look: PlayerLook | null): boolean {
   if (spec.pair === 'special') return !!m.special;
   if (!look) return false; // the identity versions need a player identity
@@ -253,7 +277,7 @@ function jpWin(concealed: TileTypeKey[], exposed: TileTypeKey[][], spec: Jackpot
  */
 function jp7Win(concealed: TileTypeKey[], exposed: TileTypeKey[][], spec: JackpotSpec, look: PlayerLook | null, claimKey?: TileTypeKey | null): TileTypeKey[][] | null {
   if (exposed.length > 0 || concealed.length !== 14) return null;
-  const second = new Set(spec.second ?? []);
+  const second = jackpotSecond(spec);
   const all = TYPES.filter((t) => t.special);
   const four = all.filter((t) => !second.has(t.special!)).map((t) => t.key as TileTypeKey);
   const three = all.filter((t) => second.has(t.special!)).map((t) => t.key as TileTypeKey);
@@ -291,7 +315,7 @@ function jp7Win(concealed: TileTypeKey[], exposed: TileTypeKey[][], spec: Jackpo
  */
 function jj7Win(concealed: TileTypeKey[], exposed: TileTypeKey[][], spec: JackpotSpec, look: PlayerLook | null, claimKey?: TileTypeKey | null): TileTypeKey[][] | null {
   if (claimKey) return null;
-  const second = new Set(spec.second ?? []);
+  const second = jackpotSecond(spec);
   const all = TYPES.filter((t) => t.special);
   const four = all.filter((t) => !second.has(t.special!)).map((t) => t.key as TileTypeKey);
   const three = all.filter((t) => second.has(t.special!)).map((t) => t.key as TileTypeKey);
@@ -313,11 +337,14 @@ function jj7Win(concealed: TileTypeKey[], exposed: TileTypeKey[][], spec: Jackpo
     if (rest.filter((x) => x === k).length < 2) continue;
     const m = TILE_META[k];
     if (!m) continue;
-    if (spec.pair === 'special' && !m.special) continue;
+    if ((spec.pair === 'special' || spec.pair === 'identity') && !m.special) continue;
     if (spec.pair === 'color' && !(m.special && look && look.colors.includes(m.color))) continue;
+    if (spec.pair === 'identity' && !specialMatchesIdentity(m, look)) continue;
     const left = [...rest];
     left.splice(left.indexOf(k), 1);
     left.splice(left.indexOf(k), 1);
+    // 'plain' = Jackpot: any pair, but no tile is repeated anywhere in the hand (a special pair would repeat the special already held)
+    if (spec.pair === 'plain' && (m.special || left.includes(k))) continue;
     const sets = p0Sets(left, 6);
     if (sets) return [exposed[0], setB, ...sets, [k, k]];
   }

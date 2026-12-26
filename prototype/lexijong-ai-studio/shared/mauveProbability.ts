@@ -505,7 +505,7 @@ export interface HandRule {
   /** Hidden, set by quadsOn: the Specials set (4 different specials) may stand in for a group of 3 or 4 (it is ignored when qualifying). */
   specialsSet?: boolean;
   /** Jackpot hand type (shared/jackpot.ts): Specials set + a P1 set in every regular color + one 14th tile; nothing exposed; pays a fixed amount. extra = the rule for the 14th tile. */
-  jackpot?: { extra: 'special' | 'color' | 'any'; concealed?: boolean; kind?: 'jp' | 'jp7' | 'jj7'; pair?: 'special' | 'own' | 'color' | 'any'; second?: string[]; claimAny?: boolean };
+  jackpot?: { extra: 'special' | 'color' | 'any'; concealed?: boolean; kind?: 'jp' | 'jp7' | 'jj7'; pair?: 'special' | 'own' | 'color' | 'any' | 'plain' | 'identity'; second?: string[]; secondGroup?: string; claimAny?: boolean };
   /** Hidden, set by quadsOn: seven-pair hands (nothing but identical pairs) also qualify for this type, so the counts include them. */
   sevenPairs?: boolean;
 }
@@ -1195,7 +1195,7 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
     // Everything else (special-content, rainbow, repeat, no-repeat ... types) is paid as before: unless a stricter matched type replaces it or it contradicts a paid one.
     const isB = (r: CustomHandRule) => wholeProp(r) || !!r.hand?.family;
     const isOther = (r: CustomHandRule) => !isB(r) && (specialsContent(r) || !!r.hand?.rainbow || !!r.hand?.repeatSets || !!r.hand?.matchValues || !!r.hand?.matchTypes || !!r.hand?.noRepeats || !!r.hand?.distinctSets);
-    const bTypes = matchedHand.filter(isB);
+    const bTypes = matchedHand.filter(isB).filter((r) => !matchedHand.some((o) => o !== r && handRuleTieStricter(o, r)));
     const aTypes = matchedHand.filter((r) => !isB(r) && !isOther(r));
     const otherTypes = matchedHand.filter(isOther);
     // The properties a whole-hand type is about (the ones whose condition holds in this hand); an all-curves hand is about shape.
@@ -1221,7 +1221,7 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
       for (const r of bs) for (const q of bProps(r)) covered.add(q);
       // "Same properties in every set" types pay only for a property that no paid whole-hand type already has.
       const cand = aTypes.filter((r) => sharedNeed(r.hand) === 0 || sharedHere.some((q) => !covered.has(q)));
-      const pool = cand.filter((r) => !cand.some((o) => o !== r && handRuleReplaces(o, r)));
+      const pool = cand.filter((r) => !cand.some((o) => o !== r && handRuleReplaces(o, r)) && !matchedHand.some((o) => o !== r && handRuleTieStricter(o, r)));
       let bestA: CustomHandRule | undefined;
       for (const r of pool) {
         if (!bestA || r.points > bestA.points || (r.points === bestA.points && (handRuleLevels(r).sets ?? 0) > (handRuleLevels(bestA).sets ?? 0))) bestA = r;
@@ -1231,7 +1231,7 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
     }
     const toPay: CustomHandRule[] = [...(bestPick?.a ? [bestPick.a] : []), ...(bestPick?.b ?? [])];
     for (const r of otherTypes) {
-      if (matchedHand.some((o) => o !== r && handRuleReplaces(o, r))) continue;
+      if (matchedHand.some((o) => o !== r && (handRuleReplaces(o, r) || handRuleTieStricter(o, r)))) continue;
       if (toPay.some((o) => handRulesConflict(o, r, overlap))) continue;
       toPay.push(r);
     }
@@ -1373,6 +1373,31 @@ export function effectivePairs(h: HandRule): 'none' | 'on' | 'off' | 'legacy' {
   if (h.pairsCount === false) return 'off';
   if (legacyCounts && newOnly) return 'legacy';
   return legacyCounts ? 'on' : 'off';
+}
+/**
+ * Tie rule (Leis 12-26): two hand types that pay the same points and one of them accepts only hands the other accepts: the stricter (rarer) one is the one that pays and
+ * shows its name; the total paid is unchanged. Decided from the settings only (containment), never from odds. The only case handRuleReplaces leaves open is the pair box
+ * ("+ Pair"): whether the pair counts for the whole-hand condition makes a type stricter when the condition is "few values" (single / two) and looser when it is "all values"
+ * (three / four), because a pair adds tiles.
+ */
+function pairDirection(h: HandRule): 'up' | 'down' | null {
+  const m = Object.values(h.props ?? {}).filter((x) => x && x !== 'any');
+  if (m.length === 0 || h.family || h.allSpecials || h.noRepeats || h.distinctSets || sharedNeed(h) > 0 || h.matchValues || h.matchTypes || h.rainbow) return null;
+  if (m.every((x) => x === 'three' || x === 'four')) return 'up';
+  if (m.every((x) => x === 'single' || x === 'two' || x === 'max_two')) return 'down';
+  return null;
+}
+export function activeHandRule(id: string): CustomHandRule | undefined { return (ACTIVE_SCORING.customHandRules ?? []).find((r) => r.conId === id); }
+export function handRuleTieStricter(hi: CustomHandRule, lo: CustomHandRule): boolean {
+  if (!hi.hand || !lo.hand || hi.points !== lo.points) return false;
+  const pa = effectivePairs(hi.hand), pb = effectivePairs(lo.hand);
+  let h2 = hi;
+  if (pa !== pb) {
+    const d = pairDirection(hi.hand);
+    if (!d || d !== pairDirection(lo.hand) || !((d === 'down' && pa === 'on') || (d === 'up' && pb === 'on'))) return false;
+    h2 = { ...hi, hand: { ...hi.hand, pairsCount: lo.hand.pairsCount } };
+  }
+  return handRuleReplaces(h2, lo, true) && !handRuleReplaces(lo, hi, true);
 }
 /** Hand rule `hi` is a stricter version of `lo` (same number of groups; each group rule and the whole-hand conditions of hi imply lo's): it replaces lo instead of adding to it. */
 export function handRuleReplaces(hi: CustomHandRule, lo: CustomHandRule, containment = false): boolean {

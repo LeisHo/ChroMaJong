@@ -243,6 +243,59 @@ const SCORED_SS_IDS: Record<string, string[]> = {
   'c_rw_onecolor_sm_pr_ex'
  ]
 };
+/**
+ * Leis, 12-26 9:00 AM EST: new base points for COLOR EXPANDED (1, 2, 3, 3, 4, 5, 6, 7, 9, 6 for the / S types) and the variations scored by rising probability (+ Pair, +* S, - S +1; for 3, 333 and 4Color+ the
+ * easier "+ Pair" gets the plain type's points); variants of a type never stack. Once per deck, by exact id, and only where the box still holds the value it was seeded with (blank or the old value), so a number Leis typed stays.
+ * Points live in the type (`points`) and in its hand rule (customHandRules, conId).
+ */
+const LADDER_DECKS = new Set(['deck_j965e8ahq7d_expanded', 'deck_u6tz1pej87y']);
+const LADDER: Array<{ id: string; from: number | undefined; to: number }> = [
+  { id: 'c_rw_alldiff_ns_ex', from: 3, to: 2 },
+  { id: 'c_rw_alldiffunique_sn_ex', from: undefined, to: 2 },
+  { id: 'c_rw_alldiffunique_ns_ex', from: undefined, to: 3 },
+  { id: 'c_rw_onematch_sn_ex', from: 4, to: 3 },
+  { id: 'c_rw_twovalues_sn_pr_ex', from: 3, to: 4 },
+  { id: 'c_rw_twovalues_ns_pr_ex', from: 4, to: 5 },
+  { id: 'c_rw_twovalues_sm_pr_ex', from: 4, to: 5 },
+  { id: 'c_rw_fullrange_sn_ex', from: 1, to: 4 },
+  { id: 'c_rw_fullrange_sn_pr_ex', from: 1, to: 4 },
+  { id: 'c_rw_fullrange_ns_ex', from: 2, to: 5 },
+  { id: 'c_rw_fullrange_ns_pr_ex', from: 2, to: 5 },
+  { id: 'c_rw_varied_sn_ex', from: 2, to: 5 },
+  { id: 'c_rw_varied_ns_ex', from: 2, to: 6 },
+  { id: 'c_rw_every_sn_ex', from: 3, to: 6 },
+  { id: 'c_rw_every_sn_pr_ex', from: 3, to: 6 },
+  { id: 'c_rw_every_ns_ex', from: 4, to: 7 },
+  { id: 'c_rw_every_ns_pr_ex', from: 3, to: 7 },
+  { id: 'c_rw_fourcolorsclover_sm_ex', from: 4, to: 7 },
+  { id: 'c_rw_fourcolorsclover_sm_pr_ex', from: 2, to: 7 },
+  { id: 'c_rw_onecolor_sn_ex', from: 12, to: 9 },
+  { id: 'c_rw_onecolor_sn_pr_ex', from: 12, to: 10 },
+  { id: 'c_rw_onecolor_sm_ex', from: 7, to: 10 },
+  { id: 'c_rw_onecolor_sm_pr_ex', from: undefined, to: 11 },
+  { id: 'c_rw_onecolor_ns_ex', from: 17, to: 10 },
+  { id: 'c_rw_onecolor_ns_pr_ex', from: 15, to: 11 },
+];
+export const pointsLadderFix = <V extends HasWorkspace>(v: V): V => {
+  const ws: any = v.workspace;
+  if (!LADDER_DECKS.has(v.id) || !ws || ws.ladderSeeded) return v;
+  const cons: any[] = ws.constructors ?? [];
+  if (!cons.some((c) => LADDER.some((l) => l.id === c.id))) return v;
+  const rules: any[] = ws.scoring?.customHandRules ?? [];
+  const todo = LADDER.filter((l) => { const c = cons.find((x) => x.id === l.id); return c && (c.points ?? undefined) === l.from; });
+  const to = (id: string) => todo.find((l) => l.id === id)?.to;
+  return {
+    ...v,
+    workspace: {
+      ...ws,
+      ladderSeeded: true,
+      constructors: cons.map((c) => (to(c.id) !== undefined ? { ...c, points: to(c.id) } : c)),
+      ...(ws.scoring ? { scoring: { ...ws.scoring, customHandRules: [...rules.map((r) => (r.conId && to(r.conId) !== undefined ? { ...r, points: to(r.conId) } : r)),
+        // a type that had no points had no hand rule yet: it gets the one the sketcher would build from the type
+        ...todo.filter((l) => !rules.some((r) => r.conId === l.id)).map((l) => { const c = cons.find((x) => x.id === l.id); return { id: `hcon:${c.id}`, name: c.name, points: l.to, slots: c.spec.uniform ? Array.from({ length: c.spec.numSets }, () => c.spec.slots[0]) : c.spec.slots.slice(0, c.spec.numSets), conId: c.id, hand: c.spec.hand }; })] } } : {}),
+    },
+  };
+};
 export const specialsSetFix = <V extends HasWorkspace>(v: V): V => {
   const ids = SCORED_SS_IDS[v.id];
   const ws: any = v.workspace;
@@ -256,6 +309,7 @@ export function withOneTimeFixes<V extends HasWorkspace>(variants: V[]): V[] {
   return variants.map((v) => {
     v = applyColorDeckFixes(v);
     v = specialsSetFix(v);
+    v = pointsLadderFix(v);
     // Leis, 12-25 (9:48 PM EST): the visual-test duplicate is renamed once; only while it still has the old name, so a later rename sticks. Name only.
     if (v.id === 'deck_hxcmdg9pu6b' && (v.name ?? '').trim() === 'Cantonese - STUDY copy') v = { ...v, name: 'Deck Style Tests' };
     if (!FIX_DECKS.has(v.id) || !v.workspace) return v;
