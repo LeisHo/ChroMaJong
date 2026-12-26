@@ -1554,3 +1554,7 @@ pushed yet when written.
 2026-12-25 11:03 PM EST - DECK EDIT lag fix
 - The saved calculation results are parsed once while their stored text is unchanged, and the generated-example fit check runs only when the deck or rules change.
 - Files: resultCache.ts, ConstructorPanel.tsx
+
+2026-12-25 11:05 PM EST - 3D table: collapsible player panel, Lock hand beside Draw / Discard
+- The player panel can be folded down to your name and identity (remembered). Lock hand sits on the right under Draw / Discard. The flat 2D game is unchanged.
+- Files: MauveTableArena.tsx, table3d/play.css

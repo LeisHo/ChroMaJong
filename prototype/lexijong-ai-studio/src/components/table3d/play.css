@@ -89,3 +89,20 @@ body:has(.t3-play) > button.fixed.right-0[title^='Show the hand types'], body:ha
   .t3-play .mm-rack > .ml-4 { margin-left: 8px !important; }
   .t3-play .mm-rack > [data-moved-gap] { width: 6px !important; }
 }
+
+/* Collapsible player panel (3D table only). The name box is the first span of the name block; the block itself steps aside (display: contents) so
+   Lock hand, which sits inside it, can go to the right column under Draw / Discard. Collapsed: only the name and identity badges stay. */
+@media (min-width: 900px) {
+  .t3-play .mm-hand-head > .grid > div:nth-child(1) { display: contents; }
+  .t3-play .mm-hand-head > .grid > div:nth-child(1) > span:first-child { position: absolute; left: 8px; top: 0; width: 244px !important; box-sizing: border-box; flex-wrap: nowrap; padding: 6px 8px; border-radius: 12px 12px 0 0; background: rgb(12 42 29 / 0.88); pointer-events: auto; }
+  .t3-play .mm-hand-head > .grid > div:nth-child(1) > span:first-child > span:nth-last-child(2) { flex: 1 1 auto; min-width: 0; }
+  .t3-play .mm-hand-head > .grid > div:nth-child(1) > span:first-child > span:last-child { min-width: 0 !important; }
+  .t3-play .mm-t3toggle { display: flex; align-items: center; justify-content: center; position: absolute; left: 8px; top: 36px; width: 244px; height: 46px; padding: 0 8px; border: 0; background: rgb(12 42 29 / 0.88); color: #9FD3B7; font-size: 12px; font-weight: 700; cursor: pointer; pointer-events: auto; white-space: nowrap; }
+  .t3-play .mm-t3toggle:hover { color: #F5F0E1; }
+  .t3-play .mm-hand-head[data-collapsed] > .grid > div:nth-child(1) > span:first-child { border-radius: 12px 12px 0 0; }
+  .t3-play .mm-hand-head[data-collapsed] .mm-t3toggle { height: 22px; border-radius: 0 0 12px 12px; font-size: 11px; }
+  .t3-play .mm-hand-head[data-collapsed] > div:last-child { display: none; }
+  .t3-play .mm-lockwrap { position: absolute; right: 8px; top: 152px; pointer-events: auto; }
+  .t3-play .mm-lockwrap > [role] { left: auto; right: 0; }
+  .t3-play .mm-hand:has([data-ro]) .mm-t3toggle, .t3-play .mm-hand:has([data-ro]) .mm-lockwrap { visibility: hidden; }
+}

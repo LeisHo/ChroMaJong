@@ -485,6 +485,13 @@ export function MauveTableArena({
 }: MauveTableArenaProps) {
   const [selectedTileId, setSelectedTileId] = useState<string | null>(null);
   const [lockOnDiscard, setLockOnDiscard] = useState(false);
+  // 3D table only (the button is hidden on the flat table): fold the player panel down to your name and identity. Open at first, remembered.
+  const [handCollapsed, setHandCollapsed] = useState<boolean>(() => {
+    try { return localStorage.getItem('chromajong.t3HandCollapsed') === '1'; } catch { return false; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('chromajong.t3HandCollapsed', handCollapsed ? '1' : '0'); } catch { /* ignore */ }
+  }, [handCollapsed]);
   const [lockMessage, setLockMessage] = useState<string | null>(null);
   // Tiles the player marked (right-click) as part of sets they are building; private to this player.
   const [markGroups, setMarkGroups] = useState<MarkedPair[]>([]);
@@ -2413,7 +2420,7 @@ export function MauveTableArena({
             )}
 
             {/* Top label bar: who you are, Lock hand, the turn controls (always there, grayed out when unusable), win / expose buttons, hand tools */}
-            <div className="flex flex-col gap-1.5 mm-hand-head">
+            <div className="flex flex-col gap-1.5 mm-hand-head" data-collapsed={handCollapsed ? '1' : undefined}>
               <div className="grid grid-cols-[auto_1fr_auto] items-center gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <span className="text-sm font-semibold text-[#F5F0E1] inline-flex items-center gap-1.5 w-[236px] shrink-0">
@@ -2430,7 +2437,7 @@ export function MauveTableArena({
                   </span>
                 </span>
 
-                <div className="relative shrink-0">
+                <div className="relative shrink-0 mm-lockwrap">
                 {lockConfirm && (
                   <span role="alertdialog" className="absolute left-0 top-full mt-1 z-40 w-72 rounded-lg bg-[#0C2A1D] border border-[#C48A3F]/60 p-2.5 text-xs font-bold text-[#F5F0E1] shadow-xl">
                     <span className="block mb-2">You can only win by drawing the tile yourself. Lock anyway?</span>
@@ -2484,6 +2491,15 @@ export function MauveTableArena({
                     {viewer.locked ? 'Locked' : lockOnDiscard ? (selectedCanLock ? 'Locking now' : 'Pick a tile') : 'Lock hand'}
                   </button>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setHandCollapsed((v) => !v)}
+                  aria-expanded={!handCollapsed}
+                  title={handCollapsed ? 'Show your sorting and hand tools' : 'Hide your sorting and hand tools'}
+                  className="mm-t3toggle hidden"
+                >
+                  {handCollapsed ? '\u25BE Show hand tools' : '\u25B4 Hide hand tools'}
+                </button>
               </div>
 
               {/* Turn controls: fixed places, grayed out when not usable */}
