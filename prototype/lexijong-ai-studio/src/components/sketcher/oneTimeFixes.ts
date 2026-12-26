@@ -4,13 +4,16 @@ import type { DeckConfig } from '../../../shared/deckConfig.ts';
 const FIX_DECKS = new Set(['deck_a0y4kyxufza', 'deck_j965e8ahq7d']);
 
 interface Row { kind?: string; name?: string; exposeOnTurn?: boolean; exposeSeeded?: boolean }
-interface Ctor { name?: string; id?: string; spec: { hand: { sameProp?: boolean; sharedProps?: number; matchTypes?: string } } }
+interface Ctor { name?: string; id?: string; off?: boolean; offSeeded?: boolean; spec: { hand: { sameProp?: boolean; sharedProps?: number; matchTypes?: string } } }
 interface HasWorkspace { id: string; workspace: { rows?: Row[]; config?: DeckConfig; constructors?: Ctor[] } }
 
 /** The study deck's four "WS=P2" types need two shared properties (Leis: the number after P is how many). Only while they still hold the old "one in common" setting. */
 const WS_P2 = new Set(['WS=P2 / S', 'WS=P2 +* S', 'WS=P2 + P3 / S', 'WS=P2 + P3 +* S']);
 /** Leis: the pair-free SP0 type that allows no specials at all is named with "- S". Only while it still has the old name. */
 const renameNeed = (c: Ctor) => (c.name ?? '').trim() === 'SP0 *S';
+/** Leis, 12-25 (7:54 PM EST): the study deck's "Nico - S" hand type is switched off, once. Switched off, not deleted; a later choice to turn it on is kept (offSeeded). Found by id, name as a second check. */
+const NICO_S_ID = 'c_s3ogpjcldre';
+const nicoNeed = (c: Ctor) => c.id === NICO_S_ID && (c.name ?? '').trim() === 'Nico - S' && !c.off && !c.offSeeded;
 const wsNeed = (c: Ctor) => WS_P2.has((c.name ?? '').trim()) && c.spec.hand.sameProp === true && !c.spec.hand.sharedProps && !c.spec.hand.matchTypes;
 
 /**
@@ -26,14 +29,14 @@ export function withOneTimeFixes<V extends HasWorkspace>(variants: V[]): V[] {
     const ws = v.workspace;
     const rowsNeed = ws.rows?.some((r) => r.kind === 'set' && r.name === 'Specials' && !r.exposeSeeded);
     const specialsNeed = ws.config?.specials?.some((s) => !s.triple && !s.tripleSeeded);
-    const wsFix = v.id === 'deck_j965e8ahq7d' && ws.constructors?.some((c) => wsNeed(c) || renameNeed(c));
+    const wsFix = v.id === 'deck_j965e8ahq7d' && ws.constructors?.some((c) => wsNeed(c) || renameNeed(c) || nicoNeed(c));
     if (!rowsNeed && !specialsNeed && !wsFix) return v;
     return {
       ...v,
       workspace: {
         ...ws,
         ...(rowsNeed ? { rows: ws.rows!.map((r) => (r.kind === 'set' && r.name === 'Specials' && !r.exposeSeeded ? { ...r, exposeOnTurn: true, exposeSeeded: true } : r)) } : {}),
-        ...(wsFix ? { constructors: ws.constructors!.map((c) => { if (renameNeed(c)) return { ...c, name: 'SP0 - S' }; if (!wsNeed(c)) return c; const { sameProp: _s, ...hand } = c.spec.hand; return { ...c, spec: { ...c.spec, hand: { ...hand, sharedProps: 2 } } }; }) } : {}),
+        ...(wsFix ? { constructors: ws.constructors!.map((c) => { if (nicoNeed(c)) return { ...c, off: true, offSeeded: true }; if (renameNeed(c)) return { ...c, name: 'SP0 - S' }; if (!wsNeed(c)) return c; const { sameProp: _s, ...hand } = c.spec.hand; return { ...c, spec: { ...c.spec, hand: { ...hand, sharedProps: 2 } } }; }) } : {}),
         ...(specialsNeed ? { config: { ...ws.config!, specials: ws.config!.specials.map((s) => (!s.triple && !s.tripleSeeded ? { ...s, triple: true, tripleSeeded: true } : s)) } } : {}),
       },
     };

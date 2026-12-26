@@ -23,6 +23,7 @@ import type { ClientWsMessage, GameRoomState, LexiconThemeId, LexiconTier } from
 import { MauveTileView } from './MauveTileView.tsx';
 import { GameRulesList } from './GameRulesList.tsx';
 import { DeckRulesList, HowToPlayModal } from './DeckRulesList.tsx';
+import { OriginalMahjongDeck } from './OriginalMahjongDeck.tsx';
 import { PanelGrid } from './PanelGrid.tsx';
 import { Blk, BlockHost } from './Blocks.tsx';
 import { FullDeckBlocks } from './TileDeck.tsx';
@@ -1780,6 +1781,12 @@ export function LobbyScreen({
               <BlockHost panel="fulldeck" />
               <Blk id="fulldeck.title" home="fulldeck"><h2 className="text-sm font-bold text-[#F5F0E1]">Full deck</h2></Blk>
               <FullDeckBlocks deck={mainDeck} />
+            </div>
+          )}
+
+          {isMauve && (
+            <div data-panel-id="mahjongdeck" className="lg:col-span-3 lg:col-start-10 lg:row-start-2 rounded-2xl bg-[#0C2A1D]/85 border border-white/10 p-5 sm:p-6">
+              <OriginalMahjongDeck />
             </div>
           )}
 

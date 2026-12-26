@@ -151,7 +151,7 @@ export function TileTypesBlock({ deck, blocks = false }: { deck: DeckGameDef | n
               </div>
               <div className="flex flex-wrap justify-center gap-x-[72px] gap-y-3">
                 {info.specials.map((t) => (
-                  <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label="" lines={[title(specialName(t.special as string)), title(String(t.color ?? '')), title(fillWord(t.specialFill, t.fillWild))].filter(Boolean)} times={copiesOf(TYPE_INDEX[t.key], deck.deck)} />
+                  <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label="" lines={[title(specialName(t.special as string)), title(String(t.color ?? '')), t.special === 'clover' ? '' : title(fillWord(t.specialFill, t.fillWild))].filter(Boolean)} times={copiesOf(TYPE_INDEX[t.key], deck.deck)} />
                 ))}
               </div>
               <div />

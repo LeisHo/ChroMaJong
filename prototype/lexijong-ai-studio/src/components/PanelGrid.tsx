@@ -7,6 +7,8 @@ import { useGuides } from '../devpanel/panelGuides.ts';
 import { setPanelLayout, usePanelLayout, usePanelLayoutSettled, type PanelLayout, type PanelRect } from '../devpanel/panelLayout.ts';
 
 const EDGE_DEFAULT = 16; // space between the browser sides and the panels (dev panel Sizes > Panel layout > Panel edge padding)
+/** A panel the saved layout does not know yet goes under this panel instead of the default spot. */
+const PLACE_BELOW: Record<string, string> = { mahjongdeck: 'fulldeck' };
 const GAP_DEFAULT = 20; // spacing between panels (dev panel App Look > Sizes > Panel gap): panels snap to this distance
 const SNAP = 12;
 const MIN_W = 0.1;
@@ -424,7 +426,10 @@ export function PanelGrid({ enabled, children }: { enabled: boolean; children: R
     if (!free || !layout || draft) return;
     const unknown = kidIds.filter((id) => !layout.rects.some((r) => r.id === id));
     if (!unknown.length || unknown.some((id) => heights[id] === undefined)) return;
-    const anchor = layout.rects.find((r) => r.id === 'rules') ?? [...layout.rects].sort((a, b) => b.x + b.w - (a.x + a.w))[0];
+    // The Original Mahjong Deck panel goes right under the Full deck panel (its x and width); the others above the Game rules column.
+    const below = unknown.every((id) => PLACE_BELOW[id]) ? layout.rects.find((r) => r.id === PLACE_BELOW[unknown[0]]) : undefined;
+    const base = layout.rects.find((r) => r.id === 'rules') ?? [...layout.rects].sort((a, b) => b.x + b.w - (a.x + a.w))[0];
+    const anchor = below ? { ...below, y: below.y + below.h + GAP_DEFAULT } : base;
     if (!anchor) return;
     const total = unknown.reduce((t, id) => t + (heights[id] ?? 200) + GAP_DEFAULT, 0);
     const overlapX = (r: PanelRect) => r.x < anchor.x + anchor.w - 0.001 && r.x + r.w > anchor.x + 0.001;
