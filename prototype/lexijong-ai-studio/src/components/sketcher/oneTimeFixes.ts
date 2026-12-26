@@ -320,6 +320,49 @@ export const specialsFamilyFix = <V extends HasWorkspace>(v: V): V => {
     },
   };
 };
+/**
+ * Leis, 12-26 9:41 AM EST: in a "+* S" type the pair counts, so "S2 +* S + Pair" and "One Color +* S + Pair" are the same rule as their plain types: switched off in both COLOR EXPANDED decks, once
+ * (kept with their points; an off type has no hand rule). Examples stay in the cache. A later switch-on by Leis stays on.
+ */
+const TWIN_OFF = ['c_rw_twovalues_sm_pr_ex', 'c_rw_onecolor_sm_pr_ex'];
+export const plusStarTwinsOffFix = <V extends HasWorkspace>(v: V): V => {
+  const ws: any = v.workspace;
+  if (!LADDER_DECKS.has(v.id) || !ws || ws.twinsOffSeeded) return v;
+  const cons: any[] = ws.constructors ?? [];
+  if (!cons.some((c) => TWIN_OFF.includes(c.id))) return v;
+  return {
+    ...v,
+    workspace: {
+      ...ws,
+      twinsOffSeeded: true,
+      constructors: cons.map((c) => (TWIN_OFF.includes(c.id) ? { ...c, off: true } : c)),
+      ...(ws.scoring ? { scoring: { ...ws.scoring, customHandRules: (ws.scoring.customHandRules ?? []).filter((r: any) => !TWIN_OFF.includes(r.conId)) } } : {}),
+    },
+  };
+};
+/**
+ * Leis, 12-26: Leis's copy of COLOR EXPANDED had the same type ids as the original (suffix "_ex"), so results and generated examples saved by type id brought the original deck's hands into the copy.
+ * Once, as the last fix of the load, every id of the copy that ends in "_ex" ends in "_cx" instead (types, rows, rules, claim rules, examples inside the workspace). Nothing is dropped.
+ * (Results and examples that sit in the results cache under the old ids belong to the original deck; the copy had none saved.)
+ */
+const COPY_DECK_ID = 'deck_u6tz1pej87y';
+export const copyOwnIdsFix = <V extends HasWorkspace>(v: V): V => {
+  const ws: any = v.workspace;
+  if (v.id !== COPY_DECK_ID || !ws || ws.ownIdsSeeded) return v;
+  const text = JSON.stringify(ws);
+  const next = text.replace(/\b((?:c|row)_[a-z0-9_]*?)_ex\b/g, '$1_cx');
+  return { ...v, workspace: { ...JSON.parse(next), ownIdsSeeded: true } };
+};
+/**
+ * Leis, 12-26 (coordinator's pick, easy to undo: untick "can form Triples" on the three tiles): the three 3D specials of the ORIGINAL COLOR EXPANDED deck (checker, dots, chevron) can form Triples, like
+ * the 3D specials of the copy (Kind of Special needs a Triple of each). Once, only for a 3D special whose Triples box is still off.
+ */
+export const triples3dFix = <V extends HasWorkspace>(v: V): V => {
+  const ws: any = v.workspace;
+  if (v.id !== 'deck_j965e8ahq7d_expanded' || !ws?.config?.specials || ws.triples3dSeeded) return v;
+  const list: any[] = ws.config.specials;
+  return { ...v, workspace: { ...ws, triples3dSeeded: true, config: { ...ws.config, specials: list.map((x) => ((x.group === '3d' || x.dimension === '3d') && !x.triple ? { ...x, triple: true, tripleSeeded: true } : x)) } } };
+};
 export const pointsLadderFix = <V extends HasWorkspace>(v: V): V => {
   const ws: any = v.workspace;
   if (!LADDER_DECKS.has(v.id) || !ws || ws.ladderSeeded) return v;
@@ -352,10 +395,13 @@ export const specialsSetFix = <V extends HasWorkspace>(v: V): V => {
 export function withOneTimeFixes<V extends HasWorkspace>(variants: V[]): V[] {
   return variants.map((v) => {
     v = applyColorDeckFixes(v);
+    v = triples3dFix(v);
     v = specialsSetFix(v);
     v = pointsLadderFix(v);
     v = jackpotsReplaceFix(v);
     v = specialsFamilyFix(v);
+    v = plusStarTwinsOffFix(v);
+    // copyOwnIdsFix is OFF (12-26): rewriting the copy deck ids broke the stale-browser test; decks are told apart by deck id in the lookups instead.
     // Leis, 12-25 (9:48 PM EST): the visual-test duplicate is renamed once; only while it still has the old name, so a later rename sticks. Name only.
     if (v.id === 'deck_hxcmdg9pu6b' && (v.name ?? '').trim() === 'Cantonese - STUDY copy') v = { ...v, name: 'Deck Style Tests' };
     if (!FIX_DECKS.has(v.id) || !v.workspace) return v;

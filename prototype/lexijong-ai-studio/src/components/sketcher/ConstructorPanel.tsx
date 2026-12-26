@@ -537,6 +537,7 @@ function exampleFitsStrict(ex: string[][], deck: DeckSpec, study: ConstructorStu
     try {
       // A type with points is checked by being paid under it; a type with no points (or switched off) is never paid, so its examples are checked against its rules.
       if (!isCompleteHand(study.spec, ex)) return false;
+      if (study.spec.hand?.jackpot) return handFitsType(study.spec, ex); // a jackpot is paid by its own rule, never by scoreTileGroups
       if (study.points && !study.off) {
         if ((scoreTileGroups(ex, allDiff).paidTypes ?? []).includes(study.id) && !outrankedBy(ex, study.id, OUTRANK_ODDS)) return true;
         return allowOutranked && handFitsType(study.spec, ex);
@@ -1666,6 +1667,10 @@ function StudyCard({
                     Specials set counts
                   </label>
                 )}
+                <label className="flex items-center gap-1.5 text-[11px] text-[#DCEBE2]" title="Ticked: this hand type never adds to another hand type. If a hand also fits other types it pays either this type alone or the other types' normal total, whichever is higher. Quads hand types still add to it.">
+                  <input type="checkbox" checked={Boolean(spec.hand.noStack)} onChange={(e) => setSpec({ hand: { ...spec.hand, noStack: e.target.checked ? true : undefined } })} />
+                  Never stacks (Quads still add)
+                </label>
                 {specialsMode === 'custom' && (
                   <label className="flex items-center gap-1.5 text-[11px] text-[#DCEBE2]" title="Clover, Moon and Sun Triples may replace any group, in any number, and are ignored by the conditions above">
                     <input type="checkbox" checked={Boolean(spec.hand.specialsFree)} onChange={(e) => setSpec({ hand: { ...spec.hand, specialsFree: e.target.checked } })} />

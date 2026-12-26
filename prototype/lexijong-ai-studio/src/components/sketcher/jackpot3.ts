@@ -20,7 +20,7 @@ export const OLD_JACKPOT_IDS = [
 
 export function jackpotThreeTypes(): Any[] {
   const set4 = () => slot(4, ['pure_triple', 'set_2same', 'set_1same'], 'only', diffProps());
-  const set3 = () => slot(3, ['set_0same'], 'only', diffProps());
+  const set3 = () => ({ ...slot(3, ['set_0same'], 'only', diffProps()), specialGroups: ['3d'] });
   const p0 = () => slot(3, ['set_0same'], 'exclude', diffProps());
   const V = [
     { id: 'c_jackpot3_ex', name: 'Jackpot', pair: 'plain', text: 'a pair of any tile (no tile repeated)', long: 'a pair of any tile; no tile at all is repeated in the hand (so the pair is a regular tile that is not in the sets)' },

@@ -7,6 +7,7 @@
  * Counting is done with BigInt so large hands stay exact; only the final ratio is a float.
  */
 import type { TileTypeKey } from './mauveTypes.ts';
+import { jackpotFits } from './jackpot.ts';
 import { CURVED_SHAPES, PROP_NAME, TYPES, TYPE_INDEX, PROPS, VALUE_OPTIONS, applyConfig, DEFAULT_CONFIG, CLASSIC_SPECIALS, specialGroupOf, type DeckConfig, type ModelTile } from './deckConfig.ts';
 import { defaultScoring, patternBonusesGeneric, type CustomHandRule, type CustomSetRule, type DeckScoring } from './deckScoring.ts';
 
@@ -139,6 +140,8 @@ function normHand<T extends { slots: SlotRule[]; hand?: HandRule }>(r: T): T {
  */
 export function quadsOn<T extends { numSets: number; uniform: boolean; slots: SlotRule[]; hand: HandRule }>(r: T): T {
   if (r.numSets <= 1) return r;
+  // A Jackpot is judged by its own rule (shared/jackpot.ts): its sets are exactly as written, no quad / Specials-set stand-ins.
+  if (r.hand.jackpot) return r.hand.specialsSet ? r : { ...r, hand: { ...r.hand, specialsSet: true } };
   const used = r.uniform ? [r.slots[0]] : r.slots.slice(0, r.numSets);
   let out = r;
   if (!out.hand.quadsAsTriples && used.some((sl) => sl && slotSize(sl) === 3)) out = { ...out, hand: { ...out.hand, quadsAsTriples: true } };
@@ -498,6 +501,8 @@ export interface HandRule {
   specialsRepresented?: { groups: string[]; pairCounts?: boolean };
   /** Types with the same stack group never stack with each other: the one paying the most is paid. */
   stackGroup?: string;
+  /** Never stacks: pays alone (its points or the other types' normal total, whichever is higher); Quads hand types still add (Leis, 12-26). */
+  noStack?: boolean;
   /** No tile appears twice anywhere in the hand, except the two identical tiles of a pair (the pair's tile still can't appear elsewhere). */
   noRepeats?: boolean;
   /**
@@ -848,7 +853,8 @@ export function groupMatchesSlot(g: GroupType, slot: SlotRule): boolean {
 /** Every distinct group of the slot's size that fits the slot rule and the deck. */
 export function generateGroups(slot: SlotRule, deck: DeckSpec): GroupType[] {
   const size = slotSize(slot);
-  if (size === 3) return setGroups().filter((g) => groupFitsDeck(g, deck) && groupMatchesSlot(g, slot));
+  // A set of specials of one named group (a different special of each: the Jackpot's 3D set) is not among the ordinary set types: built from the tiles themselves.
+  if (size === 3 && !(slot.specials === 'only' && slot.specialGroups?.length)) return setGroups().filter((g) => groupFitsDeck(g, deck) && groupMatchesSlot(g, slot));
   // A pair is always two identical tiles. The set-level rules (how many properties match, mixed, sequence) do not apply to it;
   // only which tiles may be used (values, specials) does. Its tiles still count in whole-hand conditions.
   if (size === 2) {
@@ -1180,6 +1186,8 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
     // 2) A type with whole-hand property conditions (one value of color / shape / ..., any N of them) replaces a type that only
     //    states how each set matches (all 1-match sets, all pure triples...): the whole-hand one is the more specific claim.
     // 3) An all-curves hand replaces a type with a whole-hand condition on shape (it already fixes the shape).
+    const noStackOf = (r: CustomHandRule): boolean => !!r.hand?.noStack || !!r.hand?.stackGroup;
+    const pickPaid = (matchedHand: CustomHandRule[]): CustomHandRule[] => {
     const wholeProp = (r: CustomHandRule) => !!r.hand && PROPS.some((p) => (r.hand!.props[p] ?? 'any') !== 'any');
     const setLevelOnly = (r: CustomHandRule) => !wholeProp(r) && !r.hand?.family && !sharedNeed(r.hand) && !r.hand?.matchTypes && !r.hand?.matchValues && !specialsContent(r) && handRuleLevels(r).sets !== undefined;
     const wholePropMatched = matchedHand.some(wholeProp);
@@ -1212,7 +1220,7 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
     //                    B = what the whole hand shares (one / two values of some properties, all curves).
     // Everything else (special-content, rainbow, repeat, no-repeat ... types) is paid as before: unless a stricter matched type replaces it or it contradicts a paid one.
     const isB = (r: CustomHandRule) => wholeProp(r) || !!r.hand?.family;
-    const isOther = (r: CustomHandRule) => !isB(r) && (specialsContent(r) || !!r.hand?.stackGroup || !!r.hand?.rainbow || !!r.hand?.repeatSets || !!r.hand?.matchValues || !!r.hand?.matchTypes || !!r.hand?.noRepeats || !!r.hand?.distinctSets);
+    const isOther = (r: CustomHandRule) => !isB(r) && (specialsContent(r) || !!r.hand?.stackGroup || !!r.hand?.noStack || !!r.hand?.rainbow || !!r.hand?.repeatSets || !!r.hand?.matchValues || !!r.hand?.matchTypes || !!r.hand?.noRepeats || !!r.hand?.distinctSets);
     const bTypes = matchedHand.filter(isB).filter((r) => !matchedHand.some((o) => o !== r && handRuleTieStricter(o, r)));
     const aTypes = matchedHand.filter((r) => !isB(r) && !isOther(r));
     // Types of one stack group (Kind of Special, Very Special, Only Specials) never stack: the one paying the most stays (a tie goes to the stricter, then the first).
@@ -1254,6 +1262,18 @@ export function scoreTileGroups(groups: TileTypeKey[][], allDiff = false, noCust
       if (matchedHand.some((o) => o !== r && (handRuleReplaces(o, r) || handRuleTieStricter(o, r)))) continue;
       if (toPay.some((o) => handRulesConflict(o, r, overlap))) continue;
       toPay.push(r);
+    }
+    return toPay;
+    };
+    // Leis, 12-26: a type with "Never stacks" pays alone: the special type's points or the other types' normal total, whichever is higher. Quad hand types still add to it.
+    const solo = matchedHand.filter(noStackOf);
+    let toPay: CustomHandRule[] = pickPaid(matchedHand.filter((r) => !noStackOf(r)));
+    if (solo.length > 0) {
+      const best = solo.reduce((x, y) => (y.points > x.points || (y.points === x.points && handRuleReplaces(y, x)) ? y : x));
+      const quadTypes = toPay.filter((r) => handRuleLevels(r).size === '4' && r.slots.every((sl) => slotSize(sl) === 4 || slotSize(sl) === 2));
+      const soloPay = [best, ...quadTypes];
+      const sum = (l: CustomHandRule[]) => l.reduce((n, r) => n + r.points, 0);
+      if (sum(soloPay) >= sum(toPay)) toPay = soloPay;
     }
     for (const r of toPay) {
       paid.push(r);
@@ -1651,7 +1671,7 @@ function slotLists(spec: ConstructorSpec, deck: DeckSpec): GroupType[][] {
       const quads = list.filter((g) => g.kind === 'pure_triple' && copiesOf(g.tiles[0], deck) >= 4).map((g) => makeGroup([g.tiles[0], g.tiles[0], g.tiles[0], g.tiles[0]]));
       list = [...list, ...quads];
     }
-    if (spec.hand.specialsSet && (slotSize(slot) === 3 || slotSize(slot) === 4)) {
+    if (spec.hand.specialsSet && (slotSize(slot) === 4 || (slotSize(slot) === 3 && !spec.hand.jackpot))) {
       const haveS = new Set(list.map((g) => g.key));
       list = [...list, ...specialsSetGroups(deck).filter((g) => !haveS.has(g.key))];
     }
@@ -1833,6 +1853,8 @@ function matchLevelProblem(h: HandRule, groups: GroupType[]): string | null {
   return null;
 }
 
+/** In a Scored ("+* S") type without "+ Pair", does a pair of specials count for the type's one-/two-value conditions? */
+export const SCORED_SPECIAL_PAIR_COUNTS = true;
 function handOk(vIn: number[], groupsIn: GroupType[], spec: ConstructorSpec): boolean {
   const h = spec.hand;
   let v = vIn;
@@ -1840,7 +1862,11 @@ function handOk(vIn: number[], groupsIn: GroupType[], spec: ConstructorSpec): bo
   if (h.pairsCount === false && groups.some((g) => g.size === 2)) {
     // "Pairs count" off: the pair is left out of every whole-hand condition.
     v = [...vIn];
-    for (const g of groups) if (g.size === 2) for (const t of g.tiles) v[t]--;
+    // In a Scored ("+* S") type the pair counts like any set where it can meet the condition (Leis, 12-26 9:40 AM EST), so "+* S" and "+* S + Pair" are the same rule.
+    // Only where a pair can break or meet the condition (one color, two shapes ...: pairDirection 'down'); types that need sets of different tiles, or all values, do not count the pair (Leis, 12-26).
+    // Switch: SCORED_SPECIAL_PAIR_COUNTS (false = the pair is left out of every such type again).
+    const scoredMode = SCORED_SPECIAL_PAIR_COUNTS && !h.specialsFree && specSlotsOf(spec).every((sl) => sl.specials === 'allow') && pairDirection(h) === 'down';
+    for (const g of groups) if (g.size === 2) for (const t of g.tiles) if (!scoredMode) v[t]--;
     groups = groups.filter((g) => g.size !== 2);
   }
   // The Specials set (4 different specials) is ignored by every whole-hand condition, unless this type disallows specials.
@@ -1858,6 +1884,10 @@ function handOk(vIn: number[], groupsIn: GroupType[], spec: ConstructorSpec): bo
     for (let i = 0; i < TYPES.length; i++) if (v[i] > 0 && !tileInFamily(i, h.family)) return false;
   }
   if (!wholePropsHold(v, h)) return false;
+  if (h.jackpot) {
+    // The real jackpot rule decides (shared/jackpot.ts). The identity versions count a hand when SOME identity makes it a win (the best identity), so their odds are an upper bound.
+    if (!jackpotFits(h.jackpot, groupsIn.map((g) => g.tiles.map((t) => TYPES[t].key as string)))) return false;
+  }
   if (h.specialsRepresented && specialsRepMissing(h.specialsRepresented, groupsIn).length) return false;
   if (h.allSpecials && NEUTRAL_SPECIALS) return false;
   if (h.allSpecials) {
@@ -1973,6 +2003,7 @@ export function runConstructor(
     !spec.hand.family &&
     !spec.hand.allSpecials &&
     !spec.hand.specialsRepresented &&
+    !spec.hand.jackpot &&
     !spec.slots.some((sl) => sl.mustExist);
   let curLists = lists;
   const listFor = (depth: number) => (spec.uniform ? curLists[0] : curLists[depth]);
@@ -2980,6 +3011,8 @@ export function isPairsOnlyType(spec: ConstructorSpec): boolean {
   return slots.length > 0 && slots.every((sl) => slotSize(sl) === 2);
 }
 export function handFitsType(spec: ConstructorSpec, groups: string[][]): boolean {
+  // Jackpot types are judged by their own rule (shared/jackpot.ts), never by the set rules next to it.
+  if (spec.hand?.jackpot) return jackpotFits(spec.hand.jackpot, groups);
   if (!isCompleteHand(spec, groups)) return false;
   const why = explainHandMismatch(spec, groups, '__no_such_type__');
   return why === null || why.startsWith('This hand fits the type');

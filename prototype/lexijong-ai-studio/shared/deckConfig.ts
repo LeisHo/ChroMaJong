@@ -221,7 +221,8 @@ export function buildTypes(cfg: DeckConfig): ModelTile[] {
     }
     out.push({
       key,
-      props: vals,
+      // a color-only special has no fill value: its stored one (it is part of the key) must not make two of them "the same fill", so every one gets its own placeholder value
+      props: colorOnly ? { ...vals, fill: `none:${special!.symbol}` } : vals,
       color,
       count: countN,
       shape,

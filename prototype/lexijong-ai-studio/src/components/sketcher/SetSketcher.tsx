@@ -39,6 +39,7 @@ import {
   type PropName,
 } from '../../../shared/mauveProbability.ts';
 import type { MauveSetKind, TileTypeKey } from '../../../shared/mauveTypes.ts';
+import { setCacheScope } from './resultCache.ts';
 import { mixExceptionKind, type SlotRule } from '../../../shared/mauveProbability.ts';
 import type { ClaimRule, CustomSetRule, CustomHandRule } from '../../../shared/deckScoring.ts';
 import { SketchTile as MauveTileView } from './SketchTile.tsx';
@@ -573,6 +574,8 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   const [deckLook, setDeckLook] = useState<TileLook | undefined>(initial.tileLook);
   // The engine works on the active deck: switch it during render so every child sees it.
   activateDeck(config, scoring);
+  setCacheScope(activeVariantId, ALL_MAUVE_TILE_TYPES.map((t) => t.key as string)); // results and generated examples are stored by deck id + type id (resultCache.ts)
+  useEffect(() => () => setCacheScope(''), []);
   const lastScoringRef = useRef(scoring);
   if (lastScoringRef.current !== scoring) {
     lastScoringRef.current = scoring;

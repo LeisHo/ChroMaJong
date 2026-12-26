@@ -12,7 +12,7 @@ type Any = Record<string, any>;
 const anyProps = (): Any => ({ color: { rel: 'any', values: [] }, count: { rel: 'any', values: [] }, shape: { rel: 'any', values: [] }, fill: { rel: 'any', values: [] } });
 const SETS = ['set_0same', 'set_1same', 'set_2same', 'pure_triple'];
 const slot = (size: number, specials: 'allow' | 'only'): Any => ({ size, kinds: size === 2 ? ['pure_triple', 'set_2same', 'set_1same'] : SETS, specials, props: anyProps(), sequence: false, sharedCounts: size === 2 ? [3] : [] });
-const hand = (extra: Any): Any => ({ props: { color: 'any', count: 'any', shape: 'any', fill: 'any' }, pureMin: 0, pureMax: 6, specialTriplesMin: 0, distinctSets: false, quadsAsTriples: true, stackGroup: 'specials-family', ...extra });
+const hand = (extra: Any): Any => ({ props: { color: 'any', count: 'any', shape: 'any', fill: 'any' }, pureMin: 0, pureMax: 6, specialTriplesMin: 0, distinctSets: false, quadsAsTriples: true, noStack: true, ...extra });
 
 export const OLD_VERY_SPECIAL_ID = 'c_rw_fourspecials_sm_ex';
 

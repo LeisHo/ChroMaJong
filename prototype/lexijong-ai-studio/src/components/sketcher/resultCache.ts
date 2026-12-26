@@ -67,7 +67,7 @@ function buildKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean, dealS
   const syms = config.specials.map((x) => x.symbol);
   const flatFour = syms.length > 4 && ['plus', 'swirl', 'squiggle', 'clover'].every((x) => syms.filter((y) => y === x).length === 1);
   const q = quadsOn(spec);
-  return JSON.stringify({ spec: engineSpec(q), deck, allDiff, dealSize, config: keyConfig(config), scoring: { ...rest, customSetRules: setRules }, ...(members ? { specialGroupMembers: members } : {}), ...(flatFour && q.hand?.specialsSet ? { specialsSetFlatFour: true } : {}), ...(q.hand?.family && syms.includes('dots') ? { dotsCurved: true } : {}) });
+  return JSON.stringify({ spec: engineSpec(q), deck, allDiff, dealSize, config: keyConfig(config), scoring: { ...rest, customSetRules: setRules }, ...(members ? { specialGroupMembers: members } : {}), ...(q.hand?.pairsCount === false && !q.hand?.specialsFree && q.slots.every((sl) => sl.specials === 'allow') && Object.values(q.hand?.props ?? {}).some((m) => m === 'single' || m === 'two' || m === 'max_two') ? { specialPairMatches: true } : {}), ...(flatFour && q.hand?.specialsSet ? { specialsSetFlatFour: true } : {}), ...(q.hand?.family && syms.includes('dots') ? { dotsCurved: true } : {}) });
 }
 
 export function calcKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean, dealSize: number, config: DeckConfig, scoring: DeckScoring): string {
@@ -170,6 +170,20 @@ export function getCachedResult(specJson: string): { result: ConstructorResult; 
  * generated-examples entries live in the same cache. The pointed-to results are never trimmed away while a
  * pointer names them, so a hand type keeps showing its last result after its deck or rules change.
  */
+
+/**
+ * Deck scope (Leis, 12-26): types of different decks can share ids (a copied deck keeps its types' ids), so results pointers and generated examples are stored by deck id + type id.
+ * The original deck family (ids starting deck_j965e8ahq7d) keeps the plain id, so nothing saved moves. Any other deck stores under "deckId~typeId"; where that has nothing yet,
+ * the old plain-id entry is READ (never moved, never deleted) and only the hands whose tiles all exist in the deck are used.
+ */
+let CACHE_SCOPE = '';
+let SCOPE_TILES: Set<string> | null = null;
+export function setCacheScope(deckId: string, tileKeys?: Iterable<string>): void {
+  CACHE_SCOPE = deckId && !deckId.startsWith('deck_j965e8ahq7d') ? deckId : '';
+  SCOPE_TILES = CACHE_SCOPE && tileKeys ? new Set(tileKeys) : null;
+}
+const sid = (id: string): string => (CACHE_SCOPE ? `${CACHE_SCOPE}~${id}` : id);
+const fitsScope = (ex: string[][]): boolean => !SCOPE_TILES || ex.every((g) => g.every((k) => SCOPE_TILES!.has(k)));
 const LAST_PREFIX = 'last|';
 const GEN_PREFIX = 'genex|';
 const pointerTarget = (e: Entry | undefined): string | null => {
@@ -221,11 +235,15 @@ function trimEntries(all: Record<string, Entry>, force?: string): Record<string,
 /** The last result a hand type had (kept after its deck or rules changed), with the calculation input it was made for. */
 export function getLastResult(studyId: string): { result: ConstructorResult; sig: string; key: string } | null {
   const all = load();
-  const t = pointerTarget(all[hash(LAST_PREFIX + studyId)]);
+  let t = pointerTarget(all[hash(LAST_PREFIX + sid(studyId))]);
+  let legacy = false;
+  if (!t && CACHE_SCOPE) { t = pointerTarget(all[hash(LAST_PREFIX + studyId)]); legacy = true; }
   const e = t ? all[t] : undefined;
   if (!t || !e) return null;
   try {
-    return { result: JSON.parse(e.r, reviver) as ConstructorResult, sig: e.sig ?? '', key: t };
+    const result = JSON.parse(e.r, reviver) as ConstructorResult;
+    if (legacy && Array.isArray(result.examples)) result.examples = (result.examples as string[][][]).filter(fitsScope) as typeof result.examples;
+    return { result, sig: e.sig ?? '', key: t };
   } catch {
     return null;
   }
@@ -234,7 +252,7 @@ export function getLastResult(studyId: string): { result: ConstructorResult; sig
 export function setLastResult(studyId: string, specJson: string): void {
   try {
     const all = load();
-    const pk = hash(LAST_PREFIX + studyId);
+    const pk = hash(LAST_PREFIX + sid(studyId));
     const target = hash(specJson);
     if (!all[target]) adoptLegacyKey(specJson, all);
     if (!all[target]) return;
@@ -269,10 +287,12 @@ function writeEntry(key: string, value: unknown): void {
   }
 }
 export function getGenExamples(studyId: string): string[][][] {
-  return readEntry<{ examples?: string[][][] }>(hash(GEN_PREFIX + studyId))?.examples ?? [];
+  const own = readEntry<{ examples?: string[][][] }>(hash(GEN_PREFIX + sid(studyId)))?.examples ?? [];
+  if (own.length > 0 || !CACHE_SCOPE) return own;
+  return (readEntry<{ examples?: string[][][] }>(hash(GEN_PREFIX + studyId))?.examples ?? []).filter(fitsScope);
 }
 export function putGenExamples(studyId: string, examples: string[][][]): void {
-  writeEntry(hash(GEN_PREFIX + studyId), { examplesOnly: true, examples });
+  writeEntry(hash(GEN_PREFIX + sid(studyId)), { examplesOnly: true, examples });
 }
 /** Same as putGenExamples, for seeding many types at once: nothing in the cache is trimmed or dropped by the write (the next ordinary write still trims as it always did). */
 export function putGenExamplesKeepAll(lists: Record<string, string[][][]>): void {
@@ -306,7 +326,7 @@ function filterTypeExamples(all: Record<string, Entry>, studyId: string, keep: (
     return good;
   };
   let gen: string[][][] = [];
-  const genKey = hash(GEN_PREFIX + studyId);
+  const genKey = hash(GEN_PREFIX + sid(studyId));
   try {
     if (all[genKey]) {
       const v = JSON.parse(all[genKey].r) as { examples?: string[][][] };
@@ -315,7 +335,7 @@ function filterTypeExamples(all: Record<string, Entry>, studyId: string, keep: (
       if (good.length !== gen.length) { all[genKey] = { ...all[genKey], t: now, r: JSON.stringify({ ...v, examples: good }) }; changed = true; }
       gen = good;
     }
-    const lastKey = pointerTarget(all[hash(LAST_PREFIX + studyId)]);
+    const lastKey = pointerTarget(all[hash(LAST_PREFIX + sid(studyId))]);
     if (lastKey && all[lastKey]) {
       const v = JSON.parse(all[lastKey].r) as { examples?: string[][][] };
       if (Array.isArray(v.examples)) {
@@ -351,8 +371,8 @@ export function rewriteTypeExamples(studyId: string, rule: ExampleRule, add: str
   try {
     const all = load();
     const now = Date.now();
-    const ruleKey = hash(REJ_PREFIX + studyId);
-    const ruleText = JSON.stringify({ examplesOnly: true, rej: 1, id: studyId, ...(rule.size !== undefined ? { size: rule.size } : {}), ...(rule.noSevenPairs ? { noSevenPairs: 1 } : {}) });
+    const ruleKey = hash(REJ_PREFIX + sid(studyId));
+    const ruleText = JSON.stringify({ examplesOnly: true, rej: 1, id: sid(studyId), ...(rule.size !== undefined ? { size: rule.size } : {}), ...(rule.noSevenPairs ? { noSevenPairs: 1 } : {}) });
     let changed = false;
     if (all[ruleKey]?.r !== ruleText) { all[ruleKey] = { t: now, r: ruleText }; changed = true; }
     const keep = ruleKeep(rule);
@@ -362,7 +382,7 @@ export function rewriteTypeExamples(studyId: string, rule: ExampleRule, add: str
     const next = [...f.gen];
     let added = 0;
     for (const ex of add) if (next.length < max && keep(ex) && !seen.has(exampleSig(ex))) { seen.add(exampleSig(ex)); next.push(ex); added++; }
-    if (added) { all[hash(GEN_PREFIX + studyId)] = { t: now, r: JSON.stringify({ examplesOnly: true, examples: next }) }; changed = true; }
+    if (added) { all[hash(GEN_PREFIX + sid(studyId))] = { t: now, r: JSON.stringify({ examplesOnly: true, examples: next }) }; changed = true; }
     if (changed) localStorage.setItem(KEY, JSON.stringify(all));
     return { added };
   } catch {
@@ -445,10 +465,10 @@ export interface ExampleState {
   done?: boolean;
 }
 export function getExampleState(studyId: string): ExampleState | null {
-  return readEntry<ExampleState>(hash('exstate|' + studyId));
+  return readEntry<ExampleState>(hash('exstate|' + sid(studyId)));
 }
 export function putExampleState(studyId: string, st: ExampleState): void {
-  writeEntry(hash('exstate|' + studyId), { examplesOnly: true, ...st });
+  writeEntry(hash('exstate|' + sid(studyId)), { examplesOnly: true, ...st });
 }
 
 /**
@@ -479,10 +499,10 @@ export interface CarryNote {
   gen?: string[][][];
 }
 export function getCarried(studyId: string): (CarryNote & { examplesOnly?: boolean }) | null {
-  return readEntry<CarryNote>(hash('carry|' + studyId));
+  return readEntry<CarryNote>(hash('carry|' + sid(studyId)));
 }
 export function putCarried(studyId: string, note: CarryNote): void {
-  writeEntry(hash('carry|' + studyId), { examplesOnly: true, ...note });
+  writeEntry(hash('carry|' + sid(studyId)), { examplesOnly: true, ...note });
 }
 /** The examples of a saved result by its cache key (as getLastResult names it). */
 export function getResultExamples(resultKey: string | undefined): string[][][] {
@@ -559,11 +579,11 @@ export function exportDeckEntries(types: Array<{ id: string; specJson: string }>
   for (const t of types) {
     if (!all[hash(t.specJson)]) adoptLegacyKey(t.specJson, all);
     take(hash(t.specJson));
-    const pk = hash(LAST_PREFIX + t.id);
+    const pk = hash(LAST_PREFIX + sid(t.id));
     take(pk);
     take(pointerTarget(all[pk]));
-    take(hash(GEN_PREFIX + t.id));
-    const ck = hash('carry|' + t.id);
+    take(hash(GEN_PREFIX + sid(t.id)));
+    const ck = hash('carry|' + sid(t.id));
     take(ck);
     take(pointerTarget(all[ck]));
   }

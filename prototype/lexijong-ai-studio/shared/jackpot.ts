@@ -350,3 +350,28 @@ function jj7Win(concealed: TileTypeKey[], exposed: TileTypeKey[][], spec: Jackpo
   }
   return null;
 }
+
+/**
+ * Is this set of groups a hand of the jackpot type, by the real rule above (jackpotWin)? Used by every place that judges a jackpot hand without a game: example checks, the "does it fit"
+ * check, the odds. Identity versions have no player here, so they are asked "is there SOME identity that makes it a win": a look is made from the pair (or loose) tile.
+ * Exposed groups: none for the concealed kinds (JP, JP7 and the "Concealed" Jackpots); otherwise the one group of four (the Specials set).
+ */
+export function jackpotFits(spec: JackpotSpec, groups: string[][]): boolean {
+  const keys = groups.flat() as TileTypeKey[];
+  const noExpose = !!spec.concealed || spec.kind === 'jp7';
+  const exposed = noExpose ? [] : groups.filter((g) => g.length >= 4);
+  const inHandGroups = noExpose ? groups : groups.filter((g) => g.length < 4);
+  const concealed = inHandGroups.flat() as TileTypeKey[];
+  void keys;
+  const looks: Array<PlayerLook | null> = [null];
+  for (const g of groups) {
+    if (g.length > 2) continue;
+    for (const k of g) {
+      const m = TILE_META[k];
+      if (!m) continue;
+      looks.push({ colors: [m.color], symbols: m.special ? [m.special] : [], shapes: m.special ? [] : [m.props.shape], fills: m.special ? (m.fillWild ? ['*'] : m.specialFill ? [m.specialFill] : []) : [m.props.fill] });
+      looks.push({ colors: [], symbols: [], shapes: m.special ? [] : [m.props.shape], fills: m.special ? (m.specialFill ? [m.specialFill] : []) : [m.props.fill] });
+    }
+  }
+  return looks.some((look) => !!jackpotWin(concealed, exposed as TileTypeKey[][], spec, look));
+}
