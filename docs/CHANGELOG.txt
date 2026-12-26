@@ -1828,3 +1828,7 @@ pushed yet when written.
 2026-12-26 12:40 PM EST - Saving: the empty starter "Deck 1" is never uploaded next to real decks
 - A page that opens before it has any decks (a new browser, or a tab that started before the first download from GitHub) made an empty starter "Deck 1" and uploaded it next to the real decks. An untouched deck named "Deck 1" (under 2,500 characters) is now taken out before an upload whenever another deck exists, and recorded as a deletion. Found with a two-browser test (old build in one browser, new in the other); tabs still on the old build can still make it until they are refreshed, and the next upload from a new tab removes it.
 - Files: githubSync.ts
+
+2026-12-26 1:05 PM EST - Saving: packed sync base copy, "no room left" notice instead of a silently dropped save
+- The sync base copy of the decks is stored packed (browser storage 1.73M to 0.68M characters). When the browser is full, a save stays in memory and is retried, and the sync panel says closing the page would lose that change.
+- Files: tileLibrary.ts, githubSync.ts, SyncStatus.tsx

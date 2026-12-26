@@ -1,7 +1,7 @@
 import { withOneTimeFixes, notRemovedDeck, REMOVED_DECK_IDS, NOT_DELETED_DECK_IDS, STUDY_DECK_ID } from './oneTimeFixes.ts';
 import { useSyncExternalStore } from 'react';
 import { mergeResultCaches, RESULTS_KEY } from './resultCache.ts';
-import { TILE_LIB_KEY } from './tileLibrary.ts';
+import { TILE_LIB_KEY, onStorageFull } from './tileLibrary.ts';
 import { applySaves, bundlePlain, collectSaves, isSaveKey, SYNC_KEY, type SavesBundle } from './savesBundle.ts';
 
 /**
@@ -41,8 +41,10 @@ const writeMeta = (m: Meta) => localStorage.setItem(SYNC_KEY, JSON.stringify(m))
 
 let state: SyncState = { kind: 'off' };
 const listeners = new Set<() => void>();
+/** Set while a save sits only in memory because the browser had no room; it stays in the panel until the save is written. */
+let storageFullNote = '';
 const set = (s: SyncState) => {
-  state = s;
+  state = storageFullNote && s.kind === 'ok' && !s.error ? { ...s, error: storageFullNote, fail: true } : s;
   listeners.forEach((l) => l());
 };
 export const useSyncState = (): SyncState =>
@@ -765,6 +767,13 @@ function changedParts(a: Item, b: Item): string[] {
 /** Call once at startup: watches for saves and uploads them shortly after they change. */
 export function startSync(): void {
   const orig = Storage.prototype.setItem;
+  // The browser had no room for a save even after freeing everything that can be rebuilt: it stays in memory, and the panel says so.
+  onStorageFull((k) => {
+    const cur = state;
+    if (!k) { storageFullNote = ''; if (cur.kind === 'ok' && cur.fail && cur.error?.startsWith('This browser has no room')) set({ kind: 'ok', savedAt: cur.savedAt }); return; }
+    storageFullNote = `This browser has no room left: the latest change to ${k.replace(/^.*\./, '')} is only kept while this page is open. Tell Claude so room can be made.`;
+    set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null });
+  });
   // What this tab's screen holds of each list (item id -> the item as this tab has it). A write from this tab only counts for what this tab changed:
   //  - an item it did not change keeps the version now in storage (another tab or a take-over from GitHub may have changed it: nothing is rolled back);
   //  - an item it never saw stays (an older tab cannot delete a newer item); an item it saw and removed is a real delete (recorded).

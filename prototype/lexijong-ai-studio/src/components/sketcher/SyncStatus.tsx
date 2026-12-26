@@ -17,7 +17,7 @@ export function SyncStatus() {
       {failed && st.kind === 'ok' && (
         <div role="alert" className="mb-1 w-72 rounded-xl bg-[#3A1414] border border-[#E57373]/60 p-3 text-xs space-y-2 shadow-2xl">
           <div className="font-semibold text-[#FFB4B4]">Not saved to GitHub</div>
-          <div>{st.error}. Your work is kept in this browser; closing it does not lose anything, but other devices will not see it until a save works.</div>
+          <div>{(st.error ?? '').startsWith('This browser has no room') ? `${st.error} Closing this page now would lose that change.` : `${st.error}. Your work is kept in this browser; closing it does not lose anything, but other devices will not see it until a save works.`}</div>
           <div className="flex flex-wrap gap-1.5">
             <button type="button" className={btn} onClick={() => void pushNow()}>Try again</button>
             <button

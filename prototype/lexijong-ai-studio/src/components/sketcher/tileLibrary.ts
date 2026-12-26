@@ -200,6 +200,8 @@ export const COMPACT_KEYS: Record<string, { blocks: boolean; packOnly?: boolean 
   // Not compacted by the first version (its tabs read these keys as plain text): only once PACK_WRITE is on.
   'mauvejaune.sketcher.variants.v1': { blocks: true, packOnly: true },
   'chromajong.devpanel.v1': { blocks: true, packOnly: true },
+  // Sync's own copy of the last agreed decks (not synced): packed like the decks list, it was the biggest thing in the browser.
+  'chromajong.syncbase.variants': { blocks: true, packOnly: true },
 };
 
 // ---- browser side -------------------------------------------------------------------------------------------------------------------
@@ -223,10 +225,14 @@ export function flushTileStorage(): void {
     if (lib.length && !tryWrite(() => saveLib(), 0)) out = v;
     if (!tryWrite(() => { rawSet!.call(localStorage, k, out); }, out.length)) {
       console.warn('ChroMaJong saves: no room in this browser for', k);
+      storageWasFull = true;
+      pending.set(k, v); // not lost: reads still see it and the next flush tries again
+      try { storageFullHook?.(k); } catch { /* the panel is only a notice */ }
       continue;
     }
     decoded.set(k, { raw: out, plain: v });
   }
+  if (storageWasFull && pending.size === 0) { storageWasFull = false; try { storageFullHook?.(''); } catch { /* notice only */ } }
 }
 
 /**
@@ -234,7 +240,11 @@ export function flushTileStorage(): void {
  * only a speed-up for the next start (no flash of the old layout); the real data is in GitHub and in the keys that are saved. The browser's
  * "previous copy" backup is last: it only exists to undo a choice of GitHub's copy over this browser's.
  */
-const REDUNDANT_KEYS = ['chromajong.synccache.devsettings', 'chromajong.synccache.maindeck', 'chromajong.layoutcache.v1', 'chromajong.syncbackup'];
+const REDUNDANT_KEYS = ['chromajong.synccache.devsettings', 'chromajong.synccache.maindeck', 'chromajong.layoutcache.v1', 'chromajong.syncbase.variants', 'chromajong.syncbase.keys', 'chromajong.syncbackup'];
+let storageWasFull = false;
+let storageFullHook: ((key: string) => void) | null = null;
+/** Called when a save could not be written even after freeing room (it is kept in memory and tried again at the next flush). */
+export const onStorageFull = (fn: (key: string) => void): void => { storageFullHook = fn; };
 /** Frees room by dropping rebuildable copies (in order) until `need` characters are free or none is left. Returns the characters freed. */
 export function freeBrowserSpace(need = 0): number {
   let freed = 0;
