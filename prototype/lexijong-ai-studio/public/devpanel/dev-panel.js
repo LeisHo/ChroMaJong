@@ -8162,6 +8162,9 @@
                 const local = loadDevPanelSettings();
                 const unsaved = local && local.savedAt && remote.savedAt && local.savedAt > remote.savedAt;
                 if (unsaved) return true; // this browser's own save is newer
+                // The version of GitHub's file these settings are built on: sent back as _base so the server can merge two devices' saves.
+                try { if (remote._sha) localStorage.setItem('chromajong.devpanel.basesha', String(remote._sha)); } catch (e) { /* storage full: saves fall back to the old way */ }
+                delete remote._sha;
                 localStorage.setItem(DEV_PANEL_LOCALSTORAGE_KEY, JSON.stringify(remote));
                 applyDevPanelStateWithExtra(remote);
                 if (window.chromaDevReload) window.chromaDevReload();
@@ -8188,11 +8191,17 @@
             try {
                 const probe = await fetch(ep, { method: 'OPTIONS' }).catch(() => null);
                 if (probe && probe.status === 404) continue;
-                // GET-merge-POST, never a blind overwrite (template step 6b).
+                // With a known base version the server merges part by part (two devices never lose each other's changes); without one: GET-merge-POST, never a blind overwrite (template step 6b).
+                let baseSha = null;
+                try { baseSha = localStorage.getItem('chromajong.devpanel.basesha'); } catch (e) { /* none */ }
+                // The payload is always laid over GitHub's current file first (a save never drops other saved parts: the server's part-by-part merge treats a missing part as deleted).
+                // With a known base version (_base) the server then keeps the other device's changes to parts this save left as they were when it loaded.
                 const current = await chromaFetchJson(ep).catch(() => ({}));
+                delete current._sha;
                 const merged = Object.assign({}, current, payload);
                 if (current.controls && payload.controls) merged.controls = Object.assign({}, current.controls, payload.controls);
                 if (current.extra && payload.extra) merged.extra = Object.assign({}, current.extra, payload.extra); // a Save never drops other saved extras (deck, layout, text edits)
+                if (baseSha) merged._base = baseSha;
                 const r = await fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dev-Panel-Secret': secret }, body: JSON.stringify(merged) });
                 if (r.status === 401) { flashDevHeaderSyncStatus(false, 'Save secret rejected by the server - saved locally only'); chromaTell('save', 'failed', 'the save secret was rejected'); return; }
                 if (!r.ok || (r.headers.get('content-type') || '').indexOf('json') < 0) {
@@ -8200,6 +8209,17 @@
                     why = (err && typeof err.error === 'string' && err.error) || 'the server answered ' + r.status;
                     continue;
                 }
+                try {
+                    const ok = await r.json();
+                    if (ok && ok.sha) { try { localStorage.setItem('chromajong.devpanel.basesha', String(ok.sha)); } catch (e) { /* ignore */ } }
+                    if (ok && ok.merged && ok.merged.controls) {
+                        // The server combined this save with another device's: show the combined settings the way a load does.
+                        delete ok.merged._sha;
+                        chromaSetLocal(JSON.stringify(ok.merged));
+                        applyDevPanelStateWithExtra(ok.merged);
+                        if (window.chromaDevReload) window.chromaDevReload();
+                    }
+                } catch (e) { /* saved; the reply could not be read */ }
                 chromaTell('save', 'saved', window.chromaLocalFull ? 'browser storage is full: saved to GitHub only' : '');
                 flashDevHeaderSyncStatus(true, window.chromaLocalFull ? 'Saved to GitHub (this browser is full, so it kept no copy)' : 'Saved to GitHub');
                 return;

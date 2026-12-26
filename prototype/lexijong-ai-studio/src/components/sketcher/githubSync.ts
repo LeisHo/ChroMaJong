@@ -27,6 +27,8 @@ interface Meta {
   base?: Record<string, string>;
   /** For saves that are lists of items with an id (decks, studies): the same fingerprint per item. */
   items?: Record<string, Record<string, string>>;
+  /** When (this browser's clock, ms) each save was last edited here since the last upload: tells which side changed a save later. */
+  edits?: Record<string, number>;
 }
 const readMeta = (): Meta => {
   try {
@@ -60,7 +62,7 @@ const isLocalHost = typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$
 /** Which endpoint is in use: this server's, or (on localhost with no token here) the deployed site's. */
 let base: string | null = null;
 
-type Reply = { status: number; json: { configured?: boolean; bundle?: SavesBundle | null; error?: string } | null };
+type Reply = { status: number; serverMs?: number; json: { configured?: boolean; bundle?: SavesBundle | null; error?: string } | null };
 /** Gzip bytes of a text (null where this browser cannot compress). Saves go to the server compressed: the request limit there is about 4.5 MB. */
 async function gzipText(text: string): Promise<Blob | null> {
   try {
@@ -73,6 +75,8 @@ async function gzipText(text: string): Promise<Blob | null> {
 /** Only the live site syncs. A copy of the app on localhost, a preview or any other host (tests, other threads' browsers) never reads or writes the shared saves. */
 export const LIVE_HOST = 'chromajong.vercel.app';
 export const syncAllowed = (): boolean => typeof window !== 'undefined' && window.location.hostname === LIVE_HOST;
+/** Server clock minus this browser's clock, in ms (0 until the server has answered). */
+let serverSkew = 0;
 async function rawCallWith(url: string, method: 'GET' | 'PUT', pass: string, body?: SavesBundle, plain = false): Promise<Reply> {
   if (!syncAllowed()) return { status: 0, json: null };
   // A request that never answers must not hang sync forever (it used to leave the state on "uploading"): give up after a while.
@@ -92,6 +96,8 @@ async function rawCallWith(url: string, method: 'GET' | 'PUT', pass: string, bod
     }
     if (method === 'GET' && typeof DecompressionStream !== 'undefined') headers['x-saves-accept'] = 'gzip';
     const r = await fetch(url, { method, headers, body: payload, signal: ctl.signal });
+    const dh = Date.parse(r.headers.get('date') ?? '');
+    if (Number.isFinite(dh)) serverSkew = dh - Date.now(); // this browser's clock is off from the server's by this much (to the second): edit times are compared on the server's clock
     const ct = r.headers.get('content-type') ?? '';
     if (r.headers.get('x-saves-encoding') === 'gzip' && r.body) {
       return { status: r.status, json: await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).json() };
@@ -259,14 +265,16 @@ type M3 = { ok: true; v: unknown } | { ok: false };
  * both sides are merged part by part (objects by key, lists of parts with an id by id: added parts stay, a part deleted on one side and untouched on the other is gone).
  * Only a leaf that both sides changed differently is a conflict (ok: false); the caller then keeps this browser's version and GitHub's as a copy.
  */
-export function merge3(b: unknown, l: unknown, r: unknown): M3 {
+export function merge3(b: unknown, l: unknown, r: unknown, prefIn?: 'l' | 'r' | ((path: string[]) => 'l' | 'r'), path: string[] = []): M3 {
+  const pref = typeof prefIn === 'function' ? prefIn(path) : prefIn; // a clash: with a preference, the later change wins (the preference may depend on where in the item the clash is)
+  const lose = (): M3 => (pref === undefined ? { ok: false } : { ok: true, v: pref === 'l' ? l : r });
   if (stable(l) === stable(r)) return { ok: true, v: l };
   if (stable(l) === stable(b)) return { ok: true, v: r };
   if (stable(r) === stable(b)) return { ok: true, v: l };
   if (isObj(l) && isObj(r) && (isObj(b) || b === undefined)) {
     const out: Record<string, unknown> = {};
     for (const k of new Set([...Object.keys(l), ...Object.keys(r)])) {
-      const m = merge3(b?.[k], l[k], r[k]);
+      const m = merge3(b?.[k], l[k], r[k], prefIn, [...path, k]);
       if (!m.ok) return m;
       if (m.v !== undefined) out[k] = m.v;
     }
@@ -280,27 +288,30 @@ export function merge3(b: unknown, l: unknown, r: unknown): M3 {
     for (const id of new Set([...l.map((x) => x.id), ...r.map((x) => x.id)])) {
       const bi = bm.get(id), li = lm.get(id), ri = rm.get(id);
       if (li && ri) {
-        const m = merge3(bi, li, ri);
+        const m = merge3(bi, li, ri, prefIn, path);
         if (!m.ok) return m;
         out.push(m.v);
       } else if (li) {
         if (bi === undefined) out.push(li); // added here
         else if (stable(li) === stable(bi)) continue; // deleted on GitHub's side, untouched here
-        else return { ok: false }; // deleted there, changed here
+        else if (pref === 'l') out.push(li); // deleted there, changed here: the later one wins
+        else if (pref === undefined) return { ok: false };
       } else if (ri) {
         if (bi === undefined) out.push(ri); // added there
         else if (stable(ri) === stable(bi)) continue; // deleted here, untouched there
-        else return { ok: false };
+        else if (pref === 'r') out.push(ri);
+        else if (pref === undefined) return { ok: false };
       }
     }
     return { ok: true, v: out };
   }
-  return { ok: false };
+  return lose();
 }
 
 /** The decks as both sides held them at the last agreement (outside the synced keys), so a deck changed in two places can be merged part by part. */
 const BASE_DECKS_KEY = 'chromajong.syncbase.variants';
 function rememberBaseDecks(b: SavesBundle): void {
+  rememberBaseKeys(b);
   try {
     const items = itemsOf(DECKS_KEY, bundlePlain(b, DECKS_KEY) ?? null);
     if (items) localStorage.setItem(BASE_DECKS_KEY, JSON.stringify(Object.fromEntries(items.map((i) => [i.id, i]))));
@@ -308,6 +319,29 @@ function rememberBaseDecks(b: SavesBundle): void {
     /* no room: decks changed in two places are copied as before */
   }
 }
+/** Plain text of every other JSON save (tile styles, dev panel values ...) as both sides held it at the last agreement, so two devices that changed different parts of one save both keep their part. */
+const BASE_KEYS_KEY = 'chromajong.syncbase.keys';
+const BASE_KEY_MAX = 200_000;
+function rememberBaseKeys(b: SavesBundle): void {
+  try {
+    const out: Record<string, string> = {};
+    for (const k of Object.keys(b.keys)) {
+      if (!isSaveKey(k) || k === TILE_LIB_KEY || k === RESULTS_KEY || k in LISTS) continue;
+      const t = bundlePlain(b, k);
+      if (t !== undefined && t.length <= BASE_KEY_MAX && (t.startsWith('{') || t.startsWith('['))) out[k] = t;
+    }
+    localStorage.setItem(BASE_KEYS_KEY, JSON.stringify(out));
+  } catch {
+    /* no room: a save changed on both sides goes to the later change as a whole */
+  }
+}
+const baseKeys = (): Record<string, string> => {
+  try {
+    return JSON.parse(localStorage.getItem(BASE_KEYS_KEY) ?? '{}') as Record<string, string>;
+  } catch {
+    return {};
+  }
+};
 function baseDecks(): Map<string, Item> {
   try {
     return new Map(Object.entries(JSON.parse(localStorage.getItem(BASE_DECKS_KEY) ?? '{}') as Record<string, Item>));
@@ -316,7 +350,7 @@ function baseDecks(): Map<string, Item> {
   }
 }
 
-export function mergeList(k: string, localText: string | null, remoteText: string, baseItems: Record<string, string> | undefined, dead: Set<string> = new Set(), baseContent?: Map<string, Item>): { text: string; both: number } | null {
+export function mergeList(k: string, localText: string | null, remoteText: string, baseItems: Record<string, string> | undefined, dead: Set<string> = new Set(), baseContent?: Map<string, Item>, prefLocal?: (id: string, path: string[]) => boolean): { text: string; both: number } | null {
   const local = itemsOf(k, localText);
   const remote = itemsOf(k, remoteText);
   if (!local || !remote || !baseItems) return null;
@@ -339,7 +373,7 @@ export function mergeList(k: string, localText: string | null, remoteText: strin
     else if (same(l, r)) out.push(withOneTimeFixes([l as never])[0] as Item); // the two differ only by a one-time fix one side has not run yet: not a conflict
     else if (lUn) out.push(r); // only GitHub changed it
     else if (rUn) out.push(l); // only this browser changed it
-    else if (bc && (() => { const m = merge3(bc, l, r); if (m.ok) out.push(withOneTimeFixes([m.v as never])[0] as Item); return m.ok; })()) {
+    else if (bc && (() => { const m = merge3(bc, l, r, prefLocal === undefined ? undefined : (pt) => (prefLocal(l.id, pt) ? 'l' : 'r')); if (m.ok) out.push(withOneTimeFixes([m.v as never])[0] as Item); return m.ok; })()) {
       // changed on both sides, but in different parts: merged part by part, no copy
     } else {
       both++;
@@ -388,6 +422,26 @@ function takeOverInner(remote: SavesBundle, base: Record<string, string> | undef
   // The delete records are merged first (they only ever accumulate): they decide which missing items are really deleted.
   const keys = Object.keys(remote.keys).sort((a, b) => Number(b === TOMB_KEY) - Number(a === TOMB_KEY));
   let dead = deadOf();
+  const meta = readMeta();
+  /** Is this browser's change to save k the later one? (Edit times on the server's clock; no edit time here = nothing was edited here, so GitHub's wins.) */
+  const localLater = (k: string, id?: string, path: string[] = []): boolean => {
+    // The most exact edit time known on each side: the part of the item (first two levels), then the item, then the whole save.
+    const chain: string[] = [];
+    if (id !== undefined) {
+      const p2 = path.slice(0, 2).join('.');
+      const p1 = path.slice(0, 1).join('.');
+      if (p2) chain.push(`${k}|${id}|${p2}`);
+      if (p1 && p1 !== p2) chain.push(`${k}|${id}|${p1}`);
+      chain.push(`${k}|${id}`);
+    }
+    chain.push(k);
+    const lk = chain.find((c) => meta.edits?.[c] !== undefined);
+    if (lk === undefined) return false;
+    const rk = chain.find((c) => remote.editedAt?.[c] !== undefined);
+    const rt = rk !== undefined ? remote.editedAt![rk] : Date.parse(remote.exportedAt);
+    return meta.edits![lk] + serverSkew > (Number.isFinite(rt) ? rt : 0);
+  };
+  const bases = baseKeys();
   for (const k of keys) {
     if (listsOnly && !(k in LISTS)) continue;
     if (!isSaveKey(k) || k === TILE_LIB_KEY || k === RESULTS_KEY) continue;
@@ -399,7 +453,7 @@ function takeOverInner(remote: SavesBundle, base: Record<string, string> | undef
     if (k in LISTS) {
       // A list that did not exist at the last agreement (a brand-new save on both devices) has nothing deleted yet: merge it item by item
       // from an empty base. A list that did exist but has no item record (an older record) is not merged this way, so nothing deleted comes back.
-      const m = mergeList(k, lp, rp, baseItems?.[k] ?? (base[k] === undefined ? {} : undefined), dead, k === DECKS_KEY ? baseDecks() : undefined);
+      const m = mergeList(k, lp, rp, baseItems?.[k] ?? (base[k] === undefined ? {} : undefined), dead, k === DECKS_KEY ? baseDecks() : undefined, k === DECKS_KEY ? (id, pt) => localLater(k, id, pt) : undefined);
       if (m) {
         if (m.text !== lp) {
           localStorage.setItem(k, m.text);
@@ -415,7 +469,24 @@ function takeOverInner(remote: SavesBundle, base: Record<string, string> | undef
     if (remoteChanged && !localChanged) {
       localStorage.setItem(k, rp);
       taken++;
-    } else if (remoteChanged && localChanged) both++;
+    } else if (remoteChanged && localChanged) {
+      // Changed on both sides: parts changed on one side only are all kept; where both changed the same part, the later change wins (by when it was made, not when it was uploaded).
+      const later = localLater(k);
+      let text = later ? lp : rp;
+      const bt = bases[k];
+      if (bt !== undefined && lp !== null) {
+        try {
+          const m = merge3(JSON.parse(bt), JSON.parse(lp), JSON.parse(rp), later ? 'l' : 'r');
+          if (m.ok) text = JSON.stringify(m.v);
+        } catch {
+          /* not JSON: the later change wins as a whole */
+        }
+      }
+      if (text !== lp) {
+        localStorage.setItem(k, text as string);
+        taken++;
+      }
+    }
   }
   return { taken, both };
 }
@@ -465,6 +536,28 @@ async function pushOnce(): Promise<boolean> {
     const seq = changeSeq;
     const b = collectSaves();
     b.baseSynced = remote?.exportedAt ?? null;
+    // When each save was last edited (server clock): GitHub's own times stay for what this browser did not edit.
+    const sentEdits = { ...(readMeta().edits ?? {}) };
+    b.editedAt = { ...(remote?.editedAt ?? {}) };
+    for (const [ek, et] of Object.entries(sentEdits)) b.editedAt[ek] = Math.max(b.editedAt[ek] ?? 0, et + serverSkew);
+    // Times of items (and parts) that are gone are dropped, so the list stays small.
+    {
+      const ids: Record<string, Set<string>> = {};
+      for (const ek of Object.keys(b.editedAt)) {
+        const [lk, id] = ek.split('|');
+        if (id === undefined || !(lk in LISTS)) continue;
+        ids[lk] ??= new Set((itemsOf(lk, bundlePlain(b, lk) ?? null) ?? []).map((i) => i.id));
+        if (!ids[lk].has(id)) delete b.editedAt[ek];
+      }
+    }
+    // Nothing differs from GitHub's copy (the merge only took over what it already held): nothing is uploaded, so two open devices can never keep uploading to each other.
+    if (remote && Object.keys(b.keys).length === Object.keys(remote.keys).length && Object.keys(b.keys).every((bk) => remote!.keys[bk] === b.keys[bk])) {
+      writeMeta({ ...readMeta(), synced: remote.exportedAt, ...baseOf(remote), dirty: false, edits: {} });
+      rememberBaseDecks(remote);
+      set({ kind: 'ok', savedAt: remote.exportedAt });
+      if (tookOver) reloadWhenIdle();
+      return true;
+    }
     // The deck ids this save holds and the ones really deleted: the server refuses a save that would drop a deck nobody deleted.
     {
       const VK = 'mauvejaune.sketcher.variants.v1';
@@ -481,7 +574,10 @@ async function pushOnce(): Promise<boolean> {
       // Anything saved while this upload was running is still waiting: keep it marked, and upload again.
       const changedMeanwhile = changeSeq !== seq;
       delete b.baseSynced;
-      writeMeta({ ...readMeta(), synced: b.exportedAt, ...baseOf(b), dirty: changedMeanwhile });
+      const mt = readMeta();
+      const left: Record<string, number> = {};
+      for (const [ek, et] of Object.entries(mt.edits ?? {})) if (sentEdits[ek] !== et) left[ek] = et; // edited again while uploading: still to send
+      writeMeta({ ...mt, synced: b.exportedAt, ...baseOf(b), dirty: changedMeanwhile, edits: left });
       rememberBaseDecks(b);
       set({ kind: 'ok', savedAt: b.exportedAt, ...(both ? { error: `${both} saves were changed here and elsewhere: kept this browser's version (the older one is in GitHub's history)` } : {}) });
       if (changedMeanwhile) again = true;
@@ -614,7 +710,7 @@ export async function initSync(): Promise<void> {
   // There is never a choice to make: GitHub and this browser are kept the same.
   // First meeting of two copies: GitHub's is loaded (this browser's is kept as a backup first).
   if (!meta.synced) return pullRemote(remote);
-  if (remote.exportedAt > meta.synced) {
+  if (remote.exportedAt !== meta.synced) { // any other copy than the agreed one is newer (GitHub only moves forward); comparing times would go wrong when a device clock is ahead
     // Changed here and elsewhere: what is in this browser is saved to GitHub (GitHub keeps the older copy in its branch history).
     if (meta.dirty) return void (await pushNow());
     return pullRemote(remote);
@@ -626,6 +722,23 @@ export async function initSync(): Promise<void> {
 let timer: ReturnType<typeof setTimeout> | undefined;
 /** True while the sync itself writes (its writes are not edits by hand). */
 let syncWriting = false;
+/** Items (and parts of decks) the write now going through changed: their edit times are recorded with it. */
+let pendingEdits: string[] = [];
+/** The top-level parts of a deck that differ (for a deck's workspace, one level further down), as dotted names. */
+function changedParts(a: Item, b: Item): string[] {
+  const out: string[] = [];
+  const A = a as unknown as Record<string, unknown>;
+  const B = b as unknown as Record<string, unknown>;
+  for (const k of new Set([...Object.keys(A), ...Object.keys(B)])) {
+    if (stable(A[k]) === stable(B[k])) continue;
+    if (k === 'workspace' && isObj(A[k]) && isObj(B[k])) {
+      const wa = A[k] as Record<string, unknown>;
+      const wb = B[k] as Record<string, unknown>;
+      for (const sk of new Set([...Object.keys(wa), ...Object.keys(wb)])) if (stable(wa[sk]) !== stable(wb[sk])) out.push(`workspace.${sk}`);
+    } else out.push(k);
+  }
+  return out;
+}
 /** Call once at startup: watches for saves and uploads them shortly after they change. */
 export function startSync(): void {
   const orig = Storage.prototype.setItem;
@@ -679,6 +792,14 @@ export function startSync(): void {
             /* written as it is */
           }
         }
+        // When each changed item (and, for decks, each changed part) was edited: the later of two clashing changes wins at merge time.
+        for (const it of mine) {
+          const c = curMap.get(it.id);
+          if (c && JSON.stringify(c) === JSON.stringify(it)) continue;
+          pendingEdits.push(`${k}|${it.id}`);
+          if (k === DECKS_KEY && c) for (const pp of changedParts(c, it)) pendingEdits.push(`${k}|${it.id}|${pp}`);
+        }
+        for (const id of gone) pendingEdits.push(`${k}|${id}`);
         for (const it of mine) sn.set(it.id, JSON.stringify(it));
         for (const id of gone) sn.delete(id);
         if (gone.length) {
@@ -699,9 +820,18 @@ export function startSync(): void {
     }
     const changed = this === localStorage && isSaveKey(k) && this.getItem(k) !== v;
     orig.call(this, k, v);
+    const edited = pendingEdits;
+    pendingEdits = [];
     if (changed) {
       changeSeq++;
-      writeMeta({ ...readMeta(), dirty: true });
+      const m = readMeta();
+      const now = Date.now();
+      const more: Record<string, number> = {};
+      if (!syncWriting && k !== RESULTS_KEY) {
+        more[k] = now;
+        for (const e of edited) more[e] = now;
+      }
+      writeMeta({ ...m, dirty: true, ...(Object.keys(more).length ? { edits: { ...(m.edits ?? {}), ...more } } : {}) });
       scheduleSync();
     }
   };

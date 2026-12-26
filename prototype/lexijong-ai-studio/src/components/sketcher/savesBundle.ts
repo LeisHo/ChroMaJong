@@ -12,6 +12,8 @@ export interface SavesBundle {
   /** Upload only, kept in GitHub's copy: the deck ids this save holds, and the ones that were really deleted (the server refuses a save that drops any other deck). */
   deckIds?: string[];
   deckGone?: string[];
+  /** Kept in GitHub's copy: when (server clock, ms) each save was last edited by the device that uploaded it. Decides which change is the latest when two devices changed the same thing. */
+  editedAt?: Record<string, number>;
 }
 export const SYNC_KEY = 'chromajong.syncmeta';
 /** Result caches of older versions are never read again; keeping them out keeps the bundle small (Vercel limits a request to 4.5 MB). */

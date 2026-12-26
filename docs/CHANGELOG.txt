@@ -1740,3 +1740,9 @@ pushed yet when written.
 - A new border copies the color and thickness of the one above once, then keeps its own. Saved gold and other border colors stay as they are; only newly picked colors and colors inside the Add border list follow the tile color.
 - Special tile groups: a group dropdown in Add tiles, drag to reorder and drag between groups. New optional fields only (DeckConfig.groups, SpecialDef.group and order); result keys leave them out, so sorting never marks results out of date.
 - Files: AddTilesPanel.tsx, SetSketcher.tsx, SketchTile.tsx, TileLookPanel.tsx, tileLook.ts, resultCache.ts, deckConfig.ts
+
+2026-12-26 8:48 AM EST - Saving: the latest change wins, per deck and per part
+- Every page load notes the time it loaded the saves. A save made by another device or tab after that is merged in: what does not overlap with this browser's own changes is taken over, and where both changed the same thing the later change wins (edit times are kept per deck and per part). A device whose clock runs ahead cannot win by its clock.
+- Dev panel settings: the server (api/save-settings.js) merges two devices' settings against the version the page loaded (_base), so one device's Save no longer replaces the other's. A save without _base replaces the file as before. Dev panel Save still goes to GitHub.
+- Deck-removal and deck-protection rules are unchanged.
+- Files: githubSync.ts, savesBundle.ts, api/save-settings.js, dev-panel.js
