@@ -1558,3 +1558,7 @@ pushed yet when written.
 2026-12-25 11:05 PM EST - 3D table: collapsible player panel, Lock hand beside Draw / Discard
 - The player panel can be folded down to your name and identity (remembered). Lock hand sits on the right under Draw / Discard. The flat 2D game is unchanged.
 - Files: MauveTableArena.tsx, table3d/play.css
+
+2026-12-25 11:09 PM EST - Removed two accidental copy decks (Leis asked)
+- "Deck Style Tests (other copy)" and "Cantonese - STUDY (single color) (other copy)" are removed for good; the originals and COLOR are untouched. Backup: saves/accidental-copies-backup-2026-12-26.json.
+- Files: oneTimeFixes.ts
