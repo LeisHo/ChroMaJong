@@ -67,8 +67,8 @@ export function calcKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean,
  */
 export const RESULTS_KEY = 'mauvejaune.sketcher.results.v4';
 const KEY = RESULTS_KEY;
-const MAX_ENTRIES = 300;
-const MAX_CHARS = 4_500_000;
+const MAX_ENTRIES = 1500; // was 300 (12-26: Leis wants results never erased; saves are packed, so the cache is ~4% of its stored size)
+const MAX_CHARS = 20_000_000; // was 4.5M, which was reached; packed in storage and gzipped for GitHub this is still far below the 4.5 MB request limit (live: 4.3M chars = 180K packed, 315 KB gzipped)
 
 interface Entry {
   t: number;
@@ -316,10 +316,10 @@ function applySizeRules(all: Record<string, Entry>, now: number): void {
   }
 }
 /**
- * Makes "a set type's example is one group of `size` tiles" a rule for this type (see above), applies it now, and adds `add` to the generated list (new, passing, 50 at most). Written without trimming, so no
+ * Makes "a set type's example is one group of `size` tiles" a rule for this type (see above), applies it now, and adds `add` to the generated list (new, passing, up to `max` in the list: the results cache has little room). Written without trimming, so no
  * saved result is dropped by this. Returns what changed.
  */
-export function rewriteTypeExamples(studyId: string, rule: ExampleRule, add: string[][][] = []): { added: number } {
+export function rewriteTypeExamples(studyId: string, rule: ExampleRule, add: string[][][] = [], max = 20): { added: number } {
   try {
     const all = load();
     const now = Date.now();
@@ -333,7 +333,7 @@ export function rewriteTypeExamples(studyId: string, rule: ExampleRule, add: str
     const seen = new Set(f.gen.map(exampleSig));
     const next = [...f.gen];
     let added = 0;
-    for (const ex of add) if (next.length < 50 && keep(ex) && !seen.has(exampleSig(ex))) { seen.add(exampleSig(ex)); next.push(ex); added++; }
+    for (const ex of add) if (next.length < max && keep(ex) && !seen.has(exampleSig(ex))) { seen.add(exampleSig(ex)); next.push(ex); added++; }
     if (added) { all[hash(GEN_PREFIX + studyId)] = { t: now, r: JSON.stringify({ examplesOnly: true, examples: next }) }; changed = true; }
     if (changed) localStorage.setItem(KEY, JSON.stringify(all));
     return { added };

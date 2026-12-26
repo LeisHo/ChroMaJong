@@ -1642,3 +1642,13 @@ pushed yet when written.
 - The "no example" note names the types that take the hands; Jackpot examples work; seven-pairs hands are shown only as examples of Nico types.
 - DECK EDIT opens on the main deck.
 - Files: mauveProbability.ts, exampleBuilder.ts, outranked.ts, deckGame.ts, ConstructorPanel.tsx, SetSketcher.tsx, RulesPanel.tsx, handConflicts.ts, constructorWorker.ts, DeckRulesList.tsx
+
+2026-12-26 5:44 AM EST - "Cantonese - COLOR" and "(one property)": Nico and Nico - S back; COLOR: All Different Unique / S and - S (Leis: "add the nico hand type back to both decks ... there should be Nico and Nico - S"; "add a All Different variation where every set is all different, AND no repeated tile")
+- Nico (6) and Nico - S (7) are copied from STUDY's current definitions, both on, new ids (c_nico_rw, c_nicos_rw; _op in One Property), added once per deck (flag per deck, set after the change is stored): a later delete or switch-off sticks. 12 correct examples each (Nico's contain a special, otherwise they also fit Nico - S; One Property's follow the one-property rule). A seven-pair hand only wins in One Property when its regular tiles share a color, shape or fill (checked with the engine).
+- All Different Unique / S and - S (COLOR only, points blank, on): copies of All Different / S and - S with "No repeated tiles" and "Pairs count" ticked (the pair's tile cannot appear anywhere else). In / S a Clover triple, any special triple and the Specials set are ignored (checked). Note: with "Pairs count" off the engine leaves the pair out of "no repeated tiles"; the same may hold for W0T / S.
+- The example clean-up tops a type up to 20 examples at most, so the results cache (4.49M of 4.5M) loses no saved result.
+- Files: reworkedHandTypesDeck.ts, resultCache.ts, public/devpanel/{set-examples-fix,reworked-examples,nico-examples,alldiff-unique-examples}.json.
+
+2026-12-26 5:44 AM EST - Saved results: the cache limit is raised (Leis: results are never erased)
+- The results cache keeps up to 1,500 entries and 20 million characters (was 300 and 4.5 million, which was reached). It is packed in storage and gzipped for GitHub, far below the 4.5 MB request limit.
+- Files: resultCache.ts

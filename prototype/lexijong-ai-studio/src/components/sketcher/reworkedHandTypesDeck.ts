@@ -306,8 +306,136 @@ async function cleanSetExamples(): Promise<void> {
   }
 }
 
+/**
+ * 12-26 (Leis: "add the nico hand type back to both decks ... there should be Nico and Nico-S"): COLOR and COLOR (one property) get "Nico" (seven pairs, specials allowed, 6 points) and "Nico - S" (no specials,
+ * 7 points), copied from STUDY's current definitions (c_e13lhb1zqbm / c_s3ogpjcldre) with their rules and descriptions, both switched ON here (Nico - S is off in STUDY). New ids (c_nico_rw, c_nicos_rw; _op in the
+ * one-property deck), so the clean-up of old types never touches them. Added ONCE per deck (a flag per deck, set only after the change is stored): deleting or switching one off later sticks. Correct examples
+ * (Nico needs a special in it, otherwise it also fits Nico - S which pays more; made offline with each deck's own rules) are public/devpanel/nico-examples.json.
+ */
+const NICO_SRC: Array<[string, string]> = [['c_e13lhb1zqbm', 'c_nico'], ['c_s3ogpjcldre', 'c_nicos']];
+export const nicoFlag = (deckId: string): string => `chromajong.seeded.nico.${deckId}.20261226`;
+export function nicoTypesFor(study: Any, suffix: string): Any[] {
+  const out: Any[] = [];
+  for (const [srcId, base] of NICO_SRC) {
+    const src = (study.workspace?.constructors ?? []).find((c: Any) => c.id === srcId);
+    if (!src) continue;
+    const { offSeeded: _o, savedExamples: _e, ...rest } = structuredClone(src) as Any;
+    out.push({ ...rest, id: base + suffix, off: false, points: srcId === 'c_s3ogpjcldre' ? 7 : 6 });
+  }
+  return out;
+}
+async function addNicoTypes(): Promise<boolean> {
+  try {
+    const raw = localStorage.getItem(VARIANTS_KEY);
+    if (!raw) return false;
+    const st = JSON.parse(raw) as { variants?: Any[] };
+    const vs = st.variants ?? [];
+    const study = vs.find((v) => v.id === STUDY_ID);
+    if (!study) return false;
+    const targets: Array<[string, string]> = [[REWORKED_DECK_ID, '_rw'], ['deck_j965e8ahq7d_oneprop', '_op']];
+    const todo = targets.filter(([id]) => vs.some((v) => v.id === id) && !localStorage.getItem(nicoFlag(id)));
+    if (!todo.length) return false;
+    let changed = false;
+    const variants = vs.map((v) => {
+      const t = todo.find(([id]) => id === v.id);
+      if (!t || !v.workspace) return v;
+      const have = new Set((v.workspace.constructors ?? []).map((c: Any) => c.id));
+      const add = nicoTypesFor(study, t[1]).filter((c) => !have.has(c.id));
+      if (!add.length) return v;
+      changed = true;
+      const sc: Any = v.workspace.scoring ?? {};
+      return { ...v, workspace: { ...v.workspace, constructors: [...v.workspace.constructors, ...add], scoring: { ...sc, customHandRules: [...(sc.customHandRules ?? []), ...add.map(handRule)] } } };
+    });
+    if (changed) localStorage.setItem(VARIANTS_KEY, JSON.stringify({ ...st, variants }));
+    // Examples, once, only after the change is stored.
+    const stored = (JSON.parse(localStorage.getItem(VARIANTS_KEY) ?? '{}') as { variants?: Any[] }).variants ?? [];
+    const ex = (await fetch('/devpanel/nico-examples.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as Record<string, string[][][]> | null;
+    if (!ex) return changed;
+    for (const [id, suf] of todo) {
+      const deck = stored.find((v) => v.id === id);
+      if (!deck || !(deck.workspace.constructors ?? []).some((c: Any) => c.id === 'c_nico' + suf)) continue;
+      const lists: Record<string, string[][][]> = {};
+      for (const base of ['c_nico', 'c_nicos']) if (ex[base + suf]?.length && !getGenExamples(base + suf).length) lists[base + suf] = ex[base + suf];
+      if (Object.keys(lists).length) putGenExamplesKeepAll(lists);
+      localStorage.setItem(nicoFlag(id), '1');
+    }
+    return changed;
+  } catch {
+    return false; /* tried again next start */
+  }
+}
+
+/**
+ * 12-26 (Leis: "add a All Different variation where every set is all different, AND no repeated tile. Give a /S and -S version"): COLOR gets "All Different Unique / S" and "All Different Unique - S"
+ * (names are ours until Leis renames them), copies of the deck's own All Different / S and - S with "No repeated tiles" ticked (the pair may be a pair, but its tile cannot appear anywhere else; in / S a group of
+ * special tiles is ignored, so a Clover triple does not break it). Points blank, switched on (Leis sets points by hand). Not in One Property (P0 sets cannot win there). Added ONCE (flag per deck, set only after
+ * the change is stored), copied from the deck's current types so Leis's edits come along; deleting or switching one off later sticks. Examples: public/devpanel/alldiff-unique-examples.json.
+ */
+const UNIQUE_SRC: Array<[string, string, string]> = [['c_rw_alldiff_sn_rw', 'c_rw_alldiffunique_sn_rw', ' / S'], ['c_rw_alldiff_ns_rw', 'c_rw_alldiffunique_ns_rw', ' - S']];
+export const uniqueFlag = (deckId: string): string => `chromajong.seeded.alldiffunique.${deckId}.20261226`;
+const UNIQUE_NOTE = ' No tile appears twice in the hand, except the two tiles of the pair, and the pair\'s tile cannot appear anywhere else.';
+export function uniqueTypesFor(deck: Any): Any[] {
+  const out: Any[] = [];
+  for (const [srcId, id] of UNIQUE_SRC) {
+    const src = (deck.workspace?.constructors ?? []).find((c: Any) => c.id === srcId);
+    if (!src) continue;
+    const c = structuredClone(src) as Any;
+    delete c.offSeeded; delete c.savedExamples; delete c.points;
+    const tail = String(src.name ?? '').replace(/^All Different/, '');
+    out.push({
+      ...c, id, off: false, name: `All Different Unique${tail}`,
+      spec: { ...c.spec, hand: { ...c.spec.hand, noRepeats: true, pairsCount: true } }, // pairsCount: the pair's tile must be checked too (with it off the pair is left out of every whole-hand rule)
+      description: `${src.description ?? ''} / No Repeated Tiles`.trim(),
+      userDescription: `${String(src.userDescription ?? '').replace('The pair does not count.', 'The pair itself is not a set, but its tile counts for "no repeated tiles".')}${UNIQUE_NOTE}`.trim(),
+    });
+  }
+  return out;
+}
+async function addUniqueTypes(): Promise<boolean> {
+  try {
+    const raw = localStorage.getItem(VARIANTS_KEY);
+    if (!raw) return false;
+    const st = JSON.parse(raw) as { variants?: Any[] };
+    const vs = st.variants ?? [];
+    const deck = vs.find((v) => v.id === REWORKED_DECK_ID);
+    if (!deck?.workspace || localStorage.getItem(uniqueFlag(REWORKED_DECK_ID))) return false;
+    const have = new Set((deck.workspace.constructors ?? []).map((c: Any) => c.id));
+    const add = uniqueTypesFor(deck).filter((c) => !have.has(c.id));
+    let changed = false;
+    if (add.length) {
+      changed = true;
+      const next = vs.map((v) => (v.id === REWORKED_DECK_ID ? { ...v, workspace: { ...v.workspace, constructors: [...v.workspace.constructors, ...add] } } : v));
+      localStorage.setItem(VARIANTS_KEY, JSON.stringify({ ...st, variants: next })); // no points: not in the scoring list until Leis sets points
+    }
+    const stored = (JSON.parse(localStorage.getItem(VARIANTS_KEY) ?? '{}') as { variants?: Any[] }).variants?.find((v) => v.id === REWORKED_DECK_ID);
+    if (!stored || !(stored.workspace.constructors ?? []).some((c: Any) => c.id === UNIQUE_SRC[0][1])) return changed;
+    const ex = (await fetch('/devpanel/alldiff-unique-examples.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as Record<string, string[][][]> | null;
+    if (!ex) return changed;
+    const lists: Record<string, string[][][]> = {};
+    for (const [, id] of UNIQUE_SRC) if (ex[id]?.length && !getGenExamples(id).length) lists[id] = ex[id];
+    if (Object.keys(lists).length) putGenExamplesKeepAll(lists);
+    localStorage.setItem(uniqueFlag(REWORKED_DECK_ID), '1');
+    return changed;
+  } catch {
+    return false; /* tried again next start */
+  }
+}
+
+/** The new hand types, one after the other (never at the same time), with ONE reload at the end. */
+async function addNewHandTypes(): Promise<void> {
+  try {
+    if (!(await whenSyncSettled())) return;
+    const a = await addNicoTypes();
+    const b = await addUniqueTypes();
+    if (a || b) window.location.reload();
+  } catch {
+    /* tried again next start */
+  }
+}
+
 export function seedReworkedDeck(): void {
   void applyColorDeckFixesOnStart();
+  void addNewHandTypes();
   void cleanSetExamples();
   void (async () => {
     try {
