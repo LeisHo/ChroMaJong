@@ -1,4 +1,5 @@
 import { whenSyncSettled } from './githubSync.ts';
+import { applyColorDeckFixes } from './oneTimeFixes.ts';
 import { getGenExamples, putGenExamplesKeepAll } from './resultCache.ts';
 import { SINGLE_COLOR_DECK_ID, makeSingleColorDeck, upgradeSingleColorDeck } from './singleColorDeck.ts';
 
@@ -246,7 +247,33 @@ async function seedExamples(): Promise<boolean> {
   return true;
 }
 
+/**
+ * 12-26 (Leis): a P0 set can be claimed from anybody's discard in the COLOR and single-color decks (see p0ClaimAny in oneTimeFixes.ts).
+ * Runs every start after the sync settled and only writes when a deck still needs it (so a stale tab or an older GitHub copy is fixed again).
+ */
+async function applyColorDeckFixesOnStart(): Promise<void> {
+  try {
+    if (!(await whenSyncSettled())) return;
+    const raw = localStorage.getItem(VARIANTS_KEY);
+    if (!raw) return;
+    const st = JSON.parse(raw) as { variants?: Any[] };
+    if (!Array.isArray(st.variants)) return;
+    let changed = false;
+    const variants = st.variants.map((v) => {
+      const n = applyColorDeckFixes(v as never) as Any;
+      if (n !== v) changed = true;
+      return n;
+    });
+    if (!changed) return;
+    localStorage.setItem(VARIANTS_KEY, JSON.stringify({ ...st, variants }));
+    window.location.reload();
+  } catch {
+    /* tried again next start */
+  }
+}
+
 export function seedReworkedDeck(): void {
+  void applyColorDeckFixesOnStart();
   void (async () => {
     try {
       if (localStorage.getItem(FLAG) && localStorage.getItem(FLAG_EX)) return;

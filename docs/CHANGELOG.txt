@@ -1580,3 +1580,7 @@ pushed yet when written.
 - "Jackpot+ Concealed", "Jackpot any Concealed", "Jackpot+" and "Jackpot any" are added once to "Cantonese - COLOR" and "Cantonese - STUDY (single color)", all switched off. An off type has no hand rule, so it never pays and is not in hints, the startup page or How to play; switch each on by hand in the sketcher. When on they pay the deck max points.
 - The Jackpot rules and the 14th-tile rule are in shared/jackpot.ts (needs the player identity from shared/identity.ts). The seed sets its flag only once the four types are seen stored, so DECK EDIT being open cannot lose them.
 - Files: shared/jackpot.ts, deckGame.ts, mauveProbability.ts, mauveEngine.ts, src/main.tsx, jackpotHandTypes.ts
+
+2026-12-25 11:50 PM EST - P0 can be claimed from anyone in the COLOR and single color decks
+- A P0 set type that still says "next player only" becomes "anyone" once (a claim setting Leis chose himself is never touched). P1 stays next player only. The game, bots and both tables read the claim rule.
+- Files: oneTimeFixes.ts, reworkedHandTypesDeck.ts

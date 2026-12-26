@@ -17,6 +17,31 @@ const nicoNeed = (c: Ctor) => c.id === NICO_S_ID && (c.name ?? '').trim() === 'N
 const wsNeed = (c: Ctor) => WS_P2.has((c.name ?? '').trim()) && c.spec.hand.sameProp === true && !c.spec.hand.sharedProps && !c.spec.hand.matchTypes;
 
 /**
+ * Leis, 12-26 (voice): in the new decks ("Cantonese - STUDY (single color)" and "Cantonese - COLOR") a P0 set can be claimed from anybody's discard, once.
+ * Only a P0 set type that still says "next player only" is changed (a claim setting Leis chose himself, or any, none, is never touched); the type is marked so a later choice of "next" sticks.
+ * P1 stays "next", the claim order is untouched. The game reads the claim rule (claimRules scope), so bots and both tables follow it.
+ */
+const P0_CLAIM_DECKS = new Set(['deck_j965e8ahq7d_singlecolor', 'deck_j965e8ahq7d_reworked']);
+const p0Need = (c: any): boolean => c?.kind === 'set' && (c.name ?? '').trim() === 'P0' && c.claim === 'next' && !c.claimAnySeeded && (c.spec?.slots?.[0]?.kinds ?? []).join() === 'set_0same';
+export const p0ClaimAny = <V extends HasWorkspace>(v: V): V => {
+  const ws: any = v.workspace;
+  const cons: any[] | undefined = ws?.constructors;
+  if (!P0_CLAIM_DECKS.has(v.id) || !cons?.some(p0Need)) return v;
+  const ids = new Set(cons.filter(p0Need).map((c) => `con:${c.id}`));
+  const sc = ws.scoring;
+  return {
+    ...v,
+    workspace: {
+      ...ws,
+      constructors: cons.map((c) => (p0Need(c) ? { ...c, claim: 'any', claimAnySeeded: true } : c)),
+      ...(sc && Array.isArray(sc.claimRules) ? { scoring: { ...sc, claimRules: sc.claimRules.map((r: any) => (ids.has(r.rowId) && r.scope === 'next' ? { ...r, scope: 'any' } : r)) } } : {}),
+    },
+  };
+};
+/** Every deck fix that must reach the saved data on start (not only while the sketcher is open). */
+export const applyColorDeckFixes = <V extends HasWorkspace>(v: V): V => p0ClaimAny(v);
+
+/**
  * One-time changes written into a deck's own data (so they sync and a later choice is never overridden):
  * - the Specials set row can be exposed on your own turn (marked on the row);
  * - every special tile can form a Triple (marked on the special), like the Clovers;
@@ -25,6 +50,7 @@ const wsNeed = (c: Ctor) => WS_P2.has((c.name ?? '').trim()) && c.spec.hand.same
  */
 export function withOneTimeFixes<V extends HasWorkspace>(variants: V[]): V[] {
   return variants.map((v) => {
+    v = applyColorDeckFixes(v);
     // Leis, 12-25 (9:48 PM EST): the visual-test duplicate is renamed once; only while it still has the old name, so a later rename sticks. Name only.
     if (v.id === 'deck_hxcmdg9pu6b' && (v.name ?? '').trim() === 'Cantonese - STUDY copy') v = { ...v, name: 'Deck Style Tests' };
     if (!FIX_DECKS.has(v.id) || !v.workspace) return v;
