@@ -1824,3 +1824,7 @@ pushed yet when written.
 2026-12-26 12:15 PM EST - Top points: Jackpot, Triples, Curves and Quads score 20 to 40 (Leis's scale)
 - Triples 25, Curves 30, Quads 40, the three jackpots 20 / 21 / 22 in the two COLOR EXPANDED decks. Placing by odds: Triples (5.0e-10) is more common than Curves (2.7e-10), so 25 and 30 stay in that order. Once per deck; a box changes only while it still holds the value it had before Leis's message, so numbers he typed since stay. Hand rules updated or created. No odds are made out of date.
 - Files: oneTimeFixes.ts
+
+2026-12-26 12:40 PM EST - Saving: the empty starter "Deck 1" is never uploaded next to real decks
+- A page that opens before it has any decks (a new browser, or a tab that started before the first download from GitHub) made an empty starter "Deck 1" and uploaded it next to the real decks. An untouched deck named "Deck 1" (under 2,500 characters) is now taken out before an upload whenever another deck exists, and recorded as a deletion. Found with a two-browser test (old build in one browser, new in the other); tabs still on the old build can still make it until they are refreshed, and the next upload from a new tab removes it.
+- Files: githubSync.ts

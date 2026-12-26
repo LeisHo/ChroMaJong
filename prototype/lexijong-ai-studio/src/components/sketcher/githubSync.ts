@@ -491,6 +491,28 @@ function takeOverInner(remote: SavesBundle, base: Record<string, string> | undef
   return { taken, both };
 }
 
+/**
+ * The empty starter "Deck 1" that a page makes when it opens before it has any decks (a new browser, or a tab that started before the first
+ * download from GitHub) is never worth keeping next to real decks: it is taken out before uploading, so it can never be saved beside them.
+ * Only an untouched one counts (named "Deck 1", still nearly empty), and only while at least one other deck exists.
+ */
+const isStarterDeck = (v: { name?: string }): boolean => v?.name === 'Deck 1' && JSON.stringify(v).length < 2500;
+function dropStarterDeck(): void {
+  try {
+    const raw = localStorage.getItem(DECKS_KEY);
+    if (!raw) return;
+    const st = JSON.parse(raw) as { variants?: Array<{ id: string; name?: string }>; activeId?: string };
+    if (!Array.isArray(st.variants)) return;
+    const gone = st.variants.filter(isStarterDeck);
+    const keep = st.variants.filter((v) => !isStarterDeck(v));
+    if (!gone.length || !keep.length) return;
+    const activeId = keep.some((v) => v.id === st.activeId) ? st.activeId : (keep.find((v) => v.id === STUDY_DECK_ID)?.id ?? keep[0].id);
+    replaceListOnPurpose(DECKS_KEY, JSON.stringify({ ...st, variants: keep, activeId }), gone.map((v) => v.id));
+  } catch {
+    /* a list that cannot be read is left as it is */
+  }
+}
+
 async function pushOnce(): Promise<boolean> {
   const cur = state;
   set({ kind: 'ok', savedAt: cur.kind === 'ok' ? cur.savedAt : null, busy: true });
@@ -533,6 +555,7 @@ async function pushOnce(): Promise<boolean> {
         if (r) tookOver += r.taken;
       }
     }
+    dropStarterDeck();
     const seq = changeSeq;
     const b = collectSaves();
     b.baseSynced = remote?.exportedAt ?? null;
