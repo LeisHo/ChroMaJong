@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { X } from 'lucide-react';
 import { activateDeck, classifyTriple, copiesOf, groupMatchesSlot, makeGroup, slotSize, type SlotRule, estimateEnumeration, scoreTileGroups, type ConstructorResult, type HandRule } from '../../shared/mauveProbability.ts';
-import { TILE_META, TYPES, TYPE_INDEX, PROPS, PROP_NAME, FILL_LABEL } from '../../shared/deckConfig.ts';
+import { TILE_META, TYPES, TYPE_INDEX, PROPS, PROP_NAME, FILL_LABEL, SHAPE_NAME, SYMBOL_LABEL } from '../../shared/deckConfig.ts';
 import { calcKey, getCachedResult, putCachedResult } from './sketcher/resultCache.ts';
 import { SketchTile } from './sketcher/SketchTile.tsx';
 import { MAUVE_SCORING, SET_RULES } from '../../shared/mauveEngine.ts';
@@ -173,7 +173,7 @@ const handSub = (f: () => void) => {
   };
 };
 
-function HandExample({ res, manual, study, deck }: { res?: ConstructorResult; manual?: string[][][]; study?: Study; deck?: DeckGameDef | null }) {
+function HandExample({ res, manual, study, deck, onShown }: { res?: ConstructorResult; manual?: string[][][]; study?: Study; deck?: DeckGameDef | null; onShown?: (groups: string[][] | null) => void }) {
   const [n, setN] = useState(0);
   const list = useMemo(() => {
     const mine = validManual(manual);
@@ -195,6 +195,8 @@ function HandExample({ res, manual, study, deck }: { res?: ConstructorResult; ma
     if (!row || !cur) return;
     setNatH(row.offsetHeight);
   }, [cur, key]);
+  // The hand type's text beside it is told which example is on screen.
+  useEffect(() => { onShown?.(cur ?? null); }, [cur, onShown]);
   // Every row is sized from the widest example it could show, so cycling examples never changes any size.
   const natMax = useMemo(() => Math.max(0, ...list.map((h) => { const t = h.reduce((a, g) => a + g.length, 0); return 24 * t + 2 * (t - h.length) + 6 * h.length + 4 * (h.length - 1); })), [list]);
   useLayoutEffect(() => {
@@ -490,17 +492,8 @@ export function ExampleHand({ deck, results, breakdown = true, plainLabels = fal
         const all = r ? ([...(r.diverseExample ? [r.diverseExample] : []), ...(r.examples ?? [])] as string[][][]) : [];
         return all.filter((g) => g.reduce((a, x) => a + x.length, 0) === deck.dealSize).map((groups) => ({ groups, from: st.name }));
       });
-    // One from each hand type first, then the rest.
-    for (let i = 0; lists.some((l) => i < l.length); i++)
-      for (const l of lists) {
-        const h = l[i];
-        if (!h) continue;
-        const id = JSON.stringify(h.groups);
-        if (seen.has(id)) continue;
-        seen.add(id);
-        out.push(h);
-      }
-    // Most even spread first: every color, shape and fill value should show up about equally in the hand.
+    // Every hand type that is on gets its turn, so rare, high-point types come up as often as the common ones: the hands are dealt out one
+    // type at a time (the best-spread example of each type first, then each type's next one), never sorted across types.
     const spread = (h: { groups: string[][] }): number => {
       let sc = 0;
       for (const p of ['color', 'shape', 'fill'] as const) {
@@ -520,12 +513,20 @@ export function ExampleHand({ deck, results, breakdown = true, plainLabels = fal
       return sc + sp * 1000 + Math.max(0, pairs - 1) * 500;
     };
     activateDeck(deck.cfg, deck.scoring);
-    return out.map((h, i) => ({ h, i, sc: spread(h) })).sort((x, y) => x.sc - y.sc || x.i - y.i).map((x) => x.h);
+    const sorted = lists.map((l) => l.map((h, i) => ({ h, i, sc: spread(h) })).sort((x, y) => x.sc - y.sc || x.i - y.i).map((x) => x.h));
+    for (let i = 0; sorted.some((l) => i < l.length); i++)
+      for (const l of sorted) {
+        const h = l[i];
+        if (!h) continue;
+        const id = JSON.stringify(h.groups);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        out.push(h);
+      }
+    return out;
   }, [deck, results]);
   if (!deck) return null;
-  const isPlain = (h: { groups: string[][] }) => !h.groups.flat().some((k) => TYPE_INDEX[k] !== undefined && TYPES[TYPE_INDEX[k]].special);
-  const plainN = hands.filter(isPlain).length;
-  const cur = hands.length ? hands[(Math.floor(off * Math.max(1, Math.min(plainN || 1, 6))) + n) % hands.length] : null;
+  const cur = hands.length ? hands[(Math.floor(off * hands.length) + n) % hands.length] : null;
   if (!cur) return <div className="text-[11px] text-[#8DB8A2]">Finding an example hand...</div>;
   activateDeck(deck.cfg, deck.scoring);
   // Set order shuffled too (the pair stays last), so no color always leads.
@@ -614,6 +615,64 @@ export function ExampleHand({ deck, results, breakdown = true, plainLabels = fal
   );
 }
 
+/**
+ * For a hand type about which property values the whole hand shares (W1P1, W1P2, W2P2: not the set-matching WS types), the sentence that says
+ * what the example on screen shares: "In the following example, all sets are Red and either Hatch or Solid." Worked out from the example itself.
+ * Decided by the type's settings, never its name. Empty when the type is not of that kind or the example does not show it.
+ */
+export function sharedValuesSentence(hand: HandRule | undefined, groups: string[][] | null): string {
+  if (!hand || !groups) return '';
+  // Set-matching types (WS=P1, WS=P2): the property types that every set of the example matches on, in every set alike.
+  if (hand.sameProp || hand.sharedProps || hand.matchTypes) {
+    const sets = groups.filter((g) => g.length >= 3);
+    const shared = PROPS.filter((p) => sets.length > 0 && sets.every((g) => {
+      const vals = new Set<string>();
+      for (const k of g) {
+        const i = TYPE_INDEX[k];
+        if (i === undefined || TYPES[i].special) continue;
+        vals.add(String(TYPES[i].props[p]));
+      }
+      return vals.size === 1;
+    }));
+    if (!shared.length) return '';
+    const names = shared.map((p) => PROP_NAME[p] ?? capFirst(p));
+    return `In the following example, every set is a ${names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`} matched set.`;
+  }
+  const props = PROPS.filter((p) => (hand.props?.[p] ?? 'any') !== 'any');
+  if (!props.length) return '';
+  const label = (p: string, v: string) => (p === 'fill' ? FILL_LABEL[v] ?? capFirst(v) : p === 'shape' ? SHAPE_NAME[v] ?? SYMBOL_LABEL[v] ?? capFirst(v) : capFirst(v));
+  const clauses: string[] = [];
+  for (const p of props) {
+    const vals: string[] = [];
+    for (const k of groups.flat()) {
+      const i = TYPE_INDEX[k];
+      if (i === undefined || TYPES[i].special) continue;
+      const v = String(TYPES[i].props[p]);
+      if (!vals.includes(v)) vals.push(v);
+    }
+    const m = hand.props[p];
+    const ok = m === 'single' ? vals.length === 1 : m === 'two' ? vals.length === 2 : m === 'max_two' ? vals.length >= 1 && vals.length <= 2 : m === 'three' ? vals.length === 3 : vals.length >= 2;
+    if (!ok || !vals.length) continue;
+    const names = vals.map((v) => label(p, v));
+    clauses.push(names.length === 1 ? names[0] : names.length === 2 ? `either ${names[0]} or ${names[1]}` : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`);
+  }
+  return clauses.length ? `In the following example, all sets are ${clauses.length === 1 ? clauses[0] : `${clauses.slice(0, -1).join(', ')} and ${clauses[clauses.length - 1]}`}.` : '';
+}
+
+/** One hand type of the list: name, Leis's description, the line about the example on screen, the example. */
+function HandTypeEntry({ st, deck, res, B }: { st: Study; deck: DeckGameDef; res?: ConstructorResult; B: (id: string, node: React.ReactNode, before?: string) => React.ReactNode }) {
+  const [shown, setShown] = useState<string[][] | null>(null);
+  const line = useMemo(() => { if (!shown) return ''; activateDeck(deck.cfg, deck.scoring); return sharedValuesSentence(st.spec?.hand, shown); }, [shown, st, deck]);
+  const desc = st.description?.trim() ?? '';
+  return (
+    <Fragment>
+      {B(`deck.hand.${st.id}.t`, <Row name={st.name || 'Hand'} />)}
+      {desc || line ? B(`deck.hand.${st.id}.d`, <div className="space-y-1">{desc ? <p className="text-[11px] text-[#BCD6C6] leading-snug whitespace-pre-line">{desc}</p> : null}{line ? <p className="text-[11px] text-[#BCD6C6] leading-snug">{line}</p> : null}</div>, `deck.hand.${st.id}`) : null}
+      {B(`deck.hand.${st.id}`, <WithPts pts={st.points ?? 0} tight><HandExample res={res} manual={st.manual} study={st} deck={deck} onShown={setShown} /></WithPts>)}
+    </Fragment>
+  );
+}
+
 /** Set types and hand types of the selected deck (or the built-in game) with their points. */
 /** place: where the list sits (its tiles are sized by the dev panel's Sizes slider for that place). */
 export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { deck: DeckGameDef | null; allDifferentCountsPoints?: boolean; place?: 'deckPanel' | 'howTo'; results?: StudyResults }) {
@@ -633,7 +692,7 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
   const exclusiveRow = <Row name="Exclusive Set" pts={exclusivePts} hideZero upper desc="All Properties Different" />;
   // On the startup page every piece below is a movable object (dev panel sizing mode); elsewhere it is drawn in place.
   const panelMode = place === 'deckPanel';
-  const B = (id: string, node: React.ReactNode): React.ReactNode => (panelMode ? <Blk key={id} id={id} home="deck">{node}</Blk> : node);
+  const B = (id: string, node: React.ReactNode, before?: string): React.ReactNode => (panelMode ? <Blk key={id} id={id} home="deck" before={before}>{node}</Blk> : node);
   return (
     <div data-tileplace={place} className={panelMode ? 'contents' : 'mt-6 pt-5 border-t border-white/10 space-y-5'}>
       {place === 'deckPanel' && <TileTypesBlock deck={deck} blocks />}
@@ -685,13 +744,7 @@ export function DeckRulesList({ deck, place = 'deckPanel', results: given }: { d
         {B('deck.handtypes-h', <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Hand types</div>)}
         {deck ? (
           hasStudies ? (
-            handTypes.map((st) =>
-              <Fragment key={st.id}>
-                {B(`deck.hand.${st.id}.t`, <Row name={st.name || 'Hand'} />)}
-                {st.description?.trim() ? B(`deck.hand.${st.id}.d`, <p className="text-[11px] text-[#BCD6C6] leading-snug whitespace-pre-line">{st.description.trim()}</p>) : null}
-                {B(`deck.hand.${st.id}`, <WithPts pts={st.points ?? 0} tight><HandExample res={results[st.id]} manual={st.manual} study={st} deck={deck} /></WithPts>)}
-              </Fragment>
-            )
+            handTypes.map((st) => <HandTypeEntry key={st.id} st={st} deck={deck} res={results[st.id]} B={B} />)
           ) : hands.length ? (
             hands.map((r) => <Row key={r.id} name={r.name || 'Hand'} pts={r.points} />)
           ) : (

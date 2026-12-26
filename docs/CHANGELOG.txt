@@ -1453,3 +1453,10 @@ pushed yet when written.
 - Specials display: the Clover's fill is left blank.
 - Nico - S is switched off once in the study deck (deck_j965e8ahq7d only); not deleted, and turning it on again is kept.
 - Files: src/components/OriginalMahjongDeck.tsx (new), LobbyScreen.tsx, PanelGrid.tsx, TileDeck.tsx, sketcher/oneTimeFixes.ts
+
+2026-12-25 8:12 PM EST - Combine-sets example shows every hand type; example line; mahjong deck suit names; app name goes to main page
+- "Combine sets to build a hand": the example cycles through every hand type that is on.
+- An "In the following example, ..." line sits under the descriptions.
+- Original Mahjong deck panel: suit names and padding around the tile pictures.
+- The app name is a button back to the main page (in a game it asks first).
+- Files: src/components/DeckRulesList.tsx, LobbyScreen.tsx, MauveTableArena.tsx, OriginalMahjongDeck.tsx

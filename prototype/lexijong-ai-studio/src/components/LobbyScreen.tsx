@@ -485,9 +485,9 @@ export function LobbyScreen({
     return (
       <div className="min-h-screen mauve-table-felt flex flex-col">
         <header className="border-b border-white/10 px-3 sm:px-8 py-3 sm:py-4 min-h-14 flex items-center justify-between gap-2 sm:gap-8">
-          <span className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#F5F0E1] whitespace-nowrap shrink-0">
+          <button type="button" title="Leave the table and go to the main page" onClick={() => { if (window.confirm('Leave this table and go back to the main page?')) onLeaveOnline(); }} className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#F5F0E1] whitespace-nowrap shrink-0 cursor-pointer text-left">
             ChroMaJong
-          </span>
+          </button>
           <nav className="flex items-center gap-3 sm:gap-6 text-xs sm:text-sm text-[#BCD6C6]">
             <button
               type="button"
@@ -1075,9 +1075,9 @@ export function LobbyScreen({
     <div className={`min-h-screen flex flex-col ${isMauve ? 'mauve-table-felt' : 'table-felt'}`}>
       {/* Top Bar Contract: [Brand] — [Nav Links] — [Primary CTA] */}
       <header className="border-b border-white/10 px-3 sm:px-8 min-h-14 flex items-center justify-between gap-2 sm:gap-8">
-        <span className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#F5F0E1] whitespace-nowrap shrink-0">
+        <button type="button" title="Main page" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#F5F0E1] whitespace-nowrap shrink-0 cursor-pointer text-left">
           {isMauve ? 'ChroMaJong' : 'LexiJong'}
-        </span>
+        </button>
         <nav className="flex items-center gap-3 sm:gap-6 text-xs sm:text-sm text-[#BCD6C6]">
           {!isMauve && (
             <button

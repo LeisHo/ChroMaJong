@@ -1916,9 +1916,9 @@ export function MauveTableArena({
       {/* Compact Top Bar */}
       <header className="sticky top-0 z-30 bg-[#0C2A1D]/92 backdrop-blur-md border-b border-white/10 px-3 sm:px-6 min-h-[60px] py-1.5 flex items-center justify-between gap-4 mm-header">
         <div className="flex items-center gap-3 shrink-0">
-          <span className="font-display text-3xl sm:text-4xl font-bold leading-none text-[#F5F0E1] whitespace-nowrap shrink-0 mm-title">
+          <button type="button" title="Leave the game and go to the main page" onClick={() => { if (window.confirm('Leave this game and go back to the main page?')) onLeave(); }} className="font-display text-3xl sm:text-4xl font-bold leading-none text-[#F5F0E1] whitespace-nowrap shrink-0 mm-title cursor-pointer text-left">
             ChroMaJong
-          </span>
+          </button>
           <span className="hidden md:inline text-xs text-[#BCD6C6] whitespace-nowrap truncate tabular-nums">
             Round {state.roundNumber} · {handSetsLabel(state.ruleConfig.targetTiles)} · Need{' '}
             {state.ruleConfig.minWinPoints}+ pts · {state.wallCount} in wall
