@@ -7,7 +7,7 @@
  */
 import { hkClassify, hkEvaluate, hkFourRule, hkPrepare, type HkSeat } from './hkMahjong.ts';
 import { setDeckBonusHook } from './mauveScoring.ts';
-import { TYPES, TYPE_INDEX, activateDeck, activeScoring, claimScopeFor, classifyTriple, copiesOf, groupMatchesSlot, makeGroup, scoreTileGroups, slotSize, type DeckSpec } from './mauveProbability.ts';
+import { TYPES, TYPE_INDEX, activateDeck, setNoMixing, activeScoring, claimScopeFor, classifyTriple, copiesOf, groupMatchesSlot, makeGroup, scoreTileGroups, slotSize, type DeckSpec } from './mauveProbability.ts';
 import type { DeckConfig } from './deckConfig.ts';
 import type { DeckScoring } from './deckScoring.ts';
 import type { MauveSetKind, MauveTile, TileTypeKey } from './mauveTypes.ts';
@@ -21,6 +21,10 @@ export interface DeckGameDef {
   /** Tiles dealt to a player (the winning hand has this many tiles, 14 = four sets and a pair). */
   dealSize: number;
   allDiff: boolean;
+  /** TEST (Leis 12-25): every set of 3+ tiles must be one color; set types and hand types that need mixed colors are never made. Never saved with a deck. */
+  singleColorSets?: boolean;
+  /** Same idea for any of 'color' | 'shape' | 'fill' (the sketcher's "no mixing" boxes will fill this). Adds to singleColorSets. */
+  noMixing?: string[];
   /** 'hk' = real Hong Kong Mahjong (shared/hkMahjong.ts): its own sets (Chow, Pung, Kong) and faan counting. */
   variant?: 'hk';
   /** The deck's set types and hand types as built in the sketcher (patterns, points, on/off), for the lobby's rules list. */
@@ -34,6 +38,8 @@ let ACTIVE: DeckGameDef | null = null;
 /** Switch the engine to a deck (or back to the built-in one with null). */
 export function setDeckGame(def: DeckGameDef | null): void {
   ACTIVE = def;
+  setNoMixing(def && def.variant !== 'hk' ? [...(def.noMixing ?? []), ...(def.singleColorSets ? ['color'] : [])] : []);
+  clearDeckCaches();
   if (def) activateDeck(def.cfg, def.scoring);
   if (def?.variant === 'hk') hkPrepare();
   setDeckBonusHook(def ? (def.variant === 'hk' ? () => [] : (sets) => scoreTileGroups(sets.map((x) => x.tiles.map((t) => t.key)), !!def.allDiff).bonuses) : null);
@@ -91,6 +97,7 @@ export function deckClassify(keys: TileTypeKey[]): { kind: MauveSetKind; label: 
 }
 export function clearDeckCaches(): void {
   tripleCache.clear();
+  evalCache.clear();
 }
 
 /** Who may claim a discard that completes this set: the set rows' scope, else the default (triple: anyone, others: next player). */

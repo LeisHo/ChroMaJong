@@ -119,6 +119,8 @@ export interface DeckConfig {
   /** Single extra tiles (older decks; the panel now adds whole values instead). */
   extra: ExtraTile[];
   specials: SpecialDef[];
+  /** NO MIXING (deck rule): properties ('color' | 'shape' | 'fill') that every set of 3 or 4 must keep to one value. Off / empty = today's rules. */
+  noMix?: string[];
 }
 
 export const DEFAULT_CONFIG: DeckConfig = {

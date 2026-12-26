@@ -148,6 +148,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
   const [wide, setWide] = useState(() => window.innerWidth >= 900);
   const setPlay = useCallback((on: boolean) => { patch({ play: on }); setTesting(false); setPanel(!on && wide); setAnims(!on && wide); }, [patch, wide]);
   const setHk = useCallback((on: boolean) => { patch(on ? { hk: true, play: true } : { hk: false }); setTesting(false); if (on) { setPanel(false); setAnims(false); } }, [patch]);
+  const setSc = useCallback((on: boolean) => { patch(on ? { sc: true, play: true } : { sc: false }); setTesting(false); if (on) { setPanel(false); setAnims(false); } }, [patch]);
   const exitPlay = useCallback(() => setPlay(false), [setPlay]);
   useEffect(() => {
     const f = () => setWide(window.innerWidth >= 900);
@@ -176,7 +177,9 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
   const [decks] = useState(() => loadPlayableDecks());
   const [waiting] = useState(() => activeDeckGame()); // a game on the main page: gameplay mode plays with its deck too, there can only be one
   const chosen = useMemo(() => decks.find((d) => d.id === s.deckId) ?? decks.find((d) => d.id === STUDY_DECK_ID) ?? resolveMainDeck(decks, getDevValues()), [decks, s.deckId]);
-  const deck = s.hk ? HK_GAME : (s.play ? waiting : null) ?? chosen;
+  const base = s.hk ? HK_GAME : (s.play ? waiting : null) ?? chosen;
+  // TEST switch: sets must be one color. A copy of the deck, so the saved deck is never touched.
+  const deck = useMemo(() => (base && s.sc && s.play && !s.hk ? { ...base, singleColorSets: true } : base), [base, s.sc, s.play, s.hk]);
   const { tiles, bag, check } = useMemo(() => {
     const spec = deck?.deck ?? DEFAULT_DECK;
     const all = buildTypes(deck?.cfg ?? DEFAULT_CONFIG).map((t) => ({ t, n: spec.perTile?.[t.key] ?? (t.special ? spec.specialCopies : spec.copiesPerTile) })).filter((x) => x.n > 0);
@@ -317,7 +320,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
         )}
         {s.play && modelsIn && scene.current && (
           <PlayLayer
-            key={deck?.id ?? ''} scene={scene.current} tiles={tiles} deck={deck ?? null} running={running} round={info?.round ?? ''} testing={testing} idFaces={idFaces} idBreak={idBreak} drawDealer={s.drawDealer}
+            key={`${deck?.id ?? ''}${deck?.singleColorSets ? '#sc' : ''}`} scene={scene.current} tiles={tiles} deck={deck ?? null} running={running} round={info?.round ?? ''} testing={testing} idFaces={idFaces} idBreak={idBreak} drawDealer={s.drawDealer}
             onExit={exitPlay} onDealing={setDealing}
           />
         )}
@@ -346,9 +349,12 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
           <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer" title="Play real Hong Kong Mahjong on the table: the 34 standard tiles, Chow / Pung / Kong, and faan for the hand. Starts a new game; switch it off to be back in your own game">
             <input type="checkbox" checked={s.hk} onChange={(e) => setHk(e.target.checked)} className="accent-[#F4B942]" /> Real Hong Kong Mahjong
           </label>
+          <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer" title="TEST: every set of 3 or 4 tiles must be one color. Sets that mix colors, and the set types and hand types that need them (Specials set...), do not count. Starts a new game with your deck; your saved deck is not changed">
+            <input type="checkbox" checked={s.sc} onChange={(e) => setSc(e.target.checked)} className="accent-[#F4B942]" /> Test: single-color sets
+          </label>
           <div className="flex gap-1.5">
             <button type="button" className={btn} onClick={copySettings}>{copied ? 'Copied' : 'Copy settings'}</button>
-            <button type="button" className={btn} onClick={() => patch({ ...DEFAULTS, deckId: s.deckId, tileType: s.tileType, play: s.play, hk: s.hk })}>Reset all</button>
+            <button type="button" className={btn} onClick={() => patch({ ...DEFAULTS, deckId: s.deckId, tileType: s.tileType, play: s.play, hk: s.hk, sc: s.sc })}>Reset all</button>
             <button type="button" className={`${btn} ml-auto`} onClick={() => setPanel(false)}>Close</button>
           </div>
           <div className="flex gap-1.5">

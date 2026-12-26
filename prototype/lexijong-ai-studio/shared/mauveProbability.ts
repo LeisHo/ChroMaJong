@@ -21,6 +21,30 @@ let SET_TYPES_CACHE: SetType[] | null = null;
 let SET_GROUPS: GroupType[] | null = null;
 let JACKPOT_PATTERNS: number[][] | null = null;
 let VAL_ID_CACHE: Record<string, number[]> | null = null;
+/**
+ * NO MIXING (Leis 12-25/26, test, off by default, set by the game only): for each listed property ('color', 'shape', 'fill') every set of
+ * 3 or more tiles must have ONE value of it. Sets that mix it are not sets, so set types and hand types that need them can never be made.
+ */
+let NO_MIX: string[] = [];
+let GAME_NO_MIX: string[] = []; // set by the game (setNoMixing)
+let CFG_NO_MIX: string[] = []; // saved with the deck (DeckConfig.noMix), set by activateDeck
+function applyNoMix(): void {
+  const next = [...new Set([...GAME_NO_MIX, ...CFG_NO_MIX])].sort();
+  if (next.join() === NO_MIX.join()) return;
+  NO_MIX = next;
+  SET_TYPES_CACHE = null;
+  SET_GROUPS = null;
+  JACKPOT_PATTERNS = null;
+}
+export function setNoMixing(props: string[]): void {
+  GAME_NO_MIX = [...props];
+  applyNoMix();
+}
+export const noMixing = (): string[] => NO_MIX;
+export const setSingleColorSets = (on: boolean): void => setNoMixing(on ? ['color'] : []);
+export const singleColorSets = (): boolean => NO_MIX.includes('color');
+/** Does a group of 3+ tiles break a no-mixing rule (a listed property that is not the same on every tile)? */
+const mixedColor = (rel: Record<string, 'same' | 'diff' | 'mixed'>): boolean => NO_MIX.some((p) => PROPS.includes(p) && rel[p] !== 'same');
 
 /** "Specials don't count" only means something when specials are allowed in some group; with every group leaving them out, the box is ignored. */
 function normHand<T extends { slots: SlotRule[]; hand?: HandRule }>(r: T): T {
@@ -63,6 +87,8 @@ export function activateDeck(cfg: DeckConfig, scoring: DeckScoring): void {
   if (cfg !== ACTIVE_CONFIG_REF) {
     ACTIVE_CONFIG_REF = cfg;
     applyConfig(cfg);
+    CFG_NO_MIX = cfg.noMix ?? [];
+    applyNoMix();
     SET_TYPES_CACHE = null;
     SET_GROUPS = null;
     JACKPOT_PATTERNS = null;
@@ -260,6 +286,7 @@ export function allSetTypes(): SetType[] {
         const rel = {} as Record<PropName, 'same' | 'diff'>;
         let ok = true;
         let same = 0;
+        if (NO_MIX.some((q) => PROPS.includes(q) && !(propVal(ts[0], q) === propVal(ts[1], q) && propVal(ts[1], q) === propVal(ts[2], q)))) continue;
         for (const p of PROPS) {
           const [x, y, z] = ts.map((t) => propVal(t, p));
           if (x === y && y === z) {
@@ -281,6 +308,7 @@ export function allSetTypes(): SetType[] {
         for (let c = b; c < TYPES.length; c++) {
           if (have.has(`${a}.${b}.${c}`)) continue;
           const g = makeGroup([a, b, c]);
+          if (mixedColor(g.rel)) continue;
           if (!makers.some((r) => groupMatchesSlot(g, r.slot))) continue;
           have.add(`${a}.${b}.${c}`);
           const rel = {} as Record<PropName, 'same' | 'diff'>;
@@ -601,6 +629,7 @@ function tripleRowsOfQuad(g: GroupType): CustomSetRule[] {
 }
 
 export function groupMatchesSlot(g: GroupType, slot: SlotRule): boolean {
+  if (g.size >= 3 && mixedColor(g.rel)) return false;
   // A valid triple with no set kind (all-different while that set is switched off) still has the kind its matching properties give it.
   const gk = g.kind ?? (g.size === 3 && PROPS.every((q) => g.rel[q] !== 'mixed') ? (g.shared >= PROPS.length ? 'pure_triple' : (`set_${g.shared}same` as MauveSetKind)) : undefined);
   if (g.size === 3 && gk && gk !== ('custom' as MauveSetKind) && !slot.kinds.includes(gk)) return false;
@@ -1231,6 +1260,7 @@ function customMakerOf(g: GroupType): CustomSetRule | undefined {
 }
 function setKindOf(g: GroupType): MauveSetKind | null {
   if (g.size !== 3) return null;
+  if (mixedColor(g.rel)) return null;
   if (g.kind) return g.kind;
   let std: MauveSetKind | null;
   if (g.anySpecial) std = g.tiles[0] === g.tiles[1] && g.tiles[1] === g.tiles[2] && TYPES[g.tiles[0]].triple ? 'pure_triple' : null;
