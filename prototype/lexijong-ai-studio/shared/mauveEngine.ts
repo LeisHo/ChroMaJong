@@ -702,6 +702,8 @@ export interface MauveWinContext {
   locked?: boolean | 'early';
   /** The hand was complete when dealt: it wins at once for the max points. */
   dealt?: boolean;
+  /** selfDraw is false only because a set was just claimed; the last tile in hand came from the wall (replacement draw), not from a discard. */
+  fromWall?: boolean;
 }
 
 /**
@@ -882,7 +884,7 @@ function findDeckWinningPartition(
     hk: ruleConfig.hkSeat,
     look: playerLook(ruleConfig.identityMin?.state, ruleConfig.identityMin?.playerIndex),
     // A win on a claimed discard: the claimed tile is the last one of the hand in every claim path.
-    claimKey: ctx.selfDraw === false && concealedTiles.length > 0 ? concealedTiles[concealedTiles.length - 1].key : undefined,
+    claimKey: ctx.selfDraw === false && !ctx.fromWall && concealedTiles.length > 0 ? concealedTiles[concealedTiles.length - 1].key : undefined,
   });
   if (!win) return null;
   const pool = new Map<string, MauveTile[]>();

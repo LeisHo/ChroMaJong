@@ -1666,3 +1666,7 @@ pushed yet when written.
 2026-12-26 6:03 AM EST - JP / JJ hand types: claim rules
 - JP and JP Special may win on a claimed discard only if that tile finishes the Specials set. JJ and JJ Special need a self-draw.
 - Files: jackpot.ts, deckGame.ts, mauveEngine.ts.
+
+2026-12-26 6:08 AM EST - JP / JJ: a tile drawn from the wall after claiming a set is not a claimed discard
+- After a set is claimed, the replacement tile comes from the wall, so the win check no longer treats it as a claimed discard for the JP claim rule (fromWall flag).
+- Files: mauveEngine.ts, useLocalMauveGame.ts, MauveTableArena.tsx.

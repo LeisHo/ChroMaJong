@@ -705,7 +705,7 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
         const winCheck = findWinningMauvePartition(
           bot.concealedHand,
           bot.exposedMelds,
-          rcFor(cur, bot), { selfDraw: !botClaimedFrom, locked: lockState(bot) }
+          rcFor(cur, bot), { selfDraw: !botClaimedFrom, fromWall: !!botClaimedFrom, locked: lockState(bot) }
         );
         if (winCheck && winCheck.meetsThreshold) {
           finishWin(
@@ -875,7 +875,7 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
     const winCheck = findWinningMauvePartition(
       active.concealedHand,
       active.exposedMelds,
-      rcFor(cur, active), { selfDraw: !claimedFrom, locked: lockState(active) }
+      rcFor(cur, active), { selfDraw: !claimedFrom, fromWall: !!claimedFrom, locked: lockState(active) }
     );
     if (!winCheck || !winCheck.meetsThreshold) return;
     finishWin(

@@ -640,7 +640,7 @@ export function MauveTableArena({
   // Right after claiming a discard as a set, a win counts as a claimed-discard win (no self-draw bonus).
   const afterClaim = state.phase === 'TURN_DISCARD' && !!state.claimedMeldFrom && state.claimedMeldFrom.turn === state.turnNumber;
   const partition = useMemo(
-    () => findWinningMauvePartition(viewer.concealedHand, viewer.exposedMelds, vRule, { selfDraw: !afterClaim, locked: lockState(viewer) }),
+    () => findWinningMauvePartition(viewer.concealedHand, viewer.exposedMelds, vRule, { selfDraw: !afterClaim, fromWall: !!afterClaim, locked: lockState(viewer) }),
     [viewer.concealedHand, viewer.exposedMelds, viewer.locked, viewer.lockedDraws, vRule, afterClaim]
   );
 
