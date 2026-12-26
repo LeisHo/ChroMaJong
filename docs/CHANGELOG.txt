@@ -1734,3 +1734,9 @@ pushed yet when written.
 - The older "JP" in "Cantonese - COLOR" had no conditions but was on at 30 points, so about 1 in 10 random complete hands was paid as JP. It is removed by exact id, also when an old tab brings it back. The newer JP, JP Special, JJ and JJ Special stay as they are.
 - COLOR EXPANDED's copy of the old type was already switched off and is not touched. Backup: saves/deck_j965e8ahq7d_reworked-backup-before-JP-removal-2026-12-26-1220Z.json.
 - Files: oneTimeFixes.ts
+
+2026-12-26 8:40 AM EST - Tile look: pattern sliders, border colors/thickness copied once, special groups
+- Whole-face patterns: rotation, size, shift, mirror, lines above/below and a dots randomness slider (0 = square grid of equal circles, 1 = the random look).
+- A new border copies the color and thickness of the one above once, then keeps its own. Saved gold and other border colors stay as they are; only newly picked colors and colors inside the Add border list follow the tile color.
+- Special tile groups: a group dropdown in Add tiles, drag to reorder and drag between groups. New optional fields only (DeckConfig.groups, SpecialDef.group and order); result keys leave them out, so sorting never marks results out of date.
+- Files: AddTilesPanel.tsx, SetSketcher.tsx, SketchTile.tsx, TileLookPanel.tsx, tileLook.ts, resultCache.ts, deckConfig.ts

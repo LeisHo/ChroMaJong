@@ -19,6 +19,8 @@ import {
   TYPES,
   buildTypes,
   type DeckConfig,
+  groupDefs,
+  addSpecialGroup,
 } from '../../../shared/deckConfig.ts';
 import { ShapeIcon, SketchTile, SymbolIcon } from './SketchTile.tsx';
 
@@ -103,13 +105,17 @@ export function AddTilesPanel({
   const [color, setColor] = useState('red');
   const [notice, setNotice] = useState<string | null>(null);
   // When on, a symbol picked in the Shape row becomes a special tile (in the colour chosen below) instead of a shape value.
-  const [asSpecial, setAsSpecial] = useState(false);
+  // Where a picked symbol goes: 'none' = a shape value of the deck, else the id of a group of special tiles (Leis, 12-26).
+  const [target, setTarget] = useState<string>('none');
+  const [newGroup, setNewGroup] = useState<string | null>(null);
+  const groups = groupDefs(config);
+  const asSpecial = target !== 'none' && groups.some((g) => g.id === target);
   // Fill of a new special ('' = none: it only counts toward color patterns).
   const [specialFill, setSpecialFill] = useState('');
   const [fillWild, setFillWild] = useState(false);
   const inactive = ALL_BASE_PROPS.filter((p) => !config.props.includes(p));
 
-  const addSpecial = (symbol: string = shape) => {
+  const addSpecial = (symbol: string = shape, group: string | undefined = asSpecial ? target : undefined) => {
     // A whole-face pattern has no fill type: it is a special with no fill (color only), like "No fill" (Leis, 12-26).
     const pattern = FACE_PATTERNS.includes(symbol);
     const sf = pattern ? undefined : specialFill || undefined;
@@ -118,7 +124,9 @@ export function AddTilesPanel({
       setNotice('Already in the deck');
       return;
     }
-    onRequest({ ...config, specials: [...config.specials, { symbol, color, triple: CLASSIC_SPECIALS.includes(symbol), ...(sf ? { fill: sf } : {}), ...(wild ? { fillWild: true } : {}) }] }, 'add special');
+    const mx = config.specials.reduce((m, x, i) => Math.max(m, x.order ?? i), -1);
+    const placed = group && config.specials.some((x) => x.order !== undefined) ? { order: mx + 1 } : {};
+    onRequest({ ...config, specials: [...config.specials, { symbol, color, triple: CLASSIC_SPECIALS.includes(symbol), ...(sf ? { fill: sf } : {}), ...(wild ? { fillWild: true } : {}), ...(group ? { group } : {}), ...placed }] }, 'add special');
     setNotice(null);
   };
   /** Add or remove a whole value of a property: the deck gains / loses every combination with it. */
@@ -236,10 +244,30 @@ export function AddTilesPanel({
                   {p === 'shape' ? (
                     <>
                       <ShapePicker value="" color="#2563EB" plus exclude={cur} onChange={(v) => (asSpecial ? addSpecial(v) : addValue(p, v))} />
-                      <label className="inline-flex items-center gap-1 text-[#BCD6C6] cursor-pointer select-none" title="On: the picked symbol is added as a special tile (colour chosen below). Off: it becomes a shape value of the deck.">
-                        <input type="checkbox" checked={asSpecial} onChange={(e) => setAsSpecial(e.target.checked)} className="accent-[#C82828]" />
-                        add as special
-                      </label>
+                      <select
+                        value={newGroup !== null ? '__new' : target}
+                        onChange={(e) => {
+                          if (e.target.value === '__new') setNewGroup('');
+                          else { setNewGroup(null); setTarget(e.target.value); }
+                        }}
+                        aria-label="Add as special"
+                        title="None: the picked symbol becomes a shape value of the deck. A group: it is added as a special tile (colour chosen below) in that group."
+                        className={sel}
+                      >
+                        <option value="none">None (shape value)</option>
+                        {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+                        <option value="__new">Add a new group...</option>
+                      </select>
+                      {newGroup !== null && (
+                        <span className="inline-flex items-center gap-1">
+                          <input autoFocus value={newGroup} onChange={(e) => setNewGroup(e.target.value)} placeholder="Group name" className={`${sel} w-28`}
+                            onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
+                          <button type="button" className="px-2 py-1 rounded-lg border border-white/20 hover:bg-white/10 text-xs" disabled={!newGroup.trim()}
+                            onClick={() => { const r = addSpecialGroup(config, newGroup); onRequest(r.cfg, 'add group'); setTarget(r.id); setNewGroup(null); }}>
+                            Create
+                          </button>
+                        </span>
+                      )}
                     </>
                   ) : p === 'color' ? (
                     missing.map((c) => (

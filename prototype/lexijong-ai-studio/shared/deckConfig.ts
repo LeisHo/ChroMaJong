@@ -117,6 +117,10 @@ export interface SpecialDef {
   fillWild?: boolean;
   /** Which group of specials this one belongs to, for displays that list them apart (COLOR EXPANDED: the original four are "flat", the three new ones "3d"). Unset = flat. */
   dimension?: 'flat' | '3d';
+  /** Group id (DeckConfig.groups) this special is shown in; unset = by `dimension`, else the first group. Display only: no rule reads it. */
+  group?: string;
+  /** Display order among all specials (lowest first; unset = its place in the list). Display only: the list order itself fixes tile numbers and is never changed. */
+  order?: number;
 }
 export interface ExtraTile {
   /** Value of every active property, e.g. { color: 'red', count: '4', shape: 'circle' }. */
@@ -136,7 +140,10 @@ export interface DeckConfig {
   noMixAllow?: Array<'p0' | 'specials'>;
   /** ONE PROPERTY (deck rule, Leis 12-26): a winning hand's regular tiles (specials ignored, the pair included) all share one color, or all one shape, or all one fill. Off / unset = today's rules. */
   oneProperty?: boolean;
+  /** Groups of special tiles for the displays (Leis 12-26): a list with ids, so groups added on two devices merge. Unset = the old Flat / 3D logic. Sorting only: no rules or points. */
+  groups?: SpecialGroupDef[];
 }
+export interface SpecialGroupDef { id: string; name: string }
 
 export const DEFAULT_CONFIG: DeckConfig = {
   props: ['color', 'count', 'shape'],
@@ -285,22 +292,75 @@ export function configSignature(cfg: DeckConfig): string {
 
 /** A group of special tiles shown under its own subtitle. */
 export interface SpecialGroup {
-  id: 'flat' | '3d' | 'all';
-  /** Subtitle under "Special Tiles": "Flat" / "3D"; empty when the deck has only one group (then nothing is added to the display). */
+  /** 'flat' | '3d' | 'main' | 'all' (old, one unnamed group) or the id of a group the user added. */
+  id: string;
+  /** Subtitle under "Special Tiles"; empty when the deck has only one group (then nothing is added to the display). */
   label: string;
   specials: SpecialDef[];
 }
+const orderOf = (cfg: DeckConfig, s: SpecialDef) => s.order ?? cfg.specials.indexOf(s);
+/** The groups a deck has now, as a stored list (the old Flat / 3D pair or one "Special tiles" group when none is stored yet). */
+export function groupDefs(cfg: DeckConfig): SpecialGroupDef[] {
+  if (cfg.groups?.length) return cfg.groups;
+  const hasThree = cfg.specials.some((s) => s.dimension === '3d');
+  const hasFlat = cfg.specials.some((s) => s.dimension !== '3d');
+  return hasThree && hasFlat ? [{ id: 'flat', name: 'Flat' }, { id: '3d', name: '3D' }] : [{ id: 'main', name: 'Special tiles' }];
+}
+/** Id of the group a special is in. */
+function groupIdOf(cfg: DeckConfig, s: SpecialDef, defs: SpecialGroupDef[]): string {
+  const want = s.group ?? (s.dimension === '3d' ? '3d' : s.dimension === 'flat' ? 'flat' : undefined);
+  return want && defs.some((g) => g.id === want) ? want : defs[0].id;
+}
 /**
  * The groups of special tiles of a deck, for every display that lists them (DECK EDIT, How to play, tile pickers, Sketchpad, the Full deck panel).
- * A deck with both flat and 3D specials gives [Flat, 3D]; any other deck gives one group with no label, so its displays look as they do now.
- * The count of a group's tiles in the deck is `specials.length * specialCopies`.
+ * A deck with one group gives that group with no label, so its displays look as they do now; with two or more every group has its name as subtitle.
+ * Specials inside a group are in display order. The count of a group's tiles in the deck is `specials.length * specialCopies`.
  */
 export function specialGroups(cfg: DeckConfig): SpecialGroup[] {
-  const three = cfg.specials.filter((s) => s.dimension === '3d');
-  const flat = cfg.specials.filter((s) => s.dimension !== '3d');
-  if (three.length === 0 || flat.length === 0) return [{ id: 'all', label: '', specials: cfg.specials }];
-  return [{ id: 'flat', label: 'Flat', specials: flat }, { id: '3d', label: '3D', specials: three }];
+  const defs = groupDefs(cfg);
+  if (defs.length < 2) return [{ id: cfg.groups?.length ? defs[0].id : 'all', label: '', specials: [...cfg.specials].sort((a, b) => orderOf(cfg, a) - orderOf(cfg, b)) }];
+  return defs.map((g) => ({ id: g.id, label: g.name, specials: cfg.specials.filter((s) => groupIdOf(cfg, s, defs) === g.id).sort((a, b) => orderOf(cfg, a) - orderOf(cfg, b)) }));
 }
-/** The group id ('flat' | '3d' | 'all') of a special symbol in this deck. */
-export const specialGroupOf = (cfg: DeckConfig, symbol: string | undefined): SpecialGroup['id'] =>
-  specialGroups(cfg).find((g) => g.specials.some((s) => s.symbol === symbol))?.id ?? 'all';
+/** The special a tile type stands for (a tile's symbol, color, fill and wildness identify it). */
+export function specialIndexOf(cfg: DeckConfig, symbol: string | undefined, color?: string, fill?: string, wild?: boolean): number {
+  const exact = cfg.specials.findIndex((s) => s.symbol === symbol && (color === undefined || s.color === color) && (color === undefined || (s.fill ?? undefined) === (fill ?? undefined)) && (color === undefined || Boolean(s.fillWild) === Boolean(wild)));
+  return exact >= 0 ? exact : cfg.specials.findIndex((s) => s.symbol === symbol);
+}
+/** The group id of a special tile in this deck. */
+export function specialGroupOf(cfg: DeckConfig, symbol: string | undefined, color?: string, fill?: string, wild?: boolean): string {
+  const i = specialIndexOf(cfg, symbol, color, fill, wild);
+  const g = specialGroups(cfg);
+  return i < 0 ? g[0].id : g.find((x) => x.specials.includes(cfg.specials[i]))?.id ?? g[0].id;
+}
+const newGroupId = (): string => `g_${Math.random().toString(36).slice(2, 8)}`;
+/** Add a group (named by the user); the old Flat / 3D pair or "Special tiles" group is written out first so nothing moves. */
+export function addSpecialGroup(cfg: DeckConfig, name: string): { cfg: DeckConfig; id: string } {
+  const defs = groupDefs(cfg);
+  const id = newGroupId();
+  return { id, cfg: { ...cfg, groups: [...defs, { id, name: name.trim() || 'New group' }] } };
+}
+export function renameSpecialGroup(cfg: DeckConfig, id: string, name: string): DeckConfig {
+  return { ...cfg, groups: groupDefs(cfg).map((g) => (g.id === id ? { ...g, name: name.trim() || g.name } : g)) };
+}
+/** A group can be deleted when it holds no special and is not the last one. */
+export function deleteSpecialGroup(cfg: DeckConfig, id: string): DeckConfig {
+  const defs = groupDefs(cfg);
+  if (defs.length < 2 || specialGroups(cfg).find((g) => g.id === id)?.specials.length) return cfg;
+  return { ...cfg, groups: defs.filter((g) => g.id !== id) };
+}
+/** Put the special at index `idx` of cfg.specials into group `groupId`, before the special `beforeIdx` of the same group (null = at the end). Display only. */
+export function moveSpecial(cfg: DeckConfig, idx: number, groupId: string, beforeIdx: number | null): DeckConfig {
+  const defs = groupDefs(cfg);
+  if (!defs.some((g) => g.id === groupId) || !cfg.specials[idx]) return cfg;
+  const moved = cfg.specials[idx];
+  const withGroups: DeckConfig = { ...cfg, groups: defs };
+  const lists = specialGroups(withGroups).map((g) => ({ id: g.id, list: g.specials.filter((s) => s !== moved) }));
+  const dest = lists.find((g) => g.id === groupId)!;
+  const at = beforeIdx === null ? -1 : dest.list.indexOf(cfg.specials[beforeIdx]);
+  if (at < 0) dest.list.push(moved);
+  else dest.list.splice(at, 0, moved);
+  const order = new Map<SpecialDef, number>();
+  let n = 0;
+  for (const g of lists) for (const s of g.list) order.set(s, n++);
+  return { ...withGroups, specials: cfg.specials.map((s) => (s === moved ? { ...s, group: groupId, order: order.get(s)! } : { ...s, order: order.get(s)! })) };
+}

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { COLOR_HEX } from '../../../shared/deckConfig.ts';
 
 /**
  * Visual tweaks to the sketcher's tiles, kept in the browser (not in a deck). Scopes, as asked:
@@ -54,7 +55,9 @@ export interface BorderLook {
   /** Several thin lines inside the main border instead of one (Leis 12-26, the 3D specials): their colors from the outside in ('self' = the tile's own color), each of the subborder's thickness. Replaces sub / subColor when set. */
   subLines?: string[];
   /** The list of added borders, outside in (Tile look "Add border", Leis 12-26): c = its own color (blank = like the line above; 'self' = the tile's color), w = its own thickness (blank = like the line above; a multiplier like subMul). Replaces sub / subMul / subColor / subLines when set. */
-  subList?: Array<{ c?: string; w?: number }>;
+  subList?: Array<{ c?: string; w?: number; a?: boolean; s?: string; o?: Record<string, string> }>;
+  /** The tile color that `color`, `subColor` and `subLines` were picked on (their tone is carried to the other tile colors); unset = worked out from the hue. */
+  cs?: string;
   /** "Alternate with white": every second added border is white, the others in the tile's color (a line's own color still wins). */
   subAlt?: boolean;
   /** Visual only: the border ring shows hatch lines (for fills other than the special "hatched border" fill). */
@@ -351,7 +354,7 @@ export function setInnerLine3d(key: string, v: { w: number; color?: string } | u
   commit({ ...current, innerLine3d: Object.keys(o).length ? o : undefined });
 }
 /** Whole-face pattern settings of one tile. c1 = filled, c2 = empty, c3 = the lines between; lw = line thickness; fw / ew = filled / empty band thickness (chevrons). */
-export interface PatternLook { size?: number; thick?: number; gap?: number; min?: number; max?: number; c1?: string; c2?: string; c3?: string; lw?: number; fw?: number; ew?: number; mix?: boolean; bias?: number }
+export interface PatternLook { size?: number; thick?: number; gap?: number; min?: number; max?: number; c1?: string; c2?: string; c3?: string; lw?: number; fw?: number; ew?: number; mix?: boolean; bias?: number; lb?: boolean; rand?: number }
 export function setPattern(id: string, v: PatternLook | undefined): void {
   const o = { ...current.patterns };
   if (v && Object.keys(v).length) o[id] = v;
@@ -563,9 +566,9 @@ export function resolveLook(look: TileLook, t: LookTile): ResolvedLook {
   };
 }
 /** One added border with everything resolved: its color ('self' = the tile's own) and thickness multiplier. */
-export interface SubRes { c: string; m: number }
+export interface SubRes { c: string; m: number; s?: string; o?: Record<string, string> }
 /** The added borders of a border entry as an editable list: the new list, or the old subborder / sublines turned into one (same look). */
-export function subListOf(e: BorderLook | undefined): Array<{ c?: string; w?: number }> {
+export function subListOf(e: BorderLook | undefined): Array<{ c?: string; w?: number; a?: boolean; s?: string; o?: Record<string, string> }> {
   if (!e) return [];
   if (e.subList?.length) return e.subList;
   if (e.subLines?.length) return e.subLines.map((c, i) => ({ c, ...(i === 0 && e.subMul !== undefined ? { w: e.subMul } : {}) }));
@@ -573,16 +576,85 @@ export function subListOf(e: BorderLook | undefined): Array<{ c?: string; w?: nu
   return [];
 }
 /** Colors and thicknesses of the list, each line following the one above where it has none of its own. */
-export function resolveSubList(list: Array<{ c?: string; w?: number }>, alt: boolean): SubRes[] {
+export function resolveSubList(list: Array<{ c?: string; w?: number; a?: boolean; s?: string; o?: Record<string, string> }>, alt: boolean): SubRes[] {
   const out: SubRes[] = [];
   list.forEach((l, i) => {
     const m = l.w ?? (i ? out[i - 1].m : 1);
-    const c = alt ? l.c ?? (i % 2 ? '#FFFFFF' : 'self') : l.c ?? (i ? out[i - 1].c : 'self');
-    out.push({ c, m });
+    // `a`: the color was only copied from the line above when this line was added, so while "Alternate" is on the position decides; a color set by hand always wins.
+    const own = l.c !== undefined && !l.a ? l.c : undefined;
+    const c = alt ? own ?? (i % 2 ? '#FFFFFF' : 'self') : l.c ?? (i ? out[i - 1].c : 'self');
+    out.push({ c, m, s: l.s ?? (l.c === undefined && i ? out[i - 1].s : undefined), o: l.o });
   });
   return out;
 }
-export function resolveBorder(look: TileLook, t: LookTile): { mul: number | undefined; color: string | undefined; sub: boolean; subMul: number | undefined; subColor: string | undefined; subLines: string[] | undefined; subList: Array<{ c?: string; w?: number }>; subAlt: boolean; subRes: SubRes[]; hatch: boolean; hatchW: number | undefined; hatchP: number | undefined; hatchS: number | undefined } {
+
+// ---- Border colors follow the tile color (Leis, 12-26) ----
+const FLAT_SHAPE_3D = ['sphere', 'cube', 'pyramid'];
+const lin = (v: number) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); };
+const gam = (x: number) => Math.round(255 * Math.min(1, Math.max(0, x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055)));
+/** OKLCH: lightness, chroma, hue in degrees (tones look equally light in this space). */
+function toOklch(rgb: [number, number, number]): [number, number, number] {
+  const [r, g, b] = rgb.map(lin);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
+  const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const bb = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  return [L, Math.hypot(a, bb), (Math.atan2(bb, a) * 180) / Math.PI];
+}
+function fromOklch(L: number, C: number, H: number): string {
+  const a = C * Math.cos((H * Math.PI) / 180);
+  const b = C * Math.sin((H * Math.PI) / 180);
+  const l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3);
+  const m = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3);
+  const s = Math.pow(L - 0.0894841775 * a - 1.291485548 * b, 3);
+  const r = gam(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s);
+  const g = gam(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s);
+  const bl = gam(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s);
+  return `#${((1 << 24) | (r << 16) | (g << 8) | bl).toString(16).slice(1)}`;
+}
+const hueGap = (a: number, b: number) => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
+/** The tile color a border color was most likely picked on, from its hue (undefined: gray, white, black or none of the deck's colors). */
+export function inferSourceColor(hex: string): string | undefined {
+  const rgb = hexRgb(hex);
+  if (!rgb) return undefined;
+  const [, C, H] = toOklch(rgb);
+  if (C < 0.04) return undefined;
+  let best: string | undefined;
+  let bd = 40;
+  for (const k of Object.keys(COLOR_HEX)) {
+    const base = hexRgb(COLOR_HEX[k]);
+    if (!base) continue;
+    const d = hueGap(H, toOklch(base)[2]);
+    if (d < bd) { bd = d; best = k; }
+  }
+  return best;
+}
+/** The deck's base color of a tile color. */
+const baseOf = (look: TileLook, color: string, special: boolean): string | undefined => (special ? look.colors[`sp:${color}`] : undefined) ?? look.colors[color] ?? COLOR_HEX[color];
+/** A border color picked on tile color `from`, carried to tile color `to`: same hue difference, same lightness and chroma relation, in OKLCH. Gray, white and black stay. */
+export function shiftTone(hex: string, fromBase: string, toBase: string): string {
+  const c = hexRgb(hex), f = hexRgb(fromBase), t = hexRgb(toBase);
+  if (!c || !f || !t) return hex;
+  const [L, C, H] = toOklch(c);
+  if (C < 0.03) return hex;
+  const [Lf, Cf, Hf] = toOklch(f);
+  const [Lt, Ct, Ht] = toOklch(t);
+  const ratio = Cf > 0.02 ? Ct / Cf : 1;
+  return fromOklch(Math.min(0.98, Math.max(0.05, L - Lf + Lt)), Math.min(0.37, C * ratio), (H - Hf + Ht + 360) % 360);
+}
+/** A border color as it shows on this tile: 'self' and neutral colors stay, a color of another tile color's tone is shifted; 3D tiles keep their own colors. */
+function toneFor(look: TileLook, t: LookTile, c: string | undefined, src?: string, infer = false): string | undefined {
+  if (!c || c === 'self' || src === 'fixed' || !t.color || (t.special && FLAT_SHAPE_3D.includes(t.special))) return c;
+  // Only a color with a stored source tile color shifts, except in the Add border list, where older colors are placed by their hue.
+  const from = src ?? (infer ? inferSourceColor(c) : undefined);
+  if (!from || from === t.color) return c;
+  const fb = baseOf(look, from, Boolean(t.special));
+  const tb = baseOf(look, t.color, Boolean(t.special));
+  return fb && tb ? shiftTone(c, fb, tb) : c;
+}
+export function resolveBorder(look: TileLook, t: LookTile): { mul: number | undefined; color: string | undefined; sub: boolean; subMul: number | undefined; subColor: string | undefined; subLines: string[] | undefined; subList: Array<{ c?: string; w?: number; a?: boolean; s?: string; o?: Record<string, string> }>; subAlt: boolean; subRes: SubRes[]; stored: boolean; hatch: boolean; hatchW: number | undefined; hatchP: number | undefined; hatchS: number | undefined } {
   const fn = fillName(t);
   const ownShape = t.special ? look.borders?.[borderKey(fn, true, shapeOf(t))] : undefined;
   const ownOld = t.special ? look.borders?.[borderKey(fn, true)] : undefined;
@@ -590,14 +662,15 @@ export function resolveBorder(look: TileLook, t: LookTile): { mul: number | unde
   const reg = look.borders?.[borderKey(fn)];
   return {
     mul: own?.mul ?? reg?.mul ?? look.borderMul,
-    color: own?.color ?? reg?.color ?? look.borderColor,
+    color: toneFor(look, t, own?.color ?? reg?.color, (own?.color !== undefined ? own?.cs : reg?.cs)) ?? look.borderColor,
     sub: Boolean(own?.sub ?? reg?.sub) || Boolean((own?.subLines ?? reg?.subLines)?.length) || Boolean((own?.subList ?? reg?.subList)?.length),
     subMul: own?.subMul ?? reg?.subMul,
-    subColor: own?.subColor ?? reg?.subColor,
-    subLines: own?.subLines ?? reg?.subLines,
+    subColor: toneFor(look, t, own?.subColor ?? reg?.subColor, own?.subColor !== undefined ? own?.cs : reg?.cs),
+    subLines: (own?.subLines ?? reg?.subLines)?.map((c) => toneFor(look, t, c, own?.subLines ? own?.cs : reg?.cs) ?? c),
     subList: subListOf({ ...reg, ...own }),
     subAlt: Boolean(own?.subAlt ?? reg?.subAlt),
-    subRes: resolveSubList(subListOf({ ...reg, ...own }), Boolean(own?.subAlt ?? reg?.subAlt)),
+    subRes: resolveSubList(subListOf({ ...reg, ...own }), Boolean(own?.subAlt ?? reg?.subAlt)).map((r) => ({ ...r, c: (t.color && r.o?.[t.color]) || (toneFor(look, t, r.c, r.s, Boolean((own?.subList ?? reg?.subList)?.length)) ?? r.c) })),
+    stored: Boolean((own?.subList ?? reg?.subList)?.length),
     hatch: Boolean(own?.hatch ?? reg?.hatch),
     hatchW: own?.hatchW ?? reg?.hatchW,
     hatchP: own?.hatchP ?? reg?.hatchP,

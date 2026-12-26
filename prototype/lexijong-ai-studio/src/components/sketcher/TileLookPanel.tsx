@@ -35,6 +35,8 @@ import {
   darkenHex,
   replaceTileLook,
   savedLookOf,
+  resolveSubList,
+  inferSourceColor,
 } from './tileLook.ts';
 import { Solid3dView } from './Solid3dView.tsx';
 import { DEFAULT_ROT3, type Rot3 } from './solid3d.ts';
@@ -234,13 +236,24 @@ const hexOf = (c: string, special: boolean): string => resolveColor(getTileLook(
 const chip = (on: boolean) => `px-2 py-1 rounded-lg border text-xs ${on ? 'border-[#C48A3F] bg-[#C48A3F]/20' : 'border-white/15 hover:border-white/30'}`;
 
 /** "Add border": the borders inside the main one, outside in. Each can be deleted, dragged up or down, and follows the line above unless it has its own color or thickness. */
-function BorderList({ entry, tip, ownHex, onWrite }: { entry: { subList: Array<{ c?: string; w?: number }>; subAlt: boolean; subRes: Array<{ c: string; m: number }> }; tip: string; ownHex: string; onWrite: (list: Array<{ c?: string; w?: number }>, alt: boolean) => void }) {
-  const list = entry.subList;
+function BorderList({ entry, tip, ownHex, tileColor, onWrite }: { tileColor: string; entry: { stored?: boolean; subList: Array<{ c?: string; w?: number; a?: boolean; s?: string; o?: Record<string, string> }>; subAlt: boolean; subRes: Array<{ c: string; m: number }> }; tip: string; ownHex: string; onWrite: (list: Array<{ c?: string; w?: number; a?: boolean; s?: string; o?: Record<string, string> }>, alt: boolean) => void }) {
   const res = entry.subRes;
+  // A line without a color of its own used to follow the line above for ever. Now a color is copied once and then stays: lines of an older list get theirs written
+  // the first time the list is edited (the color each line shows without "Alternate"), so nothing changes in how they look.
+  const plain = resolveSubList(entry.subList, false);
+  const list: Array<{ c?: string; w?: number; a?: boolean; s?: string; o?: Record<string, string> }> = [];
+  entry.subList.forEach((x, i) => {
+    const y = { ...x };
+    if (y.c === undefined) { y.c = plain[i].c; y.a = true; if (list[i - 1]?.s) y.s = list[i - 1].s; }
+    else if (y.s === undefined && y.c.startsWith('#')) y.s = entry.stored ? inferSourceColor(y.c) ?? 'fixed' : 'fixed';
+    if (y.w === undefined) y.w = plain[i].m;
+    list.push(y);
+  });
   const [drag, setDrag] = useState<number | null>(null);
+  const [only, setOnly] = useState<Record<number, boolean>>({});
   const hex = (c: string) => (c === 'self' ? ownHex : c);
   /** The line that ends up on top keeps the color and thickness it was showing. */
-  const settle = (next: Array<{ c?: string; w?: number }>, shown: Array<{ c: string; m: number }>) => {
+  const settle = (next: Array<{ c?: string; w?: number; a?: boolean; s?: string; o?: Record<string, string> }>, shown: Array<{ c: string; m: number }>) => {
     if (!next.length) return next;
     const out = next.map((x) => ({ ...x }));
     if (out[0].c === undefined) out[0].c = shown[0].c;
@@ -262,17 +275,17 @@ function BorderList({ entry, tip, ownHex, onWrite }: { entry: { subList: Array<{
     const r = res.filter((_x, k) => k !== i);
     onWrite(settle(l, r), entry.subAlt);
   };
-  const patch = (i: number, p: { c?: string | null; w?: number | null }) => {
+  const patch = (i: number, p: { c?: string | null; w?: number | null; only?: boolean }) => {
     const l = list.map((x) => ({ ...x }));
     const x = l[i];
-    if (p.c !== undefined) { if (p.c === null) delete x.c; else x.c = p.c; }
-    if (p.w !== undefined) { if (p.w === null) delete x.w; else x.w = p.w; }
+    if (p.c !== undefined) { if (p.c === null) { x.c = i ? l[i - 1].c : 'self'; x.a = true; } else if (p.only) { x.o = { ...x.o, [tileColor]: p.c }; } else { x.c = p.c; x.s = tileColor; delete x.a; delete x.o; } }
+    if (p.w !== undefined) { x.w = p.w ?? x.w; }
     onWrite(l, entry.subAlt);
   };
   return (
     <div className="flex flex-col gap-1" title={tip}>
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className="px-2 py-0.5 rounded border border-white/20 hover:bg-white/10 text-[11px]" onClick={() => onWrite(list.length ? [...list, {}] : [{}], entry.subAlt)}>
+        <button type="button" className="px-2 py-0.5 rounded border border-white/20 hover:bg-white/10 text-[11px]" onClick={() => onWrite(list.length ? [...list, { c: plain[plain.length - 1].c, a: true, w: plain[plain.length - 1].m, ...(plain[plain.length - 1].s ? { s: plain[plain.length - 1].s } : {}) }] : [{}], entry.subAlt)}>
           Add border
         </button>
         <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title="The first border in its color, the second white, the third in the tile's color, the fourth white, and so on. A border with its own color still keeps it.">
@@ -297,24 +310,11 @@ function BorderList({ entry, tip, ownHex, onWrite }: { entry: { subList: Array<{
         >
           <span className="cursor-grab select-none text-[#8DB8A2]" title="Drag up or down: higher in the list is further out on the tile">⠿</span>
           <span className="w-14">Border {i + 1}</span>
-          {l.c !== undefined || i === 0 ? (
-            <>
-              <input type="color" aria-label={`Border ${i + 1} color`} value={hex(res[i].c).length === 7 ? hex(res[i].c) : '#ffffff'} onChange={(e) => patch(i, { c: e.target.value })} />
-              <label className="inline-flex items-center gap-1"><input type="checkbox" checked={l.c === 'self'} onChange={(e) => patch(i, { c: e.target.checked ? 'self' : res[i].c === 'self' ? '#FFFFFF' : res[i].c })} />tile color</label>
-              {i > 0 && <button type="button" className="underline" onClick={() => patch(i, { c: null })}>Like above</button>}
-            </>
-          ) : (
-            <button type="button" className="underline" onClick={() => patch(i, { c: res[i].c })}>{entry.subAlt ? 'Color: alternating' : 'Color: like above'} (set its own)</button>
-          )}
-          {l.w !== undefined || i === 0 ? (
-            <>
-              <input type="range" aria-label={`Border ${i + 1} thickness`} min={0.2} max={12} step={0.1} value={res[i].m} onChange={(e) => patch(i, { w: Number(e.target.value) })} className="w-28" />
-              <span className="w-8 tabular-nums">{res[i].m.toFixed(1)}</span>
-              {i > 0 && <button type="button" className="underline" onClick={() => patch(i, { w: null })}>Like above</button>}
-            </>
-          ) : (
-            <button type="button" className="underline" onClick={() => patch(i, { w: res[i].m })}>Thickness: like above (set its own)</button>
-          )}
+          <input type="color" aria-label={`Border ${i + 1} color`} title={entry.subAlt && l.a ? 'Colored by "Alternate with white" while that is ticked; pick a color to set this line by hand' : undefined} value={hex(res[i].c).length === 7 ? hex(res[i].c) : '#ffffff'} onChange={(e) => patch(i, { c: e.target.value, only: only[i] })} />
+          <label className="inline-flex items-center gap-1" title="Colors on the other tile colors follow this one as the matching tone. Tick to set this line for this tile color only; it then keeps its own."><input type="checkbox" checked={Boolean(l.o?.[tileColor]) || only[i] === true} onChange={(e) => { setOnly((o) => ({ ...o, [i]: e.target.checked })); if (!e.target.checked && l.o?.[tileColor]) { const n = list.map((x) => ({ ...x })); const oo = { ...n[i].o }; delete oo[tileColor]; n[i].o = Object.keys(oo).length ? oo : undefined; onWrite(n, entry.subAlt); } }} />this color only</label>
+          <label className="inline-flex items-center gap-1" title="Use the tile's own color"><input type="checkbox" checked={res[i].c === 'self'} onChange={(e) => patch(i, { c: e.target.checked ? 'self' : '#FFFFFF' })} />tile color</label>
+          <input type="range" aria-label={`Border ${i + 1} thickness`} min={0.2} max={12} step={0.1} value={res[i].m} onChange={(e) => patch(i, { w: Number(e.target.value) })} className="w-24" />
+          <span className="w-8 tabular-nums">{res[i].m.toFixed(1)}</span>
           <button type="button" aria-label={`Delete border ${i + 1}`} className="ml-auto px-1.5 rounded hover:bg-red-600/60" onClick={() => remove(i)}>✕</button>
         </div>
       ))}
@@ -635,12 +635,12 @@ export function TileLookPanel() {
           </div>
 
           <div className="space-y-3">
-            <div className="space-y-1.5">
-              <div data-tx="ssh" className="text-[11px] font-semibold text-[#D0E4D8]">Shape and placement</div>
+            {!(isPattern && shape === 'fullface') && <div className="space-y-1.5">
+              <div data-tx="ssh" className="text-[11px] font-semibold text-[#D0E4D8]">{isPattern ? 'Pattern placement' : 'Shape and placement'}</div>
               <Slider label="Shift left / right" onPickTile={() => pickFrom('shift left / right', (p) => setShapeLook(sk, { dx: lookOf(p).dx || undefined }))} scope={sameShape} value={R.dx} def={0} min={-14} max={14} step={0.1} digits={1} onChange={(v) => setShapeLook(sk, { dx: v })} onReset={rs(() => setShapeLook(sk, { dx: undefined }))} />
               <Slider label="Shift up / down" onPickTile={() => pickFrom('shift up / down', (p) => setShapeLook(sk, { dy: lookOf(p).dy || undefined }))} scope={sameShape} value={R.dy} def={0} min={-14} max={14} step={0.1} digits={1} onChange={(v) => setShapeLook(sk, { dy: v })} onReset={rs(() => setShapeLook(sk, { dy: undefined }))} />
               <Slider label="Size of the shape" onPickTile={() => pickFrom('size of the shape', (p) => setShapeLook(sk, { scale: lookOf(p).scale === 1 ? undefined : lookOf(p).scale }))} scope={sameShape} value={R.scale} def={1} min={0.4} max={1.8} step={0.01} onChange={(v) => setShapeLook(sk, { scale: v })} onReset={rs(() => setShapeLook(sk, { scale: undefined }))} />
-              <Slider label="Weight of the shape (grows or shrinks its outline)" onPickTile={() => pickFrom('weight of the shape', (p) => setShapeLook(sk, { weight: lookOf(p).weight || undefined }))} scope={sameShape} value={R.weight} def={0} min={-8} max={8} step={0.1} digits={1} onChange={(v) => setShapeLook(sk, { weight: v || undefined })} onReset={rs(() => setShapeLook(sk, { weight: undefined }))} />
+              {!isPattern && <Slider label="Weight of the shape (grows or shrinks its outline)" onPickTile={() => pickFrom('weight of the shape', (p) => setShapeLook(sk, { weight: lookOf(p).weight || undefined }))} scope={sameShape} value={R.weight} def={0} min={-8} max={8} step={0.1} digits={1} onChange={(v) => setShapeLook(sk, { weight: v || undefined })} onReset={rs(() => setShapeLook(sk, { weight: undefined }))} />}
               <Slider label="Rotation" onPickTile={() => pickFrom('rotation', (p) => setShapeLook(sk, { rotate: lookOf(p).rotate || undefined }))} scope={sameShape} value={R.rotate} def={0} min={-180} max={180} step={1} digits={0} onChange={(v) => setShapeLook(sk, { rotate: v })} onReset={rs(() => setShapeLook(sk, { rotate: undefined }))} />
               <div className="flex flex-wrap items-center gap-4 text-[11px] text-[#D0E4D8]">
                 <label className="inline-flex items-center gap-1.5 cursor-pointer" title={`Mirror left to right (${sameShape})`}>
@@ -658,7 +658,7 @@ export function TileLookPanel() {
               {effCount > 1 && (
                 <Slider label="Spacing between shapes" onPickTile={() => pickFrom('spacing between shapes', (p) => setShapeLook(sk, { spacing: lookOf(p).spacing === 1 ? undefined : lookOf(p).spacing }))} scope={sameShape} value={R.spacing} def={1} min={0.4} max={1.8} step={0.01} onChange={(v) => setShapeLook(sk, { spacing: v })} onReset={rs(() => setShapeLook(sk, { spacing: undefined }))} />
               )}
-            </div>
+            </div>}
             {effFill === 'hatchborder' && (
               <div className="space-y-1.5">
                 <div data-tx="ssh" className="text-[11px] font-semibold text-[#D0E4D8]">Hatched border</div>
@@ -752,12 +752,18 @@ export function TileLookPanel() {
                   <button type="button" className="underline" onClick={() => put({ [key]: undefined })}>Reset</button>
                 </label>
               );
+              const lbBox = (def: boolean) => (
+                <label key="lb" className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title="Unticked: the lines are drawn above the squares, bands or circles. Ticked: below them.">
+                  <input type="checkbox" checked={(P.lb as boolean | undefined) ?? def} onChange={(e) => put({ lb: e.target.checked === def ? undefined : e.target.checked })} />
+                  Lines below
+                </label>
+              );
               const faceHex = color === 'white' ? '#26302B' : '#FFFDF8';
               return (
                 <div className="flex flex-col gap-1 mt-1">
                   {shape === 'fullface' && col('Face color', 'c1', baseHex)}
-                  {shape === 'checker' && (<>{col('Filled squares', 'c1', baseHex)}{col('Empty squares', 'c2', faceHex)}{col('Lines between', 'c3', '#FFFFFF')}{num('Square size', 'size', 8, 2, 24, 0.5)}{num('Line thickness (0 = none)', 'lw', 0.4, 0, 3, 0.1)}</>)}
-                  {shape === 'chevron' && (<>{col('Filled bands', 'c1', baseHex)}{col('Empty bands', 'c2', faceHex)}{col('Lines between', 'c3', '#FFFFFF')}{num('Line thickness (0 = none)', 'lw', 0.4, 0, 3, 0.1)}{num('Filled band thickness', 'fw', 7, 2, 20, 0.5)}{num('Empty band thickness', 'ew', 7, 2, 20, 0.5)}</>)}
+                  {shape === 'checker' && (<>{col('Filled squares', 'c1', baseHex)}{col('Empty squares', 'c2', faceHex)}{col('Lines between', 'c3', '#FFFFFF')}{num('Square size', 'size', 8, 2, 24, 0.5)}{num('Line thickness (0 = none)', 'lw', 0.4, 0, 3, 0.1)}{lbBox(false)}</>)}
+                  {shape === 'chevron' && (<>{col('Filled bands', 'c1', baseHex)}{col('Empty bands', 'c2', faceHex)}{col('Lines between', 'c3', '#FFFFFF')}{num('Line thickness (0 = none)', 'lw', 0.4, 0, 3, 0.1)}{lbBox(false)}{num('Filled band thickness', 'fw', 7, 2, 20, 0.5)}{num('Empty band thickness', 'ew', 7, 2, 20, 0.5)}</>)}
                   {shape === 'scribble' && (<>{col('Line color', 'c1', baseHex)}{col('Background', 'c2', faceHex)}{num('Line thickness', 'thick', 1.6, 0.4, 5, 0.1)}</>)}
                   {shape === 'dots' && (<>
                     {col('Background', 'c2', faceHex)}{col('Circles', 'c1', baseHex)}{col('Third color', 'c3', '#FFFFFF')}
@@ -766,6 +772,8 @@ export function TileLookPanel() {
                       Spread the third color over the circles (otherwise it outlines every circle)
                     </label>
                     {!P.mix && num('Outline thickness (0 = none, below 0 = inside)', 'lw', 0.4, -3, 3, 0.1)}
+                    {!P.mix && lbBox(true)}
+                    {num('Randomness (0 = square grid, 1 = random)', 'rand', 1, 0, 1, 0.01)}
                     {num('Spacing between circles', 'gap', 0.8, 0, 6, 0.1)}
                     {num('Smallest circle', 'min', 1.2, 0.5, 12, 0.1)}
                     {num('Largest circle', 'max', 6, 0.5, 14, 0.1)}
@@ -910,7 +918,7 @@ export function TileLookPanel() {
                 value={borderHex}
                 isSet={B.color !== undefined}
                 selfColor={{ on: borderSelf, set: (on) => setBorderEntry(bk, { color: on ? 'self' : '#FFFFFF' }) }}
-                onChange={(h) => setBorderEntry(bk, { color: h })}
+                onChange={(h) => setBorderEntry(bk, { color: h, cs: color })}
                 onReset={rs(() => setBorderEntry(bk, { color: undefined }))}
               />
               {effFill !== 'hatchborder' && (
@@ -932,6 +940,7 @@ export function TileLookPanel() {
                 entry={B}
                 tip={sameBorder}
                 ownHex={ownHexPanel}
+                tileColor={color}
                 onWrite={(list, alt) => setBorderEntry(bk, { subList: list.length ? list : undefined, subAlt: alt || undefined, sub: list.length ? true : undefined, subLines: undefined, subColor: undefined, subMul: undefined })}
               />
             </div>

@@ -16,7 +16,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { TILE_META as TILE_META_BY_KEY, TYPES as ALL_MAUVE_TILE_TYPES, PROP_NAME, VALUE_OPTIONS, DEFAULT_CONFIG, specialGroups, specialGroupOf, type DeckConfig } from '../../../shared/deckConfig.ts';
+import { TILE_META as TILE_META_BY_KEY, TYPES as ALL_MAUVE_TILE_TYPES, PROP_NAME, VALUE_OPTIONS, DEFAULT_CONFIG, specialGroups, specialIndexOf, moveSpecial, groupDefs, renameSpecialGroup, deleteSpecialGroup, type DeckConfig } from '../../../shared/deckConfig.ts';
 import { normalizeScoring, defaultScoring, type DeckScoring } from '../../../shared/deckScoring.ts';
 import {
   PROPS,
@@ -84,6 +84,13 @@ const ROW_H = 74;
 /** Feature 1 grid: every tile sits in a cell; drops snap to the nearest cell. */
 const PITCH_X = CELL_W + GAP;
 const PITCH_Y = CELL_H + 10;
+/** The special that follows special `j` in its group's display order, skipping the one being moved (null = j is last). */
+function afterIndex(cfg: DeckConfig, groupId: string, j: number, moving: number): number | null {
+  const gs = specialGroups(cfg);
+  const list = ((gs.find((g) => g.id === groupId) ?? (gs.length === 1 ? gs[0] : undefined))?.specials ?? []).filter((x) => x !== cfg.specials[moving]);
+  const at = list.indexOf(cfg.specials[j]);
+  return at >= 0 && at + 1 < list.length ? cfg.specials.indexOf(list[at + 1]) : null;
+}
 
 function cellOf(t: { x: number; y: number }): { col: number; row: number } {
   return { col: Math.max(0, Math.round((t.x - 4) / PITCH_X)), row: Math.max(0, Math.round((t.y - 4) / PITCH_Y)) };
@@ -559,6 +566,8 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   if (activeVariantId !== store0.activeId) switchedRef.current = true;
   const initial = useMemo(() => prepareWorkspace((store0.variants.find((v) => v.id === store0.activeId) ?? store0.variants[0]).workspace), [store0]);
   const [config, setConfig] = useState<DeckConfig>(initial.config);
+  const configRef = useRef(config);
+  configRef.current = config;
   const [scoring, setScoring] = useState<DeckScoring>(initial.scoring);
   // The tile look of this deck (workspace.tileLook): edits in Tile look go here, never into a named style.
   const [deckLook, setDeckLook] = useState<TileLook | undefined>(initial.tileLook);
@@ -618,6 +627,8 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   const [, setRecalcTick] = useState(0);
   const [sortOrder, setSortOrder] = useState<PropName[]>(initial.sortOrder as PropName[]);
   const [display, setDisplay] = useState<PlacedTile[]>(() => packDisplay(initial.display ?? []));
+  const displayRef2 = useRef(display);
+  displayRef2.current = display;
   const [rows, setRows] = useState<StudyRow[]>(initial.rows);
   const [constructors, setConstructors] = useState<ConstructorStudy[]>(initial.constructors);
   useEffect(() => markSamePropSeeded(constructors), [constructors]);
@@ -786,6 +797,47 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
     if (moved) setDrag(next);
   }, []);
 
+  /** Place a special tile in a group at the pointer: the order and group are saved with the deck (DeckConfig.groups / SpecialDef.group, order); tile numbers never change. */
+  const moveSpecialTile = (key: string, zoneGroup: string, px: number, py: number, zone: HTMLElement) => {
+    const cfg = configRef.current;
+    const groupId = zoneGroup === 'all' ? groupDefs(cfg)[0].id : zoneGroup;
+    const m = TILE_META_BY_KEY[key];
+    const idx = specialIndexOf(cfg, m?.special, m?.color, m?.specialFill, m?.fillWild);
+    if (idx < 0) return;
+    let before: number | null = null;
+    let best = Infinity;
+    zone.querySelectorAll<HTMLElement>('[data-sptile]').forEach((el) => {
+      const k = el.dataset.sptile!;
+      if (k === key) return;
+      const r = el.getBoundingClientRect();
+      const d = Math.hypot(px - (r.left + r.width / 2), py - (r.top + r.height / 2));
+      if (d >= best) return;
+      best = d;
+      const mm = TILE_META_BY_KEY[k];
+      const j = specialIndexOf(cfg, mm?.special, mm?.color, mm?.specialFill, mm?.fillWild);
+      // before this tile when the pointer is above it or left of its middle; otherwise after it (= before the one after, found below)
+      const isBefore = py < r.top || (py <= r.bottom && px < r.left + r.width / 2);
+      before = isBefore ? j : -(j + 2);
+    });
+    const next = before !== null && (before as number) < 0 ? afterIndex(cfg, groupId, -((before as number) + 2), idx) : before;
+    const nc = moveSpecial(cfg, idx, groupId, next);
+    if (nc === cfg) return;
+    setConfig(nc);
+    // free layout: the specials of every group stand in one row each, in their new order
+    const stdBottom = Math.max(0, ...displayRef2.current.filter((t) => !TILE_META_BY_KEY[t.key]?.special).map((t) => t.y));
+    const groups = specialGroups(nc);
+    setDisplay((prev) =>
+      prev.map((t) => {
+        const mm = TILE_META_BY_KEY[t.key];
+        if (!mm?.special) return t;
+        const d = nc.specials[specialIndexOf(nc, mm.special, mm.color, mm.specialFill, mm.fillWild)];
+        const gi = groups.findIndex((g) => g.specials.includes(d));
+        if (gi < 0) return t;
+        return { ...t, x: 4 + groups[gi].specials.indexOf(d) * PITCH_X, y: stdBottom + PITCH_Y * (1 + gi) };
+      })
+    );
+  };
+
   const finishDrag = useCallback(
     (e: PointerEvent) => {
       window.removeEventListener('pointermove', onPointerMove);
@@ -802,6 +854,17 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
           removeFromRow(src.rowId, src.uid);
         }
         return;
+      }
+      // A special tile dragged over a group of special tiles: it goes there, in the place under the pointer (display only, no rule reads it).
+      if (src.from === 'display' && TILE_META_BY_KEY[src.key]?.special) {
+        const sg = document
+          .elementsFromPoint(e.clientX, e.clientY)
+          .map((el) => (el as HTMLElement).closest?.('[data-spgroup]') as HTMLElement | null)
+          .find(Boolean);
+        if (sg) {
+          moveSpecialTile(src.key, sg.dataset.spgroup!, e.clientX, e.clientY, sg);
+          return;
+        }
       }
       const zone = document
         .elementsFromPoint(e.clientX, e.clientY)
@@ -842,6 +905,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
         removeFromRow(src.rowId, src.uid);
       }
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [addToRow, onPointerMove]
   );
 
@@ -1176,6 +1240,7 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
         return (
           <div
             key={t.uid}
+            data-sptile={TILE_META_BY_KEY[t.key]?.special ? t.key : undefined}
             onPointerDown={(e) => startDrag(e, { from: 'display', uid: t.uid, key: t.key })}
             onClick={() => { followTilePick(TILE_META_BY_KEY[t.key]); }}
             onContextMenu={(e) => {
@@ -1211,11 +1276,38 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   const spHeight = Math.max(CELL_H + 12, ...spDisplay.map((t) => t.y - spTop + CELL_H + 10));
   // Special tiles listed apart under "Flat" / "3D" subtitles when the deck has both groups (shared/deckConfig.ts specialGroups); any other deck: one block, as before
   const spGroups = specialGroups(config).map((g) => {
-    const tiles = spDisplay.filter((t) => g.id === 'all' || specialGroupOf(config, TILE_META_BY_KEY[t.key]?.special) === g.id);
+    const defOf = (t: PlacedTile) => {
+      const m = TILE_META_BY_KEY[t.key];
+      return config.specials[specialIndexOf(config, m?.special, m?.color, m?.specialFill, m?.fillWild)];
+    };
+    const tiles = spDisplay
+      .filter((t) => { const d = defOf(t); return g.specials.length === config.specials.length ? true : d ? g.specials.includes(d) : g === specialGroups(config)[0]; })
+      .sort((a, b) => g.specials.indexOf(defOf(a)) - g.specials.indexOf(defOf(b)));
     const top = tiles.length ? Math.min(...tiles.map((t) => t.y)) - 4 : 0;
     return { ...g, tiles, top, height: Math.max(CELL_H + 12, ...tiles.map((t) => t.y - top + CELL_H + 10)) };
-  }).filter((g) => g.tiles.length > 0);
-  const subtitle = (label: string) => (label ? <div data-tx="sp-group" className="mt-1 mb-0.5 text-[11px] font-semibold tracking-wide text-[#9CC4AE]">{label}</div> : null);
+  }).filter((g) => g.tiles.length > 0 || (config.groups?.length ?? 0) > 1);
+  /** Subtitle of a group; a group the deck stores can be renamed (click) and, once empty, deleted. */
+  const subtitle = (label: string, id?: string, empty?: boolean) =>
+    label ? (
+      <div data-tx="sp-group" className="mt-1 mb-0.5 flex items-center gap-2 text-[11px] font-semibold tracking-wide text-[#9CC4AE]">
+        <span
+          className={id && config.groups?.length ? 'cursor-text hover:text-white' : ''}
+          title={id && config.groups?.length ? 'Click to rename this group' : undefined}
+          onClick={() => {
+            if (!id || !config.groups?.length) return;
+            const n = window.prompt('Name of this group', label);
+            if (n && n.trim()) setConfig((c) => renameSpecialGroup(c, id, n));
+          }}
+        >
+          {label}
+        </span>
+        {empty && id && config.groups?.length ? (
+          <button type="button" className="text-[10px] px-1 rounded border border-white/20 hover:bg-white/10" title="Delete this empty group" onClick={() => setConfig((c) => deleteSpecialGroup(c, id))}>
+            Delete group
+          </button>
+        ) : null}
+      </div>
+    ) : null;
   /** Real tile counts of the deck as it is now: copies per type, grouped ("4 × 26 + 2 × 1 = 106"). */
   const mixOf = (special: boolean) => {
     const by = new Map<number, number>();
@@ -1536,8 +1628,8 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                   {groupHeader('special', 'Special tiles', spDisplay.length)}
                   {!tileGroups.special && spGroups.map((g) => (
                     <Fragment key={g.id}>
-                      {subtitle(g.label)}
-                      <div className="flex flex-wrap gap-1.5">
+                      {subtitle(g.label, g.id, g.tiles.length === 0)}
+                      <div data-spgroup={g.id} className="flex flex-wrap gap-1.5 min-h-[40px]">
                         {g.tiles.map((t) => displayTile(t, true))}
                       </div>
                     </Fragment>
@@ -1563,9 +1655,10 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
                 {groupHeader('special', 'Special tiles', spDisplay.length)}
                 {!tileGroups.special && spGroups.map((g) => (
                   <Fragment key={g.id}>
-                    {subtitle(g.label)}
+                    {subtitle(g.label, g.id, g.tiles.length === 0)}
                     <div
                       data-dropzone="display"
+                      data-spgroup={g.id}
                       data-yoff={g.top}
                       className="relative w-full overflow-x-auto rounded-xl bg-[#0C2A1D] border border-white/5"
                       style={{ height: g.height }}

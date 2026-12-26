@@ -999,10 +999,79 @@ function rng(seed: number): () => number {
   };
 }
 const FACE = { x0: -4, y0: -5, x1: 52, y1: 69 };
+/** The wide area patterns are drawn on when the shape sliders move, turn or scale them (the face is its middle part; grid lines stay anchored at the face corner). */
+const BIG = { x0: -124, y0: -125, x1: 172, y1: 189 };
 /** Random dots, no overlap, sizes between min and max and at least `gap` apart. Worked out once per setting, then reused by every tile. */
 const dotCache = new Map<string, Array<[number, number, number]>>();
-function dotLayout(gap: number, min: number, max: number, bias?: number): Array<[number, number, number]> {
-  const key = `${gap}|${min}|${max}|${bias ?? ''}`;
+type Dot = [number, number, number];
+/**
+ * Randomness 0..1 (1 = the random layout, 0 = a square grid of equal circles whose size the size bias picks). In between every random circle
+ * is moved and resized part of the way to the grid cell it is matched with (nearest cell first, one circle per cell); circles with no cell shrink
+ * away toward 0, cells with no circle grow in from nothing, and any that would touch are shrunk until the spacing holds. Continuous in the slider.
+ */
+function blendToGrid(base: Dot[], nFace: number, rand: number, gap: number, lo: number, hi: number, bias: number | undefined, ext: boolean): Dot[] {
+  const g0 = lo + (hi - lo) * Math.min(1, Math.max(0, bias ?? 0.25));
+  const step = 2 * g0 + gap;
+  const R = ext ? BIG : FACE;
+  const cx0 = (FACE.x0 + FACE.x1) / 2;
+  const cy0 = (FACE.y0 + FACE.y1) / 2;
+  const cells: Array<[number, number]> = [];
+  for (let i = Math.ceil((R.x0 - cx0) / step); cx0 + i * step <= R.x1; i++) for (let j = Math.ceil((R.y0 - cy0) / step); cy0 + j * step <= R.y1; j++) cells.push([cx0 + i * step, cy0 + j * step]);
+  const inF = (x: number, y: number) => x >= FACE.x0 && x <= FACE.x1 && y >= FACE.y0 && y <= FACE.y1;
+  const used = new Array<boolean>(cells.length).fill(false);
+  const match = new Array<number>(base.length).fill(-1);
+  // face circles take face cells first, so the face does not depend on the wide area
+  for (const stage of [0, 1]) {
+    const pairs: Array<[number, number, number]> = [];
+    base.forEach(([x, y], i) => {
+      if ((stage === 0) !== (i < nFace)) return;
+      cells.forEach(([cx, cy], k) => { if ((stage === 0) === inF(cx, cy)) pairs.push([Math.hypot(cx - x, cy - y), i, k]); });
+    });
+    pairs.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+    for (const [, i, k] of pairs) if (match[i] < 0 && !used[k]) { match[i] = k; used[k] = true; }
+  }
+  const out: Dot[] = base.map(([x, y, r], i) => {
+    const k = match[i];
+    if (k < 0) return [x, y, r * rand];
+    const [cx, cy] = cells[k];
+    return [cx + (x - cx) * rand, cy + (y - cy) * rand, g0 + (r - g0) * rand];
+  });
+  cells.forEach(([cx, cy], k) => { if (!used[k]) out.push([cx, cy, g0 * (1 - rand)]); });
+  // keep the spacing: circles that would touch give way (both shrink, in proportion to their size)
+  for (let pass = 0; pass < 6; pass++) {
+    for (let i = 0; i < out.length; i++) {
+      if (out[i][2] <= 0) continue;
+      for (let j = i + 1; j < out.length; j++) {
+        if (out[j][2] <= 0) continue;
+        const d = Math.hypot(out[i][0] - out[j][0], out[i][1] - out[j][1]);
+        const need = out[i][2] + out[j][2] + gap;
+        if (d >= need) continue;
+        const ex = need - d;
+        const sum = out[i][2] + out[j][2];
+        out[i][2] = Math.max(0, out[i][2] - (ex * out[i][2]) / sum);
+        out[j][2] = Math.max(0, out[j][2] - (ex * out[j][2]) / sum);
+      }
+    }
+  }
+  return out.filter((d) => d[2] > 0.05);
+}
+function dotLayout(gap: number, min: number, max: number, bias?: number, ext?: boolean, rand?: number): Array<[number, number, number]> {
+  if (rand !== undefined && rand < 1) {
+    const key = `${gap}|${min}|${max}|${bias ?? ''}|${ext ? 'x' : ''}|r${rand}`;
+    const hit = dotCache.get(key);
+    if (hit) return hit;
+    const lo = Math.min(min, max);
+    const hi = Math.max(min, max);
+    const base = dotLayout(gap, min, max, bias, ext);
+    const nFace = base.filter(([x, y]) => x >= FACE.x0 && x <= FACE.x1 && y >= FACE.y0 && y <= FACE.y1).length;
+    // face circles first in the list: reorder so index < nFace means "in the face"
+    const sorted = [...base.filter(([x, y]) => x >= FACE.x0 && x <= FACE.x1 && y >= FACE.y0 && y <= FACE.y1), ...base.filter(([x, y]) => !(x >= FACE.x0 && x <= FACE.x1 && y >= FACE.y0 && y <= FACE.y1))];
+    const out = blendToGrid(sorted, nFace, Math.max(0, rand), gap, lo, hi, bias, Boolean(ext));
+    if (dotCache.size > 30) dotCache.clear();
+    dotCache.set(key, out);
+    return out;
+  }
+  const key = `${gap}|${min}|${max}|${bias ?? ''}|${ext ? 'x' : ''}`;
   const hit = dotCache.get(key);
   if (hit) return hit;
   const lo = Math.min(min, max);
@@ -1020,6 +1089,26 @@ function dotLayout(gap: number, min: number, max: number, bias?: number): Array<
     const x = FACE.x0 + r() * (FACE.x1 - FACE.x0);
     const y = FACE.y0 + r() * (FACE.y1 - FACE.y0);
     if (out.every(([cx, cy, cr]) => Math.hypot(cx - x, cy - y) >= cr + rad + gap)) out.push([x, y, rad]);
+  }
+  if (ext) {
+    // Beyond the face (for a turned, shifted or scaled pattern): more circles on the wide area, never inside the face, so the face keeps the same dots.
+    const r2 = rng(20261227);
+    const inFace = (x: number, y: number) => x >= FACE.x0 && x <= FACE.x1 && y >= FACE.y0 && y <= FACE.y1;
+    const grid = new Map<string, number[]>();
+    const cellOf = (x: number, y: number) => `${Math.floor(x / 14)},${Math.floor(y / 14)}`;
+    out.forEach(([x, y], i) => { const k = cellOf(x, y); (grid.get(k) ?? grid.set(k, []).get(k)!).push(i); });
+    for (let tries = 0; tries < 30000 && out.length < 2500; tries++) {
+      const rad = (() => { const a = r2(); const c = r2(); const b2 = bias === undefined ? undefined : Math.min(0.98, Math.max(0.02, bias)); return lo + (hi - lo) * (b2 === undefined ? a * c : Math.pow(a, (1 - b2) / b2)); })();
+      const x = BIG.x0 + r2() * (BIG.x1 - BIG.x0);
+      const y = BIG.y0 + r2() * (BIG.y1 - BIG.y0);
+      if (inFace(x, y)) continue;
+      const cx0 = Math.floor(x / 14), cy0 = Math.floor(y / 14), reach = Math.ceil((hi * 2 + gap) / 14);
+      let ok = true;
+      for (let gx = cx0 - reach; gx <= cx0 + reach && ok; gx++) for (let gy = cy0 - reach; gy <= cy0 + reach && ok; gy++) for (const i of grid.get(`${gx},${gy}`) ?? []) { const [ox, oy, orr] = out[i]; if (Math.hypot(ox - x, oy - y) < orr + rad + gap) { ok = false; break; } }
+      if (!ok) continue;
+      out.push([x, y, rad]);
+      const k = cellOf(x, y); (grid.get(k) ?? grid.set(k, []).get(k)!).push(out.length - 1);
+    }
   }
   if (dotCache.size > 20) dotCache.clear();
   dotCache.set(key, out);
@@ -1045,25 +1134,28 @@ function scribblePath(): string {
   return d;
 }
 /** The whole-face patterns (Full face, Checkerboard, Scribbles, Random dots, Zigzag chevrons): drawn straight on the tile face in viewbox units; the borders are drawn over them. Colors: c1 filled (default the tile's color), c2 empty (default the face), c3 the lines between (default white). */
-function FacePattern({ id, color, ink, bg }: { id: string; color: string; ink: string; bg: string }): ReactNode {
+function FacePattern({ id, color, ink, bg, big }: { id: string; color: string; ink: string; bg: string; big?: boolean }): ReactNode {
   const P = getTileLook().patterns?.[`${id}|${color}`] ?? {};
   const c1 = P.c1 ?? ink;
   const c2 = P.c2 ?? bg;
   const c3 = P.c3 ?? '#FFFFFF';
   const lw = P.lw ?? 0.4;
-  const W = FACE.x1 - FACE.x0;
-  const H = FACE.y1 - FACE.y0;
-  if (id === 'fullface') return <rect x={FACE.x0} y={FACE.y0} width={W} height={H} fill={c1} />;
+  // `big`: the pattern is drawn far beyond the face (the caller moves, turns and scales it and clips it to the face); inside the face it is the same drawing.
+  const R = big ? BIG : FACE;
+  const W = R.x1 - R.x0;
+  const H = R.y1 - R.y0;
+  if (id === 'fullface') return <rect x={R.x0} y={R.y0} width={W} height={H} fill={c1} />;
   if (id === 'checker') {
     const s = P.size ?? 8;
     const cells: ReactNode[] = [];
     const lines: ReactNode[] = [];
-    for (let j = 0; FACE.y0 + j * s < FACE.y1; j++) for (let i = 0; FACE.x0 + i * s < FACE.x1; i++) if ((i + j) % 2 === 0) cells.push(<rect key={`${i}-${j}`} x={FACE.x0 + i * s} y={FACE.y0 + j * s} width={s} height={s} fill={c1} />);
+    for (let j = 0; R.y0 + j * s < R.y1; j++) for (let i = 0; R.x0 + i * s < R.x1; i++) if ((i + j) % 2 === 0) cells.push(<rect key={`${i}-${j}`} x={R.x0 + i * s} y={R.y0 + j * s} width={s} height={s} fill={c1} />);
     if (lw > 0) {
-      for (let i = 0; FACE.x0 + i * s <= FACE.x1; i++) lines.push(<line key={`v${i}`} x1={FACE.x0 + i * s} y1={FACE.y0} x2={FACE.x0 + i * s} y2={FACE.y1} stroke={c3} strokeWidth={lw} />);
-      for (let j = 0; FACE.y0 + j * s <= FACE.y1; j++) lines.push(<line key={`h${j}`} x1={FACE.x0} y1={FACE.y0 + j * s} x2={FACE.x1} y2={FACE.y0 + j * s} stroke={c3} strokeWidth={lw} />);
+      for (let i = 0; R.x0 + i * s <= R.x1; i++) lines.push(<line key={`v${i}`} x1={R.x0 + i * s} y1={R.y0} x2={R.x0 + i * s} y2={R.y1} stroke={c3} strokeWidth={lw} />);
+      for (let j = 0; R.y0 + j * s <= R.y1; j++) lines.push(<line key={`h${j}`} x1={R.x0} y1={R.y0 + j * s} x2={R.x1} y2={R.y0 + j * s} stroke={c3} strokeWidth={lw} />);
     }
-    return <g><rect x={FACE.x0} y={FACE.y0} width={W} height={H} fill={c2} />{cells}{lines}</g>;
+    const below = P.lb ?? false;
+    return <g><rect x={R.x0} y={R.y0} width={W} height={H} fill={c2} />{below ? <>{lines}{cells}</> : <>{cells}{lines}</>}</g>;
   }
   if (id === 'chevron') {
     const fw = P.fw ?? 7;
@@ -1074,35 +1166,38 @@ function FacePattern({ id, color, ink, bg }: { id: string; color: string; ink: s
     const cos = half / Math.hypot(half, amp);
     const rowsAt = (extra: number, col: string): ReactNode[] => {
       const out: ReactNode[] = [];
-      for (let k = 0; FACE.y0 - amp + k * per < FACE.y1 + amp; k++) {
-        const y0 = FACE.y0 + k * per;
+      for (let k = 0; R.y0 - amp + k * per < R.y1 + amp; k++) {
+        const y0 = R.y0 + k * per;
         let pts = '';
-        for (let i = 0; FACE.x0 - half + i * half < FACE.x1 + half; i++) pts += `${(FACE.x0 - half + i * half).toFixed(2)},${(y0 + (i % 2 ? amp : 0)).toFixed(2)} `;
+        for (let i = 0; R.x0 - half + i * half < R.x1 + half; i++) pts += `${(R.x0 - half + i * half).toFixed(2)},${(y0 + (i % 2 ? amp : 0)).toFixed(2)} `;
         out.push(<polyline key={k} points={pts} fill="none" stroke={col} strokeWidth={(fw + extra) * cos} strokeLinejoin="miter" strokeMiterlimit={6} />);
       }
       return out;
     };
-    return <g><rect x={FACE.x0} y={FACE.y0} width={W} height={H} fill={c2} />{lw > 0 && rowsAt(2 * lw, c3)}{rowsAt(0, c1)}</g>;
+    const below = P.lb ?? false;
+    // Lines above (default): centered on the band edge and drawn over the band; below: the bands are on top, so a line shows only on the empty side.
+    return <g><rect x={R.x0} y={R.y0} width={W} height={H} fill={c2} />{lw > 0 && rowsAt(below ? 2 * lw : lw, c3)}{rowsAt(below || lw <= 0 ? 0 : -lw, c1)}</g>;
   }
   if (id === 'scribble') {
     return (
       <g>
-        <rect x={FACE.x0} y={FACE.y0} width={W} height={H} fill={c2} />
+        <rect x={R.x0} y={R.y0} width={W} height={H} fill={c2} />
         <path d={scribblePath()} fill="none" stroke={c1} strokeWidth={P.thick ?? 1.6} strokeLinecap="round" strokeLinejoin="round" />
       </g>
     );
   }
-  const dots = dotLayout(P.gap ?? 0.8, P.min ?? 1.2, P.max ?? 6, P.bias);
+  const dots = dotLayout(P.gap ?? 0.8, P.min ?? 1.2, P.max ?? 6, P.bias, big, P.rand);
   // "Spread the third color": about half the circles take it, picked once with a fixed shuffle, so every copy matches.
   const second = P.mix ? mixSet(dots.length) : null;
   return (
     <g>
-      <rect x={FACE.x0} y={FACE.y0} width={W} height={H} fill={c2} />
+      <rect x={R.x0} y={R.y0} width={W} height={H} fill={c2} />
       {/* Outline: positive = outward under the circles (circles always on top), negative = an inline inside the circle's own edge. */}
-      {!second && lw > 0 && dots.map(([cx, cy, cr], i) => <circle key={`o${i}`} cx={cx} cy={cy} r={cr + lw} fill={c3} />)}
+      {!second && lw > 0 && (P.lb ?? true) && dots.map(([cx, cy, cr], i) => <circle key={`o${i}`} cx={cx} cy={cy} r={cr + lw} fill={c3} />)}
       {dots.map(([cx, cy, cr], i) => (
         <circle key={i} cx={cx} cy={cy} r={cr} fill={second ? (second.has(i) ? c3 : c1) : !second && lw < 0 ? c3 : c1} />
       ))}
+      {!second && lw > 0 && !(P.lb ?? true) && dots.map(([cx, cy, cr], i) => <circle key={`r${i}`} cx={cx} cy={cy} r={cr + lw / 2} fill="none" stroke={c3} strokeWidth={lw} />)}
       {!second && lw < 0 && dots.map(([cx, cy, cr], i) => (cr + lw > 0 ? <circle key={`n${i}`} cx={cx} cy={cy} r={cr + lw} fill={c1} /> : null))}
     </g>
   );
@@ -1195,7 +1290,22 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
     const pInk = L.shapeColor ?? getTileLook().colors[`sp:${tile.color}`] ?? COLOR_FILL[tile.color] ?? tile.color;
     return (
       <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="w-full h-full overflow-visible" aria-hidden="true">
-        <FacePattern id={tile.special} color={tile.color} ink={pInk} bg={faceOf(tile.color)} />
+        {(() => {
+          // The shape sliders move the whole pattern: shift, size (lines and all), rotation around the tile middle, mirror. Drawn wide and clipped to the face.
+          const moved = L.dx !== 0 || L.dy !== 0 || L.scale !== 1 || L.rotate !== 0 || L.flipX || L.flipY;
+          if (!moved) return <FacePattern id={tile.special} color={tile.color} ink={pInk} bg={faceOf(tile.color)} />;
+          const cid = `fp${hatchId}`;
+          return (
+            <>
+              <defs><clipPath id={cid}><rect x={FACE.x0} y={FACE.y0} width={FACE.x1 - FACE.x0} height={FACE.y1 - FACE.y0} /></clipPath></defs>
+              <g clipPath={`url(#${cid})`}>
+                <g transform={`translate(${24 + L.dx} ${32 + L.dy}) rotate(${L.rotate}) scale(${(L.flipX ? -1 : 1) * L.scale} ${(L.flipY ? -1 : 1) * L.scale}) translate(-24 -32)`}>
+                  <FacePattern big id={tile.special} color={tile.color} ink={pInk} bg={faceOf(tile.color)} />
+                </g>
+              </g>
+            </>
+          );
+        })()}
       </svg>
     );
   }

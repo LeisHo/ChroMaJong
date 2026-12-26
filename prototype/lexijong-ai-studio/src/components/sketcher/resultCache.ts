@@ -30,12 +30,19 @@ function engineSpec(spec: ConstructorSpec): ConstructorSpec {
   return rest as ConstructorSpec;
 }
 
+/** The part of the deck that decides results: the display-only group fields (groups, group, order) are left out so sorting never makes results out of date. */
+function keyConfig(config: DeckConfig): DeckConfig {
+  if (!config.groups && !config.specials.some((s) => s.group !== undefined || s.order !== undefined)) return config;
+  const { groups: _g, ...rest } = config;
+  return { ...rest, specials: config.specials.map(({ group: _a, order: _b, ...s }) => s) } as DeckConfig;
+}
+
 type KeyArgs = [ConstructorSpec, DeckSpec, boolean, number, DeckConfig, DeckScoring];
 /** The key used before the table-only scoring numbers and the editor-only spec fields were taken out. */
 function legacyCalcKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean, dealSize: number, config: DeckConfig, scoring: DeckScoring): string {
   const { customHandRules: _h, claimRules: _c, customSetRules, noSpecials: _n, dealtWin: _d, ...rest } = scoring;
   const setRules = (customSetRules ?? []).filter((r) => r.makesSet).map((r) => ({ slot: r.slot, makesSet: true }));
-  return JSON.stringify({ spec: quadsOn(spec), deck, allDiff, dealSize, config, scoring: { ...rest, customSetRules: setRules } });
+  return JSON.stringify({ spec: quadsOn(spec), deck, allDiff, dealSize, config: keyConfig(config), scoring: { ...rest, customSetRules: setRules } });
 }
 const LEGACY_ARGS = new Map<string, KeyArgs>();
 
@@ -49,7 +56,7 @@ function buildKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean, dealS
     ...rest
   } = scoring;
   const setRules = (customSetRules ?? []).filter((r) => r.makesSet).map((r) => ({ slot: r.slot, makesSet: true }));
-  return JSON.stringify({ spec: engineSpec(quadsOn(spec)), deck, allDiff, dealSize, config, scoring: { ...rest, customSetRules: setRules } });
+  return JSON.stringify({ spec: engineSpec(quadsOn(spec)), deck, allDiff, dealSize, config: keyConfig(config), scoring: { ...rest, customSetRules: setRules } });
 }
 
 export function calcKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean, dealSize: number, config: DeckConfig, scoring: DeckScoring): string {
