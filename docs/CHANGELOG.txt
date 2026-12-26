@@ -1537,3 +1537,10 @@ pushed yet when written.
 2026-12-25 10:38 PM EST - "Load latest GitHub" button in the "Not saved to GitHub" panel
 - The panel has a "Load latest GitHub" button next to "Try again". It asks first, then replaces this browser's copy with GitHub's and keeps one backup (Restore previous browser copy). Nothing is loaded without the question.
 - Files: src/components/sketcher/githubSync.ts, src/components/sketcher/SyncStatus.tsx
+
+2026-12-25 10:39 PM EST - 3D table: six-sided dealer die, dice looks, chip rims, "Set identities"
+- The dealer die has six sides: a face each for yellow, green, red and blue, and two blank faces that mean "throw again". Dropdown "Dealer die" (Settings, Round) with five looks: colors, shapes, shapes with fills, specials, specials with fills.
+- Color die: the color fills the whole side; slider for the white border. Shape and fill dice are black and no longer take the rolled color (checkbox, off by default).
+- Chips: the outer ring has the chip's own color.
+- Animations: "Set identities" runs whichever way is switched on; "Play a whole round" now does the same, the draw for the first dealer included.
+- Files: src/components/table3d/

@@ -15,10 +15,10 @@ export type NumKey =
   | 'tileShine' | 'tableShine' | 'artSize' | 'markEdge'
   | 'drawTime' | 'raiseTime' | 'raiseUp' | 'thinkMoves' | 'thinkTime' | 'arrangeTime' | 'turnGap'
   | 'shuffleTime' | 'shuffleForce' | 'shuffleHands' | 'shuffleCircle' | 'shuffleReach' | 'shuffleWander' | 'shuffleTosses' | 'shuffleLift' | 'shuffleFlip' | 'shuffleHeap'
-  | 'icStyle' | 'icModel' | 'icTime' | 'icStagger' | 'icLift' | 'icFlips' | 'icSink'
+  | 'dealerArt' | 'icStyle' | 'icModel' | 'icTime' | 'icStagger' | 'icLift' | 'icFlips' | 'icSink'
   | 'ic1Outer' | 'ic1Inner' | 'ic1Art' | 'ic1Turn' | 'ic2Outer' | 'ic2Inner' | 'ic2Line' | 'ic2Gap' | 'ic2Angle' | 'ic2Icon' | 'ic3Outer' | 'ic3Inner' | 'ic3Art' | 'ic3Turn'
   | 'rowTiles' | 'rowCount' | 'rowDist' | 'rowGap' | 'celSteps' | 'celDark' | 'celLine'
-  | 'buildTime' | 'liftTime' | 'dealGap' | 'drawMix' | 'diceSize' | 'diceForce' | 'dicePause' | 'countTime' | 'breakGap' | 'claimPause' | 'claimTime' | 'openTime' | 'showSize' | 'roundTurns' | 'winner';
+  | 'buildTime' | 'liftTime' | 'dealGap' | 'drawMix' | 'diceSize' | 'dieBorder' | 'diceForce' | 'dicePause' | 'countTime' | 'breakGap' | 'claimPause' | 'claimTime' | 'openTime' | 'showSize' | 'roundTurns' | 'winner';
 export type BoolKey = 'drawDealer' | 'idDice' | 'propDice' | 'diceColor' | 'sound' | 'othersPlay' | 'marks' | 'faceYou' | 'shadows' | 'showWin' | 'rows' | 'cel' | 'icFaceYou' | 'icClear' | 'ic1Flip' | 'ic2Flip' | 'ic3Flip' | 'camLimit' | 'fps' | 'play' | 'hk' | 'sc';
 export type ColorKey = 'colFelt' | 'colEdge' | 'colBack' | 'colFront' | 'colRoom' | 'colLine';
 export type Settings = Record<NumKey, number> & Record<BoolKey, boolean> & Record<ColorKey, string> & { deckId: string; /** The size of the tiles: a layer name of the tile file. */ tileType: string };
@@ -132,6 +132,7 @@ export const GROUPS: Group[] = [
   },
   {
     id: 'round', title: 'Round',
+    picks: [{ key: 'dealerArt', label: 'Dealer die', options: ['1: Colors', '2: Colors and shapes', '3: Colors, shapes and fills', '4: Colors and specials', '5: Colors, specials and fills'] }],
     nums: [
       n('speed', 'Animation speed', 5, 300, 1, 100, { unit: '%', floor: 1, hint: 'Everything at once, like slow motion' }),
       n('roundTurns', 'Turns before someone wins', 1, 30, 1, 10, { floor: 1, whole: true }),
@@ -140,6 +141,7 @@ export const GROUPS: Group[] = [
       n('wallTurnTime', 'Time to angle and shift the walls', 0, 5, 0.05, 0.6, { unit: 's', floor: 0, hint: 'Once the walls are complete' }),
       n('drawMix', 'First dealer: time to mix the four tiles', 0, 20, 0.1, 2, { unit: 's', floor: 0 }),
       n('diceSize', 'Dice: size', 0.5, 6, 0.1, 2.4, { unit: 'cm', floor: 0.2 }),
+      n('dieBorder', 'Dice: white border around the colors', 0, 40, 0.5, 6, { unit: '%', floor: 0, hint: 'On the color die and the dealer die. 0 = the color fills the whole side' }),
       n('diceForce', 'Dice: throw strength', 10, 300, 1, 95, { unit: 'cm/s', floor: 5 }),
       n('dicePause', 'Dice: time to read them', 0, 5, 0.05, 1, { unit: 's', floor: 0 }),
       n('sweepHand', 'Sweeping dice: size of your hand', 0.5, 15, 0.1, 3.4, { unit: 'cm', floor: 0.1, hint: 'Hold the empty table until the ring appears, then drag through the dice: every die inside the ring is taken along' }),
@@ -263,8 +265,8 @@ export const GROUPS: Group[] = [
 /** Colors: an empty string means "as in the model" (or the page's own background). */
 export const DEFAULTS: Settings = {
   ...(Object.fromEntries(GROUPS.flatMap((g) => g.nums.map((d) => [d.key, d.def]))) as Record<NumKey, number>),
-  winner: -1, icStyle: 1, icModel: 2, idSides: 1,
-  drawDealer: false, idDice: false, propDice: false, diceColor: true, sound: true, othersPlay: true, marks: false, faceYou: true, shadows: true, showWin: true, rows: false, cel: false, icFaceYou: false, icClear: true, ic1Flip: false, ic2Flip: false, ic3Flip: false, camLimit: true, fps: false,
+  winner: -1, dealerArt: 2, icStyle: 1, icModel: 2, idSides: 1,
+  drawDealer: false, idDice: false, propDice: false, diceColor: false, sound: true, othersPlay: true, marks: false, faceYou: true, shadows: true, showWin: true, rows: false, cel: false, icFaceYou: false, icClear: true, ic1Flip: false, ic2Flip: false, ic3Flip: false, camLimit: true, fps: false,
   play: false, // gameplay mode
   sc: false, // TEST: every set one color (deckGame singleColorSets), only meant for gameplay mode
   hk: false, // real Hong Kong Mahjong (hkMahjong.ts), only meant for gameplay mode

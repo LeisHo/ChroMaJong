@@ -9,11 +9,11 @@ import { soundFX } from '../../utils/sound.ts';
 import { STUDY_DECK_ID } from '../sketcher/oneTimeFixes.ts';
 import { activeDeckGame } from '../../../shared/deckGame.ts';
 import { useTileLook } from '../sketcher/tileLook.ts';
-import { breakFaces, ChipSource, faceKey, IdentitySource, identityFaces, paintChip, paintDie, paintValueChip, useChipKinds } from './chipArt.tsx';
+import { breakFaces, ChipSource, faceKey, IdentitySource, identityFaces, paintChip, paintDealerDie, paintDie, paintValueChip, useChipKinds } from './chipArt.tsx';
 import { ArtSource, buildAtlas } from './tileArt.tsx';
 import { buildHkAtlas } from './hkArt.ts';
 import { HK_GAME } from '../../../shared/hkMahjong.ts';
-import { PlayLayer } from './PlayLayer.tsx';
+import { PlayLayer, trialDraw } from './PlayLayer.tsx';
 import { readModel, SEATS, TableScene, type Info, type Step } from './tableScene.ts';
 import { tileKinds, type TileKind } from './tileKinds.ts';
 import { setChecker } from './tableHands.ts';
@@ -278,6 +278,15 @@ export default function Table3DPage({ onBack, main, onNo3d }: { onBack: () => vo
       .catch(() => { if (!dead) setError('The pictures on the chips could not be drawn.'); });
     return () => { dead = true; };
   }, [ready, tiles, look, kinds, chipSig]);
+  // The sides of the dealer die.
+  useEffect(() => {
+    if (!ready || !chipHost.current) return;
+    let dead = false;
+    paintDealerDie(Math.round(s.dealerArt), s.dieBorder, kinds, chipHost.current)
+      .then((cv) => { if (!dead) scene.current?.setDealerArt(cv); })
+      .catch(() => { if (!dead) setError('The pictures on the dealer die could not be drawn.'); });
+    return () => { dead = true; };
+  }, [ready, look, kinds, s.dealerArt, s.dieBorder]);
   // The 10 or 12 sided identity dice and the chips with their values.
   const idHost = useRef<HTMLDivElement>(null);
   const sides = Math.round(s.idSides) === 2 ? 12 : 10;
@@ -322,8 +331,9 @@ export default function Table3DPage({ onBack, main, onNo3d }: { onBack: () => vo
   const [seat, setSeat] = useState(1);
   const running = Boolean(info?.running);
   const off = !modelsIn;
+  const run = (what: Step) => { if (s.play) setTesting(true); scene.current?.run(what, seat, s.drawDealer && deck?.variant !== 'hk' ? trialDraw(tiles) : null); };
   const step = (what: Step, label: string, title: string, cls = btn) => (
-    <button key={what} type="button" className={cls} title={title} disabled={off} onClick={() => { if (s.play) setTesting(true); scene.current?.run(what, seat); }}>{label}</button>
+    <button key={what} type="button" className={cls} title={title} disabled={off} onClick={() => { run(what); }}>{label}</button>
   );
   return (
     <div className="fixed inset-0 flex text-[#F2F7F4] bg-[#13211b] overflow-hidden">
@@ -452,7 +462,7 @@ export default function Table3DPage({ onBack, main, onNo3d }: { onBack: () => vo
           {step('winDraw', 'Win: self-draw', 'Wins with the next tile of the wall')}
           {step('winDiscard', 'Win: discard', 'Wins on another player’s discard')}
           {step('chips', 'Move chips', 'The identity chips go to the next holes clockwise, as after a round')}
-          <button type="button" className={btn} disabled={off || !shown} title={idBreak ? 'The three dice are thrown and set the identities' : !allFaces ? `This deck has more than ${sides} values, too many for this die` : idFaces ? 'Everyone rolls a die for the value on their chip' : 'Switch it on first: Settings, Identity dice'} onClick={() => { if (s.play) setTesting(true); scene.current?.run('idDice', seat); }}>Identity dice</button>
+          <button type="button" className={btn} disabled={off} title={`Runs the way that is switched on in Settings: ${idFaces ? 'everyone rolls a die for the value on their chip' : `${s.drawDealer ? 'everyone draws a tile, and the Clover deals' : 'the dealer die picks who deals'}, then ${idBreak ? 'the three dice set the others’ values' : 'the specials take their places'}`}`} onClick={() => { run('idDice'); }}>Set identities</button>
           {step('newGame', 'New game', 'The chips leave the table and you are the dealer again')}
           {step('many', '10 fast', 'Ten quick discards, to see many tiles bump')}
         </aside>

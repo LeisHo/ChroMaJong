@@ -18,7 +18,7 @@ import { hkSkin } from './hkSkin.tsx';
 import { HK_WIND_NAMES, hkSeatWind } from '../../../shared/hkMahjong.ts';
 import { TILE_META } from '../../../shared/deckConfig.ts';
 import { botDraws, drawnDealer, mayDraw, newDealerDraw, takeDealerTile, type DealerDraw } from '../../../shared/dealerDraw.ts';
-import type { DealerAsk, GameTile, GameView, IdPlan, Slot, TableScene } from './tableScene.ts';
+import type { DealerAsk, DealerTiles, GameTile, GameView, IdPlan, Slot, TableScene } from './tableScene.ts';
 import './play.css';
 
 /**
@@ -89,9 +89,22 @@ function starterOf(state: MauveRoomState): string {
 
 let games = 0;
 
+type Specials = Array<{ key: string; special?: string }>;
+/** One tile per player to draw from: you and three AI players. Null when the deck has no Clover or too few specials. */
+const newDraw = (tiles: Specials): DealerDraw | null => newDealerDraw([false, true, true, true], tiles.flatMap((t) => t.special ?? []));
+/** What the table may know of it. */
+const shownOf = (d: DealerDraw, tiles: Specials): DealerTiles => {
+  const dealer = drawnDealer(d);
+  return { by: d.by.map((p) => (p === null ? null : seatOf(p))), yours: mayDraw(d).includes(0), dealer: dealer === null ? null : seatOf(dealer), types: dealer === null ? null : d.hidden.map((special) => tiles.findIndex((t) => t.special === special)) };
+};
+/** The same drawing on its own, for the animation button. */
+export function trialDraw(tiles: Specials): DealerAsk | null {
+  let d = newDraw(tiles);
+  return d && { now: () => shownOf(d!, tiles), take: (place) => { d = takeDealerTile(d!, 0, place); }, next: () => { d = botDraws(d!); }, open: () => {}, done: () => {} };
+}
 /** Drawn again only for the game's own changes: the page around it changes often. */
 export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, round, testing, idFaces, idBreak, drawDealer, setup, onExit, onDealing }: {
-  scene: TableScene; tiles: Array<{ key: string }>; deck: DeckGameDef | null;
+  scene: TableScene; tiles: Specials; deck: DeckGameDef | null;
   /** From the table: whether it still plays something, and which round lies on it. */
   running: boolean; round: string;
   /** The animation buttons are being used: the game waits. */
@@ -131,8 +144,7 @@ export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, 
   const putDraw = useCallback((d: DealerDraw | null) => { drawNow.current = d; setDraw(d); }, []);
   const ask = useMemo((): DealerAsk => ({
     now: () => {
-      const d = drawNow.current!, key = (special: string) => tiles.findIndex((t) => TILE_META[t.key]?.special === special);
-      return { by: d.by.map((p) => (p === null ? null : seatOf(p))), yours: mayDraw(d).includes(0), types: drawnDealer(d) === null ? null : d.hidden.map(key) };
+      return shownOf(drawNow.current!, tiles);
     },
     take: (place) => putDraw(takeDealerTile(drawNow.current!, 0, place)),
     next: () => putDraw(botDraws(drawNow.current!)),
@@ -167,7 +179,7 @@ export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, 
       } : {}),
     });
     begin.current();
-    if (drawDealer && activeDeckGame()?.variant !== 'hk') putDraw(newDealerDraw([false, true, true, true], tiles.flatMap((t) => TILE_META[t.key]?.special ?? [])));
+    if (drawDealer && activeDeckGame()?.variant !== 'hk') putDraw(newDraw(tiles));
     return () => {
       resetLocalMauve();
       setDeckGame(before); // a game waiting on the main page keeps its deck

@@ -5,33 +5,26 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
  * Real dice: cubes that fall, bounce, tumble and slide on their corners until they lie still. Nothing decides the roll beforehand:
  * the number is whichever face ends on top. Lengths in cm, seconds.
  */
-export interface Die { p: THREE.Vector3; v: THREE.Vector3; q: THREE.Quaternion; w: THREE.Vector3; still: number; asleep: boolean; /** Seconds since the throw. */ t: number; /** Missing = a cube. */ body?: Body }
-/** A die that is no cube: its corners, the directions that can lie on top, and how high its middle is then. In units of half a cube of the same size. */
-export interface Body { points: THREE.Vector3[]; tops: THREE.Vector3[]; low: number }
+export interface Die { p: THREE.Vector3; v: THREE.Vector3; q: THREE.Quaternion; w: THREE.Vector3; still: number; asleep: boolean; /** Seconds since the throw. */ t: number; }
 
 /** Value of the face in each direction; opposite faces add up to 7. */
-const FACES: Array<[THREE.Vector3, number]> = [
+export const FACES: Array<[THREE.Vector3, number]> = [
   [new THREE.Vector3(0, 1, 0), 1], [new THREE.Vector3(0, -1, 0), 6], [new THREE.Vector3(1, 0, 0), 2],
   [new THREE.Vector3(-1, 0, 0), 5], [new THREE.Vector3(0, 0, 1), 3], [new THREE.Vector3(0, 0, -1), 4],
 ];
 const UP = new THREE.Vector3(0, 1, 0);
 
-export function topFace(q: THREE.Quaternion): { value: number; dir: THREE.Vector3 } {
+/** The side on top: its value, its direction on the die, and how straight up it points (1 = lies flat). */
+export function topFace(q: THREE.Quaternion): { value: number; dir: THREE.Vector3; y: number } {
   let best = -2, value = 1, dir = FACES[0][0];
   for (const [d, v] of FACES) { const y = d.clone().applyQuaternion(q).y; if (y > best) { best = y; value = v; dir = d; } }
-  return { value, dir };
+  return { value, dir, y: best };
 }
 
-const CUBE = Array.from({ length: 8 }, (_x, i) => new THREE.Vector3(i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1));
-export const pointsOf = (d: Die): THREE.Vector3[] => d.body?.points ?? CUBE;
-/** Which way up the die lies: that direction on the die, and how straight up it points (1 = lies flat). */
-export function topOf(d: { q: THREE.Quaternion; body?: Body }): { dir: THREE.Vector3; i: number; y: number } {
-  const all = d.body?.tops ?? FACES.map(([v]) => v), y = all.map((v) => v.clone().applyQuaternion(d.q).y), i = y.indexOf(Math.max(...y));
-  return { dir: all[i], i, y: y[i] };
-}
+export const CUBE = Array.from({ length: 8 }, (_x, i) => new THREE.Vector3(i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1));
 /** The die where it is, lying flat on the side it leans to. */
 export function lying(d: Die, half: number): { p: THREE.Vector3; q: THREE.Quaternion } {
-  return { p: d.p.clone().setY(half * (d.body?.low ?? 1)), q: new THREE.Quaternion().setFromUnitVectors(topOf(d).dir.clone().applyQuaternion(d.q).normalize(), UP).multiply(d.q) };
+  return { p: d.p.clone().setY(half), q: new THREE.Quaternion().setFromUnitVectors(topFace(d.q).dir.clone().applyQuaternion(d.q).normalize(), UP).multiply(d.q) };
 }
 
 const spread = (n: number) => (Math.random() * 2 - 1) * n;
@@ -71,7 +64,7 @@ export function bump(d: Die, r: THREE.Vector3, normal: THREE.Vector3, depth: num
 export function stepDice(dice: Die[], half: number, pit: Array<{ x: number; z: number; d: number }>, dt: number): boolean {
   const G = 981, inertia = (2 / 3) * half * half;
   const r = new THREE.Vector3(), n = new THREE.Vector3(), rn = new THREE.Vector3();
-  const hit = (d: Die, normal: THREE.Vector3, depth: number) => (d.body ? bump(d, r, normal, depth, inertia, 0.62, 0.15) : bump(d, r, normal, depth, inertia)); // four sides hardly roll, so they get more bounce
+  const hit = (d: Die, normal: THREE.Vector3, depth: number) => bump(d, r, normal, depth, inertia);
   let moving = false;
   for (const d of dice) {
     if (d.asleep) continue;
@@ -81,7 +74,7 @@ export function stepDice(dice: Die[], half: number, pit: Array<{ x: number; z: n
     d.p.addScaledVector(d.v, dt);
     const spin = d.w.length();
     if (spin > 0) d.q.premultiply(new THREE.Quaternion().setFromAxisAngle(rn.copy(d.w).multiplyScalar(1 / spin), spin * dt)).normalize();
-    for (const at of pointsOf(d)) {
+    for (const at of CUBE) {
       r.copy(at).multiplyScalar(half).applyQuaternion(d.q);
       if (d.p.y + r.y < 0) hit(d, n.copy(UP), -(d.p.y + r.y));
       // The walls of tiles around the middle keep the dice in.
@@ -89,7 +82,7 @@ export function stepDice(dice: Die[], half: number, pit: Array<{ x: number; z: n
     }
     // A die that wobbles on for seconds is calmed down, and in the end laid on the face it leans to.
     d.w.multiplyScalar(1 - (d.t > 2 ? 6 : 0.6) * dt);
-    const calm = d.v.lengthSq() < 9 && d.w.lengthSq() < 9 && topOf(d).y > 0.985;
+    const calm = d.v.lengthSq() < 9 && d.w.lengthSq() < 9 && topFace(d.q).y > 0.985;
     d.still = calm ? d.still + dt : 0;
     if (d.still > 0.12 || d.t > 4.5) d.asleep = true;
   }
@@ -134,21 +127,13 @@ export function dieValue(kind: DieKind, value: string): number {
 }
 /** One of the two sides of a cube that show this value. */
 export const sideOf = (value: number): THREE.Vector3 => { const n = Math.random() < 0.5 ? value + 1 : 6 - value; return FACES.find(([, v]) => v === n)![0]; };
-/** A turn that brings corner `a` of a four sided die to where corner `b` is, with the die looking exactly the same: a third of a turn around another corner. */
-function turnTo(body: Body, a: number, b: number): THREE.Quaternion {
-  if (a !== b) for (let c = 0; c < body.tops.length; c++) for (const way of [1, -1]) {
-    const q = new THREE.Quaternion().setFromAxisAngle(body.tops[c], (way * 2 * Math.PI) / 3);
-    if (body.tops[a].clone().applyQuaternion(q).distanceTo(body.tops[b]) < 0.01) return q;
-  }
-  return new THREE.Quaternion();
-}
 /** A whole throw, worked out in advance: where every die is and how it lies at every step. */
 export interface DiceThrow { step: number; path: Array<Array<{ p: THREE.Vector3; q: THREE.Quaternion }>>; time: number }
 /**
- * Lets the dice fall until they lie still. `tops` = the value a die has to end with (undefined = whatever comes up): such a die is turned in the hand
+ * Lets the dice fall until they lie still. `tops` = the side a die has to end with on top (undefined = whatever comes up): such a die is turned in the hand
  * before the throw. A cube looks the same from every side, so the throw itself stays exactly as it was.
  */
-export function playThrow(dice: Die[], half: number, pit: Array<{ x: number; z: number; d: number }>, tops: Array<number | undefined>): DiceThrow {
+export function playThrow(dice: Die[], half: number, pit: Array<{ x: number; z: number; d: number }>, tops: Array<THREE.Vector3 | undefined>): DiceThrow {
   const dt = 1 / 900, each = 8, at = (d: Die) => ({ p: d.p.clone(), q: d.q.clone() }), path = dice.map((d) => [at(d)]);
   for (let k = 1, on = true; on && k < 900 * 7; k++) {
     on = stepDice(dice, half, pit, dt);
@@ -156,15 +141,37 @@ export function playThrow(dice: Die[], half: number, pit: Array<{ x: number; z: 
   }
   dice.forEach((_d, i) => {
     const want = tops[i];
-    if (want === undefined) return;
-    const last = path[i][path[i].length - 1].q, body = dice[i].body;
-    const same = body ? turnTo(body, want, topOf({ q: last, body }).i) : new THREE.Quaternion().setFromUnitVectors(sideOf(want), topFace(last).dir);
+    if (!want) return;
+    const same = new THREE.Quaternion().setFromUnitVectors(want, topFace(path[i][path[i].length - 1].q).dir);
     for (const o of path[i]) o.q.multiply(same);
   });
   return { step: each * dt, path, time: (path[0].length - 1) * each * dt };
 }
-/** The pictures of the six sides next to each other. Fills and shapes are white here and get their color from the material. */
-export function paintSides(kind: DieKind, colors: string[]): THREE.CanvasTexture {
+/** Share of a side's picture that lies around it on the texture, so that from afar the sides next to it never shine through at the edges. */
+const PAD = 1 / 8;
+/** Six pictures next to each other as the texture of a die, see `plainDie`. */
+export function sideTexture(sides: HTMLCanvasElement): THREE.CanvasTexture {
+  const n = sides.height, room = n * (1 + 2 * PAD), cv = document.createElement('canvas');
+  cv.width = 6 * room; cv.height = room;
+  const c = cv.getContext('2d')!;
+  for (let i = 0; i < 6; i++) {
+    c.drawImage(sides, i * n, 0, n, n, i * room, 0, room, room);
+    c.clearRect(i * room + n * PAD, n * PAD, n, n);
+    c.drawImage(sides, i * n, 0, n, n, i * room + n * PAD, n * PAD, n, n);
+  }
+  const map = new THREE.CanvasTexture(cv);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  return map;
+}
+/** The colored part of a side of `cell` points, inside a white border of `border` percent. */
+export function sidePanel(c: CanvasRenderingContext2D, cell: number, border: number): void {
+  const b = Math.min(0.49, Math.max(0, border / 100));
+  c.beginPath();
+  c.roundRect(b * cell, b * cell, (1 - 2 * b) * cell, (1 - 2 * b) * cell, Math.min(0.09, b) * cell);
+}
+/** The pictures of the six sides next to each other. Fills and shapes are white here and get their color from the material. `border` = of the colored sides, in percent. */
+export function paintSides(kind: DieKind, colors: string[], border: number): THREE.CanvasTexture {
   const cell = 256, cv = document.createElement('canvas');
   cv.width = cell * 6; cv.height = cell;
   const c = cv.getContext('2d')!, M = cell / 2;
@@ -175,7 +182,7 @@ export function paintSides(kind: DieKind, colors: string[]): THREE.CanvasTexture
     c.fillStyle = c.strokeStyle = '#fff';
     const disc = (r: number) => { c.beginPath(); c.arc(M, M, r * cell, 0, Math.PI * 2); c.fill(); };
     const box = (from: number, round: number) => { c.beginPath(); c.roundRect(from * cell, from * cell, (1 - 2 * from) * cell, (1 - 2 * from) * cell, round * cell); };
-    if (kind === 'color') { c.fillStyle = '#1f2937'; disc(0.37); c.fillStyle = colors[n]; disc(0.335); }
+    if (kind === 'color') { c.fillStyle = colors[n]; sidePanel(c, cell, border); c.fill(); }
     if (kind === 'fill') {
       // The whole side: striped, solid, or empty with a border.
       box(0.15, 0.05);
@@ -191,27 +198,34 @@ export function paintSides(kind: DieKind, colors: string[]): THREE.CanvasTexture
     }
     c.restore();
   }
-  const map = new THREE.CanvasTexture(cv);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 8;
-  return map;
+  return sideTexture(cv);
 }
-/** A white cube with a picture on every side. Size 1. */
-export function dieMesh(kind: DieKind, colors: string[]): THREE.Group {
+export const dieMesh = (kind: DieKind, colors: string[], border: number): THREE.Group => plainDie(paintSides(kind, colors, border));
+/** How far the edges of a die of size 1 are rounded. */
+const ROUND = 0.13;
+/** A white cube with a picture on every side: `map` holds sides 1 to 6 next to each other. Size 1. */
+export function plainDie(map: THREE.Texture | null): THREE.Group {
   const pos: number[] = [], uv: number[] = [], normal: number[] = [];
   for (const [dir, value] of FACES) {
-    const g = new THREE.PlaneGeometry(1, 1).translate(0, 0, 0.503).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir)).toNonIndexed();
+    // The picture reaches over the rounded edges, halfway to the next side.
+    const side = new THREE.PlaneGeometry(1, 1, 24, 24).translate(0, 0, 0.5), at = side.getAttribute('position'), flat = 0.5 - ROUND;
+    for (let i = 0; i < at.count; i++) {
+      const p = new THREE.Vector3().fromBufferAttribute(at, i), core = p.clone().clampScalar(-flat, flat), out = p.clone().sub(core).normalize();
+      side.getAttribute('normal').setXYZ(i, out.x, out.y, out.z);
+      at.setXYZ(i, ...core.addScaledVector(out, ROUND + 0.004).toArray());
+    }
+    const g = side.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir)).toNonIndexed();
     pos.push(...g.getAttribute('position').array); normal.push(...g.getAttribute('normal').array);
     const u = g.getAttribute('uv');
-    for (let i = 0; i < u.count; i++) uv.push((value - 1 + u.getX(i)) / 6, u.getY(i));
+    for (let i = 0; i < u.count; i++) uv.push((value - 1 + (u.getX(i) + PAD) / (1 + 2 * PAD)) / 6, (u.getY(i) + PAD) / (1 + 2 * PAD));
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  const body = new THREE.Mesh(new RoundedBoxGeometry(1, 1, 1, 5, 0.13), new THREE.MeshStandardMaterial({ color: '#fbfaf5', roughness: 0.3 }));
+  const body = new THREE.Mesh(new RoundedBoxGeometry(1, 1, 1, 8, ROUND), new THREE.MeshStandardMaterial({ color: '#fbfaf5', roughness: 0.3 }));
   body.castShadow = body.receiveShadow = true;
-  const pips = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: paintSides(kind, colors), transparent: true, depthWrite: false, roughness: 0.4 }));
+  const pips = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, roughness: 0.4 }));
   pips.renderOrder = 2;
   return new THREE.Group().add(body, pips);
 }

@@ -4,12 +4,14 @@ import { getIdentitySettings, useIdentitySettings } from '../../devpanel/identit
 import { colorHex } from '../IdentityBadge.tsx';
 import { SymbolIcon } from '../sketcher/SketchTile.tsx';
 import { paintSvg } from './tileArt.tsx';
+import type { ChipArt } from './tableScene.ts';
 import type { Settings } from './tableSettings.ts';
 import { dieFaceArt } from '../DieFaceArt.tsx';
 import { VALUE_OPTIONS } from '../../../shared/deckConfig.ts';
 import type { DieFace } from '../../../shared/identity.ts';
 import type { Sides } from './identityDice.ts';
-import { DIE_KINDS, dieValue, type DieKind } from './diceRoll.ts';
+import { DIE_KINDS, dieValue, sidePanel, type DieKind } from './diceRoll.ts';
+import { DEALER_COLORS, DEALER_SIDES } from './dealerDie.ts';
 
 /**
  * The pictures on the four identity chips. Which specials there are and their order around the table come from the Identity & Dealer settings,
@@ -61,8 +63,26 @@ const PROPERTY: Record<string, (c: CanvasRenderingContext2D, ink: string, r: num
   outlined: () => undefined, // the chip stays ivory
 };
 
+/** An icon in one color, on nothing: the game draws it dark on white, the dark part takes the color and the rest is see-through. */
+async function iconIn(svg: SVGSVGElement, ink: string): Promise<HTMLCanvasElement> {
+  const m = document.createElement('canvas');
+  m.width = m.height = SIZE;
+  const mc = m.getContext('2d', { willReadFrequently: true })!;
+  await paintSvg(mc, svg, SIZE, SIZE, 1, [-1.2, -1.2, 2.4, 2.4]);
+  const px = mc.getImageData(0, 0, SIZE, SIZE), rgb = new Uint8ClampedArray(3);
+  const n = parseInt(ink.replace('#', '').replace(/^(.)(.)(.)$/, '$1$1$2$2$3$3'), 16);
+  rgb.set([(n >> 16) & 255, (n >> 8) & 255, n & 255]);
+  for (let q = 0; q < px.data.length; q += 4) {
+    const dark = Math.min(1, (255 - px.data[q]) / 227);
+    px.data[q + 3] = px.data[q + 3] * dark;
+    px.data[q] = rgb[0]; px.data[q + 1] = rgb[1]; px.data[q + 2] = rgb[2];
+  }
+  mc.putImageData(px, 0, 0);
+  return m;
+}
+
 /** `diameter` = of the flat top of the chip, in cm. */
-export async function paintChip(kind: ChipKind, i: number, s: Settings, diameter: number, icons: HTMLElement, faces: HTMLElement): Promise<HTMLCanvasElement> {
+export async function paintChip(kind: ChipKind, i: number, s: Settings, diameter: number, icons: HTMLElement, faces: HTMLElement): Promise<ChipArt> {
   const cv = document.createElement('canvas');
   cv.width = cv.height = SIZE;
   const c = cv.getContext('2d')!;
@@ -83,20 +103,7 @@ export async function paintChip(kind: ChipKind, i: number, s: Settings, diameter
   if (asIcon) {
     const svg = icons.querySelector<SVGSVGElement>(`[data-chip="${i}"] svg`);
     if (svg) {
-      // Drawn dark on white by the game; the dark part becomes the chip's color, the rest see-through.
-      const m = document.createElement('canvas');
-      m.width = m.height = SIZE;
-      const mc = m.getContext('2d', { willReadFrequently: true })!;
-      await paintSvg(mc, svg, SIZE, SIZE, 1, [-1.2, -1.2, 2.4, 2.4]);
-      const px = mc.getImageData(0, 0, SIZE, SIZE), rgb = new Uint8ClampedArray(3);
-      const n = parseInt(ink.replace('#', '').replace(/^(.)(.)(.)$/, '$1$1$2$2$3$3'), 16);
-      rgb.set([(n >> 16) & 255, (n >> 8) & 255, n & 255]);
-      for (let q = 0; q < px.data.length; q += 4) {
-        const dark = Math.min(1, (255 - px.data[q]) / 227);
-        px.data[q + 3] = px.data[q + 3] * dark;
-        px.data[q] = rgb[0]; px.data[q + 1] = rgb[1]; px.data[q + 2] = rgb[2];
-      }
-      mc.putImageData(px, 0, 0);
+      const m = await iconIn(svg, ink);
       const art = style === 2 ? s.ic2Icon : L.art, w = (2 * left * art) / 100;
       c.rotate((L.turn * Math.PI) / 180);
       c.drawImage(m, -w / 2, -w / 2, w, w);
@@ -116,7 +123,7 @@ export async function paintChip(kind: ChipKind, i: number, s: Settings, diameter
       c.drawImage(m, -w / 2, -w / 2, w, w);
     }
   }
-  return cv;
+  return { cv, ink };
 }
 
 // ---------------------------------------------------------------- the 10 and 12 sided dice
@@ -174,7 +181,7 @@ export async function paintDie(faces: DieFace[], s: Settings, host: HTMLElement)
   return cv;
 }
 /** The chip of a player who rolled this: the borders of the chip style in use, in the color it stands for (dark for a shape or fill), the picture inside. */
-export async function paintValueChip(f: DieFace, s: Settings, diameter: number, host: HTMLElement): Promise<HTMLCanvasElement> {
+export async function paintValueChip(f: DieFace, s: Settings, diameter: number, host: HTMLElement): Promise<ChipArt> {
   const cv = document.createElement('canvas');
   cv.width = cv.height = SIZE;
   const c = cv.getContext('2d')!, R = SIZE / 2, mm = SIZE / (diameter * 10), L = lookOf(s, Math.round(s.icStyle)), ivory = s.colFront || '#fdfdfd';
@@ -185,8 +192,69 @@ export async function paintValueChip(f: DieFace, s: Settings, diameter: number, 
   disc(R, L.flip ? ivory : ink);
   disc(R - outer, L.flip ? ink : ivory);
   disc(left, ivory);
-  if (f.kind === 'value' && f.prop === 'color') { disc(left * 0.8, ink); return cv; }
+  if (f.kind === 'value' && f.prop === 'color') { disc(left * 0.8, ink); return { cv, ink }; }
   const w = 2 * left * (f.kind === 'clover' ? 0.86 : 0.68);
   c.drawImage(await facePicture(faceKey(f), SIZE, host), -w / 2, -w / 2, w, w);
+  return { cv, ink };
+}
+
+// ---------------------------------------------------------------- the dealer die
+
+type Shape = 'dot' | 'line' | 'face';
+/** The standard shape that goes with a color; green is always the Clover. */
+const DEALER_SHAPES: Record<string, Shape> = { red: 'line', blue: 'dot', yellow: 'face' };
+/** For a deck whose specials have no fill of their own. */
+const DEALER_FILLS: Record<string, string> = { red: 'filled', blue: 'hatched', yellow: 'outlined' };
+
+function shapeIn(shape: Shape, ink: string): HTMLCanvasElement {
+  const m = document.createElement('canvas');
+  m.width = m.height = SIZE;
+  const c = m.getContext('2d')!;
+  c.fillStyle = c.strokeStyle = ink;
+  c.beginPath();
+  if (shape === 'dot') { c.arc(SIZE / 2, SIZE / 2, SIZE * 0.27, 0, Math.PI * 2); c.fill(); }
+  if (shape === 'face') c.fillRect(SIZE * 0.25, SIZE * 0.25, SIZE * 0.5, SIZE * 0.5);
+  if (shape === 'line') { c.lineWidth = SIZE * 0.2; c.moveTo(SIZE * 0.22, SIZE * 0.78); c.lineTo(SIZE * 0.78, SIZE * 0.22); c.stroke(); }
+  return m;
+}
+/**
+ * All six sides next to each other. Style 1 = plain colors, 2 = with the standard shapes (green: the Clover), 3 = these with fills, 4 = with the specials,
+ * 5 = these with fills. The fills are those of the special of the same color, drawn as on the tiles: Solid = a white shape on the color,
+ * Fill = a colored shape on white with a border, Hatch = a colored shape on stripes. The Clover has no fill of its own and stays solid.
+ */
+export async function paintDealerDie(style: number, border: number, kinds: ChipKind[], icons: HTMLElement): Promise<HTMLCanvasElement> {
+  const cell = 256, white = '#fbfaf5', cv = document.createElement('canvas');
+  cv.width = cell * 6; cv.height = cell;
+  const c = cv.getContext('2d')!;
+  const sides = await Promise.all(DEALER_SIDES.map(async (seat) => {
+    if (seat === null) return null; // blank
+    const color = DEALER_COLORS[seat], at = kinds.findIndex((k) => k.color === color), ink = colorHex(color, color === 'green');
+    const shape = style === 2 || style === 3 ? DEALER_SHAPES[color] : undefined;
+    const svg = style > 1 && !shape ? icons.querySelector<SVGSVGElement>(`[data-chip="${at}"] svg`) : null;
+    const fill = (style === 3 || style === 5) && color !== 'green' ? kinds[at]?.fill ?? DEALER_FILLS[color] : 'filled';
+    const [light, own] = await Promise.all([white, ink].map(async (tint) => (shape ? shapeIn(shape, tint) : svg ? iconIn(svg, tint) : null)));
+    return { ink, fill, light, own };
+  }));
+  sides.forEach((x, side) => {
+    if (!x) return;
+    const panel = () => sidePanel(c, cell, border);
+    // Inside the border of a Fill there is less room.
+    const size = cell * (x.fill === 'outlined' ? 0.64 : 0.78), put = (m: HTMLCanvasElement | null, dx = 0, dy = 0) => { if (m) c.drawImage(m, (cell - size) / 2 + dx, (cell - size) / 2 + dy, size, size); };
+    c.save();
+    c.translate(side * cell, 0);
+    panel(); c.clip();
+    c.fillStyle = c.strokeStyle = x.ink;
+    if (x.fill === 'filled') { c.fillRect(0, 0, cell, cell); put(x.light); c.restore(); return; }
+    if (x.fill === 'hatched') {
+      c.lineWidth = cell * 0.045;
+      for (let o = -1; o < 1; o += 0.13) { c.beginPath(); c.moveTo(o * cell, cell); c.lineTo((o + 1) * cell, 0); c.stroke(); }
+      // White keeps the shape apart from the stripes: an edge, or a disc behind the lines of a special.
+      if (style === 5) { c.fillStyle = white; c.beginPath(); c.arc(cell / 2, cell / 2, cell * 0.35, 0, Math.PI * 2); c.fill(); }
+      else for (let a = 0; a < 24; a++) put(x.light, Math.cos((a * Math.PI) / 12) * cell * 0.04, Math.sin((a * Math.PI) / 12) * cell * 0.04);
+    }
+    c.lineWidth = cell * 0.1; panel(); c.stroke();
+    put(x.own);
+    c.restore();
+  });
   return cv;
 }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { bump, pointsOf, topOf, type Die } from './diceRoll.ts';
+import { bump, CUBE, topFace, type Die } from './diceRoll.ts';
 
 /**
  * Dice swept over the table by a hand, like tiles in a shuffle: the hand presses on them and drags them along, they slide, tip over and
@@ -15,9 +15,8 @@ type Shape = { points: Array<[number, number]>; axes: Array<[number, number]> };
 
 /** The outline of a die from above: its corners, and the directions in which it can touch something. */
 function outline(d: Die, half: number): Shape {
-  const points = pointsOf(d).map((v): [number, number] => { const p = v.clone().multiplyScalar(half).applyQuaternion(d.q); return [d.p.x + p.x, d.p.z + p.z]; }), axes: Shape['axes'] = [];
+  const points = CUBE.map((v): [number, number] => { const p = v.clone().multiplyScalar(half).applyQuaternion(d.q); return [d.p.x + p.x, d.p.z + p.z]; }), axes: Shape['axes'] = [];
   const add = (x: number, z: number) => { const len = Math.hypot(x, z); if (len > 0.05) axes.push([z / len, -x / len]); };
-  if (d.body) { points.forEach((a, i) => points.slice(i + 1).forEach((b) => add(a[0] - b[0], a[1] - b[1]))); return { points, axes }; }
   const m = new THREE.Matrix4().makeRotationFromQuaternion(d.q).elements;
   for (const i of [0, 4, 8]) add(m[i], m[i + 2]);
   return { points, axes };
@@ -79,12 +78,12 @@ export function sweepStep(dice: Die[], half: number, rim: number, blocks: Block[
     d.p.addScaledVector(d.v, dt);
     const spin = d.w.length();
     if (spin > 0) d.q.premultiply(turn.setFromAxisAngle(r.copy(d.w).multiplyScalar(1 / spin), spin * dt)).normalize();
-    for (const at of pointsOf(d)) {
+    for (const at of CUBE) {
       r.copy(at).multiplyScalar(half).applyQuaternion(d.q);
       if (d.p.y + r.y < 0) bump(d, r, UP, -(d.p.y + r.y), inertia, 0.38, 0.32 / glide);
     }
     d.w.multiplyScalar(1 - (d.t > 2.5 ? 6 : 0.8 / glide) * dt);
-    const calm = d.v.lengthSq() < 9 && d.w.lengthSq() < 9 && topOf(d).y > 0.985;
+    const calm = d.v.lengthSq() < 9 && d.w.lengthSq() < 9 && topFace(d.q).y > 0.985;
     d.still = calm ? d.still + dt : 0;
     if (d.still > 0.12 || d.t > 5) { d.asleep = true; d.v.set(0, 0, 0); d.w.set(0, 0, 0); }
   }
