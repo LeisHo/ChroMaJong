@@ -1606,3 +1606,7 @@ pushed yet when written.
 2026-12-26 4:45 AM EST - Dev panel: Panel sizing quick button works on its first click
 - modesOff() in chroma-dev-settings.js also returns when window.chromaModesUnlocked is set, so the first click on Panel sizing (which loads the panel) no longer switches itself off again.
 - Files: chroma-dev-settings.js
+
+2026-12-26 5:09 AM EST - Hand types 3, 33 and 333 (all versions, incl. + Pair) do not allow all-different (P0) sets, in "Cantonese - COLOR" and "Cantonese - COLOR (one property)"
+- 33 / S and 33 - S: set_0same removed from the allowed set kinds (type and its rule); 3 and 333 already excluded P0. Their descriptions say so (only generated text is changed; edited text is left). Points unchanged. Done once per type (noP0Seeded), so a later choice sticks.
+- Files: oneTimeFixes.ts (noP0In33), reworkedHandTypesDeck.ts. Backup: saves/saves-branch-2026-12-26-1005Z-before-no-P0-in-3-33-333.json.

@@ -79,8 +79,59 @@ export const dropOldStudyTypes = <V extends HasWorkspace>(v: V): V => {
   };
 };
 
+/**
+ * Leis, 12-26 (voice + typed "all differents arent allowed in 33"): 33 does not allow all-different (P0) sets, like 3 and 333. In "Cantonese - COLOR" and "Cantonese - COLOR (one property)" only, by exact id, once
+ * (each type is marked noP0Seeded, so a later choice sticks): set_0same leaves the allowed kinds of 33 (the type and its rule in customHandRules), and the descriptions of 33, 3 and 333 say so.
+ * A description Leis has edited (it no longer starts with the generated text) is left as it is. Points are not touched.
+ */
+const NOP0_DECKS = new Set(['deck_j965e8ahq7d_reworked', 'deck_j965e8ahq7d_oneprop']);
+const NOP0_ID = /^c_rw_(varied|fullrange|every)_(sn|ns)(_pr)?_(rw|op)$/;
+const NOP0_NOTE = ' (all-different P0 sets not allowed)';
+const NOP0_SENTENCE = ' All-different sets (P0) are not allowed.';
+const NOP0_TEXT: Record<string, [string, string]> = {
+  varied: ['Every set has all different shapes or all different fills', 'Every set, not counting the pair, has three different shapes or three different fills.'],
+  fullrange: ['Across the hand, every shape or every fill is present', 'Across the whole hand, all three shapes are present, or all three fills are present.'],
+  every: ['Across the hand, every color, every shape and every fill is present', 'Across the whole hand, all three colors (red, blue, yellow), all three shapes and all three fills are present.'],
+};
+const noP0Need = (c: any): boolean => c?.kind === 'hand' && NOP0_ID.test(c.id ?? '') && !c.noP0Seeded;
+const noP0Fix = (c: any): any => {
+  const key = NOP0_ID.exec(c.id)![1];
+  const [d0, u0] = NOP0_TEXT[key];
+  const spec = c.spec && key === 'varied' ? { ...c.spec, slots: c.spec.slots.map((sl: any) => (Array.isArray(sl.kinds) && sl.kinds.includes('set_0same') ? { ...sl, kinds: sl.kinds.filter((k: string) => k !== 'set_0same') } : sl)) } : c.spec;
+  return {
+    ...c,
+    spec,
+    noP0Seeded: true,
+    ...(typeof c.description === 'string' && c.description.startsWith(d0) ? { description: d0 + NOP0_NOTE + c.description.slice(d0.length) } : {}),
+    ...(typeof c.userDescription === 'string' && c.userDescription.startsWith(u0) ? { userDescription: c.userDescription.replace(u0, u0 + NOP0_SENTENCE) } : {}),
+  };
+};
+export const noP0In33 = <V extends HasWorkspace>(v: V): V => {
+  const ws: any = v.workspace;
+  const cons: any[] | undefined = ws?.constructors;
+  if (!NOP0_DECKS.has(v.id) || !cons?.some(noP0Need)) return v;
+  const todo = new Set(cons.filter(noP0Need).map((c) => c.id as string));
+  const sc = ws.scoring;
+  const fixedCons = cons.map((c) => (todo.has(c.id) ? noP0Fix(c) : c));
+  const byId = new Map(fixedCons.map((c) => [c.id, c]));
+  return {
+    ...v,
+    workspace: {
+      ...ws,
+      constructors: fixedCons,
+      ...(sc && Array.isArray(sc.customHandRules)
+        ? { scoring: { ...sc, customHandRules: sc.customHandRules.map((r: any) => {
+            const c: any = todo.has(r?.conId) ? byId.get(r.conId) : null;
+            if (!c || /^c_rw_varied_/.test(c.id) === false) return r;
+            return { ...r, slots: (r.slots ?? []).map((sl: any) => (Array.isArray(sl.kinds) && sl.kinds.includes('set_0same') ? { ...sl, kinds: sl.kinds.filter((k: string) => k !== 'set_0same') } : sl)) };
+          }) } }
+        : {}),
+    },
+  };
+};
+
 /** Every deck fix that must reach the saved data on start (not only while the sketcher is open). */
-export const applyColorDeckFixes = <V extends HasWorkspace>(v: V): V => p0ClaimAny(dropOldStudyTypes(v));
+export const applyColorDeckFixes = <V extends HasWorkspace>(v: V): V => noP0In33(p0ClaimAny(dropOldStudyTypes(v)));
 
 /**
  * One-time changes written into a deck's own data (so they sync and a later choice is never overridden):

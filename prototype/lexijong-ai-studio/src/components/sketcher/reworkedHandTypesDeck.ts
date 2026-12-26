@@ -45,6 +45,7 @@ interface Make {
   setProps?: Any;
   sp: Sp;
   hand: Any; // changes to the whole-hand rule
+  noP0Seeded?: boolean; // the 12-26 "no all-different sets" change is already in this definition
 }
 
 function build(m: Make): Any {
@@ -58,6 +59,7 @@ function build(m: Make): Any {
     kind: 'hand',
     ...(m.points !== undefined ? { points: m.points } : {}),
     migrated4: true,
+    ...(m.noP0Seeded ? { noP0Seeded: true } : {}),
     description: m.description,
     userDescription: m.userDescription,
     spec: { numSets: 5, uniform: false, slots: [...sets, pair], hand, bySize: true, sharedAll: false },
@@ -128,8 +130,8 @@ export function newHandTypes(): Any[] {
   for (const sp of ['/', '-'] as Sp[]) for (const pair of [false, true]) {
     out.push(build({
       id: idOf('fullrange', sp, pair), name: `${NAME.fullrange}${tag(sp, pair)}`,
-      description: `Across the hand, every shape or every fill is present / ${SP_TXT[sp]}${pair ? ' / Pair Counts' : ''}`,
-      userDescription: `Across the whole hand, all three shapes are present, or all three fills are present. ${SP_NOTE[sp]} ${PAIR_NOTE(pair)}`,
+      description: `Across the hand, every shape or every fill is present (all-different P0 sets not allowed) / ${SP_TXT[sp]}${pair ? ' / Pair Counts' : ''}`,
+      userDescription: `Across the whole hand, all three shapes are present, or all three fills are present. All-different sets (P0) are not allowed. ${SP_NOTE[sp]} ${PAIR_NOTE(pair)}`,
       sets: SETS3, sp, hand: { props: { color: 'any', count: 'any', shape: 'three', fill: 'three' }, propsOr: true, propsMin: 1, pairsCount: pair },
     }));
   }
@@ -137,17 +139,17 @@ export function newHandTypes(): Any[] {
   for (const sp of ['/', '-'] as Sp[]) {
     out.push(build({
       id: idOf('varied', sp, false), name: `${NAME.varied}${tag(sp, false)}`,
-      description: `Every set has all different shapes or all different fills / ${SP_TXT[sp]}`,
-      userDescription: `Every set, not counting the pair, has three different shapes or three different fills. The pair is ignored. ${SP_NOTE[sp]}`,
-      sets: ['set_0same', 'set_1same', 'set_2same'], sp, hand: { pairsCount: false },
+      description: `Every set has all different shapes or all different fills (all-different P0 sets not allowed) / ${SP_TXT[sp]}`,
+      userDescription: `Every set, not counting the pair, has three different shapes or three different fills. All-different sets (P0) are not allowed. The pair is ignored. ${SP_NOTE[sp]}`,
+      sets: ['set_1same', 'set_2same'], sp, hand: { pairsCount: false }, noP0Seeded: true,
     }));
   }
   // 5b 333: every color (red, blue, yellow), every shape and every fill appears somewhere in the hand (the green Clover is not needed).
   for (const sp of ['/', '-'] as Sp[]) for (const pair of [false, true]) {
     out.push(build({
       id: idOf('every', sp, pair), name: `${NAME.every}${tag(sp, pair)}`,
-      description: `Across the hand, every color, every shape and every fill is present / ${SP_TXT[sp]}${pair ? ' / Pair Counts' : ''}`,
-      userDescription: `Across the whole hand, all three colors (red, blue, yellow), all three shapes and all three fills are present. ${SP_NOTE[sp]} ${PAIR_NOTE(pair)}`,
+      description: `Across the hand, every color, every shape and every fill is present (all-different P0 sets not allowed) / ${SP_TXT[sp]}${pair ? ' / Pair Counts' : ''}`,
+      userDescription: `Across the whole hand, all three colors (red, blue, yellow), all three shapes and all three fills are present. All-different sets (P0) are not allowed. ${SP_NOTE[sp]} ${PAIR_NOTE(pair)}`,
       sets: SETS3, sp, hand: { props: { color: 'three', count: 'any', shape: 'three', fill: 'three' }, pairsCount: pair },
     }));
   }
