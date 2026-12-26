@@ -1680,3 +1680,7 @@ pushed yet when written.
 - Original Mahjong Deck panel: flowers and seasons removed (136 tiles), honor tiles the same size as suit tiles, total tile count at the right of the title, a count next to Suit tiles and Honor tiles.
 - Full deck panel: total tile count at the right of the title, a count next to Standard tiles and Special tiles. A deck with 3D specials (cube, sphere, pyramid) shows its specials as "Flat" and "3D", each with a count; other decks keep their wording.
 - Files: OriginalMahjongDeck.tsx, TileDeck.tsx, LobbyScreen.tsx
+
+2026-12-26 6:33 AM EST - Two accidental COLOR copies removed (Leis: "delete")
+- "Cantonese - COLOR (other copy)" x2 (ids ending _other_okkvm and _other_1czey) are removed by exact id and cannot come back from an old tab. COLOR already held both of Leis's edits and the copies held nothing COLOR lacks. Backups: saves/color-other-copies-backup-2026-12-26-1126Z.json.
+- Files: oneTimeFixes.ts

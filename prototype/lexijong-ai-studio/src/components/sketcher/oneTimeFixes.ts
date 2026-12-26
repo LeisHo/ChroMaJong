@@ -205,6 +205,9 @@ export const REMOVED_DECK_IDS = new Set([
   // Leis, 12-26 (11:05 PM EST): two more accidental copies. Backup: mauvejaune-setup/saves/accidental-copies-backup-2026-12-26.json.
   'deck_hxcmdg9pu6b_other_16bxr',
   'deck_j965e8ahq7d_singlecolor_other_1vd21',
+  // Leis, 12-26 (6:26 AM EST, typed "delete"): the two accidental COLOR copies. COLOR already holds his two edits. Backups: mauvejaune-setup/saves/color-other-copies-backup-2026-12-26-1126Z.json.
+  'deck_j965e8ahq7d_reworked_other_okkvm',
+  'deck_j965e8ahq7d_reworked_other_1czey',
 ]);
 /**
  * 12-26: "Cantonese - COLOR" was marked deleted by mistake (a tab that loaded before the seed wrote its old list back, which counted as a delete; Leis never saw the deck).
