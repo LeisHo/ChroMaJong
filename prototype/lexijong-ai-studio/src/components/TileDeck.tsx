@@ -512,6 +512,8 @@ export function FullDeckBlocks({ deck }: { deck: DeckGameDef | null }) {
   );
   const { wide, cSp } = arr;
   const hasSp = data.specials.length > 0;
+  const solid = data.specials.filter((t) => ['cube', 'sphere', 'pyramid'].includes(String(t.special)));
+  const flat = data.specials.filter((t) => !solid.includes(t));
   const group = hasSp ? ['fulldeck.stdh', 'fulldeck.std', 'fulldeck.spth', 'fulldeck.sp'] : ['fulldeck.stdh', 'fulldeck.std'];
   // The arrangement is automatic until the boxes are moved or sized by hand: the split from the divider (std n columns, specials 12-n) only
   // applies side by side; a panel wide enough for all three color matrices still puts them on top with the specials underneath.
@@ -531,8 +533,15 @@ export function FullDeckBlocks({ deck }: { deck: DeckGameDef | null }) {
     return { group: side, c: id === 'fulldeck.stdh' || id === 'fulldeck.std' ? cStd : 12 - cStd, rank: side.indexOf(id), join: id === 'fulldeck.spth' || id === 'fulldeck.sp' };
   };
   const head = 'text-xs font-bold uppercase tracking-wide text-[#BCD6C6]';
+  const total = data.rows.reduce((a, r) => a + r.length, 0) * data.copies + data.specials.length * data.spCopies;
   return (
     <>
+      <Blk id="fulldeck.title" home="fulldeck">
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="text-sm font-bold text-[#F5F0E1]">Full deck</h2>
+          <span className="text-xs font-semibold text-[#BCD6C6] whitespace-nowrap">{total} tiles</span>
+        </div>
+      </Blk>
       {/* Unseen copies of the displays, only to learn how wide they want to be. They sit in a zero-size clip so they never count as content of the panel. */}
       <div aria-hidden className="absolute left-0 top-0 w-0 h-0 overflow-hidden invisible pointer-events-none">
        <div data-tileplace="fullDeck">
@@ -551,7 +560,7 @@ export function FullDeckBlocks({ deck }: { deck: DeckGameDef | null }) {
        </div>
       </div>
       <Blk id="fulldeck.stdh" home="fulldeck" auto={auto('fulldeck.stdh')}>
-        <div className={head}>Standard tiles</div>
+        <div className={head}>Standard tiles - {data.rows.reduce((a, r) => a + r.length, 0) * data.copies}</div>
       </Blk>
       <Blk id="fulldeck.std" home="fulldeck" auto={auto('fulldeck.std')}>
         <div data-tileplace="fullDeck" className="pt-1">
@@ -577,11 +586,25 @@ export function FullDeckBlocks({ deck }: { deck: DeckGameDef | null }) {
       {data.specials.length > 0 && (
         <>
           <Blk id="fulldeck.spth" home="fulldeck" auto={auto('fulldeck.spth')}>
-            <div className={head}>Special tiles</div>
+            <div className={head}>Special tiles - {data.specials.length * data.spCopies}</div>
           </Blk>
           <Blk id="fulldeck.sp" home="fulldeck" auto={auto('fulldeck.sp')}>
             <div data-tileplace="fullDeck" className="pt-1">
-              <div data-g="ftg" className="flex flex-wrap">{data.specials.map((t) => cell(t, data.spCopies))}</div>
+              {flat.length > 0 && flat.length < data.specials.length ? (
+                // A deck with 3D specials as well: the original ones are "Flat", the new ones "3D", each with its own count.
+                <div className="space-y-2">
+                  <div>
+                    <div className="text-[11px] font-semibold text-[#F5F0E1] pb-1">Flat - {flat.length * data.spCopies}</div>
+                    <div data-g="ftg" className="flex flex-wrap">{flat.map((t) => cell(t, data.spCopies))}</div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-semibold text-[#F5F0E1] pb-1">3D - {solid.length * data.spCopies}</div>
+                    <div data-g="ftg" className="flex flex-wrap">{solid.map((t) => cell(t, data.spCopies))}</div>
+                  </div>
+                </div>
+              ) : (
+                <div data-g="ftg" className="flex flex-wrap">{data.specials.map((t) => cell(t, data.spCopies))}</div>
+              )}
             </div>
           </Blk>
         </>

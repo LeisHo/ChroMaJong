@@ -1675,3 +1675,8 @@ pushed yet when written.
 - When the same deck was changed on two devices or tabs, the two versions are now merged part by part (hand types, set types, settings, by id) against what both sides held at the last sync. Only a part that both sides changed differently still makes an "(other copy)", so accidental copies should stop.
 - Deck-removal and deck-protection rules are unchanged.
 - Files: githubSync.ts
+
+2026-12-26 6:27 AM EST - Startup page: Original Mahjong deck without flowers, tile totals on the deck panels
+- Original Mahjong Deck panel: flowers and seasons removed (136 tiles), honor tiles the same size as suit tiles, total tile count at the right of the title, a count next to Suit tiles and Honor tiles.
+- Full deck panel: total tile count at the right of the title, a count next to Standard tiles and Special tiles. A deck with 3D specials (cube, sphere, pyramid) shows its specials as "Flat" and "3D", each with a count; other decks keep their wording.
+- Files: OriginalMahjongDeck.tsx, TileDeck.tsx, LobbyScreen.tsx
