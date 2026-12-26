@@ -1,6 +1,7 @@
 import { whenSyncSettled } from './githubSync.ts';
 import { REWORKED_DECK_ID } from './reworkedHandTypesDeck.ts';
 import { applyColorDeckFixes } from './oneTimeFixes.ts';
+import { jackpotThreeTypes } from './jackpot3.ts';
 import { addJpTo } from './jackpotHandTypes.ts';
 import { colorAsItWillBe, jackpotSeeded, readVariants, sleep, withFreshIds } from './onePropertyDeck.ts';
 
@@ -161,7 +162,7 @@ export function makeExpandedDeck(source: Any): Any {
   }
   // JP7 hand types, switched off like JP / JJ (an off type has no hand rule; switching it on in the sketcher builds it)
   const cons: Any[] = (ws.constructors ??= []);
-  for (const c of [...jp7HandTypes(SUF), ...jj7HandTypes(SUF)]) if (!cons.some((x) => x.id === c.id)) cons.push({ ...c, off: true });
+  for (const c of jackpotThreeTypes()) if (!cons.some((x) => x.id === c.id)) cons.push({ ...c, off: true });
   // COLOR's older blank type "JP" (no real rules, on, 30 points) would pay almost any normal hand: switched off in this copy only (its hand rule is dropped, as for any off type)
   const blank = cons.find((c) => c.id === `c_gxzcpaipfsi${SUF}`);
   if (blank && !blank.off) {

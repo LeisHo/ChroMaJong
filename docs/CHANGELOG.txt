@@ -1799,3 +1799,8 @@ pushed yet when written.
 2026-12-26 11:40 AM EST - Saved results: example hands of a result dropped for room go to the archive
 - When the results cache drops an old result to make room, its example hands go to the example archive instead of disappearing (the odds can be recalculated, the examples never are lost).
 - Files: resultCache.ts
+
+2026-12-26 11:55 AM EST - COLOR EXPANDED decks: all old jackpots replaced by Jackpot, Jackpot Special and Jackpot Identity (Leis: "get rid of all jackpot hands in the COLOR EXPANDED decks")
+- The 13 old jackpot types (JP, JP Special, JJ, JJ Special, JP7, JP7 Color, JJ7, JJ7 Color, JJ7 Any and the four Jackpot+/any versions) are removed once per deck by exact id in COLOR EXPANDED and its copy. Three new types with blank points replace them; their hand rules are left out until Leis sets points. Backups: saves/expanded-decks-before-jackpot3-2026-12-26.json and the full saves.
+- The jackpot is the four Flat specials, one of each 3D special, two all-different sets with no repeated tile, and a pair; variations by pair kind (any special; a special of your color, shape or fill).
+- Files: jackpot3.ts (new), oneTimeFixes.ts, expandedDeck.ts, exampleBuilder.ts

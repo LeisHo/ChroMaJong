@@ -1,3 +1,4 @@
+import { OLD_JACKPOT_IDS, jackpotThreeTypes } from './jackpot3.ts';
 import type { DeckConfig } from '../../../shared/deckConfig.ts';
 
 /** The decks these one-time fixes apply to: the Cantonese deck and its study copy. */
@@ -276,6 +277,27 @@ const LADDER: Array<{ id: string; from: number | undefined; to: number }> = [
   { id: 'c_rw_onecolor_ns_ex', from: 17, to: 10 },
   { id: 'c_rw_onecolor_ns_pr_ex', from: 15, to: 11 },
 ];
+/**
+ * Leis, 12-26: every jackpot of COLOR EXPANDED and its copy is replaced by Jackpot, Jackpot Special and Jackpot Identity (jackpot3.ts), once per deck, the old ones by exact id
+ * (a backup of both decks is in mauvejaune-setup/saves). Points of the new ones are blank. Their hand rules are left out until Leis sets points.
+ */
+export const jackpotsReplaceFix = <V extends HasWorkspace>(v: V): V => {
+  const ws: any = v.workspace;
+  if (!LADDER_DECKS.has(v.id) || !ws || ws.jackpot3Seeded) return v;
+  const cons: any[] = ws.constructors ?? [];
+  const old = new Set(OLD_JACKPOT_IDS);
+  const fresh = jackpotThreeTypes().filter((t) => !cons.some((c) => c.id === t.id));
+  const gone = cons.filter((c) => old.has(c.id)).map((c) => c.id);
+  return {
+    ...v,
+    workspace: {
+      ...ws,
+      jackpot3Seeded: true,
+      constructors: [...cons.filter((c) => !old.has(c.id)), ...fresh],
+      ...(ws.scoring ? { scoring: { ...ws.scoring, customHandRules: (ws.scoring.customHandRules ?? []).filter((r: any) => !gone.includes(r.conId)) } } : {}),
+    },
+  };
+};
 export const pointsLadderFix = <V extends HasWorkspace>(v: V): V => {
   const ws: any = v.workspace;
   if (!LADDER_DECKS.has(v.id) || !ws || ws.ladderSeeded) return v;
@@ -310,6 +332,7 @@ export function withOneTimeFixes<V extends HasWorkspace>(variants: V[]): V[] {
     v = applyColorDeckFixes(v);
     v = specialsSetFix(v);
     v = pointsLadderFix(v);
+    v = jackpotsReplaceFix(v);
     // Leis, 12-25 (9:48 PM EST): the visual-test duplicate is renamed once; only while it still has the old name, so a later rename sticks. Name only.
     if (v.id === 'deck_hxcmdg9pu6b' && (v.name ?? '').trim() === 'Cantonese - STUDY copy') v = { ...v, name: 'Deck Style Tests' };
     if (!FIX_DECKS.has(v.id) || !v.workspace) return v;

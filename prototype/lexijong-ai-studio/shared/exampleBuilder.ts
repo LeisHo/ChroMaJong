@@ -203,8 +203,13 @@ function buildJp7Examples(specIn: ConstructorSpec, deck: DeckSpec, opts: BuildOp
     const used = new Set<number>();
     const sets: number[][] = [];
     for (let s = 0; s < 2; s++) {
+      // an All Different set built on purpose: each next tile differs from the ones before in every property
       const g: number[] = [];
-      for (let k = 0; k < 3; k++) { const x = pick(regular); if (used.has(x)) break; used.add(x); g.push(x); }
+      for (let k = 0; k < 3; k++) {
+        const ok = regular.filter((x) => !used.has(x) && g.every((y) => props.every((p) => (TYPES[x].props as Record<string, string>)[p] !== (TYPES[y].props as Record<string, string>)[p])));
+        if (!ok.length) break;
+        const x = pick(ok); used.add(x); g.push(x);
+      }
       if (g.length !== 3 || !isP0(g)) break;
       sets.push(g);
     }
