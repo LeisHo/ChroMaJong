@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { computeUnseenLetterCounts } from '../shared/gameEngine.ts';
 import { computeUnseenMauveCounts } from '../shared/mauveEngine.ts';
 import type { LexiconThemeId } from '../shared/types.ts';
@@ -20,11 +20,12 @@ import { useLocalGame } from './hooks/useLocalGame.ts';
 import { TileSkinContext } from './components/tileSkin.ts';
 import { isDeckMode } from '../shared/deckGame.ts';
 import { buildDeckSkin } from './components/sketcher/PlayGame.tsx';
-import { useLocalMauveGame } from './hooks/useLocalMauveGame.ts';
+import { useLocalMauveGame, type LocalMauveSetupConfig } from './hooks/useLocalMauveGame.ts';
 import { useOnlineGame } from './hooks/useOnlineGame.ts';
 import { soundFX } from './utils/sound.ts';
+import { table3dOn, TABLE3D_PLAYERS } from './utils/table3d.ts';
 
-// The 3D table test page and its models load only when the page is opened.
+// The 3D table and its models load only when they are needed.
 const Table3DPage = lazy(() => import('./components/table3d/Table3DPage.tsx'));
 
 export default function App() {
@@ -47,6 +48,7 @@ export default function App() {
   // Fetch and decode the sound recordings as soon as the app opens, so the first shuffle or draw isn't late.
   useEffect(() => {
     soundFX.preload();
+    if (table3dOn()) void import('./components/table3d/Table3DPage.tsx').catch(() => {}); // the game opens on it: ready sooner
   }, []);
 
   useEffect(() => {
@@ -86,6 +88,8 @@ export default function App() {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+  /** The game that is played on the 3D table, as set up on the startup page. */
+  const [game3d, setGame3d] = useState<LocalMauveSetupConfig | null>(null);
   const [muted, setMuted] = useState(false);
   const [tilesModalOpen, setTilesModalOpen] = useState(false);
   const [rulesModalEdition, setRulesModalEdition] = useState<GameEdition | null>(null);
@@ -187,7 +191,7 @@ export default function App() {
   ) => {
     const names = [playerName.trim() || 'You'];
     for (let i = 1; i < playerCount; i++) names.push('');
-    localMauveGame.startLocalMauveGame({
+    const setup: LocalMauveSetupConfig = {
       playMode: 'solo',
       presetId: rules.presetId,
       minWinPoints: rules.minWinPoints,
@@ -203,7 +207,9 @@ export default function App() {
       colorCodeDiscardsByPlayer: rules.colorCodeDiscardsByPlayer,
       clock: rules.clock,
       ...deckSetup(rules),
-    });
+    };
+    if (table3dOn() && names.length === TABLE3D_PLAYERS) setGame3d(setup);
+    else localMauveGame.startLocalMauveGame(setup);
   };
 
   const handleStartMauvePassAndPlay = (
@@ -239,6 +245,7 @@ export default function App() {
     }
   };
 
+  const leave3d = useCallback(() => setGame3d(null), []);
   if (showSketcher) {
     return <SetSketcher onBack={closeSketcher} />;
   }
@@ -248,10 +255,19 @@ export default function App() {
   if (showPad) {
     return <Sketchpad />;
   }
+  const loading3d = <div className="fixed inset-0 grid place-items-center bg-[#13211b] text-sm text-[#BCD6C6]">Loading the 3D table…</div>;
   if (showTable3d) {
     return (
-      <Suspense fallback={<div className="fixed inset-0 grid place-items-center bg-[#13211b] text-sm text-[#BCD6C6]">Loading the 3D table…</div>}>
+      <Suspense fallback={loading3d}>
         <Table3DPage onBack={() => goPage('main')} />
+      </Suspense>
+    );
+  }
+  if (game3d) {
+    return (
+      <Suspense fallback={loading3d}>
+        {/* A device that can't show it plays the same game on the flat table. */}
+        <Table3DPage main={game3d} onBack={leave3d} onNo3d={() => { setGame3d(null); localMauveGame.startLocalMauveGame(game3d); }} />
       </Suspense>
     );
   }

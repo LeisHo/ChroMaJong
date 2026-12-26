@@ -1580,7 +1580,7 @@ export function MauveTableArena({
 
     if (absDx < 10) {
       soundFX.playTileClack(1);
-      if (!clickedRaised(tileId)) setSelectedTileId((cur) => (cur === tileId ? null : tileId));
+      if (!clickedRaised(tileId) && !doubleClicked(tileId)) setSelectedTileId((cur) => (cur === tileId ? null : tileId));
       return;
     }
 
@@ -1800,13 +1800,13 @@ export function MauveTableArena({
   );
   const lockableIds = useMemo(() => [...lockPlans.entries()].filter(([, pl]) => pl.ok).map(([id]) => id), [lockPlans]);
   // "Lock anyway?" question (only when no wait can win on a discard) and the note about self-draw-only waits after locking.
-  const [lockConfirm, setLockConfirm] = useState(false);
+  const [lockConfirm, setLockConfirm] = useState<string | null>(null); // the tile it is about
   const [lockNote, setLockNote] = useState<string | null>(null);
   useEffect(() => {
-    if (!isMyDiscardTurn) setLockConfirm(false);
+    if (!isMyDiscardTurn) setLockConfirm(null);
   }, [isMyDiscardTurn]);
   useEffect(() => {
-    setLockConfirm(false);
+    setLockConfirm((id) => (id === discardId ? id : null));
   }, [effectiveSelectedId]);
   useEffect(() => {
     if (!lockNote) return;
@@ -1830,6 +1830,19 @@ export function MauveTableArena({
   const selectedCanLock = Boolean(discardId && lockableIds.includes(discardId));
   const willLockNow = lockOnDiscard && selectedCanLock;
 
+  /** The last single click on a tile of the hand during the discard step: a second one on the same tile, quickly, discards it. */
+  const lastClick = useRef({ id: '', at: 0 });
+  const doubleClicked = (tileId: string): boolean => {
+    const now = Date.now(), last = lastClick.current;
+    const twice = isMyDiscardTurn && last.id === tileId && now - last.at < 400 && !(lockedForcedId && lockedForcedId !== tileId);
+    lastClick.current = twice || !isMyDiscardTurn ? { id: '', at: 0 } : { id: tileId, at: now };
+    if (!twice) return false;
+    setSelectedTileId(tileId); // stays the chosen one if a question comes first (locking)
+    stepLockUntil.current = 0; // that pause is for the button, where drawing and discarding share one place
+    handleDiscard(false, tileId);
+    return true;
+  };
+
   /** A click on the tile that is already raised discards it (only with `clickTwiceToDiscard`, on your discard step). */
   const clickedRaised = (tileId: string): boolean => {
     if (!clickTwiceToDiscard || !isMyDiscardTurn || selectedTileId !== tileId) return false;
@@ -1838,20 +1851,21 @@ export function MauveTableArena({
     handleDiscard(false);
     return true;
   };
-  const handleDiscard = (lockConfirmed = false) => {
+  const handleDiscard = (lockConfirmed = false, tileId = discardId) => {
     if (!isMyDiscardTurn || Date.now() < stepLockUntil.current) return;
-    const id = lockedForcedId ?? discardId;
+    const id = lockedForcedId ?? tileId;
     if (!id) return;
-    if (willLockNow && !lockConfirmed) {
+    const locks = lockOnDiscard && lockableIds.includes(id);
+    if (locks && !lockConfirmed) {
       const plan = lockPlans.get(id);
       if (plan && plan.discardWaits.length === 0) {
-        setLockConfirm(true); // can only win by drawing the tile: ask first
+        setLockConfirm(id); // can only win by drawing the tile: ask first
         return;
       }
       if (plan && plan.selfOnlyWaits.length > 0) setLockNote(`Locked. Self-draw only: ${plan.selfOnlyWaits.join(', ')}.`);
     }
-    setLockConfirm(false);
-    onDiscardTile(id, willLockNow);
+    setLockConfirm(null);
+    onDiscardTile(id, locks);
     setSelectedTileId(null);
     setLockOnDiscard(false);
   };
@@ -2422,7 +2436,7 @@ export function MauveTableArena({
                     <span className="block mb-2">You can only win by drawing the tile yourself. Lock anyway?</span>
                     <span className="flex gap-2">
                       <button type="button" onClick={() => handleDiscard(true)} className="px-3 py-1.5 rounded-lg bg-[#1D428A] border border-[#6E8FD6] text-[#F5F0E1]">Lock</button>
-                      <button type="button" onClick={() => setLockConfirm(false)} className="px-3 py-1.5 rounded-lg bg-white/10 border border-white/20 text-[#F5F0E1]">Cancel</button>
+                      <button type="button" onClick={() => setLockConfirm(null)} className="px-3 py-1.5 rounded-lg bg-white/10 border border-white/20 text-[#F5F0E1]">Cancel</button>
                     </span>
                   </span>
                 )}
@@ -2865,7 +2879,7 @@ export function MauveTableArena({
                         } : {
                           onClick: () => {
                             soundFX.playTileClack(1);
-                            if (!clickedRaised(newTile.id)) setSelectedTileId(newTile.id);
+                            if (!clickedRaised(newTile.id) && !doubleClicked(newTile.id)) setSelectedTileId(newTile.id);
                           },
                         })}
                         title="Newly drawn tile"

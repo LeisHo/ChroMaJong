@@ -24,6 +24,7 @@ import { MauveTileView } from './MauveTileView.tsx';
 import { GameRulesList } from './GameRulesList.tsx';
 import { DeckRulesList, HowToPlayModal } from './DeckRulesList.tsx';
 import { OriginalMahjongDeck } from './OriginalMahjongDeck.tsx';
+import { TABLE3D_PLAYERS, useTable3dOn } from '../utils/table3d.ts';
 import { PanelGrid } from './PanelGrid.tsx';
 import { Blk, BlockHost } from './Blocks.tsx';
 import { FullDeckBlocks } from './TileDeck.tsx';
@@ -337,6 +338,7 @@ export function LobbyScreen({
   const [colorCodeDiscardsByPlayer, setColorCodeDiscardsByPlayer] = useState<boolean>(true);
 
   const [playerCount, setPlayerCount] = useState<number>(4);
+  const [table3d, setTable3d] = useTable3dOn();
   const [playerName, setPlayerName] = useState<string>(() => randomSillyName());
   const [passNames, setPassNames] = useState<string[]>([
     'Player 1',
@@ -1571,6 +1573,11 @@ export function LobbyScreen({
                           onToggle={() => setHelperFlag(h.key, !helperFlags[h.key])}
                         />
                       ))}
+                      {modeTab === 'solo' && (
+                        <div title={playerCount === TABLE3D_PLAYERS ? 'Play this game on the 3D table' : `The 3D table is for ${TABLE3D_PLAYERS} players: with ${playerCount} players the normal table opens`}>
+                          <SettingToggle label="3D table" checked={table3d} disabled={playerCount !== TABLE3D_PLAYERS} onToggle={() => setTable3d(!table3d)} />
+                        </div>
+                      )}
                       <ClockSettings
                         shown={shown}
                         clock={mauveClock}

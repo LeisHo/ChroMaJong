@@ -5,7 +5,7 @@ import { computeUnseenMauveCounts } from '../../../shared/mauveEngine.ts';
 import { MAUVE_SCORING } from '../../../shared/mauveScoring.ts';
 import type { MauvePlayerState, MauveRoomState, MauveTile } from '../../../shared/mauveTypes.ts';
 import { devGame, getDevValues } from '../../devpanel/devSettings.ts';
-import { useLocalMauveGame } from '../../hooks/useLocalMauveGame.ts';
+import { useLocalMauveGame, type LocalMauveSetupConfig } from '../../hooks/useLocalMauveGame.ts';
 import { soundFX } from '../../utils/sound.ts';
 import { MauveRulesModal, MauveTileBagModal } from '../MauveModals.tsx';
 import { MauveTableArena } from '../MauveTableArena.tsx';
@@ -90,7 +90,7 @@ function starterOf(state: MauveRoomState): string {
 let games = 0;
 
 /** Drawn again only for the game's own changes: the page around it changes often. */
-export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, round, testing, idFaces, idBreak, drawDealer, onExit, onDealing }: {
+export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, round, testing, idFaces, idBreak, drawDealer, setup, onExit, onDealing }: {
   scene: TableScene; tiles: Array<{ key: string }>; deck: DeckGameDef | null;
   /** From the table: whether it still plays something, and which round lies on it. */
   running: boolean; round: string;
@@ -102,6 +102,8 @@ export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, 
   idBreak: boolean;
   /** Everyone draws a tile for the first dealer. Read once, when the game starts. */
   drawDealer: boolean;
+  /** The game was started on the startup page: its players, deck and rules. Read once, when the game starts. */
+  setup?: LocalMauveSetupConfig;
   onExit: () => void; onDealing: (v: boolean) => void;
 }) {
   const [no] = useState(() => ++games);
@@ -143,7 +145,7 @@ export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, 
     const before = activeDeckGame();
     const wasMuted = soundFX.isMuted();
     const d = devGame(getDevValues()).def, hints = getDevValues().chkGsHints !== false;
-    begin.current = (firstDealer) => startLocalMauveGame({
+    begin.current = (firstDealer) => startLocalMauveGame(setup ? { ...setup, firstDealer, showRulesOnScreen: false, centerDiscardPool: true } : {
       firstDealer,
       playMode: 'solo', playerNames: ['You', '', '', ''],
       presetId: d.Preset ?? 'standard_12', minWinPoints: d.MinWinPoints ?? MAUVE_SCORING.minWinPointsDefault, maxPoints: MAUVE_SCORING.maxPointsDefault,

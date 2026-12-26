@@ -1,0 +1,18 @@
+/* The dev tools on the 3D table: put away behind the "Dev tools" tab, and laid out in its panel while that is open. They stay the page's own tools
+   (DevQuickButtons, DevPageButtons, the dev panel), only their place changes, and only while the 3D table is shown (data-t3dev). */
+[data-t3dev='closed'] :is(#dev-panel-host, .dev-undock-panel, .dev-toggle-btn, .tile-style-fab, #root > .fixed[data-no-apptext]) { display: none !important; }
+
+[data-t3dev='open'] #root > .fixed[data-no-apptext] { left: auto !important; right: 8px !important; width: 254px !important; max-width: calc(80vw - 16px) !important; }
+/* The box with the edit modes, at the top. It has a fixed place here, so its handles for moving and widening it rest. */
+[data-t3dev='open'] #root > .rounded-2xl.fixed[data-no-apptext] { top: 44px !important; bottom: auto !important; max-height: calc(100% - 210px); overflow-y: auto; z-index: 70; }
+[data-t3dev='open'] #root > .rounded-2xl.fixed[data-no-apptext] > .cursor-move { pointer-events: none; }
+[data-t3dev='open'] #root > .rounded-2xl.fixed[data-no-apptext] > .cursor-move > button { pointer-events: auto; }
+[data-t3dev='open'] #root > .rounded-2xl.fixed[data-no-apptext] > .cursor-ew-resize { display: none; }
+/* The pages and SAVE above the DEV button. */
+[data-t3dev='open'] #root > .flex.fixed[data-no-apptext] { bottom: 46px !important; flex-wrap: wrap; justify-content: flex-end; }
+[data-t3dev='open'] #root > .fixed[data-no-apptext]:not(.flex, .rounded-2xl) { right: 62px !important; bottom: 10px !important; width: auto !important; }
+/* The tile styles beside DEV (above PAGES on a phone, which has that place there). */
+[data-t3dev='open'] .tile-style-fab { right: 62px !important; bottom: 11px !important; }
+@media (max-width: 759px) { [data-t3dev='open'] .tile-style-fab { right: 8px !important; bottom: 46px !important; } }
+/* The game's "Hand types" tab lies above this page: it waits behind the open panel. */
+[data-t3dev='open'] body > button[title='Show the hand types you can still win'] { visibility: hidden; }

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { LocalMauveSetupConfig } from '../../hooks/useLocalMauveGame.ts';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ChevronDown, RotateCcw } from 'lucide-react';
 import { buildTypes, DEFAULT_CONFIG } from '../../../shared/deckConfig.ts';
 import { DEFAULT_DECK } from '../../../shared/mauveProbability.ts';
@@ -16,6 +17,7 @@ import { PlayLayer } from './PlayLayer.tsx';
 import { readModel, SEATS, TableScene, type Info, type Step } from './tableScene.ts';
 import { tileKinds, type TileKind } from './tileKinds.ts';
 import { setChecker } from './tableHands.ts';
+import './devTab.css';
 import { DEFAULTS, GROUPS, loadSettings, saveSettings, type Group, type NumDef, type Settings } from './tableSettings.ts';
 
 /**
@@ -51,7 +53,7 @@ function Row({ d, value, onChange }: { d: NumDef; value: number; onChange: (v: n
 }
 
 /** A panel's tab on the right edge of the table picture. It stays in its place whether its panel is open or not. */
-function EdgeTab({ label, open, top, onClick }: { label: string; open: boolean; top: number; onClick: () => void }) {
+function EdgeTab({ label, open, top, onClick }: { label: string; open: boolean; top: number | string; onClick: () => void }) {
   return (
     <button
       type="button" onClick={onClick} aria-expanded={open} title={open ? `Close ${label}` : `Open ${label}`} style={{ top }}
@@ -116,8 +118,18 @@ function Panel({ g, s, patch, open, setOpen }: { g: Group; s: Settings; patch: (
   );
 }
 
-export default function Table3DPage({ onBack }: { onBack: () => void }) {
-  const [s, setS] = useState<Settings>(loadSettings);
+/**
+ * `main`: a game started on the startup page is played here, with this setup. The page then is nothing but that game: always gameplay mode, its own
+ * tests and game switches are away, and the look set on this page applies. `onNo3d` when the table can't be shown on this device.
+ */
+export default function Table3DPage({ onBack, main, onNo3d }: { onBack: () => void; main?: LocalMauveSetupConfig; onNo3d?: () => void }) {
+  const [saved, setS] = useState<Settings>(loadSettings);
+  const s = useMemo<Settings>(() => (main ? { ...saved, play: true, hk: false, sc: false } : saved), [saved, main]);
+  const keep = useRef(saved);
+  keep.current = saved;
+  const no3d = useRef(onNo3d);
+  no3d.current = onNo3d;
+  const [dev] = useState(() => document.documentElement.classList.contains('dev-mode'));
   // Turning the camera changes its settings with every movement of the mouse. The page takes them over once the camera rests: drawing the page
   // (and in a game the whole game screen) again each time made the camera stutter.
   const cam = useRef<Partial<Settings>>({});
@@ -145,11 +157,18 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
   const [anims, setAnims] = useState(() => window.innerWidth >= 900 && !s.play);
   const [testing, setTesting] = useState(false);
   const [dealing, setDealing] = useState(false);
+  // The dev tools of the page (dev mode only) wait behind their own tab; closed whenever the table is opened.
+  const [tools, setTools] = useState(false);
+  useLayoutEffect(() => {
+    const at = document.documentElement.dataset;
+    at.t3dev = tools ? 'open' : 'closed';
+    return () => { delete at.t3dev; };
+  }, [tools]);
   const [wide, setWide] = useState(() => window.innerWidth >= 900);
   const setPlay = useCallback((on: boolean) => { patch({ play: on }); setTesting(false); setPanel(!on && wide); setAnims(!on && wide); }, [patch, wide]);
   const setHk = useCallback((on: boolean) => { patch(on ? { hk: true, play: true } : { hk: false }); setTesting(false); if (on) { setPanel(false); setAnims(false); } }, [patch]);
   const setSc = useCallback((on: boolean) => { patch(on ? { sc: true, play: true } : { sc: false }); setTesting(false); if (on) { setPanel(false); setAnims(false); } }, [patch]);
-  const exitPlay = useCallback(() => setPlay(false), [setPlay]);
+  const exitPlay = useCallback(() => (main ? onBack() : setPlay(false)), [main, onBack, setPlay]);
   useEffect(() => {
     const f = () => setWide(window.innerWidth >= 900);
     window.addEventListener('resize', f);
@@ -177,7 +196,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
   const [decks] = useState(() => loadPlayableDecks());
   const [waiting] = useState(() => activeDeckGame()); // a game on the main page: gameplay mode plays with its deck too, there can only be one
   const chosen = useMemo(() => decks.find((d) => d.id === s.deckId) ?? decks.find((d) => d.id === STUDY_DECK_ID) ?? resolveMainDeck(decks, getDevValues()), [decks, s.deckId]);
-  const base = s.hk ? HK_GAME : (s.play ? waiting : null) ?? chosen;
+  const base = main ? main.deck ?? null : s.hk ? HK_GAME : (s.play ? waiting : null) ?? chosen;
   // TEST switch: sets must be one color. A copy of the deck, so the saved deck is never touched.
   const deck = useMemo(() => (base && s.sc && s.play && !s.hk ? { ...base, singleColorSets: true } : base), [base, s.sc, s.play, s.hk]);
   const { tiles, bag, check } = useMemo(() => {
@@ -210,6 +229,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
       });
     } catch {
       setError('This browser could not start 3D graphics.');
+      no3d.current?.();
       return;
     }
     scene.current = sc;
@@ -217,7 +237,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
     const base = import.meta.env.BASE_URL;
     Promise.all([readModel(`${base}models/table-4.glb`), readModel(`${base}models/tile-types.glb`), readModel(`${base}models/chip-2.glb`)])
       .then(([table, tile, chip]) => { if (!dead) { sc.setTable(table); sc.addChip(chip[0]); setSizes(tileKinds(tile, 'Tile')); } })
-      .catch((e: unknown) => { if (!dead) setError(`The models could not be loaded: ${e instanceof Error ? e.message : 'unknown error'}`); });
+      .catch((e: unknown) => { if (!dead) { setError(`The models could not be loaded: ${e instanceof Error ? e.message : 'unknown error'}`); no3d.current?.(); } });
     return () => { dead = true; scene.current = null; sc.dispose(); };
   }, [turned]);
 
@@ -230,10 +250,10 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
   }, [kind]);
   useEffect(() => { scene.current?.setSettings({ ...s, ...cam.current }); }, [s]);
   useEffect(() => {
-    const t = window.setTimeout(() => saveSettings(s), 500);
+    const t = window.setTimeout(() => saveSettings(saved), 500);
     return () => window.clearTimeout(t);
-  }, [s]);
-  useEffect(() => () => { window.clearTimeout(camTimer.current); saveSettings({ ...live.current, ...cam.current }); }, []);
+  }, [saved]);
+  useEffect(() => () => { window.clearTimeout(camTimer.current); saveSettings({ ...keep.current, ...cam.current }); }, []);
 
   // The tile pictures: painted once, and again when the deck, the tile look or the tile model changes.
   const look = useTileLook();
@@ -320,7 +340,7 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
         )}
         {s.play && modelsIn && scene.current && (
           <PlayLayer
-            key={`${deck?.id ?? ''}${deck?.singleColorSets ? '#sc' : ''}`} scene={scene.current} tiles={tiles} deck={deck ?? null} running={running} round={info?.round ?? ''} testing={testing} idFaces={idFaces} idBreak={idBreak} drawDealer={s.drawDealer}
+            key={`${deck?.id ?? ''}${deck?.singleColorSets ? '#sc' : ''}`} scene={scene.current} tiles={tiles} deck={deck ?? null} running={running} round={info?.round ?? ''} testing={testing} idFaces={idFaces} idBreak={idBreak} drawDealer={s.drawDealer} setup={main}
             onExit={exitPlay} onDealing={setDealing}
           />
         )}
@@ -332,8 +352,9 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
             <button type="button" className={btnGo} onClick={() => { setTesting(false); scene.current?.resumeGame(); }}>Back to the game</button>
           </div>
         )}
-        <EdgeTab label="Settings" open={panel} top={44} onClick={() => { setPanel(!panel); if (!wide) setAnims(false); }} />
-        <EdgeTab label="Animations" open={anims} top={136} onClick={() => { setAnims(!anims); if (!wide) setPanel(false); }} />
+        {(!main || dev) && <EdgeTab label="Settings" open={panel} top={44} onClick={() => { setPanel(!panel); if (!wide) setAnims(false); }} />}
+        {(!main || dev) && <EdgeTab label="Animations" open={anims} top={136} onClick={() => { setAnims(!anims); if (!wide) setPanel(false); }} />}
+        {dev && <EdgeTab label="Dev tools" open={tools} top="calc(38% + 114px)" onClick={() => setTools(!tools)} />}
         {(error || !modelsIn || (!s.play && info?.caption)) && (
           <div role="status" className="absolute left-2 top-12 rounded-lg bg-[#0C2A1D]/90 border border-white/15 px-3 py-1.5 text-sm pointer-events-none whitespace-nowrap">
             {error || (!modelsIn ? 'Loading the table…' : info?.caption)}
@@ -341,8 +362,16 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
         )}
         {info && !s.play && <div className="absolute left-2 bottom-2 text-[11px] text-[#BCD6C6] tabular-nums pointer-events-none">Wall {info.wall} · Discards {info.discards}</div>}
       </div>
+      {tools && (
+        <aside aria-label="Dev tools" className="absolute right-0 top-0 h-full w-[270px] max-w-[80vw] p-2 bg-[#0f2a1c] border-l border-white/10 z-[60]">
+          <div className="flex justify-end">
+            <button type="button" className={btn} onClick={() => setTools(false)}>Close</button>
+          </div>
+        </aside>
+      )}
       {panel && (
         <aside aria-label="3D table settings" className={`w-[270px] max-w-[80vw] shrink-0 h-full overflow-y-auto p-2 pb-14 space-y-2 bg-[#0f2a1c] border-l border-white/10 z-[46] ${wide ? 'relative' : 'absolute right-0 top-0'}`}>
+          {!main && <>
           <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer" title="Play a real game on the 3D table: the main game's rules, bots and controls. This page's own controls are hidden">
             <input type="checkbox" checked={s.play} onChange={(e) => setPlay(e.target.checked)} className="accent-[#F4B942]" /> Gameplay mode
           </label>
@@ -352,9 +381,10 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
           <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer" title="TEST: every set of 3 or 4 tiles must be one color. Sets that mix colors, and the set types and hand types that need them (Specials set...), do not count. Starts a new game with your deck; your saved deck is not changed">
             <input type="checkbox" checked={s.sc} onChange={(e) => setSc(e.target.checked)} className="accent-[#F4B942]" /> Test: single-color sets
           </label>
+          </>}
           <div className="flex gap-1.5">
             <button type="button" className={btn} onClick={copySettings}>{copied ? 'Copied' : 'Copy settings'}</button>
-            <button type="button" className={btn} onClick={() => patch({ ...DEFAULTS, deckId: s.deckId, tileType: s.tileType, play: s.play, hk: s.hk, sc: s.sc })}>Reset all</button>
+            <button type="button" className={btn} onClick={() => patch({ ...DEFAULTS, deckId: s.deckId, tileType: s.tileType, play: saved.play, hk: saved.hk, sc: saved.sc })}>Reset all</button>
             <button type="button" className={`${btn} ml-auto`} onClick={() => setPanel(false)}>Close</button>
           </div>
           <div className="flex gap-1.5">
@@ -383,10 +413,10 @@ export default function Table3DPage({ onBack }: { onBack: () => void }) {
               <h2 className="font-semibold text-xs">Deck and models</h2>
             </button>
             {open.includes(MODELS) && <div className="px-2 pb-2 space-y-1.5">
-            <select aria-label="Deck" value={deck?.id ?? ''} onChange={(e) => patch({ deckId: e.target.value })} className="w-full rounded bg-[#12392A] border border-white/10 px-1 py-1">
+            {!main && <select aria-label="Deck" value={deck?.id ?? ''} onChange={(e) => patch({ deckId: e.target.value })} className="w-full rounded bg-[#12392A] border border-white/10 px-1 py-1">
               {!deck && <option value="">Default tiles</option>}
               {(deck && !decks.some((d) => d.id === deck.id) ? [deck, ...decks] : decks).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select>
+            </select>}
             {(['tile', 'table'] as const).map((k) => (
               <label key={k} className="flex items-center gap-1.5 cursor-pointer">
                 <span className="flex-1 min-w-0 truncate" title={names[k]}>{k === 'tile' ? 'Tile' : 'Table'}: {names[k]}</span>
