@@ -19,7 +19,8 @@ import type { MauveTile } from './mauveTypes.ts';
 
 // ---------------------------------------------------------------- settings
 
-export type IdFamily = 'seats' | 'rolled' | 'roles';
+/** 'three': everyone rolls a color, a shape and a fill die and has those three values (chosen on the 3D table only, not in the dev panel). */
+export type IdFamily = 'seats' | 'rolled' | 'roles' | 'three';
 export type IdRolesScope = 'own' | 'shared';
 export type IdRollTiming = 'cycle' | 'round';
 export type IdStyle = 'A' | 'B';
@@ -366,6 +367,8 @@ export interface IdentityRoll {
   dieFaces: DieFace[];
   /** Property roles: the d6 each role holder rolled (faces are values, each on `rolesFacesPerValue` faces). */
   roleDice?: Array<{ seat: number; prop: string; faceValues: string[]; face: number }>;
+  /** Three dice each: every throw, in order. */
+  three?: ThreeRoll;
 }
 
 /** A value everybody can score from in a property-roles cycle. */
@@ -392,6 +395,30 @@ export interface IdentityState {
   players: PlayerIdentity[];
   roll: IdentityRoll | null;
   dealerStarts: boolean;
+}
+
+// ---------------------------------------------------------------- three dice each
+
+export const THREE_PROPS = ['color', 'shape', 'fill'];
+/** `values` = what each player ends up with, `throws` = every throw: who, and what the dice thrown showed (null = that die stays). Both in the order of THREE_PROPS. */
+export interface ThreeRoll { values: string[][]; throws: Array<{ player: number; shown: Array<string | null> }> }
+/**
+ * Everyone in `order` rolls the three dice. A value somebody has already is rolled again, die by die, until it is a free one (Leis, 12-25).
+ * Whoever comes when all values of a property are taken keeps what they roll.
+ */
+export function rollThree(order: number[], values: string[][], rng: () => number = Math.random): ThreeRoll {
+  const out: ThreeRoll = { values: order.map(() => []), throws: [] }, taken = values.map(() => new Set<string>());
+  for (const player of order) {
+    const own: string[] = values.map(() => '');
+    for (let open = values.map((_v, i) => i).filter((i) => values[i].length); open.length;) {
+      const shown = values.map((list, i) => (open.includes(i) ? list[Math.floor(rng() * list.length)] : null));
+      out.throws.push({ player, shown });
+      open = open.filter((i) => { own[i] = shown[i]!; return taken[i].has(own[i]) && taken[i].size < values[i].length; });
+    }
+    own.forEach((v, i) => taken[i].add(v));
+    out.values[player] = own;
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- the die
@@ -443,7 +470,7 @@ export function planIdentity(prev: IdentityState | undefined, roundNum: number, 
   const rng = opts.rng ?? Math.random;
   const dieFaces = S.family === 'rolled' ? buildDieFaces(S) : [];
   if (S.family === 'rolled' && dieFaces.length === 0) return undefined;
-  const hasDealer = S.family === 'seats' || S.family === 'roles' || S.style === 'B';
+  const hasDealer = S.family === 'seats' || S.family === 'roles' || S.family === 'three' || S.style === 'B';
   const cycleLen = S.cycleRounds > 0 ? S.cycleRounds : n;
   const cloverFaces = dieFaces.filter((f) => f.kind === 'clover').length;
 
@@ -480,6 +507,10 @@ export function planIdentity(prev: IdentityState | undefined, roundNum: number, 
     const seq = (prev?.roll?.seq ?? 0) + 1;
     faces = S.family === 'rolled' ? rollFaces(n, dieFaces, S, rng) : [];
     roll = { id: `${roundNum}-${seq}-${Math.random().toString(36).slice(2, 8)}`, round: roundNum, seq, dealerRoll, dealerSides: n, faces: S.family === 'rolled' ? faces : null, dieFaces };
+    if (S.family === 'three') {
+      const order = Array.from({ length: n }, (_x, k) => ((dealer ?? 0) + k) % n);
+      roll.three = rollThree(order, THREE_PROPS.map(standardValues), rng);
+    }
     if (S.family === 'roles') {
       shared = [];
       roll.roleDice = [];
@@ -518,6 +549,8 @@ export function planIdentity(prev: IdentityState | undefined, roundNum: number, 
         const sp = symbol ? deckSpecial(symbol) : null;
         if (sp) parts.push({ t: 'seat', ...sp });
       }
+    } else if (S.family === 'three') {
+      roll?.three?.values[i]?.forEach((value, k) => { if (value) parts.push({ t: 'value', prop: THREE_PROPS[k], value }); });
     } else if (S.family === 'roles') {
       const dist = (i - (dealer ?? 0) + n) % n;
       if (dist === 0) parts.push({ t: 'clover', symbol: S.dealerSpecial, source: 'dealer', stacked: S.rolesDealerStacks });
@@ -556,6 +589,23 @@ function rollFaces(n: number, die: DieFace[], S: IdentitySettings, rng: () => nu
     }
     used.add(faceKey(die[f]));
     out.push(f);
+  }
+  return out;
+}
+
+/**
+ * The color, shape and fill a player stands for, however the identities were set: three dice give all three, a special gives its own (the shape is its
+ * symbol, e.g. 'plus'; the Clover has no fill), a single die just the one it showed. A property the player doesn't have is left out.
+ */
+export function identityValues(st: IdentityState | undefined, playerIndex: number): { color?: string; shape?: string; fill?: string } {
+  const out: Record<string, string | undefined> = {};
+  for (const p of st?.players[playerIndex]?.parts ?? []) {
+    if (p.t === 'value' || p.t === 'role') out[p.prop] = p.value;
+    else {
+      const sp = p.t === 'seat' ? p : deckSpecial(p.symbol);
+      out.color ??= sp?.color; out.shape ??= p.symbol;
+      if (p.t === 'seat') out.fill ??= p.fill;
+    }
   }
   return out;
 }

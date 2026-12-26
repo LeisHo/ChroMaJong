@@ -6,15 +6,16 @@ import { DEFAULT_DECK } from '../../../shared/mauveProbability.ts';
 import { loadPlayableDecks, resolveMainDeck } from '../../deckPlay.ts';
 import { getDevValues } from '../../devpanel/devSettings.ts';
 import { soundFX } from '../../utils/sound.ts';
+import type { DieFace } from '../../../shared/identity.ts';
 import { STUDY_DECK_ID } from '../sketcher/oneTimeFixes.ts';
 import { activeDeckGame } from '../../../shared/deckGame.ts';
 import { useTileLook } from '../sketcher/tileLook.ts';
-import { breakFaces, ChipSource, faceKey, IdentitySource, identityFaces, paintChip, paintDealerDie, paintDie, paintValueChip, useChipKinds } from './chipArt.tsx';
+import { breakFaces, ChipSource, chipTints, faceKey, IdentitySource, identityFaces, paintChip, paintDealerDie, paintDie, paintValueChip, useChipKinds } from './chipArt.tsx';
 import { ArtSource, buildAtlas } from './tileArt.tsx';
 import { buildHkAtlas } from './hkArt.ts';
 import { HK_GAME } from '../../../shared/hkMahjong.ts';
 import { PlayLayer, trialDraw } from './PlayLayer.tsx';
-import { readModel, SEATS, TableScene, type Info, type Step } from './tableScene.ts';
+import { readModel, SEATS, TableScene, tintKey, type Info, type Step } from './tableScene.ts';
 import { tileKinds, type TileKind } from './tileKinds.ts';
 import { setChecker } from './tableHands.ts';
 import './devTab.css';
@@ -135,11 +136,9 @@ export default function Table3DPage({ onBack, main, onNo3d }: { onBack: () => vo
   const cam = useRef<Partial<Settings>>({});
   const camTimer = useRef(0);
   const patch = useCallback((change: Partial<Settings>) => {
-    // Identities come from one kind of dice at a time.
-    const p = change.idDice ? { ...change, propDice: false } : change.propDice ? { ...change, idDice: false } : change;
     const c = cam.current;
     cam.current = {};
-    setS((v) => ({ ...v, ...c, ...p }));
+    setS((v) => ({ ...v, ...c, ...change }));
   }, []);
   const turned = useCallback((c: Partial<Settings>) => {
     cam.current = { ...cam.current, ...c };
@@ -235,8 +234,8 @@ export default function Table3DPage({ onBack, main, onNo3d }: { onBack: () => vo
     scene.current = sc;
     let dead = false;
     const base = import.meta.env.BASE_URL;
-    Promise.all([readModel(`${base}models/table-4.glb`), readModel(`${base}models/tile-types.glb`), readModel(`${base}models/chip-2.glb`)])
-      .then(([table, tile, chip]) => { if (!dead) { sc.setTable(table); sc.addChip(chip[0]); setSizes(tileKinds(tile, 'Tile')); } })
+    Promise.all([readModel(`${base}models/table-4.glb`), readModel(`${base}models/tile-types.glb`), readModel(`${base}models/chip-2.glb`), readModel(`${base}models/table-5-rim.glb`)])
+      .then(([table, tile, chip, rim]) => { if (!dead) { sc.setTable(table, rim[0]); sc.addChip(chip[0]); setSizes(tileKinds(tile, 'Tile')); } })
       .catch((e: unknown) => { if (!dead) { setError(`The models could not be loaded: ${e instanceof Error ? e.message : 'unknown error'}`); no3d.current?.(); } });
     return () => { dead = true; scene.current = null; sc.dispose(); };
   }, [turned]);
@@ -267,7 +266,11 @@ export default function Table3DPage({ onBack, main, onNo3d }: { onBack: () => vo
   }, [ready, tiles, look, deck?.variant]);
   // The pictures on the identity chips, painted again when anything about them changes.
   const chipHost = useRef<HTMLDivElement>(null);
-  const kinds = useChipKinds(tiles);
+  // How the identities are set. The specials that were drawn, in the game and with the animation buttons, decide which chip goes where.
+  const drawing = Math.round(s.idBy) === 2 && deck?.variant !== 'hk';
+  const [drawnGame, setDrawnGame] = useState<string[] | null>(null), [drawnTrial, setDrawnTrial] = useState<string[] | null>(null);
+  const order = !drawing ? null : s.play && !testing ? drawnGame : drawnTrial;
+  const kinds = useChipKinds(tiles, order);
   const chipSig = JSON.stringify(Object.entries(s).filter(([k]) => /^ic(Style|Model|\d)|^colFront$/.test(k)));
   useEffect(() => {
     const sc = scene.current, size = sc?.chipFace ?? 0;
@@ -291,10 +294,9 @@ export default function Table3DPage({ onBack, main, onNo3d }: { onBack: () => vo
   const idHost = useRef<HTMLDivElement>(null);
   const sides = Math.round(s.idSides) === 2 ? 12 : 10;
   const allFaces = useMemo(() => identityFaces(tiles, sides), [tiles, sides]);
-  const idFaces = s.idDice ? allFaces : null;
-  // Or the three dice of the wall break set them.
   const threeFaces = useMemo(() => breakFaces(tiles), [tiles]);
-  const idBreak = s.propDice && !s.idDice && Boolean(threeFaces), shown = idBreak ? threeFaces : idFaces;
+  const idFaces = Math.round(s.idBy) === 4 ? allFaces : null, three = Math.round(s.idBy) === 1 && Boolean(threeFaces), shown = three ? threeFaces : idFaces;
+  const idBy = three ? 'three' : idFaces ? 'each' : drawing ? 'draw' : 'die';
   useEffect(() => {
     const sc = scene.current, size = sc?.chipFace ?? 0;
     if (!ready || !sc) return;
@@ -302,11 +304,13 @@ export default function Table3DPage({ onBack, main, onNo3d }: { onBack: () => vo
     if (!size || !idHost.current) return;
     let dead = false;
     const host = idHost.current, keys = shown.map(faceKey), once = shown.filter((_f, i) => keys.indexOf(keys[i]) === i);
-    Promise.all([idBreak ? null : paintDie(shown, live.current, host), ...once.map((f) => paintValueChip(f, live.current, size, host))])
-      .then(([pictures, ...chips]) => { if (!dead) sc.setIdentityDice({ sides, keys, pictures, chips: new Map(once.map((f, i) => [faceKey(f), chips[i]])) }); })
+    // Shapes and fills once in every color a player can have.
+    const each = once.flatMap((f): Array<[string, DieFace, string]> => (f.kind === 'value' && f.prop !== 'color' ? chipTints(shown).map((tint) => [tintKey(faceKey(f), tint), f, tint]) : [[faceKey(f), f, '']]));
+    Promise.all([three ? null : paintDie(shown, live.current, host), ...each.map(([, f, tint]) => paintValueChip(f, live.current, size, host, tint))])
+      .then(([pictures, ...chips]) => { if (!dead) sc.setIdentityDice({ sides, keys, pictures, chips: new Map(each.map(([key], i) => [key, chips[i]])) }); })
       .catch(() => { if (!dead) setError('The pictures on the identity dice could not be drawn.'); });
     return () => { dead = true; };
-  }, [ready, shown, idBreak, sides, look, chipSig, s.idArt]);
+  }, [ready, shown, three, sides, look, chipSig, s.idArt]);
   const modelsIn = ready > 0;
   // Leaving gameplay mode gives the page its own table back.
   useEffect(() => { if (modelsIn) scene.current?.setDeck(bag, check); }, [modelsIn, bag, check, s.play]);
@@ -331,7 +335,7 @@ export default function Table3DPage({ onBack, main, onNo3d }: { onBack: () => vo
   const [seat, setSeat] = useState(1);
   const running = Boolean(info?.running);
   const off = !modelsIn;
-  const run = (what: Step) => { if (s.play) setTesting(true); scene.current?.run(what, seat, s.drawDealer && deck?.variant !== 'hk' ? trialDraw(tiles) : null); };
+  const run = (what: Step) => { if (s.play) setTesting(true); scene.current?.run(what, seat, drawing ? trialDraw(tiles, setDrawnTrial) : null); };
   const step = (what: Step, label: string, title: string, cls = btn) => (
     <button key={what} type="button" className={cls} title={title} disabled={off} onClick={() => { run(what); }}>{label}</button>
   );
@@ -350,7 +354,7 @@ export default function Table3DPage({ onBack, main, onNo3d }: { onBack: () => vo
         )}
         {s.play && modelsIn && scene.current && (
           <PlayLayer
-            key={`${deck?.id ?? ''}${deck?.singleColorSets ? '#sc' : ''}`} scene={scene.current} tiles={tiles} deck={deck ?? null} running={running} round={info?.round ?? ''} testing={testing} idFaces={idFaces} idBreak={idBreak} drawDealer={s.drawDealer} setup={main}
+            key={`${deck?.id ?? ''}${deck?.singleColorSets ? '#sc' : ''}`} scene={scene.current} tiles={tiles} deck={deck ?? null} running={running} round={info?.round ?? ''} testing={testing} idFaces={idFaces} idBy={idBy} order={drawing ? drawnGame : null} onOrder={setDrawnGame} setup={main}
             onExit={exitPlay} onDealing={setDealing}
           />
         )}
@@ -462,7 +466,7 @@ export default function Table3DPage({ onBack, main, onNo3d }: { onBack: () => vo
           {step('winDraw', 'Win: self-draw', 'Wins with the next tile of the wall')}
           {step('winDiscard', 'Win: discard', 'Wins on another player’s discard')}
           {step('chips', 'Move chips', 'The identity chips go to the next holes clockwise, as after a round')}
-          <button type="button" className={btn} disabled={off} title={`Runs the way that is switched on in Settings: ${idFaces ? 'everyone rolls a die for the value on their chip' : `${s.drawDealer ? 'everyone draws a tile, and the Clover deals' : 'the dealer die picks who deals'}, then ${idBreak ? 'the three dice set the others’ values' : 'the specials take their places'}`}`} onClick={() => { run('idDice'); }}>Set identities</button>
+          <button type="button" className={btn} disabled={off} title={{ three: 'Everyone rolls the color, shape and fill dice', draw: 'Everyone draws a special tile, and the Clover deals', die: 'The six-sided die picks who deals', each: 'Everyone rolls a die for the value on their chip' }[idBy]}onClick={() => { run('idDice'); }}>Set identities</button>
           {step('newGame', 'New game', 'The chips leave the table and you are the dealer again')}
           {step('many', '10 fast', 'Ten quick discards, to see many tiles bump')}
         </aside>

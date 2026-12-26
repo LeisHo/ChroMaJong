@@ -16,7 +16,7 @@ import type { DieFace } from '../../../shared/identity.ts';
 import { faceKey } from './chipArt.tsx';
 import { hkSkin } from './hkSkin.tsx';
 import { HK_WIND_NAMES, hkSeatWind } from '../../../shared/hkMahjong.ts';
-import { TILE_META } from '../../../shared/deckConfig.ts';
+import { THREE_PROPS, type IdentitySettings } from '../../../shared/identity.ts';
 import { botDraws, drawnDealer, mayDraw, newDealerDraw, takeDealerTile, type DealerDraw } from '../../../shared/dealerDraw.ts';
 import type { DealerAsk, DealerTiles, GameTile, GameView, IdPlan, Slot, TableScene } from './tableScene.ts';
 import './play.css';
@@ -37,6 +37,10 @@ const BLANK = { hand: [], sets: [] };
 function idsOf(state: MauveRoomState): GameView['ids'] {
   const id = state.identity;
   if (!id || id.family === 'seats' || !id.roll) return undefined;
+  if (id.roll.three) {
+    const key = (value: string | null, k: number) => (value ? faceKey({ kind: 'value', prop: THREE_PROPS[k], value }) : null);
+    return { roll: id.roll.id, seats: [], three: id.roll.three.throws.map((t) => ({ seat: seatOf(t.player), keys: t.shown.map(key) })) };
+  }
   const seats: IdPlan['seats'] = [null, null, null, null];
   id.players.forEach((p, i) => {
     const value = p.parts.find((x) => x.t === 'value' || x.t === 'role'), part = value ?? p.parts[0];
@@ -46,17 +50,27 @@ function idsOf(state: MauveRoomState): GameView['ids'] {
   });
   return { roll: id.roll.id, seats };
 }
-/** The game's dealer, and whether the game rolled a die for it this round. */
-function dealerOf(state: MauveRoomState): GameView['dealer'] {
+/** The game's dealer, and whether the game rolled a die for it this round. `first` = a die picked who deals first. */
+function dealerOf(state: MauveRoomState, first: boolean): GameView['dealer'] {
   const id = state.identity;
+  if (first && state.roundNumber === 1) return { seat: seatOf(state.players.findIndex((p) => p.id === starterOf(state))), rolled: true };
   if (!id || id.dealer === null) return undefined;
   return { seat: seatOf(id.dealer), rolled: Boolean(id.roll && id.roll.dealerRoll !== null && id.roll.round === state.roundNumber) };
 }
-function viewOf(state: MauveRoomState, viewerId: string, typeOf: Map<string, number>, game: number): GameView {
+/** One AI player keeps the hand apart by color, with the specials on their own. Who it is and the order of the groups are drawn once per game. */
+interface Habit { player: number; order: string[] }
+const newHabit = (tiles: Array<{ color: string; special?: string }>): Habit => {
+  const order = [...new Set(tiles.map(kindOf))];
+  for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+  return { player: 1 + Math.floor(Math.random() * 3), order };
+};
+const kindOf = (t: { color: string; special?: string }): string => (t.special ? 'special' : t.color);
+const groupIn = (h: Habit, t: MauveTile): number => Math.max(0, h.order.indexOf(kindOf(t)));
+function viewOf(state: MauveRoomState, viewerId: string, typeOf: Map<string, number>, game: number, first: boolean, habit: Habit): GameView {
   const show = (t: MauveTile): GameTile => ({ id: t.id, type: typeOf.get(t.key) ?? -1 });
   const seats: GameView['seats'] = [BLANK, BLANK, BLANK, BLANK];
   state.players.forEach((p, i) => {
-    seats[seatOf(i)] = { hand: p.concealedHand.map((t) => (p.id === viewerId ? show(t) : { id: t.id, type: -1 })), sets: [...(p.flowers?.length ? [p.flowers.map(show)] : []), ...p.exposedMelds.map((m) => m.tiles.map(show))] };
+    seats[seatOf(i)] = { hand: p.concealedHand.map((t) => (p.id === viewerId ? show(t) : i === habit.player ? { id: t.id, type: -1, group: groupIn(habit, t) } : { id: t.id, type: -1 })), sets: [...(p.flowers?.length ? [p.flowers.map(show)] : []), ...p.exposedMelds.map((m) => m.tiles.map(show))] };
   });
   const by = new Map(state.players.map((p, i) => [p.id, seatOf(i)]));
   const discards = state.discardHistory.map((d) => ({ ...show(d.tile), by: by.get(d.playerId) ?? 0 }));
@@ -75,7 +89,7 @@ function viewOf(state: MauveRoomState, viewerId: string, typeOf: Map<string, num
     round: `${game}:${state.roundNumber}`,
     bag: Object.entries(state.initialTileCounts).flatMap(([k, n]) => Array<number>(n).fill(typeOf.get(k) ?? 0)),
     hand: state.ruleConfig.targetTiles - 1, starter: seatOf(state.players.findIndex((p) => p.id === starterOf(state))),
-    seats, discards, win, ids: idsOf(state), dealer: dealerOf(state),
+    seats, discards, win, ids: idsOf(state), dealer: dealerOf(state, first),
     colors: state.colorCodeDiscardsByPlayer ? [0, 1, 2, 3].map((seat) => PLAYER_COLORS[seatOf(seat)]) : null,
   };
 }
@@ -89,7 +103,14 @@ function starterOf(state: MauveRoomState): string {
 
 let games = 0;
 
-type Specials = Array<{ key: string; special?: string }>;
+// Set once, at the start of the game: from then on only the deal goes around. What an identity is worth stays as set in the dev panel.
+const ONCE = { enabled: true, dealerStarts: true, animOn: false, cycleRounds: 1e9 };
+/** Everyone has a color, a shape and a fill of their own. Three small badges leave room for the name. */
+const THREE: Partial<IdentitySettings> = { ...ONCE, family: 'three', badgeSize: 14 };
+/** The dealer is the Clover, the others have the other specials: as drawn, or clockwise in the usual order. */
+const seatsAs = (order: string[] | null): Partial<IdentitySettings> => ({ ...ONCE, family: 'seats', ...(order ? { seatOrder: order as [string, string, string] } : {}) });
+
+type Specials = Array<{ key: string; color: string; special?: string }>;
 /** One tile per player to draw from: you and three AI players. Null when the deck has no Clover or too few specials. */
 const newDraw = (tiles: Specials): DealerDraw | null => newDealerDraw([false, true, true, true], tiles.flatMap((t) => t.special ?? []));
 /** What the table may know of it. */
@@ -97,13 +118,15 @@ const shownOf = (d: DealerDraw, tiles: Specials): DealerTiles => {
   const dealer = drawnDealer(d);
   return { by: d.by.map((p) => (p === null ? null : seatOf(p))), yours: mayDraw(d).includes(0), dealer: dealer === null ? null : seatOf(dealer), types: dealer === null ? null : d.hidden.map((special) => tiles.findIndex((t) => t.special === special)) };
 };
+/** The specials the others drew, clockwise from the one with the Clover. */
+const orderOf = (d: DealerDraw): string[] => [1, 2, 3].map((k) => d.hidden[d.by.indexOf((drawnDealer(d)! + k) % 4)]);
 /** The same drawing on its own, for the animation button. */
-export function trialDraw(tiles: Specials): DealerAsk | null {
+export function trialDraw(tiles: Specials, onOrder: (order: string[]) => void): DealerAsk | null {
   let d = newDraw(tiles);
-  return d && { now: () => shownOf(d!, tiles), take: (place) => { d = takeDealerTile(d!, 0, place); }, next: () => { d = botDraws(d!); }, open: () => {}, done: () => {} };
+  return d && { now: () => shownOf(d!, tiles), take: (place) => { d = takeDealerTile(d!, 0, place); }, next: () => { d = botDraws(d!); }, open: () => onOrder(orderOf(d!)), done: () => {} };
 }
 /** Drawn again only for the game's own changes: the page around it changes often. */
-export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, round, testing, idFaces, idBreak, drawDealer, setup, onExit, onDealing }: {
+export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, round, testing, idFaces, idBy, order, onOrder, setup, onExit, onDealing }: {
   scene: TableScene; tiles: Specials; deck: DeckGameDef | null;
   /** From the table: whether it still plays something, and which round lies on it. */
   running: boolean; round: string;
@@ -111,15 +134,18 @@ export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, 
   testing: boolean;
   /** The sides of the identity dice while they are switched on. */
   idFaces: DieFace[] | null;
-  /** The three dice of the wall break set the identities. */
-  idBreak: boolean;
-  /** Everyone draws a tile for the first dealer. Read once, when the game starts. */
-  drawDealer: boolean;
+  /** How the identities are set: three dice each, drawing the specials, or a die for the dealer alone. The way the first dealer is found is read once, when the game starts. */
+  idBy: 'three' | 'draw' | 'die' | 'each';
+  /** The specials drawn, clockwise from the dealer. */
+  order: string[] | null; onOrder: (order: string[] | null) => void;
   /** The game was started on the startup page: its players, deck and rules. Read once, when the game starts. */
   setup?: LocalMauveSetupConfig;
   onExit: () => void; onDealing: (v: boolean) => void;
 }) {
   const [no] = useState(() => ++games);
+  // The six-sided die picks the first dealer (Hong Kong Mahjong has its own way).
+  const [dealerDie] = useState(() => (idBy === 'die' || idBy === 'three') && deck?.variant !== 'hk');
+  const [habit] = useState(() => newHabit(tiles));
   const [now, setNow] = useState('');
   const hold = testing || running || round !== now;
   const game = useLocalMauveGame({ hold });
@@ -128,14 +154,12 @@ export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, 
   // The identity dice of this page: the game's own rolled identities, with this die. What a match is worth and everything else stays as set in the dev panel.
   // Laid over those settings only while this game runs, and before it starts. A change counts from the next round on.
   useLayoutEffect(() => {
-    // Three dice for everyone: the game's "property roles". They are thrown every round, so every round has its own values, and whoever holds the
-    // Clover is the dealer who throws them. Who scores what, the points and the order of the three stay as set in the dev panel.
-    if (idBreak) { overrideIdentity({ enabled: true, family: 'roles', rollTiming: 'round', dealerStarts: true, animOn: false }); return; }
+    if (idBy !== 'each') { overrideIdentity(idBy === 'three' ? THREE : seatsAs(order)); return; }
     overrideIdentity(idFaces && {
       enabled: true, family: 'rolled', dieColor: true, dieShape: true, dieFill: true, dieCount: false, facesPerValue: 1, cloverFaces: idFaces.filter((f) => f.kind === 'clover').length,
       animOn: false, // the dice roll on the table
     });
-  }, [idFaces, idBreak]);
+  }, [idFaces, idBy, order]);
   useEffect(() => () => overrideIdentity(null), []);
 
   // Drawing for the first dealer. The game is set up behind it, so its whole screen is there, and starts afresh with the dealer who was drawn.
@@ -149,8 +173,12 @@ export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, 
     take: (place) => putDraw(takeDealerTile(drawNow.current!, 0, place)),
     next: () => putDraw(botDraws(drawNow.current!)),
     open: () => setOpen(true),
-    done: () => { const d = drawNow.current; if (d) { begin.current(drawnDealer(d) ?? undefined); putDraw(null); } },
-  }), [tiles, putDraw]);
+    done: () => { const d = drawNow.current; if (!d) return;
+      const o = orderOf(d) as [string, string, string];
+      overrideIdentity(seatsAs(o)); onOrder(o); // before the round is set up
+      begin.current(drawnDealer(d) ?? undefined); putDraw(null);
+    },
+  }), [tiles, putDraw, onOrder]);
 
   // The same setup the lobby starts with: its defaults, then the dev panel's game settings. Always four players, for the four sides of the table.
   useEffect(() => {
@@ -178,8 +206,9 @@ export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, 
         maxPoints: deck.scoring.maxPoints && deck.scoring.maxPoints > 0 ? deck.scoring.maxPoints : 200, allDifferentCountsPoints: deck.allDiff,
       } : {}),
     });
-    begin.current();
-    if (drawDealer && activeDeckGame()?.variant !== 'hk') putDraw(newDraw(tiles));
+    onOrder(null);
+    begin.current(dealerDie ? Math.floor(Math.random() * 4) : undefined);
+    if (idBy === 'draw' && activeDeckGame()?.variant !== 'hk') putDraw(newDraw(tiles));
     return () => {
       resetLocalMauve();
       setDeckGame(before); // a game waiting on the main page keeps its deck
@@ -222,7 +251,7 @@ export const PlayLayer = memo(function PlayLayer({ scene, tiles, deck, running, 
   const sent = useRef('');
   useLayoutEffect(() => {
     if (!state || !viewerId) return;
-    const v = viewOf(state, viewerId, typeOf, no);
+    const v = viewOf(state, viewerId, typeOf, no, dealerDie, habit);
     const sig = JSON.stringify({ ...v, bag: 0, seats: v.seats.map((x, seat) => ({ hand: seat ? x.hand.map((t) => t.id) : x.hand.map((t) => t.id).sort(), sets: x.sets })) });
     scene.touch();
     if (draw) {

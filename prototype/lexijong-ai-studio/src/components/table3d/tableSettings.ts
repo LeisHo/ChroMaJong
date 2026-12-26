@@ -11,7 +11,7 @@ export type NumKey =
   | 'handWidth' | 'handGap' | 'handBottom' | 'handTilt' | 'handLift' | 'handLight'
   | 'camHeight' | 'camTurn' | 'camDist' | 'camFov' | 'camX' | 'camZ'
   | 'lightPower' | 'lightTurn' | 'lightHeight' | 'roomLight' | 'exposure' | 'shadowDark' | 'shadowSoft'
-  | 'idSides' | 'idSize' | 'idForce' | 'idRead' | 'idArt' | 'sweepHand' | 'sweepRoll' | 'sweepGlide' | 'dieFlick' | 'holdTime' | 'icWobble' | 'icWobbleTime' | 'icNear' | 'icNearTime' | 'icDrag'
+  | 'idBy' | 'idSides' | 'idSize' | 'idForce' | 'idRead' | 'idArt' | 'sweepHand' | 'sweepRoll' | 'sweepGlide' | 'dieFlick' | 'holdTime' | 'icWobble' | 'icWobbleTime' | 'icNear' | 'icNearTime' | 'icDrag'
   | 'tileShine' | 'tableShine' | 'artSize' | 'markEdge'
   | 'drawTime' | 'raiseTime' | 'raiseUp' | 'thinkMoves' | 'thinkTime' | 'arrangeTime' | 'turnGap'
   | 'shuffleTime' | 'shuffleForce' | 'shuffleHands' | 'shuffleCircle' | 'shuffleReach' | 'shuffleWander' | 'shuffleTosses' | 'shuffleLift' | 'shuffleFlip' | 'shuffleHeap'
@@ -19,7 +19,7 @@ export type NumKey =
   | 'ic1Outer' | 'ic1Inner' | 'ic1Art' | 'ic1Turn' | 'ic2Outer' | 'ic2Inner' | 'ic2Line' | 'ic2Gap' | 'ic2Angle' | 'ic2Icon' | 'ic3Outer' | 'ic3Inner' | 'ic3Art' | 'ic3Turn'
   | 'rowTiles' | 'rowCount' | 'rowDist' | 'rowGap' | 'celSteps' | 'celDark' | 'celLine'
   | 'buildTime' | 'liftTime' | 'dealGap' | 'drawMix' | 'diceSize' | 'dieBorder' | 'diceForce' | 'dicePause' | 'countTime' | 'breakGap' | 'claimPause' | 'claimTime' | 'openTime' | 'showSize' | 'roundTurns' | 'winner';
-export type BoolKey = 'drawDealer' | 'idDice' | 'propDice' | 'diceColor' | 'sound' | 'othersPlay' | 'marks' | 'faceYou' | 'shadows' | 'showWin' | 'rows' | 'cel' | 'icFaceYou' | 'icClear' | 'ic1Flip' | 'ic2Flip' | 'ic3Flip' | 'camLimit' | 'fps' | 'play' | 'hk' | 'sc';
+export type BoolKey = 'diceColor' | 'sound' | 'othersPlay' | 'marks' | 'faceYou' | 'shadows' | 'showWin' | 'rows' | 'cel' | 'icFaceYou' | 'icClear' | 'ic1Flip' | 'ic2Flip' | 'ic3Flip' | 'camLimit' | 'fps' | 'play' | 'hk' | 'sc';
 export type ColorKey = 'colFelt' | 'colEdge' | 'colBack' | 'colFront' | 'colRoom' | 'colLine';
 export type Settings = Record<NumKey, number> & Record<BoolKey, boolean> & Record<ColorKey, string> & { deckId: string; /** The size of the tiles: a layer name of the tile file. */ tileType: string };
 
@@ -72,15 +72,16 @@ export const GROUPS: Group[] = [
     ],
   },
   {
-    id: 'iddice', title: 'Identity dice',
-    picks: [{ key: 'idSides', label: 'Their die has', options: ['10 sides: 1 Clover', '12 sides: 3 Clovers'] }],
-    // Only one of the two can be on: Table3DPage switches the other off.
-    bools: [{ key: 'propDice', label: 'The color, shape and fill dice also set the identities: the dealer is Clover, the others get what was rolled' }, { key: 'idDice', label: 'Everyone rolls for the value on their chip' }],
+    id: 'iddice', title: 'Identities',
+    picks: [
+      { key: 'idBy', label: 'Set at the start by', options: ['1: Three dice each: color, shape and fill', '2: Drawing the special tiles', '3: The six-sided die: who deals', '4: One 10 or 12 sided die each'] },
+      { key: 'idSides', label: 'The single die (4) has', options: ['10 sides: 1 Clover', '12 sides: 3 Clovers'] },
+    ],
     nums: [
-      n('idSize', 'Size', 1, 10, 0.1, 4.6, { unit: 'cm', floor: 0.5 }),
-      n('idArt', 'Picture size', 30, 130, 1, 100, { unit: '%', floor: 10, hint: '100 = as large as fits on a side' }),
-      n('idForce', 'Throw strength', 10, 400, 1, 200, { unit: 'cm/s', floor: 5 }),
-      n('idRead', 'Time to read them', 0, 10, 0.05, 1.6, { unit: 's', floor: 0 }),
+      n('idSize', 'Single die: size', 1, 10, 0.1, 4.6, { unit: 'cm', floor: 0.5 }),
+      n('idArt', 'Single die: picture size', 30, 130, 1, 100, { unit: '%', floor: 10, hint: '100 = as large as fits on a side' }),
+      n('idForce', 'Single die: throw strength', 10, 400, 1, 200, { unit: 'cm/s', floor: 5 }),
+      n('idRead', 'Time to read the dice', 0, 10, 0.05, 1.6, { unit: 's', floor: 0 }),
     ],
   },
   {
@@ -164,7 +165,7 @@ export const GROUPS: Group[] = [
       n('turnGap', 'Pause between turns', 0, 4, 0.05, 0.5, { unit: 's', floor: 0 }),
     ],
     bools: [
-      { key: 'drawDealer', label: 'Draw for the first dealer: one of each special lies face down, everyone takes one, the Clover deals (from the next game on)' }, { key: 'diceColor', label: 'The fill and shape dice take the color rolled (off = black and white)' },
+      { key: 'diceColor', label: 'The fill and shape dice take the color rolled (off = black and white)' },
       { key: 'sound', label: 'Sounds' },
       { key: 'othersPlay', label: 'The others play after your discard' },
       { key: 'showWin', label: 'Show the winning hand up close' },
@@ -265,8 +266,8 @@ export const GROUPS: Group[] = [
 /** Colors: an empty string means "as in the model" (or the page's own background). */
 export const DEFAULTS: Settings = {
   ...(Object.fromEntries(GROUPS.flatMap((g) => g.nums.map((d) => [d.key, d.def]))) as Record<NumKey, number>),
-  winner: -1, dealerArt: 2, icStyle: 1, icModel: 2, idSides: 1,
-  drawDealer: false, idDice: false, propDice: false, diceColor: false, sound: true, othersPlay: true, marks: false, faceYou: true, shadows: true, showWin: true, rows: false, cel: false, icFaceYou: false, icClear: true, ic1Flip: false, ic2Flip: false, ic3Flip: false, camLimit: true, fps: false,
+  winner: -1, dealerArt: 2, icStyle: 1, icModel: 2, idBy: 1, idSides: 1,
+  diceColor: false, sound: true, othersPlay: true, marks: false, faceYou: true, shadows: true, showWin: true, rows: false, cel: false, icFaceYou: false, icClear: true, ic1Flip: false, ic2Flip: false, ic3Flip: false, camLimit: true, fps: false,
   play: false, // gameplay mode
   sc: false, // TEST: every set one color (deckGame singleColorSets), only meant for gameplay mode
   hk: false, // real Hong Kong Mahjong (hkMahjong.ts), only meant for gameplay mode
@@ -284,6 +285,8 @@ export function loadSettings(): Settings {
     if (typeof v.wallDist === 'number' && v.wallY === undefined) v.wallY = Math.round((v.wallDist - 22.6) * 10) / 10;
     // Until 12-26 the color edge around discards was five times as wide, and the part that shows under the rounded tile edge (0.083) wasn't counted.
     if (typeof v.markWidth === 'number' && v.markEdge === undefined) v.markEdge = Math.round((v.markWidth + 0.083) * 200) / 1000;
+    // Until 12-25 the ways to set the identities were three checkboxes.
+    if (v.idBy === undefined && (v.idDice || v.drawDealer)) v.idBy = v.idDice ? 4 : 2;
     for (const k of Object.keys(DEFAULTS)) {
       const d = (DEFAULTS as Record<string, unknown>)[k];
       if (typeof v[k] === typeof d && (typeof d !== 'number' || Number.isFinite(v[k]))) out[k] = v[k];

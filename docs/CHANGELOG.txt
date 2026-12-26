@@ -1562,3 +1562,16 @@ pushed yet when written.
 2026-12-25 11:09 PM EST - Removed two accidental copy decks (Leis asked)
 - "Deck Style Tests (other copy)" and "Cantonese - STUDY (single color) (other copy)" are removed for good; the originals and COLOR are untouched. Backup: saves/accidental-copies-backup-2026-12-26.json.
 - Files: oneTimeFixes.ts
+
+2026-12-25 11:33 PM EST - 3D table: three ways to set the identities, new table model, pip dice
+- Settings, Identities: one dropdown "Set at the start by": three dice each (default), drawing the special tiles, the six-sided die (who deals), one 10 or 12 sided die each. Replaces the three separate checkboxes.
+- Three dice each: every player rolls color, shape and fill. A value someone else has is rolled again until the values run out, so the fourth player keeps what they roll. Three chips per player, on the new table rim with three spots per side (from TABLE-5.fbx).
+- Drawing the special tiles now sets the identities too, and the Clover deals.
+- Regular dice with pips decide where the deal starts.
+- Chips with a shape or a fill are in the player's color, no more black and white chips.
+- Order at the start of a game: who deals, identities, regular dice, deal.
+- shared/identity.ts: new family "three" and identityValues(state, playerIndex) = a player's color, shape and fill.
+
+2026-12-25 11:33 PM EST - 3D table: one AI player keeps its hand in groups
+- In every game on the 3D table one of the three AI players sorts its hand by color, with the specials on their own, and leaves a small gap between the groups. Tiles it draws go to their group.
+- Which player it is and the order of the groups are drawn once per game. The tile fronts stay blank.

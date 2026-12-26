@@ -114,7 +114,7 @@ export function square(q: THREE.Quaternion): THREE.Quaternion {
   return new THREE.Quaternion().setFromAxisAngle(UP, Math.round(turn / step) * step - turn).multiply(q);
 }
 
-/** The three dice of the wall break: one for the color, one for the fill, one for the shape. Every value is on two opposite sides. */
+/** The dice for the identities: one for the color, one for the fill, one for the shape. Every value is on two opposite sides. */
 export type DieKind = 'color' | 'fill' | 'shape';
 export const DIE_KINDS: DieKind[] = ['color', 'fill', 'shape'];
 /** Which of its three values the die shows on top: 0 = Red, Hatch, Dot; 1 = Blue, Solid, Face; 2 = Yellow, Fill, Line. */
@@ -201,6 +201,18 @@ export function paintSides(kind: DieKind, colors: string[], border: number): THR
   return sideTexture(cv);
 }
 export const dieMesh = (kind: DieKind, colors: string[], border: number): THREE.Group => plainDie(paintSides(kind, colors, border));
+/** The sides of a regular die, 1 to 6 dots; as on Chinese dice the 1 is large, and the 1 and the 4 are red. */
+export function paintPips(): THREE.CanvasTexture {
+  const cell = 256, cv = document.createElement('canvas');
+  cv.width = cell * 6; cv.height = cell;
+  const c = cv.getContext('2d')!, near = 0.27, far = 0.73;
+  const spots = [[], [[0.5, 0.5]], [[near, near], [far, far]], [[near, near], [0.5, 0.5], [far, far]], [[near, near], [far, near], [near, far], [far, far]], [[near, near], [far, near], [0.5, 0.5], [near, far], [far, far]], [[near, near], [near, 0.5], [near, far], [far, near], [far, 0.5], [far, far]]];
+  for (let n = 1; n <= 6; n++) {
+    c.fillStyle = n === 1 || n === 4 ? '#c8102e' : '#111111';
+    for (const [x, y] of spots[n]) { c.beginPath(); c.arc((n - 1 + x) * cell, y * cell, (n === 1 ? 0.17 : 0.095) * cell, 0, Math.PI * 2); c.fill(); }
+  }
+  return sideTexture(cv);
+}
 /** How far the edges of a die of size 1 are rounded. */
 const ROUND = 0.13;
 /** A white cube with a picture on every side: `map` holds sides 1 to 6 next to each other. Size 1. */

@@ -19,18 +19,18 @@ import { DEALER_COLORS, DEALER_SIDES } from './dealerDie.ts';
  * Style 1 = the special's icon, 2 = its color and fill, 3 = the special's whole picture. Each style has its own settings.
  */
 export interface ChipKind { symbol: string; color: string; fill?: string; key?: string }
-export function chipKinds(tiles: ModelTile[], ids = getIdentitySettings()): ChipKind[] {
-  return [ids.dealerSpecial, ...ids.seatOrder].map((symbol, i) => {
+export function chipKinds(tiles: ModelTile[], ids = getIdentitySettings(), order: string[] | null = null): ChipKind[] {
+  return [ids.dealerSpecial, ...(order ?? ids.seatOrder)].map((symbol, i) => {
     const t = tiles.find((x) => x.special === symbol);
     // The dealer's special stands for no single fill.
     return { symbol, color: t?.color ?? ['green', 'blue', 'red', 'yellow'][i], fill: i && !t?.fillWild ? t?.specialFill ?? t?.props.fill : undefined, key: t?.key };
   });
 }
 
-/** Changes whenever the identity settings do. */
-export function useChipKinds(tiles: ModelTile[]): ChipKind[] {
+/** Changes whenever the identity settings do. `order` = the specials the players drew, clockwise from the dealer. */
+export function useChipKinds(tiles: ModelTile[], order: string[] | null): ChipKind[] {
   const ids = useIdentitySettings();
-  const sig = JSON.stringify(chipKinds(tiles, ids));
+  const sig = JSON.stringify(chipKinds(tiles, ids, order));
   return useMemo(() => JSON.parse(sig) as ChipKind[], [sig]);
 }
 /** The icons as the game draws them, kept in a hidden element to paint from. */
@@ -67,8 +67,11 @@ const PROPERTY: Record<string, (c: CanvasRenderingContext2D, ink: string, r: num
 async function iconIn(svg: SVGSVGElement, ink: string): Promise<HTMLCanvasElement> {
   const m = document.createElement('canvas');
   m.width = m.height = SIZE;
-  const mc = m.getContext('2d', { willReadFrequently: true })!;
-  await paintSvg(mc, svg, SIZE, SIZE, 1, [-1.2, -1.2, 2.4, 2.4]);
+  await paintSvg(m.getContext('2d', { willReadFrequently: true })!, svg, SIZE, SIZE, 1, [-1.2, -1.2, 2.4, 2.4]);
+  return tinted(m, ink);
+}
+function tinted(m: HTMLCanvasElement, ink: string): HTMLCanvasElement {
+  const mc = m.getContext('2d')!;
   const px = mc.getImageData(0, 0, SIZE, SIZE), rgb = new Uint8ClampedArray(3);
   const n = parseInt(ink.replace('#', '').replace(/^(.)(.)(.)$/, '$1$1$2$2$3$3'), 16);
   rgb.set([(n >> 16) & 255, (n >> 8) & 255, n & 255]);
@@ -180,12 +183,14 @@ export async function paintDie(faces: DieFace[], s: Settings, host: HTMLElement)
   }));
   return cv;
 }
-/** The chip of a player who rolled this: the borders of the chip style in use, in the color it stands for (dark for a shape or fill), the picture inside. */
-export async function paintValueChip(f: DieFace, s: Settings, diameter: number, host: HTMLElement): Promise<ChipArt> {
+/** The colors a chip with a shape or a fill can have: those of the tiles, and the green of the Clover. */
+export const chipTints = (faces: DieFace[]): string[] => [...new Set([...faces.flatMap((f) => (f.kind === 'value' && f.prop === 'color' ? [f.value] : [])), ...DEALER_COLORS])];
+/** The chip of a player who rolled this: the borders of the chip style in use and the picture inside, in the color it stands for. A shape or a fill has none and takes `tint`, the player's. */
+export async function paintValueChip(f: DieFace, s: Settings, diameter: number, host: HTMLElement, tint: string): Promise<ChipArt> {
   const cv = document.createElement('canvas');
   cv.width = cv.height = SIZE;
   const c = cv.getContext('2d')!, R = SIZE / 2, mm = SIZE / (diameter * 10), L = lookOf(s, Math.round(s.icStyle)), ivory = s.colFront || '#fdfdfd';
-  const ink = f.kind === 'clover' ? colorHex('green', true) : f.prop === 'color' ? colorHex(f.value) : '#1F2937';
+  const ink = f.kind === 'clover' ? colorHex('green', true) : f.prop === 'color' ? colorHex(f.value) : colorHex(tint, tint === 'green');
   const outer = Math.min(R, L.outer * mm), inner = Math.min(R - outer, Math.min(L.inner, L.outer * 0.95) * mm), left = R - outer - inner;
   const disc = (r: number, color: string) => { c.fillStyle = color; c.beginPath(); c.arc(0, 0, Math.max(0, r), 0, Math.PI * 2); c.fill(); };
   c.translate(R, R);
@@ -194,7 +199,8 @@ export async function paintValueChip(f: DieFace, s: Settings, diameter: number, 
   disc(left, ivory);
   if (f.kind === 'value' && f.prop === 'color') { disc(left * 0.8, ink); return { cv, ink }; }
   const w = 2 * left * (f.kind === 'clover' ? 0.86 : 0.68);
-  c.drawImage(await facePicture(faceKey(f), SIZE, host), -w / 2, -w / 2, w, w);
+  const pic = await facePicture(faceKey(f), SIZE, host);
+  c.drawImage(f.kind === 'clover' ? pic : tinted(pic, ink), -w / 2, -w / 2, w, w);
   return { cv, ink };
 }
 

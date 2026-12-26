@@ -6,8 +6,9 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { intoPit, overlap, step, type Body, type SlideRules } from './slide.ts';
 import type { Atlas } from './tileArt.tsx';
-import { DIE_KINDS, dieMesh, dieValue, flatten, lying, paintSides, playThrow, sideOf, sideTexture, square, throwDice, topFace, valueOf, type DiceThrow, type Die } from './diceRoll.ts';
-import { blankSide, dealerDie, dealerPose, seatSide } from './dealerDie.ts';
+import { DIE_KINDS, dieMesh, dieValue, FACES, flatten, lying, paintPips, paintSides, plainDie, playThrow, sideOf, sideTexture, square, throwDice, topFace, valueOf, type DiceThrow, type Die, type DieKind } from './diceRoll.ts';
+import { blankSide, DEALER_COLORS, dealerDie, dealerPose, seatSide } from './dealerDie.ts';
+import { rollThree } from '../../../shared/identity.ts';
 import { roomBeside, type Room } from './sideRoom.ts';
 import { colorHex } from '../IdentityBadge.tsx';
 import { planWin, splitHand, type SetCheck } from './tableHands.ts';
@@ -80,7 +81,11 @@ export interface Info { wall: number; discards: number; running: boolean; captio
 /** A place on the page, in pixels from the corner of the table picture. */
 export interface Slot { x: number; y: number; w: number; h: number; /** Being dragged. */ held?: boolean }
 /** A tile of the game; type -1 = you cannot know what it is. */
-export interface GameTile { id: string; type: number }
+export interface GameTile {
+  id: string; type: number;
+  /** For a player who keeps the hand in groups: which one this tile belongs to, from that player's left. */
+  group?: number;
+}
 /** What the table has to show of a game. Seats as everywhere here. */
 export interface GameView {
   round: string;
@@ -101,15 +106,24 @@ export interface GameView {
 /** Red, Blue and Yellow as the tiles have them now. */
 const dieColors = () => ['red', 'blue', 'yellow'].map((c) => colorHex(c));
 const DIE_INK = '#000000';
+/** From one hole to the next on the table with three per player, as in the model. */
+const HOLES = 4;
+/** Where the regular dice are among all dice: after the color, fill and shape dice and the dealer die. */
+const WALL_DICE = [4, 5, 6];
+/** The kinds of dice in the order of a player's holes. */
+const SLOTS: DieKind[] = ['color', 'shape', 'fill'];
 /** Tiles drawn for the first dealer, as far as the table may know: who took which (null = still free), whether you still have to choose, and what they are once all are turned over. */
 export interface DealerTiles { by: Array<number | null>; yours: boolean; types: number[] | null; /** Who has the Clover, once all are turned over. */ dealer: number | null }
 /** Whoever runs the drawing: `take` = you clicked a tile, `next` = the table is ready for the next step, `open` = the tiles are turned over, `done` = everyone has seen them. */
 export interface DealerAsk { now: () => DealerTiles; take: (place: number) => void; next: () => void; open: () => void; done: () => void }
-export interface IdPlan { roll: string; seats: Array<{ key: string; rolls: boolean } | null> }
-/** What the identity dice look like: the value on every side, their pictures next to each other, and the picture of each value for the chips. Without pictures the three dice of the wall break set the identities, and `keys` are the values there are. */
+/** `three` = three dice each: every throw in order, with what the dice show (color, shape, fill; null = that one isn't thrown). `seats` is empty then. */
+export interface IdPlan { roll: string; seats: Array<{ key: string; rolls: boolean } | null>; three?: Array<{ seat: number; keys: Array<string | null> }> }
+/** What the identity dice look like: the value on every side, their pictures next to each other, and the picture of each value for the chips. Without pictures everyone rolls the three dice, and `keys` are the values there are. */
 /** The picture on a chip, and the color of the chip itself. */
 export interface ChipArt { cv: HTMLCanvasElement; ink: string }
 interface ChipLook { face: THREE.Texture; body: THREE.Texture }
+/** The name of a shape's or fill's chip in a color. */
+export const tintKey = (key: string, color: string): string => `${key} ${color}`;
 export interface IdLook { sides: Sides; keys: string[]; pictures: HTMLCanvasElement | null; chips: Map<string, ChipArt> }
 /** A script pauses for a number of seconds, or until something is true. */
 type Script = Generator<number | (() => boolean), void, void>;
@@ -239,6 +253,8 @@ export class TableScene {
   private feltHalf = 35;
   /** The place in the walls (see `ring`) that is dealt first, and the gap the break leaves next to it. */
   private breakAt = 0;
+  /** What the regular dice showed when the wall was broken without showing it. */
+  private broke = [1, 1, 1];
   private dice: Array<{ mesh: THREE.Group; die: Die; move?: { from: Pose; to: Pose; t: number; dur: number; /** Lifted this high on the way. */ high?: number; /** Taken off the table. */ gone?: boolean } }> = [];
   private rolling = false;
   /** The throw that is being shown. */
@@ -248,6 +264,8 @@ export class TableScene {
   private idDice: THREE.Group[] = [];
   private idRoll: { path: Throw; t: number; seats: number[]; gone: number } | null = null;
   private idPlan: IdPlan | null = null;
+  /** The game's values, unless the way they are set was changed since: then the next round brings new ones. */
+  private get planNow(): IdPlan | null { return this.idLook && this.idPlan && this.idLook.three === Boolean(this.idPlan.three) ? this.idPlan : null; }
   /** The roll whose values the chips show now; empty = they show the specials. */
   private idShown = '';
   private seatArt: ChipLook[] = [];
@@ -258,7 +276,7 @@ export class TableScene {
   /** Shows how far your hand reaches while you sweep. */
   private handRing = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.6, depthTest: false, depthWrite: false }));
   /** Identity chips: the first is the dealer's, the others follow clockwise. `on` = on the table (before a game the holes are empty). */
-  private chips: Array<{ mesh: THREE.Group; face: THREE.MeshStandardMaterial; body: THREE.MeshStandardMaterial; on: boolean; seat: number; /** The value rolled, while the chips show those. */ key?: string; move?: { from: Pose; t: number; dur: number; flips: number; grow: -1 | 0 | 1; heard?: boolean } }> = [];
+  private chips: Array<{ mesh: THREE.Group; face: THREE.MeshStandardMaterial; body: THREE.MeshStandardMaterial; on: boolean; seat: number; /** Which of the player's holes, from the corner on: 0 = color, 1 = shape, 2 = fill with three dice each, otherwise always 0. */ slot: number; /** The value rolled, while the chips show those. */ key?: string; move?: { from: Pose; t: number; dur: number; flips: number; grow: -1 | 0 | 1; heard?: boolean } }> = [];
   /** Middle of the hole at a corner of the table, as measured on the chips of the model. */
   private hole = { side: 0, y: 0 };
   /** The chip that comes with the table, and the one from its own file; which of the two is in use. */
@@ -333,6 +351,9 @@ export class TableScene {
     const four = dealerDie();
     four.visible = false; this.scene.add(four);
     this.dice.push({ mesh: four, die: throwDice(1, 1, 0)[0] });
+    // And three regular ones for the wall.
+    const pips = paintPips();
+    for (const _ of WALL_DICE) { const mesh = plainDie(pips); mesh.visible = false; this.scene.add(mesh); this.dice.push({ mesh, die: throwDice(1, 1, 0)[0] }); }
     this.handRing.visible = false; this.handRing.renderOrder = 5;
     this.scene.add(this.handRing);
     this.marks = new THREE.InstancedMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ toneMapped: false }), MAX);
@@ -351,8 +372,9 @@ export class TableScene {
   // ----- models -----
 
   /** Puts a table model in place: centered, with its playing surface at height 0. */
-  setTable(parts: Part[]): void {
+  setTable(parts: Part[], rim?: Part): void {
     this.dropLooks();
+    this.rim = null;
     this.tableGroup.clear();
     this.tableMats = [];
     const loose = parts.filter((p) => /\bIC ?\d/i.test(p.name ?? ''));
@@ -373,9 +395,20 @@ export class TableScene {
       mesh.receiveShadow = true;
       mesh.castShadow = p.material !== feltMat;
       this.tableGroup.add(mesh);
+      if (rim && p.name === rim.name) this.rim = { mesh, one: p.geometry, three: rim.geometry.translate(-cx, -top, -cz) };
       if (!this.tableMats.some((m) => m.mat === p.material)) this.tableMats.push({ mat: p.material, felt: p.material === feltMat, color: p.material.color.clone() });
     }
     this.setChips(loose, cx, top, cz);
+    this.showRim();
+    this.apply(this.s);
+  }
+  /** The table's edge: with one hole per player, and with three (Leis's TABLE-5). Everything else of the two tables is the same. */
+  private rim: { mesh: THREE.Mesh; one: THREE.BufferGeometry; three: THREE.BufferGeometry } | null = null;
+  private showRim(): void {
+    const want = this.rim && (this.idLook?.three ? this.rim.three : this.rim.one);
+    if (!this.rim || !want || this.rim.mesh.geometry === want) return;
+    this.dropLooks();
+    this.rim.mesh.geometry = want;
     this.apply(this.s);
   }
   /** The chips are taken out of the table model. They tell where the holes are, and they are the first of the chip models. */
@@ -397,7 +430,7 @@ export class TableScene {
     this.makeChips();
     this.apply(this.s);
   }
-  /** Four loose pieces of the chosen model, one per player. They take over from the ones on the table, wherever those are. */
+  /** Loose pieces of the chosen model, one per player, and with three dice each two more for everyone. They take over from the ones on the table, wherever those are. */
   private makeChips(): void {
     const was = this.chips, part = (Math.round(this.s.icModel) === 2 && this.otherChip) || this.tableChip;
     for (const c of was) { c.mesh.removeFromParent(); c.face.dispose(); c.body.dispose(); for (const m of c.mesh.children.slice(1)) (m as THREE.Mesh).geometry.dispose(); }
@@ -408,7 +441,7 @@ export class TableScene {
     const mat = part.material, { up, r } = faceOver(part.geometry), down = up.clone().rotateX(Math.PI);
     this.chipFace = 2 * r;
     mat.side = THREE.FrontSide;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 12; i++) {
       const face = new THREE.MeshStandardMaterial({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
       const own = mat.clone(), mesh = new THREE.Group(), body = new THREE.Mesh(part.geometry, own), a = new THREE.Mesh(up, face), b = new THREE.Mesh(down, face);
       body.castShadow = true;
@@ -416,7 +449,7 @@ export class TableScene {
       mesh.add(body, a, b);
       mesh.visible = false;
       this.scene.add(mesh);
-      this.chips.push({ mesh, face, body: own, on: was[i]?.on ?? false, seat: was[i]?.seat ?? (this.dealer + 3 * i) % 4, key: was[i]?.key, move: was[i]?.move });
+      this.chips.push({ mesh, face, body: own, on: was[i]?.on ?? false, slot: Math.floor(i / 4), seat: was[i]?.seat ?? (i < 4 ? (this.dealer + 3 * i) % 4 : i % 4), key: was[i]?.key, move: was[i]?.move });
     }
   }
   /** One picture per chip, the dealer's first. */
@@ -465,7 +498,9 @@ export class TableScene {
   /** Every chip gets the picture it stands for now. */
   private dressChips(): void {
     this.chips.forEach((c, i) => {
-      const look = (this.idShown && this.idLook?.chips.get(c.key ?? '')) || this.seatArt[i];
+      // A shape or a fill comes in the player's color: that of their color chip, or else that of their seat.
+      const key = c.key ?? '', tint = (this.idLook?.three && this.chips[i % 4].key?.split(':')[1]) || DEALER_COLORS[i % 4];
+      const look = (this.idShown && (this.idLook?.chips.get(key) ?? this.idLook?.chips.get(tintKey(key, tint)))) || this.seatArt[i % 4];
       if (!look || c.face.map === look.face) return;
       c.face.map = look.face; c.body.map = look.body;
       c.body.color.set('#ffffff');
@@ -484,22 +519,27 @@ export class TableScene {
     const pictures = look?.pictures;
     if (look && pictures) this.idDice = [0, 1, 2, 3].map(() => { const d = identityDie(look.sides, this.picture(pictures)); d.visible = false; this.scene.add(d); return d; });
     if (!look && !this.game) this.idPlan = null;
+    if (this.idShown && Boolean(this.idLook?.three) !== Boolean(was?.three)) { this.idShown = ''; if (!this.game) this.idPlan = null; }
+    if (this.idShown === '' && this.chips.some((c, i) => i >= 4 && c.on)) this.chips.forEach((c, i) => { c.on = i < 4; c.move = undefined; c.key = undefined; c.seat = (this.dealer + 3 * i) % 4; });
     if (!look && this.idShown) {
       // Back to the specials, at the places they have for this dealer.
       this.idShown = '';
       const on = this.chips.some((c) => c.on);
-      this.chips.forEach((c, i) => { c.on = on; c.move = undefined; c.key = undefined; c.seat = (this.dealer + 3 * i) % 4; });
+      this.chips.forEach((c, i) => { c.on = on && i < 4; c.move = undefined; c.key = undefined; c.seat = (this.dealer + 3 * i) % 4; });
     }
+    this.showRim();
     this.dressChips();
     was?.chips.forEach((t) => { t.face.dispose(); t.body.dispose(); });
   }
-  /** The hole on a player's left, seen from their seat. */
-  private holeOf(seat: number): Pose {
+  /** All holes there are. */
+  private get holes(): Pose[] { return (this.idLook?.three ? [0, 1, 2] : [0]).flatMap((slot) => [0, 1, 2, 3].map((seat) => this.holeOf(seat, slot))); }
+  /** The hole on a player's left, seen from their seat; with three each the others follow to the right. */
+  private holeOf(seat: number, slot = 0): Pose {
     const y = this.hole.y - this.s.icSink / 10;
-    return { p: this.seatPoint(seat, -this.hole.side, y, this.hole.side), q: this.seatQuat(this.s.icFaceYou ? 0 : seat) };
+    return { p: this.seatPoint(seat, -this.hole.side + slot * HOLES, y, this.hole.side), q: this.seatQuat(this.s.icFaceYou ? 0 : seat) };
   }
   private chipPose(c: TableScene['chips'][number]): Pose & { size: number } {
-    const home = this.holeOf(c.seat), m = c.move;
+    const home = this.holeOf(c.seat, c.slot), m = c.move;
     if (!m) return { ...home, size: 1 };
     const part = Math.min(1, Math.max(0, m.t / m.dur)), s = this.s;
     // Up out of the hole, across, and down into the next one.
@@ -515,8 +555,9 @@ export class TableScene {
   private *chipsIn(): Script {
     const s = this.s;
     if (!this.chips.length || this.chips[0].on) return;
+    const four = this.chips.slice(0, 4);
     this.caption = 'The identity chips take their places';
-    this.chips.forEach((c, i) => {
+    four.forEach((c, i) => {
       c.on = true;
       c.seat = (this.dealer + 3 * i) % 4;
       c.move = { from: { p: this.seatPoint(c.seat, -6, 0.6, 6), q: this.seatQuat(c.seat) }, t: -i * s.icStagger, dur: Math.max(0.05, s.icTime), flips: Math.round(s.icFlips), grow: 1 };
@@ -533,18 +574,19 @@ export class TableScene {
     // Rolled values stay with their players; only the deal goes on.
     if (this.idShown && !pass) { this.dealer = to; return; }
     this.caption = 'The identity chips move on';
-    const from = this.chips.map((c) => this.holeOf(c.seat));
+    const from = this.chips.map((c) => this.holeOf(c.seat, c.slot));
     this.dealer = to;
     this.chips.forEach((c, i) => {
+      if (!c.on) return;
       c.seat = this.idShown ? (c.seat + 3) % 4 : (this.dealer + 3 * i) % 4;
       c.move = { from: from[i], t: -i * s.icStagger, dur: Math.max(0.05, s.icTime), flips: Math.round(s.icFlips), grow: 0 };
     });
-    if (this.idShown && this.idPlan) { const was = this.idPlan; this.idPlan = { ...was, seats: was.seats.map((_x, seat) => was.seats[(seat + 1) % 4]) }; }
+    if (this.idShown && this.idPlan) { const was = this.idPlan; this.idPlan = { ...was, seats: was.seats.map((_x, seat) => was.seats[(seat + 1) % 4]), three: was.three?.map((t) => ({ ...t, seat: (t.seat + 3) % 4 })) }; }
     yield this.chipsStill;
     this.caption = '';
   }
   private *chipsAway(): Script {
-    this.chips.forEach((c, i) => { if (c.on) c.move = { from: this.holeOf(c.seat), t: -i * this.s.icStagger * 0.5, dur: Math.max(0.05, this.s.icTime * 0.6), flips: 0, grow: -1 }; });
+    this.chips.forEach((c, i) => { if (c.on) c.move = { from: this.holeOf(c.seat, c.slot), t: -i * this.s.icStagger * 0.5, dur: Math.max(0.05, this.s.icTime * 0.6), flips: 0, grow: -1 }; });
     yield this.chipsStill;
     for (const c of this.chips) c.on = false;
   }
@@ -553,7 +595,7 @@ export class TableScene {
    * it stays with them until the next roll. `again` = roll also if there are values already.
    */
   private *identities(again = false): Script {
-    const look = this.idLook, plan = !look ? null : (this.game && !this.game.paused) || look.three ? this.idPlan : !again && this.idShown && this.idPlan ? this.idPlan
+    const look = this.idLook, plan = !look ? null : this.game && !this.game.paused ? this.planNow : !again && this.idShown && this.idPlan ? this.idPlan : look.three ? this.ownThree(look.keys)
       : { roll: `own ${Math.random()}`, seats: [0, 1, 2, 3].map(() => ({ key: look.keys[Math.floor(Math.random() * look.keys.length)], rolls: true })) };
     if (!look || !plan) {
       if (this.idShown) { yield* this.chipsAway(); this.idShown = ''; this.dressChips(); }
@@ -564,6 +606,7 @@ export class TableScene {
     if (this.idShown === plan.roll && this.chips[0].on) { yield* this.idMove(plan); return; }
     if (this.chips[0].on) yield* this.chipsAway();
     this.idPlan = plan;
+    if (plan.three) { yield* this.rollThree(plan); return; }
     const seats = [0, 1, 2, 3].filter((x) => plan.seats[x]?.rolls), size = this.idSize;
     if (seats.length) {
       this.caption = 'Everyone rolls for their identity';
@@ -576,28 +619,85 @@ export class TableScene {
     this.idShown = plan.roll;
     this.chips.forEach((c, i) => {
       const at = seats.indexOf(i), last = at >= 0 ? this.idRoll?.path.path[at].at(-1) : undefined;
-      c.seat = i; c.on = Boolean(plan.seats[i]); c.key = plan.seats[i]?.key;
-      // Thrown by the dealer for all: the chip comes from the die that shows its value.
-      const die = look.three && c.key ? this.dice[DIE_KINDS.findIndex((kind) => c.key!.startsWith(`${kind}:`))] : undefined;
-      if (c.on) c.move = { from: die?.mesh.visible ? { p: die.die.p.clone().setY(this.dieSize + 0.4), q: this.seatQuat(i) } : last ? { p: last.p.clone().setY(size * 0.4), q: this.seatQuat(i) } : { p: this.seatPoint(i, -6, 0.6, 6), q: this.seatQuat(i) }, t: -i * this.s.icStagger, dur: Math.max(0.05, this.s.icTime), flips: Math.round(this.s.icFlips), grow: 1 };
+      c.seat = i % 4; c.on = i < 4 && Boolean(plan.seats[i]); c.key = plan.seats[i]?.key;
+      if (c.on) c.move = { from: last ? { p: last.p.clone().setY(size * 0.4), q: this.seatQuat(i) } : { p: this.seatPoint(i, -6, 0.6, 6), q: this.seatQuat(i) }, t: -i * this.s.icStagger, dur: Math.max(0.05, this.s.icTime), flips: Math.round(this.s.icFlips), grow: 1 };
     });
     this.dressChips();
-    this.caption = look.three ? 'The dealer has the Clover, the others what was rolled' : 'Their chips show what they rolled';
+    this.caption = 'Their chips show what they rolled';
     if (this.idRoll) this.idRoll.gone = 0.001;
     yield this.chipsStill;
     this.idRoll = null;
     this.caption = '';
     yield 0.25;
   }
+  /** Three dice each on this page alone. */
+  private ownThree(keys: string[]): IdPlan {
+    const order = [0, 1, 2, 3].map((i) => (this.dealer + 3 * i) % 4), all = SLOTS.map((kind) => keys.filter((k) => k.startsWith(`${kind}:`)));
+    return { roll: `own ${Math.random()}`, seats: [], three: rollThree(order, all).throws.map((t) => ({ seat: t.player, keys: t.shown })) };
+  }
+  /** What every player ends up with, by hole. */
+  private threeKeys(plan: IdPlan): Array<Array<string | undefined>> {
+    const out: Array<Array<string | undefined>> = [[], [], [], []];
+    for (const t of plan.three ?? []) t.keys.forEach((k, slot) => { if (k) out[t.seat][slot] = k; });
+    return out;
+  }
+  private setThree(plan: IdPlan, on: boolean): void {
+    const keys = this.threeKeys(plan);
+    this.chips.forEach((c, i) => { c.seat = i % 4; c.key = keys[c.seat][c.slot]; c.on = on && Boolean(c.key); c.move = undefined; });
+    this.idShown = plan.roll;
+    this.dressChips();
+  }
+  /** Everyone throws the three dice, the dealer first and then clockwise. What counts goes to their holes as a chip; a value somebody has already is thrown again. */
+  private *rollThree(plan: IdPlan): Script {
+    this.setThree(plan, false);
+    const throws = plan.three!, size = this.dieSize, pit = this.pit(), places = this.places();
+    this.parked = false;
+    for (let n = 0; n < throws.length; n++) {
+      const { seat, keys } = throws[n], more = throws[n + 1]?.seat === seat, again = throws[n - 1]?.seat === seat;
+      const slots = SLOTS.flatMap((_k, slot) => (keys[slot] ? [slot] : [])), which = slots.map((slot) => DIE_KINDS.indexOf(SLOTS[slot]));
+      this.caption = again ? 'Taken already: roll again' : `${seat ? `${SEATS[seat]} rolls` : 'You roll'} color, shape and fill`;
+      const lay = which.map((i) => (this.dice[i].mesh.visible ? lying(this.dice[i].die, size / 2) : null));
+      const thrown = throwDice(which.length, size, Math.max(5, this.s.diceForce), (seat * Math.PI) / 2);
+      this.fromHand(thrown, pit);
+      this.showDice(which, thrown, pit, slots.map((slot) => sideOf(dieValue(SLOTS[slot], keys[slot]!.slice(SLOTS[slot].length + 1)))));
+      if (lay.some(Boolean)) { // picked up first
+        which.forEach((i, k) => { const d = this.dice[i], from = lay[k]; if (from) d.move = { from, to: { p: d.die.p.clone(), q: d.die.q.clone() }, t: 0, dur: 0.35, high: size * 1.5 }; });
+        yield () => !which.some((i) => this.dice[i].move);
+      }
+      this.rolling = true;
+      this.tintDice();
+      this.ev.onSound('dice', 1);
+      yield () => !this.rolling;
+      this.tintDice();
+      for (const i of which) { const d = this.dice[i]; d.move = { from: { p: d.die.p.clone(), q: d.die.q.clone() }, to: lying(d.die, size / 2), t: 0, dur: 0.12 }; }
+      yield () => !which.some((i) => this.dice[i].move);
+      const kept = slots.filter((slot) => !more || !throws[n + 1].keys[slot]);
+      yield Math.max(0, this.s.idRead) * (kept.length ? 0.6 : 0.3);
+      kept.forEach((slot, k) => {
+        const c = this.chips[slot * 4 + seat], i = DIE_KINDS.indexOf(SLOTS[slot]), d = this.dice[i];
+        c.on = true;
+        c.move = { from: { p: d.die.p.clone().setY(size + 0.4), q: this.seatQuat(seat) }, t: -k * this.s.icStagger, dur: Math.max(0.05, this.s.icTime), flips: Math.round(this.s.icFlips), grow: 1 };
+        // Out of the way of the ones that are thrown again.
+        if (more) d.move = { from: lying(d.die, size / 2), to: { p: places[i] ?? d.die.p.clone(), q: square(d.die.q) }, t: 0, dur: 0.6, high: 2 * this.size.t * this.k + size * 0.9 + 1.5, gone: !places[i] };
+      });
+      yield () => !this.dice.some((d) => d.move);
+    }
+    yield this.chipsStill;
+    this.caption = '';
+    this.parkDice(true, [0, 1, 2]);
+    yield () => !this.dice.some((d) => d.move);
+    yield 0.25;
+  }
   /** The values were passed on around the table: every chip goes to the player who has its value now. */
   private *idMove(plan: IdPlan): Script {
+    if (plan.three) { this.idPlan = plan; return; } // those stay with their players
     const free = [0, 1, 2, 3].filter((seat) => !this.chips.some((c) => c.on && c.seat === seat && c.key === plan.seats[seat]?.key));
     const loose = this.chips.filter((c) => c.on && c.key !== plan.seats[c.seat]?.key);
     this.idPlan = plan;
     for (const c of loose) {
       const n = free.findIndex((seat) => plan.seats[seat]?.key === c.key);
       if (n < 0) continue;
-      const from = this.holeOf(c.seat);
+      const from = this.holeOf(c.seat, c.slot);
       c.seat = free.splice(n, 1)[0];
       c.move = { from, t: 0, dur: Math.max(0.05, this.s.icTime), flips: Math.round(this.s.icFlips), grow: 0 };
     }
@@ -605,17 +705,17 @@ export class TableScene {
   }
   /** From side to side, but never too large for the space between the walls. */
   private get idSize(): number { return Math.max(0.5, Math.min(this.s.idSize, Math.min(...this.pit().map((w) => w.d)) / 3)); }
-  /** The identities are set from the start, in the way that is switched on: everyone's own die, the three dice, or the specials themselves with the Clover for the dealer. */
+  /** The identities are set from the start, in the way that is switched on: everyone's own die, three dice each, or the specials themselves with the Clover for the dealer. */
   private *idStep(ask: DealerAsk | null): Script {
     const each = this.idLook && !this.idLook.three;
     if (this.chips.some((c) => c.on)) yield* this.chipsAway();
-    if (this.phase !== 'walls' && (!each || this.phase !== 'broken')) { this.wallsNow(); yield 0.3; }
+    if (this.phase !== 'walls' && this.phase !== 'broken') { this.wallsNow(); yield 0.3; }
     if (each) { yield* this.identities(true); return; }
     // First somebody has to be the dealer: whoever draws the Clover, or whoever the dealer die picks.
     if (ask) { this.hideDice(); yield* this.drawDealer(ask, true); }
     this.decide = !ask;
-    if (this.idLook) yield* this.rollDice();
-    else { yield* this.rollDealer(); yield* this.identities(); }
+    yield* this.rollDealer();
+    yield* this.identities(true);
     this.decide = null;
   }
   private *newGame(): Script {
@@ -974,7 +1074,8 @@ export class TableScene {
   /** A dealt table without showing the deal, with the exposed sets and discards the settings ask for. */
   dealNow(): void {
     this.wallsNow();
-    this.breakWall(3 + [0, 0, 0].reduce((n) => n + Math.floor(Math.random() * 6), 0));
+    this.broke = [0, 0, 0].map(() => 1 + Math.floor(Math.random() * 6));
+    this.breakWall(this.broke.reduce((n, v) => n + v, 0));
     this.arrange();
     for (let i = 0; i < this.handSize; i++) for (let seat = 0; seat < 4; seat++) { const t = this.wall.shift(); if (t) this.toHand(t, seat); }
     this.phase = 'play';
@@ -1138,8 +1239,9 @@ export class TableScene {
       if (pl.at === 'hand') {
         // The row keeps its place while tiles come and go: it is laid out for a full hand, and makes way when the exposed sets reach it.
         const full = this.handSize - sets.length * 3, hand = this.hands[pl.seat], i = hand.indexOf(t), drawn = hand.length % 3 === 2 && i === hand.length - 1 && i >= full;
-        const left = Math.max((-full * W) / 2, sets.length ? start(sets.length) + 0.5 : -Infinity);
-        return { p: this.seatPoint(pl.seat, left + (i + 0.5) * W + (drawn ? 0.6 : 0), H / 2 + t.lift * s.raiseUp, fit.hand), q: this.seatQuat(pl.seat) };
+        const apart = this.gapsBefore(pl.seat, t), wide = apart === null ? 0 : W * 0.6; // wide enough to be seen from the side
+        const left = Math.max((-full * W - 3 * wide) / 2, sets.length ? start(sets.length) + 0.5 : -Infinity);
+        return { p: this.seatPoint(pl.seat, left + (i + 0.5) * W + (apart ?? 0) * wide + (drawn && (apart === null || this.game?.drawn[pl.seat] === t) ? 0.6 : 0), H / 2 + t.lift * s.raiseUp, fit.hand), q: this.seatQuat(pl.seat) };
       }
       const g = sets.findIndex((x) => x.includes(t));
       return { p: this.seatPoint(pl.seat, start(g) + (sets[g].indexOf(t) + 0.5) * W, T / 2, R - H / 2), q: this.seatQuat(pl.seat).multiply(FLAT) };
@@ -1185,12 +1287,15 @@ export class TableScene {
     let d = far(s.handWidth / 100), y = low(d), free = 1;
     // It also stays between the two identity chips nearest to you, where it would cover them.
     if (this.chips.length && s.icClear) {
-      const near = [0, 1, 2, 3].map((seat) => {
-        const at = this.holeOf(seat).p, x = at.clone().project(this.home), side = new THREE.Vector3(2.1, 0, 0).applyQuaternion(this.home.quaternion);
+      const seen = ({ p: at }: Pose) => {
+        const x = at.clone().project(this.home), side = new THREE.Vector3(2.1, 0, 0).applyQuaternion(this.home.quaternion);
         return { y: x.y, x: Math.abs(at.addScaledVector(side, x.x > 0 ? -1 : 1).project(this.home).x) };
-      }).sort((a, b) => a.y - b.y).slice(0, 2);
+      };
+      const near = [0, 1, 2, 3].map((seat) => seen(this.holeOf(seat))).sort((a, b) => a.y - b.y).slice(0, 2);
+      // The second and third chip count only where they are level with the hand, not below it.
+      if (this.idLook?.three) near.push(...this.holes.slice(4).map(seen).filter((n) => n.y * tan * d > y - H * 0.8 && n.y * tan * d < y + H * 0.6));
       if (near.some((n) => n.y * tan * d < y + H * 0.6)) {
-        free = Math.max(0.2, Math.min(1, near[0].x, near[1].x));
+        free = Math.max(0.2, Math.min(1, ...near.map((n) => n.x)));
         if (free < s.handWidth / 100) { d = far(free); y = low(d); }
       }
     }
@@ -1340,7 +1445,7 @@ export class TableScene {
 
   private chipUnder(e: PointerEvent): number {
     const at = this.onTable(e, this.holeOf(0).p.y);
-    return at ? this.chips.findIndex((c, i) => { const home = this.holeOf(c.seat).p; return c.on && !c.move && Math.hypot(at.x - home.x, at.z - home.z) < (this.chipWide(i) / 2) * (e.pointerType === 'touch' ? 1.6 : 1.1); }) : -1;
+    return at ? this.chips.findIndex((c, i) => { const home = this.holeOf(c.seat, c.slot).p; return c.on && !c.move && Math.hypot(at.x - home.x, at.z - home.z) < (this.chipWide(i) / 2) * (e.pointerType === 'touch' ? 1.6 : 1.1); }) : -1;
   }
   /** The exposed set the pointer is on. */
   private setUnder(e: PointerEvent): Tile3[] | null {
@@ -1429,7 +1534,7 @@ export class TableScene {
   /** The free room on screen for something of this shape: never over the table's inside, a hand, a chip, a panel or a button. */
   private roomFor(w: number, h: number, from: THREE.Vector3): Room {
     const r = this.renderer.domElement.getBoundingClientRect(), cam = this.camera, ray = new THREE.Raycaster(), high = this.size.h * this.k, hit = new THREE.Vector3();
-    const planes = [0, high].map((y) => new THREE.Plane(UP, -y)), rim = new THREE.Plane(UP, -this.hole.y), holes = [0, 1, 2, 3].map((seat) => this.holeOf(seat).p);
+    const planes = [0, high].map((y) => new THREE.Plane(UP, -y)), rim = new THREE.Plane(UP, -this.hole.y), holes = this.holes.map((o) => o.p);
     // Your own tiles stand in front of the camera.
     const mine = this.hands[0].map((t) => this.homeOf(t)).map((o) => {
       const at = (x: number, y: number) => new THREE.Vector3((x * this.size.w * this.k) / 2, (y * high) / 2, 0).applyQuaternion(o.q).add(o.p).project(cam), a = at(-1, 1), b = at(1, -1);
@@ -1663,22 +1768,17 @@ export class TableScene {
   private *rollDice(): Script {
     if (this.phase !== 'walls') { this.wallsNow(); yield 0.3; }
     yield* this.rollDealer();
+    yield* this.identities();
     this.caption = 'Rolling the dice';
     const size = this.dieSize;
     const pit = this.pit(), thrown = throwDice(3, size, Math.max(5, this.s.diceForce), (this.dealer * Math.PI) / 2);
     this.fromHand(thrown, pit);
-    // When they set the identities, they end on the values the game has drawn; on this page alone those are drawn here.
-    if (this.idLook?.three && !(this.game && !this.game.paused)) this.idPlan = this.drawRoles(this.idLook.keys);
-    const tops = this.wanted().map((v) => (v === undefined ? undefined : sideOf(v)));
-    this.showDice([0, 1, 2], thrown, pit, tops);
+    this.showDice(WALL_DICE, thrown, pit, []);
     this.rolling = true; this.parked = false;
-    this.tintDice();
     this.sweep = { ...this.sweep, hand: null, on: false, moved: false };
     this.ev.onSound('dice', 1);
     yield () => !this.rolling;
-    // For now the sides still stand for 1 to 6 (opposite sides add up to 7): that decides the break, nobody sees the numbers.
-    const cubes = this.dice.slice(0, 3), total = cubes.reduce((n, d) => n + topFace(d.die.q).value, 0);
-    this.tintDice();
+    const cubes = WALL_DICE.map((i) => this.dice[i]), total = cubes.reduce((n, d) => n + topFace(d.die.q).value, 0);
     for (const d of cubes) d.move = { from: { p: d.die.p.clone(), q: d.die.q.clone() }, to: lying(d.die, size / 2), t: 0, dur: 0.12 };
     const { seat, first } = this.breakFor(total);
     this.caption = `The dice pick ${seat === 0 ? 'your' : `${SEATS[seat]}’s`} wall`;
@@ -1695,7 +1795,6 @@ export class TableScene {
     for (const { t, pose } of from) if (this.homeOf(t).p.distanceTo(pose.p) > 0.02) t.move = { from: pose, t: 0, dur: 0.3, arc: 0 };
     this.parkDice(true);
     yield this.settled;
-    yield* this.identities();
     yield 0.4;
     this.caption = '';
   }
@@ -1710,11 +1809,6 @@ export class TableScene {
     which.forEach((i, n) => { const d = this.dice[i], t = thrown[n]; d.die = { ...t, p: t.p.clone(), q: t.q.clone(), v: new THREE.Vector3(), w: new THREE.Vector3(), asleep: true }; d.move = undefined; d.mesh.visible = true; });
     this.diceThrow = { which, path: playThrow(thrown, this.dieSize / 2, pit, tops), t: 0 };
     this.showThrow(0);
-  }
-  /** What the three dice have to show when they set the identities. */
-  private wanted(): Array<number | undefined> {
-    const roles = this.idLook?.three ? this.idPlan?.seats.map((x) => x?.key ?? '') ?? [] : [];
-    return DIE_KINDS.map((kind) => { const key = roles.find((x) => x.startsWith(`${kind}:`)), at = key ? dieValue(kind, key.slice(kind.length + 1)) : -1; return at < 0 ? undefined : at; });
   }
   /** The game's dealer in the round on the table. */
   private deals: GameView['dealer'];
@@ -1760,16 +1854,13 @@ export class TableScene {
   }
   /** After a deal that nobody watched: the dice lie where they would have been put. */
   private diceNow(): void {
-    this.wanted().forEach((v, i) => { this.dice[i].die.q.setFromUnitVectors(sideOf(v ?? Math.floor(Math.random() * 3)), UP); this.dice[i].die.asleep = true; });
+    // The color, shape and fill dice show the last roll, the regular ones what the wall was broken at.
+    const last = this.idShown && this.idPlan?.three ? this.threeKeys(this.idPlan)[this.idPlan.three.at(-1)!.seat] : [];
+    DIE_KINDS.forEach((kind, i) => { const key = last[SLOTS.indexOf(kind)], v = key ? dieValue(kind, key.slice(kind.length + 1)) : Math.floor(Math.random() * 3); this.dice[i].die.q.setFromUnitVectors(sideOf(v), UP); this.dice[i].die.asleep = true; });
+    WALL_DICE.forEach((i, k) => { this.dice[i].die.q.setFromUnitVectors(FACES.find(([, v]) => v === this.broke[k])![0], UP); this.dice[i].die.asleep = true; });
     this.dice[3].die.q.copy(dealerPose(this.dealerNow.seat)); this.dice[3].die.asleep = true;
     for (const d of this.dice) { d.move = undefined; d.die.p.setY(this.dieSize / 2); }
     this.parkDice(false);
-  }
-  /** Clover for the dealer, then clockwise a color, a shape and a fill. */
-  private drawRoles(keys: string[]): IdPlan {
-    const seats: IdPlan['seats'] = [null, null, null, null], some = (kind: string) => { const have = keys.filter((k) => k.startsWith(`${kind}:`)); return have[Math.floor(Math.random() * have.length)]; };
-    ['clover', some('color'), some('shape'), some('fill')].forEach((key, i) => { if (key) seats[(this.dealer + 3 * i) % 4] = { key, rolls: false }; });
-    return { roll: `own ${Math.random()}`, seats };
   }
   private showThrow(t: number): void {
     const o = this.diceThrow;
@@ -1810,26 +1901,39 @@ export class TableScene {
       add(-R + s.setEdge + sets / 2, R - s.setEdge - H / 2, 0, sets / 2, H / 2);
       add(0, Math.min(fit.hand, R - H / 2), 0, 7 * W + 2, H / 2);
     }
-    // All four together (the dealer die is the last one), or if there is no room for that, the three.
-    const p = size * 1.3, three = [[[0, 0], [-p, 0], [-2 * p, 0]], [[0, 0], [0, -p], [0, -2 * p]], [[0, 0], [-p, 0], [0, -p]]];
-    const four = [[[0, 0], [-p, 0], [-2 * p, 0], [-3.1 * p, 0]], [[0, 0], [0, -p], [0, -2 * p], [0, -3.1 * p]], [[0, 0], [-p, 0], [0, -p], [-p, -p]], [[0, 0], [-p, 0], [-2 * p, 0], [0, -p]]];
-    let best: number[][] | null = null, cost = Infinity;
-    for (const forms of [four, three]) if (!best) for (let x = 0; x < R; x += 0.5) for (let z = 0; z < R; z += 0.5) for (const f of forms) {
-      const c = Math.hypot(x - fit.wall + 3, z - (fit.wall + fit.hand) / 2);
-      if (c >= cost || x + size / 2 > R - 0.3 || z + size / 2 > R - 0.3) continue;
-      if (f.every(([dx, dz]) => { const b = boxAt(x + dx, z + dz, 0, size / 2, size / 2); return taken.every((o) => boxesApart(b, o, -0.2)); })) { cost = c; best = f.map(([dx, dz]) => [x + dx, z + dz]); }
-    }
-    return this.dice.map((_d, i) => { const at = best?.[i]; return at ? new THREE.Vector3(at[0], size / 2, at[1]) : null; });
+    // The regular dice with the dealer die, and next to them, or in another corner, the color, shape and fill dice. What finds no room is taken off the table.
+    const p = size * 1.3, row = (n: number) => Array.from({ length: n }, (_x, i) => i * p), out: Array<THREE.Vector3 | null> = this.dice.map(() => null);
+    const three = [row(3).map((d) => [d, 0]), row(3).map((d) => [0, d]), [[0, 0], [p, 0], [0, p]]];
+    const four = [[...row(3), 3.1 * p].map((d) => [d, 0]), [...row(3), 3.1 * p].map((d) => [0, d]), [[0, 0], [p, 0], [0, p], [p, p]], [[0, 0], [p, 0], [2 * p, 0], [0, p]]];
+    const put = (which: number[], forms: number[][][], near: { x: number; z: number }, apart = 0): boolean => {
+      let best: number[][] | null = null, cost = Infinity;
+      for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) for (let x = 0; x < R; x += 0.5) for (let z = 0; z < R; z += 0.5) for (const f of forms) {
+        const at = f.map(([dx, dz]) => [sx * (x - dx), sz * (z - dz)]), c = Math.hypot(sx * x - near.x, sz * z - near.z);
+        if (c >= cost || at.some(([ax, az]) => Math.max(Math.abs(ax), Math.abs(az)) + size / 2 > R - 0.3)) continue;
+        if (at.every(([ax, az]) => { const b = boxAt(ax, az, 0, size / 2, size / 2); return taken.every((o) => boxesApart(b, o, -0.2)); })) { cost = c; best = at; }
+      }
+      best?.forEach(([x, z], i) => { out[which[i]] = new THREE.Vector3(x, size / 2, z); taken.push(boxAt(x, z, 0, size * 0.5, size * (0.5 + apart))); });
+      return Boolean(best);
+    };
+    const corner = { x: fit.wall - 3, z: (fit.wall + fit.hand) / 2 };
+    // Some space behind them, so that they don't hide the others.
+    if (!put([...WALL_DICE, 3], four, corner, 0.6)) put(WALL_DICE, three, corner, 0.6);
+    put([0, 1, 2], three, corner);
+    return out;
   }
-  private parkDice(lift: boolean): void {
+  /** `which` = only these, while others are still to be thrown. */
+  private parkDice(lift: boolean, which?: number[]): void {
     const size = this.dieSize, high = 2 * this.size.t * this.k + size * 0.9 + 1.5, places = this.places();
     this.dice.forEach((d, i) => {
+      if (which && !which.includes(i)) return;
       const from = lying(d.die, size / 2), q = square(from.q), at = places[i];
       if (!lift) { d.mesh.visible = !!at; if (at) d.die.p.copy(at); d.die.q.copy(q); return; }
-      if (!d.mesh.visible || (at && at.distanceTo(from.p) < 0.01)) return; // the dealer die lies there already
+      // The ones that weren't thrown are simply put there.
+      if (!d.mesh.visible) { if (at) { d.die.p.copy(at); d.die.q.copy(q); d.mesh.visible = true; d.move = { from: { p: at.clone().setY(at.y + 5), q }, to: { p: at, q }, t: 0, dur: 0.3 }; } return; }
+      if (at && at.distanceTo(from.p) < 0.01) return; // lies there already
       d.move = { from, to: { p: at ?? from.p.clone(), q }, t: -i * 0.09, dur: 0.75, high: high + i * size * 1.2, gone: !at };
     });
-    this.parked = true;
+    if (!which) this.parked = true;
     this.tintDice();
   }
   /** The dice lie in their waiting place (or are on the way there). */
@@ -2198,6 +2302,7 @@ export class TableScene {
     if (!this.game) return;
     this.halt();
     this.game = null;
+    this.groups.clear();
     this.ask = null;
     this.slots.clear();
     this.ev.onSound('hush', 0);
@@ -2290,6 +2395,8 @@ export class TableScene {
   private *openRound(v: GameView): Script {
     const g = this.game!;
     g.dealing = true;
+    this.groups.clear();
+    this.readGroups(v);
     this.handSize = v.hand;
     this.idPlan = v.ids ?? null;
     this.deals = v.dealer;
@@ -2320,8 +2427,12 @@ export class TableScene {
     yield this.settled;
     g.round = v.round;
     // The others put their new hands in order.
+    const sorter = [1, 2, 3].find((seat) => this.hands[seat].some((t) => this.groupOf(t) !== undefined));
+    if (sorter && this.s.arrangeTime <= 0) this.hands[sorter] = this.byGroup(this.hands[sorter]);
     for (let n = 0; n < 4 && this.s.arrangeTime > 0; n++) {
-      for (let seat = 1; seat < 4; seat++) { const hand = this.hands[seat]; this.putInHand(seat, hand[Math.floor(Math.random() * hand.length)], seat * 0.1); }
+      // Whoever keeps the hand in groups pulls out one group after the other.
+      if (sorter && n < 3) this.orderHand(sorter, this.byGroup(this.hands[sorter], n + 1), sorter * 0.1);
+      for (let seat = 1; seat < 4; seat++) if (seat !== sorter) { const hand = this.hands[seat]; this.putInHand(seat, hand[Math.floor(Math.random() * hand.length)], seat * 0.1); }
       yield this.settled;
     }
   }
@@ -2333,7 +2444,33 @@ export class TableScene {
     const rest = this.hands[seat].filter((x) => x !== t);
     if (!t || !rest.length || this.s.arrangeTime <= 0) return;
     rest.splice(Math.floor(Math.random() * rest.length), 0, t);
-    this.orderHand(seat, rest, delay);
+    this.orderHand(seat, this.byGroup(rest), delay); // a player with groups puts it in its own
+  }
+  /** The groups of a hand that is kept in groups, by tile of the game. */
+  private groups = new Map<string, number>();
+  private groupOf(t: Tile3): number | undefined { return this.groups.get(t.id ?? ''); }
+  private readGroups(v: GameView): void { for (const x of v.seats) for (const t of x.hand) if (t.group !== undefined) this.groups.set(t.id, t.group); }
+  /** The hand by group, tiles of one group in the order they had. Without groups it stays as it is. */
+  private byGroup(hand: Tile3[], upTo = Infinity): Tile3[] {
+    const at = (t: Tile3) => Math.min(upTo, this.groupOf(t) ?? 0);
+    return hand.map((t, i) => ({ t, i })).sort((a, b) => at(a.t) - at(b.t) || a.i - b.i).map((x) => x.t);
+  }
+  /** How many gaps between groups there are before this tile. Null for a hand without groups, or one that isn't in order yet. */
+  private gapsBefore(seat: number, t: Tile3): number | null {
+    if (!this.groups.size || this.phase === 'won' || this.game?.dealing) return null;
+    const drawn = this.game?.drawn[seat];
+    let gaps = 0, found = 0, last: number | undefined;
+    for (const x of this.hands[seat]) {
+      const g = this.groupOf(x);
+      if (g === undefined) return null;
+      if (x !== drawn) {
+        if (last !== undefined && g < last) return null;
+        if (last !== undefined && g > last) gaps++;
+        last = g;
+      }
+      if (x === t) found = gaps;
+    }
+    return found;
   }
   /** Puts a hand in this order: the tiles that change places are lifted over the others, which close up. */
   private orderHand(seat: number, order: Tile3[], delay = 0): void {
@@ -2368,6 +2505,7 @@ export class TableScene {
   /** Plays what is different in `v` from what lies on the table. */
   private *catchUp(v: GameView): Script {
     const lost = () => { this.placeAll(v); };
+    this.readGroups(v);
     for (let seat = 0; seat < 4 && this.phase !== 'won'; seat++) {
       const want = v.seats[seat];
       let extra = false;
@@ -2433,7 +2571,7 @@ export class TableScene {
       for (let seat = 1; seat < 4; seat++) {
         const hand = this.hands[seat], order = v.seats[seat].hand.map((x) => this.find(x)!), drawn = this.game?.drawn[seat];
         const before = (this.game?.now.seats[seat].hand ?? []).map((x) => x.id), common = order.filter((t) => before.includes(t.id!)).map((t) => t.id).join();
-        if (common !== before.filter((id) => order.some((t) => t.id === id)).join()) this.orderHand(seat, order); // rearranged in the game itself
+        if (common !== before.filter((id) => order.some((t) => t.id === id)).join()) this.orderHand(seat, this.byGroup(order)); // rearranged in the game itself
         else if (drawn && hand.length % 3 === 1 && hand.includes(drawn)) this.putInHand(seat, drawn, 0.15);
         else continue;
         this.game!.drawn[seat] = undefined;
@@ -2451,18 +2589,22 @@ export class TableScene {
   private placeAll(v: GameView): void {
     const g = this.game!;
     g.queue = [];
-    g.now = v; g.round = v.round; g.dealing = false;
+    g.now = v; g.round = v.round; g.dealing = false; g.drawn = [];
+    this.groups.clear();
+    this.readGroups(v);
     this.handSize = v.hand;
     this.caption = '';
     this.wallsNow();
-    this.breakWall(3 + [0, 0, 0].reduce((n) => n + Math.floor(Math.random() * 6), 0));
+    this.broke = [0, 0, 0].map(() => 1 + Math.floor(Math.random() * 6));
+    this.breakWall(this.broke.reduce((n, v) => n + v, 0));
     this.phase = 'play';
     this.dealer = v.starter;
     this.idPlan = v.ids ?? null;
     this.deals = v.dealer;
-    const ids = this.idLook ? this.idPlan : null;
+    const ids = this.planNow;
     this.idShown = ids?.roll ?? '';
-    this.chips.forEach((c, i) => { c.on = !ids || Boolean(ids.seats[i]); c.move = undefined; c.key = ids?.seats[i]?.key; c.seat = ids ? i : (this.dealer + 3 * i) % 4; });
+    if (ids?.three) this.setThree(ids, true);
+    else this.chips.forEach((c, i) => { c.on = i < 4 && (!ids || Boolean(ids.seats[i])); c.move = undefined; c.key = ids?.seats[i]?.key; c.seat = ids ? i : (this.dealer + 3 * i) % 4; });
     this.dressChips();
     const won = v.win, shown = new Set(won?.groups.flat().map((x) => x.id));
     // What you can see is picked out first, while everything else is still in the wall.
@@ -2485,6 +2627,7 @@ export class TableScene {
     v.seats.forEach((x, seat) => {
       this.melds[seat] = x.sets.map((set) => set.map((y) => { const t = taken.get(y.id)!; t.place = { at: 'set', seat }; return t; }));
       for (const y of x.hand) if (!(won && won.seat === seat && shown.has(y.id))) this.toHand(taken.get(y.id)!, seat);
+      if (seat) this.hands[seat] = this.byGroup(this.hands[seat]);
     });
     for (const x of v.discards) {
       const t = taken.get(x.id)!;
