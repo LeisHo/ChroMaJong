@@ -38,6 +38,13 @@ const faceOf = (color: string) => (color === 'white' ? WHITE_FACE : CREAM);
 const CLASSIC_COLORS = ['red', 'blue', 'yellow'];
 const COLOR_STROKE: Record<string, string> = { red: '#DC2626', blue: '#2563EB', yellow: '#CA8A04' };
 
+/** The subborder as inset rings, outermost first: one line of thickness t, or the given list of line colors ('self' = the tile's own color). */
+function subShadow(t: number, color: string, lines: string[] | undefined, own: string): string {
+  const list = lines?.length ? lines.map((c) => (c === 'self' ? own : c)) : [color];
+  return list.map((c, i) => `inset 0 0 0 ${(t * (i + 1)).toFixed(2)}px ${c}`).join(', '); // the first (smallest) ring is on top, the next ones show beyond it
+}
+/** Corner radius of each tile size (the rounded-[..px] of SIZE_CLASSES). The subborder's corners are the tile's radius minus the border width, so every line is an exact offset of the one outside it. */
+const TILE_RADIUS: Record<string, number> = { dict: 5, xs: 6, sm: 7, rack: 9, md: 9, lg: 11, xl: 13 };
 const SIZE_CLASSES: Record<string, string> = {
   dict: 'w-6 h-[30px] rounded-[5px]',
   xs: 'w-8 h-10 sm:w-9 sm:h-11 rounded-[6px]',
@@ -934,6 +941,18 @@ export function SketchGlyph({ tile, lookAs, wide = false, hatchMul }: { tile: Mo
   );
 }
 
+/** The "Shape outline" of a 3D shape (look.solidOut3d): a line along the shape's own outer edge, in the shape's units, drawn UNDER the shape so it never changes the shape's size. Default color = the darkest shade; white when switched on in Tile look. */
+function shapeOutline3d(id3: string, tileColor: string, parts: Array<{ sym: string; shade: number }>, cols: string[]): React.ReactNode {
+  const so = getTileLook().solidOut3d?.[`${id3}|${tileColor}`];
+  if (!so) return null;
+  const col = so.color ?? cols[2];
+  return parts.some((q) => q.sym.startsWith('sphere')) ? (
+    <circle cx={0} cy={0} r={0.775 * 1.25} fill="none" stroke={col} strokeWidth={so.w * 2} />
+  ) : (
+    <>{boundaryEdges(parts as never).all.map((e, q) => <line key={q} x1={e[0]} y1={e[1]} x2={e[2]} y2={e[3]} stroke={col} strokeWidth={so.w * 2} strokeLinecap="round" />)}</>
+  );
+}
+
 function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean }) {
   const L = useContext(LookCtx);
   const hatchId = useId().replace(/:/g, '');
@@ -949,7 +968,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
     const solidOn = Boolean(getTileLook().solid3d?.[id3]) && fmReal !== 'filled';
     const fm = solidOn ? fmReal : getTileLook().solid3d?.[id3] ? 'filled' : fmReal;
     const base = (tile.special ? getTileLook().colors[`sp:${tile.color}`] : undefined) ?? getTileLook().colors[tile.color] ?? COLOR_FILL[tile.color] ?? tile.color;
-    const cols = shades3d(base, getTileLook());
+    const cols = shades3d(base, getTileLook(), `${id3}|${tile.color}`);
     const face3 = faceOf(tile.color);
     // The shape's weight grows (or shrinks) its outline: for a 3D shape it grows the whole shape by that much.
     const sl3 = adjustSlots(tile.special ? [{ cx: 24, cy: 32, r: 15 / 0.95 }] : slotsFor(Math.max(1, tile.count)), L).map((x) => ({ ...x, r: Math.max(1, x.r + (L.weight ?? 0) / 0.95) }));
@@ -973,6 +992,8 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
             </g>
           ) : (
             <g key={i} transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot}) scale(${sl.r * 0.95 * ((sl as { fx?: number }).fx ?? 1)} ${sl.r * 0.95 * ((sl as { fy?: number }).fy ?? 1)})`}>
+              {/* A Solid tile: the shape outline (if set) goes under the shape, so the shape stays on top and keeps its size */}
+              {shapeOutline3d(id3, tile.color, parts, cols)}
               {parts.map((part, p) => (
                 <SymbolUnit key={p} symbol={part.sym} bg={face3} ink={cols[part.shade]} solid />
               ))}
@@ -980,16 +1001,7 @@ function SketchGlyphInner({ tile, touched }: { tile: ModelTile; touched: boolean
           )}
           {solidOn && (
             <g transform={`translate(${sl.cx} ${sl.cy}) rotate(${sl.rot}) scale(${sl.r * 0.95 * ((sl as { fx?: number }).fx ?? 1)} ${sl.r * 0.95 * ((sl as { fy?: number }).fy ?? 1)})`}>
-              {(() => {
-                const so = getTileLook().solidOut3d?.[id3];
-                if (!so) return null;
-                const col = so.color ?? cols[2];
-                return parts.some((q) => q.sym.startsWith('sphere')) ? (
-                  <circle cx={0} cy={0} r={0.775 * 1.25} fill="none" stroke={col} strokeWidth={so.w * 2} />
-                ) : (
-                  boundaryEdges(parts).all.map((e, q) => <line key={q} x1={e[0]} y1={e[1]} x2={e[2]} y2={e[3]} stroke={col} strokeWidth={so.w * 2} strokeLinecap="round" />)
-                );
-              })()}
+              {shapeOutline3d(id3, tile.color, parts, cols)}
               {parts.map((part, p) => (
                 <SymbolUnit key={p} symbol={part.sym} bg={face3} ink={cols[part.shade]} solid />
               ))}
@@ -1175,6 +1187,8 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
   const hatchedBasic = false;
   // Border thickness / color chosen in the tile look panel (thickness is a multiple of today's, 0 = none).
   const baseBorder = isSpecial ? (size === 'dict' ? 2.3 : size === 'xs' ? 3.5 : size === 'sm' ? 4.2 : 5.6) : borderB ? (size === 'dict' ? 1.7 : size === 'xs' ? 2.6 : size === 'sm' ? 3.15 : 4.2) : size === 'dict' ? 1.4 : size === 'xs' ? 2 : 2.5;
+  // the border's real width now: the look's own thickness, or the class width (smaller below the sm breakpoint)
+  const bwNow = bord.mul !== undefined ? baseBorder * bord.mul : typeof window !== 'undefined' && window.matchMedia('(min-width: 640px)').matches ? baseBorder : baseBorder * 0.8;
   let borderStyle: React.CSSProperties | undefined =
     bord.mul !== undefined || bord.color !== undefined
       ? { ...(bord.mul !== undefined ? { borderWidth: `${(baseBorder * bord.mul).toFixed(2)}px` } : {}), ...(bord.color && !selected ? { borderColor: bord.color === 'self' ? ownHex : bord.color } : {}) }
@@ -1207,8 +1221,8 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
       {bord.sub && (
         <span
           aria-hidden="true"
-          className="absolute inset-0 pointer-events-none rounded-[inherit]"
-          style={{ boxShadow: `inset 0 0 0 ${(Math.max(1, baseBorder * 0.4) * (bord.subMul ?? 1)).toFixed(2)}px ${bord.subColor === 'self' ? ownHex : bord.subColor ?? '#E9C98F'}` }}
+          className="absolute inset-0 pointer-events-none"
+          style={{ borderRadius: `${Math.max(0, TILE_RADIUS[size] - bwNow).toFixed(2)}px`, boxShadow: subShadow(Math.max(1, baseBorder * 0.4) * (bord.subMul ?? 1), bord.subColor === 'self' ? ownHex : bord.subColor ?? '#E9C98F', bord.subLines, ownHex) }}
         />
       )}
       {hatchedBasic ? (

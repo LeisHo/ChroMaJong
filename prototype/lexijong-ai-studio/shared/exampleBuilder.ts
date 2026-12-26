@@ -172,7 +172,63 @@ function buildJackpotExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: Bui
   return { examples: picked, checked, ms: Date.now() - t0, note: picked.length ? `Jackpot: nothing exposed, 14 tiles.${who}` : 'No Jackpot hand found.' };
 }
 
+/**
+ * JP7 hand types (shared/jackpot.ts, COLOR EXPANDED): the Specials set of four, the set of the three new specials, two all-different sets with no repeated tile and one loose
+ * special. Built directly, then judged by the real jackpot check.
+ */
+function buildJp7Examples(specIn: ConstructorSpec, deck: DeckSpec, opts: BuildOptions): BuildResult {
+  const t0 = Date.now();
+  const maxMs = opts.maxMs ?? 2500;
+  const j = specIn.hand.jackpot as { kind?: 'jp7' | 'jj7'; pair?: 'special' | 'own' | 'color' | 'any'; second?: string[]; claimAny?: boolean };
+  const jj = j.kind === 'jj7';
+  if (onePropertyWin()) return { examples: [], checked: 0, ms: 0, note: 'This hand can never win in this deck: a winning hand here keeps all its regular tiles to one color, one shape or one fill.' };
+  let seed = opts.seed ?? 4321;
+  const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const pick = <T,>(a: T[]): T => a[Math.floor(rand() * a.length)];
+  const second = new Set(j.second ?? []);
+  const specials = TYPES.map((t, i) => (t.special ? i : -1)).filter((i) => i >= 0);
+  const four = specials.filter((i) => !second.has(TYPES[i].special!));
+  const three = specials.filter((i) => second.has(TYPES[i].special!));
+  const cap = (i: number) => copiesOf(i, deck);
+  const regular = TYPES.map((t, i) => (!t.special && cap(i) >= 1 ? i : -1)).filter((i) => i >= 0);
+  if (!four.length || !three.length || specials.some((i) => cap(i) < 2)) return { examples: [], checked: 0, ms: 0, note: 'No JP7 hand exists in this deck: it needs the four original specials and the three new ones, with two copies of each.' };
+  const props = PROPS.filter((p) => p !== 'count');
+  const isP0 = (g: number[]) => props.every((p) => new Set(g.map((i) => (TYPES[i].props as Record<string, string>)[p])).size === 3);
+  const seen = new Set<string>((opts.existing ?? []).map((e) => sigOf(e)));
+  const picked: string[][][] = [];
+  let checked = 0;
+  while (picked.length < opts.want && Date.now() - t0 < maxMs && checked < 20000) {
+    checked++;
+    const used = new Set<number>();
+    const sets: number[][] = [];
+    for (let s = 0; s < 2; s++) {
+      const g: number[] = [];
+      for (let k = 0; k < 3; k++) { const x = pick(regular); if (used.has(x)) break; used.add(x); g.push(x); }
+      if (g.length !== 3 || !isP0(g)) break;
+      sets.push(g);
+    }
+    if (sets.length !== 2) continue;
+    const x = pick(jj && j.pair === 'any' ? TYPES.map((_t, i) => i) : specials);
+    const look: PlayerLook | null = j.pair === 'color' ? { colors: [TYPES[x].color], symbols: [], shapes: [], fills: [] } : null;
+    const need = (i: number) => (jj ? 2 : 1) + (specials.includes(i) ? 1 : 0) + (sets.flat().filter((y) => y === i).length);
+    if (need(x) > cap(x)) continue;
+    const loose = jj ? [TYPES[x].key as string, TYPES[x].key as string] : [TYPES[x].key as string];
+    const groups = [four.map((i) => TYPES[i].key as string), three.map((i) => TYPES[i].key as string), ...sets.map((g) => g.map((i) => TYPES[i].key as string)), loose];
+    const sg = sigOf(groups);
+    if (seen.has(sg)) continue;
+    const expo = jj ? [groups[0]] : [];
+    const inHand = jj ? groups.slice(1).flat() : groups.flat();
+    if (!jackpotWin(inHand as never, expo as never, specIn.hand.jackpot as never, look)) continue;
+    if (!opts.unpaid && !(scoreTileGroups(groups, Boolean(opts.allDiff)).paidTypes ?? []).includes(opts.studyId)) continue;
+    seen.add(sg);
+    picked.push(groups);
+  }
+  const who = jj ? (j.pair === 'color' ? " The pair is a special in the player's own color." : j.pair === 'any' ? ' The pair is any two identical tiles.' : ' The pair is any special.') : j.pair === 'color' ? " The loose tile is a second copy of a special in the player's own color." : ' The loose tile is a second copy of any special.';
+  return { examples: picked, checked, ms: Date.now() - t0, note: picked.length ? (jj ? `JJ7: the four flat specials exposed, 15 tiles.${who}` : `JP7: nothing exposed, 14 tiles.${who}`) : jj ? 'No JJ7 hand found.' : 'No JP7 hand found.' };
+}
+
 export function buildExamples(specIn: ConstructorSpec, deck: DeckSpec, opts: BuildOptions): BuildResult {
+  if ((specIn.hand?.jackpot?.kind === 'jp7' || specIn.hand?.jackpot?.kind === 'jj7')) return buildJp7Examples(specIn, deck, opts);
   if (specIn.hand?.jackpot) return buildJackpotExamples(specIn, deck, opts);
   const spec = quadsOn(specIn);
   useSpecMix(spec);

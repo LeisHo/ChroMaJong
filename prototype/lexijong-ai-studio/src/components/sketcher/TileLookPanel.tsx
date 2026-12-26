@@ -338,6 +338,7 @@ export function TileLookPanel() {
   const fillWords = effFill === 'filled' ? 'a solid fill' : effFill === 'outlined' ? 'a fill' : effFill === 'none' ? 'no fill' : effFill === 'hatchborder' ? 'an empty look (hatched border)' : 'hatching';
   const sameFill = `${who}${shapeName} tiles with ${fillWords}, with 1, 2 or 3 shapes (unless a count has its own setting)`;
   const sameBorder = `${who}all tiles with ${fillWords}`;
+  const tk = `${shape}|${color}`;
   const baseHex = resolveColor(look, color, asSpecial) ?? COLOR_HEX[color] ?? '#2563EB';
   const baseSet = look.colors[ck] !== undefined;
   const ownHexPanel = baseHex;
@@ -652,6 +653,24 @@ export function TileLookPanel() {
                     <span key={pos} className="absolute top-full -mt-1 w-2.5 h-2.5 rounded-full border-2 border-white -translate-x-1/2" style={{ left: `${pos}%`, background: shades3d(baseHex, look)[i] }} />
                   ))}
                 </div>
+                {(
+                  <div className="flex flex-col gap-1">
+                    <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" title="An outline that follows the outer edge of each solid shape. Separate from the tile's border.">
+                      <input type="checkbox" checked={Boolean(look.solidOut3d?.[tk])} onChange={(e) => setSolidOut3d(tk, e.target.checked ? { w: 0.12, color: '#FFFFFF' } : undefined)} />
+                      Shape outline (a line along the shape's own edge, under the shape; shown wherever the solid shape is shown)
+                    </label>
+                    {look.solidOut3d?.[tk] && (
+                      <>
+                        <Slider label="Shape outline thickness" scope="this shape" value={look.solidOut3d[tk].w} def={0.12} min={0.02} max={0.6} step={0.01} digits={2} onChange={(v) => setSolidOut3d(tk, { ...look.solidOut3d![tk], w: v })} onReset={() => setSolidOut3d(tk, { ...look.solidOut3d![tk], w: 0.12 })} />
+                        <label className="inline-flex items-center gap-1.5 text-[11px]">
+                          Shape outline color
+                          <input type="color" value={look.solidOut3d[tk].color ?? shades3d(baseHex, look, tk)[2]} onChange={(e) => setSolidOut3d(tk, { ...look.solidOut3d![tk], color: e.target.value })} />
+                          <button type="button" className="underline" onClick={() => setSolidOut3d(tk, { w: look.solidOut3d![tk].w })}>Reset</button>
+                        </label>
+                      </>
+                    )}
+                  </div>
+                )}
                 <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer">
                   <input type="checkbox" checked={Boolean(look.solid3d?.[shape])} onChange={(e) => setSolid3d(shape, e.target.checked)} />
                   Always show the solid shape (the fill look), whatever the tile's fill
@@ -694,16 +713,16 @@ export function TileLookPanel() {
                   <ColorField
                     key={name}
                     label={name}
-                    value={shades3d(baseHex, look)[i]}
-                    isSet={look.shade3d?.[i] !== undefined}
-                    onChange={(h) => setShade3d(i, h)}
-                    onReset={rs(() => setShade3d(i, undefined))}
-                    onPickTile={() => pickFrom(name.toLowerCase(), (p) => setShade3d(i, shades3d(hexOf(p.tile.color, Boolean(p.tile.special)), getTileLook())[i]))}
+                    value={shades3d(baseHex, look, tk)[i]}
+                    isSet={look.shade3dBy?.[tk]?.[i] !== undefined}
+                    onChange={(h) => setShade3d(i, h, tk)}
+                    onReset={rs(() => setShade3d(i, undefined, tk))}
+                    onPickTile={() => pickFrom(name.toLowerCase(), (p) => setShade3d(i, shades3d(hexOf(p.tile.color, Boolean(p.tile.special)), getTileLook(), `${p.tile.special ?? p.tile.shape}|${p.tile.color}`)[i], tk))}
                   />
                 ))}
                 {shape !== 'sphere' ? (
                   <div className="flex flex-wrap items-start gap-4 pt-1">
-                    <Solid3dView id={shape} rot={rot3} colors={shades3d(baseHex, look)} onChange={(r) => setRot3d(shape, r)} />
+                    <Solid3dView id={shape} rot={rot3} colors={shades3d(baseHex, look, tk)} onChange={(r) => setRot3d(shape, r)} />
                     <div className="space-y-1.5">
                       <div className="text-[10px] text-[#8DB8A2]">Drag the shape to turn it, or use the sliders (turns about the shape's own axes). Every tile of this shape uses these angles.</div>
                       {(['Turn forward / back (x)', 'Turn left / right (y)', 'Roll (z)'] as const).map((name, i) => (
@@ -777,6 +796,11 @@ export function TileLookPanel() {
               {B.sub && (
                 <>
                   <Slider label="Subborder thickness" scope={sameBorder} value={B.subMul ?? 1} def={1} min={0.2} max={12} step={0.1} digits={1} onChange={(v) => setBorderEntry(bk, { subMul: v })} onReset={rs(() => setBorderEntry(bk, { subMul: undefined }))} />
+                  <label className="flex items-center gap-1.5 text-[11px]" title={sameBorder}>
+                    Several sublines, outside in (colors or "self", comma apart; blank = one subborder)
+                    <input className="flex-1 min-w-0 rounded bg-black/30 border border-white/10 px-1 py-0.5" defaultValue={(B.subLines ?? []).join(', ')} key={(B.subLines ?? []).join(',')}
+                      onBlur={(e) => { const v = e.target.value.split(',').map((x) => x.trim()).filter(Boolean).map((x) => (/^(self|#[0-9a-f]{3,8}|white)$/i.test(x) ? (x.toLowerCase() === 'white' ? '#FFFFFF' : x) : '')).filter(Boolean); setBorderEntry(bk, { subLines: v.length ? v : undefined }); }} />
+                  </label>
                   <ColorField
                     label="Subborder color"
                     value={B.subColor === 'self' ? ownHexPanel : B.subColor ?? '#E9C98F'}

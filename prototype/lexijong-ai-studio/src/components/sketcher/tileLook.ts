@@ -51,6 +51,8 @@ export interface BorderLook {
   /** Multiplier of the subborder thickness (1 = a bit under half the main border). */
   subMul?: number;
   subColor?: string;
+  /** Several thin lines inside the main border instead of one (Leis 12-26, the 3D specials): their colors from the outside in ('self' = the tile's own color), each of the subborder's thickness. Replaces sub / subColor when set. */
+  subLines?: string[];
   /** Visual only: the border ring shows hatch lines (for fills other than the special "hatched border" fill). */
   hatch?: boolean;
   hatchW?: number;
@@ -81,6 +83,8 @@ export interface TileLook {
   borderColor?: string;
   /** Colors of the three parts of the 3D shapes: lightest (top right), middle, darkest (bottom left). Blank = shaded from the tile's own color. */
   shade3d?: Array<string | undefined>;
+  /** The three shades of each 3D tile (shape|color) on its own; legacy `shade3d` is migrated into it once (Leis, 12-26). */
+  shade3dBy?: Record<string, Array<string | undefined>>;
   /** Angles of the 3D shapes (x, y, z in degrees) by shape id. */
   rot3d?: Record<string, [number, number, number]>;
   /** 3D shapes (by shape id) shown as their solid three-shade shape whatever the tile's fill. */
@@ -244,7 +248,8 @@ export function setLookPersist(cb: (look: TileLook) => void): void {
   onCommit = cb;
 }
 /** Switch to another look (a tile style was picked): not an edit, so nothing is saved back. */
-export function loadTileLook(look: TileLook): void {
+export function loadTileLook(look0: TileLook): void {
+  const look = migrate3d(look0);
   current = look;
   applyEdgeColor(look);
   listeners.forEach((l) => l());
@@ -342,10 +347,46 @@ export function setHatchOut3d(id: string, on: boolean): void {
   else m[id] = false;
   commit({ ...current, hatchOut3d: Object.keys(m).length ? m : undefined });
 }
-export function setShade3d(i: number, hex: string | undefined): void {
-  const arr = [...(current.shade3d ?? [undefined, undefined, undefined])];
+/** The 3D tiles of the deck: their own key (shape|color) holds their shades and shape outline. */
+const THREE_D_TILES: Array<[string, string]> = [['sphere', 'yellow'], ['cube', 'red'], ['pyramid', 'blue']];
+const COLOR_OF_HEX: Record<string, string> = { blue: '#2563eb', red: '#dc2626', yellow: '#eab308', green: '#16a34a' };
+/** Old looks: one global shade list and one outline per shape. The saved shades go only to the 3D tile whose color they match, the outline to that shape's 3D tile; others fall back to automatic. */
+export function migrate3d(look: TileLook): TileLook {
+  let out = look;
+  const legacy = look.shade3d;
+  if (legacy && legacy.some((x) => x !== undefined)) {
+    const mid = (legacy[1] ?? legacy[0] ?? legacy[2] ?? '').toLowerCase();
+    const rgb = hexRgb(mid);
+    let best: string | null = null;
+    if (rgb) {
+      let d = 1e9;
+      for (const [, c] of THREE_D_TILES) {
+        const t = hexRgb(COLOR_OF_HEX[c]);
+        if (!t) continue;
+        const dist = Math.abs(t[0] - rgb[0]) + Math.abs(t[1] - rgb[1]) + Math.abs(t[2] - rgb[2]);
+        if (dist < d) { d = dist; best = c; }
+      }
+    }
+    const tile = THREE_D_TILES.find(([, c]) => c === best);
+    const by = { ...(look.shade3dBy ?? {}) };
+    if (tile && !by[`${tile[0]}|${tile[1]}`]) by[`${tile[0]}|${tile[1]}`] = [...legacy];
+    out = { ...out, shade3d: undefined, shade3dBy: by };
+  }
+  const so = out.solidOut3d;
+  if (so && THREE_D_TILES.some(([sh]) => so[sh])) {
+    const n = { ...so };
+    for (const [sh, c] of THREE_D_TILES) if (n[sh]) { if (!n[`${sh}|${c}`]) n[`${sh}|${c}`] = n[sh]; delete n[sh]; }
+    out = { ...out, solidOut3d: n };
+  }
+  return out;
+}
+export function setShade3d(i: number, hex: string | undefined, key: string): void {
+  const by = { ...(current.shade3dBy ?? {}) };
+  const arr = [...(by[key] ?? [undefined, undefined, undefined])];
   arr[i] = hex;
-  commit({ ...current, shade3d: arr.every((x) => x === undefined) ? undefined : arr });
+  if (arr.every((x) => x === undefined)) delete by[key];
+  else by[key] = arr;
+  commit({ ...current, shade3dBy: Object.keys(by).length ? by : undefined });
 }
 const hexRgb = (h: string): [number, number, number] | null => {
   const m = /^#?([0-9a-f]{6})$/i.exec(h.trim());
@@ -360,8 +401,8 @@ const mixHex = (a: string, b: string, t: number): string => {
   return '#' + [0, 1, 2].map((k) => Math.round(x[k] + (y[k] - x[k]) * t).toString(16).padStart(2, '0')).join('');
 };
 /** Colors of the three parts of a 3D shape: lightest, middle, darkest. Chosen colors win; the rest are shaded from the tile color. */
-export function shades3d(base: string, look: TileLook): [string, string, string] {
-  const o = look.shade3d ?? [];
+export function shades3d(base: string, look: TileLook, key?: string): [string, string, string] {
+  const o = (key ? look.shade3dBy?.[key] : undefined) ?? [];
   return [o[0] ?? mixHex(base, '#FFFFFF', 0.4), o[1] ?? base, o[2] ?? mixHex(base, '#000000', 0.35)];
 }
 export function setShapeLook(key: string, patch: ShapeLook): void {
@@ -403,6 +444,7 @@ export const isDefaultLook = (l: TileLook): boolean =>
   Object.keys(l.hatchOut3d ?? {}).length === 0 &&
   Object.keys(l.shaded3d ?? {}).length === 0 &&
   !(l.shade3d ?? []).some((x) => x !== undefined) &&
+  Object.keys(l.shade3dBy ?? {}).length === 0 &&
   Object.keys(l.colors).length === 0 &&
   Object.keys(l.borders ?? {}).length === 0 &&
   l.borderMul === undefined &&
@@ -476,7 +518,7 @@ export function resolveLook(look: TileLook, t: LookTile): ResolvedLook {
     hatchOut: (fOwn?.hatchOut ?? fReg?.hatchOut) !== false,
   };
 }
-export function resolveBorder(look: TileLook, t: LookTile): { mul: number | undefined; color: string | undefined; sub: boolean; subMul: number | undefined; subColor: string | undefined; hatch: boolean; hatchW: number | undefined; hatchP: number | undefined; hatchS: number | undefined } {
+export function resolveBorder(look: TileLook, t: LookTile): { mul: number | undefined; color: string | undefined; sub: boolean; subMul: number | undefined; subColor: string | undefined; subLines: string[] | undefined; hatch: boolean; hatchW: number | undefined; hatchP: number | undefined; hatchS: number | undefined } {
   const fn = fillName(t);
   const ownShape = t.special ? look.borders?.[borderKey(fn, true, shapeOf(t))] : undefined;
   const ownOld = t.special ? look.borders?.[borderKey(fn, true)] : undefined;
@@ -485,9 +527,10 @@ export function resolveBorder(look: TileLook, t: LookTile): { mul: number | unde
   return {
     mul: own?.mul ?? reg?.mul ?? look.borderMul,
     color: own?.color ?? reg?.color ?? look.borderColor,
-    sub: Boolean(own?.sub ?? reg?.sub),
+    sub: Boolean(own?.sub ?? reg?.sub) || Boolean((own?.subLines ?? reg?.subLines)?.length),
     subMul: own?.subMul ?? reg?.subMul,
     subColor: own?.subColor ?? reg?.subColor,
+    subLines: own?.subLines ?? reg?.subLines,
     hatch: Boolean(own?.hatch ?? reg?.hatch),
     hatchW: own?.hatchW ?? reg?.hatchW,
     hatchP: own?.hatchP ?? reg?.hatchP,

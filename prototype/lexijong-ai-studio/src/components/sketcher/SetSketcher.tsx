@@ -16,7 +16,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { TILE_META as TILE_META_BY_KEY, TYPES as ALL_MAUVE_TILE_TYPES, PROP_NAME, VALUE_OPTIONS, DEFAULT_CONFIG, type DeckConfig } from '../../../shared/deckConfig.ts';
+import { TILE_META as TILE_META_BY_KEY, TYPES as ALL_MAUVE_TILE_TYPES, PROP_NAME, VALUE_OPTIONS, DEFAULT_CONFIG, specialGroups, specialGroupOf, type DeckConfig } from '../../../shared/deckConfig.ts';
 import { normalizeScoring, defaultScoring, type DeckScoring } from '../../../shared/deckScoring.ts';
 import {
   PROPS,
@@ -1192,6 +1192,13 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
   const spTop = spDisplay.length ? Math.min(...spDisplay.map((t) => t.y)) - 4 : 0;
   const stdHeight = Math.max(CELL_H + 12, ...stdDisplay.map((t) => t.y + CELL_H + 10));
   const spHeight = Math.max(CELL_H + 12, ...spDisplay.map((t) => t.y - spTop + CELL_H + 10));
+  // Special tiles listed apart under "Flat" / "3D" subtitles when the deck has both groups (shared/deckConfig.ts specialGroups); any other deck: one block, as before
+  const spGroups = specialGroups(config).map((g) => {
+    const tiles = spDisplay.filter((t) => g.id === 'all' || specialGroupOf(config, TILE_META_BY_KEY[t.key]?.special) === g.id);
+    const top = tiles.length ? Math.min(...tiles.map((t) => t.y)) - 4 : 0;
+    return { ...g, tiles, top, height: Math.max(CELL_H + 12, ...tiles.map((t) => t.y - top + CELL_H + 10)) };
+  }).filter((g) => g.tiles.length > 0);
+  const subtitle = (label: string) => (label ? <div data-tx="sp-group" className="mt-1 mb-0.5 text-[11px] font-semibold tracking-wide text-[#9CC4AE]">{label}</div> : null);
   /** Real tile counts of the deck as it is now: copies per type, grouped ("4 × 26 + 2 × 1 = 106"). */
   const mixOf = (special: boolean) => {
     const by = new Map<number, number>();
@@ -1510,11 +1517,14 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
               {display.some((t) => TILE_META_BY_KEY[t.key]?.special) && (
                 <div className="mt-2 pt-2 border-t border-white/10">
                   {groupHeader('special', 'Special tiles', spDisplay.length)}
-                  {!tileGroups.special && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {spDisplay.map((t) => displayTile(t, true))}
-                    </div>
-                  )}
+                  {!tileGroups.special && spGroups.map((g) => (
+                    <Fragment key={g.id}>
+                      {subtitle(g.label)}
+                      <div className="flex flex-wrap gap-1.5">
+                        {g.tiles.map((t) => displayTile(t, true))}
+                      </div>
+                    </Fragment>
+                  ))}
                 </div>
               )}
             </div>
@@ -1534,16 +1544,19 @@ export function SetSketcher({ onBack }: { onBack: () => void }) {
               <>
                 <div className="mt-3" />
                 {groupHeader('special', 'Special tiles', spDisplay.length)}
-                {!tileGroups.special && (
-                  <div
-                    data-dropzone="display"
-                    data-yoff={spTop}
-                    className="relative w-full overflow-x-auto rounded-xl bg-[#0C2A1D] border border-white/5"
-                    style={{ height: spHeight }}
-                  >
-                    {spDisplay.map((t) => displayTile(t, false, spTop))}
-                  </div>
-                )}
+                {!tileGroups.special && spGroups.map((g) => (
+                  <Fragment key={g.id}>
+                    {subtitle(g.label)}
+                    <div
+                      data-dropzone="display"
+                      data-yoff={g.top}
+                      className="relative w-full overflow-x-auto rounded-xl bg-[#0C2A1D] border border-white/5"
+                      style={{ height: g.height }}
+                    >
+                      {g.tiles.map((t) => displayTile(t, false, g.top))}
+                    </div>
+                  </Fragment>
+                ))}
               </>
             )}
           </div>

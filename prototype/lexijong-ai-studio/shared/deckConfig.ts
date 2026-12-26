@@ -106,6 +106,8 @@ export interface SpecialDef {
   fill?: string;
   /** Scored for all fill types: in whole-hand fill conditions (all filled, all outlined, ...) this special fits whatever the fill is, unless specials are excluded or not counted. */
   fillWild?: boolean;
+  /** Which group of specials this one belongs to, for displays that list them apart (COLOR EXPANDED: the original four are "flat", the three new ones "3d"). Unset = flat. */
+  dimension?: 'flat' | '3d';
 }
 export interface ExtraTile {
   /** Value of every active property, e.g. { color: 'red', count: '4', shape: 'circle' }. */
@@ -271,3 +273,25 @@ applyConfig(DEFAULT_CONFIG);
 export function configSignature(cfg: DeckConfig): string {
   return JSON.stringify(cfg);
 }
+
+/** A group of special tiles shown under its own subtitle. */
+export interface SpecialGroup {
+  id: 'flat' | '3d' | 'all';
+  /** Subtitle under "Special Tiles": "Flat" / "3D"; empty when the deck has only one group (then nothing is added to the display). */
+  label: string;
+  specials: SpecialDef[];
+}
+/**
+ * The groups of special tiles of a deck, for every display that lists them (DECK EDIT, How to play, tile pickers, Sketchpad, the Full deck panel).
+ * A deck with both flat and 3D specials gives [Flat, 3D]; any other deck gives one group with no label, so its displays look as they do now.
+ * The count of a group's tiles in the deck is `specials.length * specialCopies`.
+ */
+export function specialGroups(cfg: DeckConfig): SpecialGroup[] {
+  const three = cfg.specials.filter((s) => s.dimension === '3d');
+  const flat = cfg.specials.filter((s) => s.dimension !== '3d');
+  if (three.length === 0 || flat.length === 0) return [{ id: 'all', label: '', specials: cfg.specials }];
+  return [{ id: 'flat', label: 'Flat', specials: flat }, { id: '3d', label: '3D', specials: three }];
+}
+/** The group id ('flat' | '3d' | 'all') of a special symbol in this deck. */
+export const specialGroupOf = (cfg: DeckConfig, symbol: string | undefined): SpecialGroup['id'] =>
+  specialGroups(cfg).find((g) => g.specials.some((s) => s.symbol === symbol))?.id ?? 'all';

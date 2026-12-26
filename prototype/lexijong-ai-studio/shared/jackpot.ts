@@ -18,9 +18,14 @@ export interface JackpotSpec {
   /** true: nothing may be exposed, not even the Specials set; only the winning tile may be claimed. (JP hands: 14 tiles, the Specials set stays in the hand and the 14th tile is a loose special.) */
   concealed?: boolean;
   /** 'jp' = the JP hands (Leis 12-26, 10:50 AM EST): 15 tiles = Specials set + three all-different (P0) sets with no repeated tile + a pair. */
-  kind?: 'jp';
+  kind?: 'jp' | 'jp7' | 'jj7';
+  /** JP7 hands (COLOR EXPANDED): the symbols of the second, three-tile specials set (the new specials). Every other special belongs to the Specials set of four. */
+  second?: string[];
+  /** JP7 hands: any winning tile may be claimed. Unset = only a winning tile that finishes one of the two specials sets (same rule as JP). The one place to change that rule. */
+  claimAny?: boolean;
+  /** JJ7 hands: the pair is 'special' (any of the seven), 'color' (a special in the player's color) or 'any' (any two identical tiles). */
   /** JP hands: the pair must be 'special' (any special), 'own' (the player's own special) or 'color' (any tile in the player's color, special or regular). */
-  pair?: 'special' | 'own' | 'color';
+  pair?: 'special' | 'own' | 'color' | 'any';
 }
 /** What a player's identity says about colors, shapes (special symbols or Dot/Line/Face values) and fills. Empty arrays = no identity. */
 export interface PlayerLook {
@@ -118,6 +123,8 @@ const sig = (g: TileTypeKey[]): string => [...g].sort().join('+');
  */
 export function jackpotWin(concealed: TileTypeKey[], exposed: TileTypeKey[][], spec: JackpotSpec, look: PlayerLook | null, _handConcealed = false, claimKey?: TileTypeKey | null): TileTypeKey[][] | null {
   if (spec.kind === 'jp') return jpWin(concealed, exposed, spec, look, claimKey);
+  if (spec.kind === 'jp7') return jp7Win(concealed, exposed, spec, look, claimKey);
+  if (spec.kind === 'jj7') return jj7Win(concealed, exposed, spec, look, claimKey);
   if (spec.concealed && exposed.length > 0) return null;
   const expKeys = exposed.flat();
   const specialsExposed = exposed.some((g) => g.length >= 4);
@@ -153,7 +160,11 @@ export function jackpotWin(concealed: TileTypeKey[], exposed: TileTypeKey[][], s
 
 /** Can these 9 regular tiles be split into three all-different sets (one tile of each color, all shapes and all fills different)? */
 function threeP0(keys: TileTypeKey[]): TileTypeKey[][] | null {
-  if (keys.length !== 9 || new Set(keys).size !== 9) return null; // no repeated tile
+  return p0Sets(keys, 9);
+}
+/** Can these regular tiles (3 per set, `n` in all) be split into all-different sets with no repeated tile? */
+function p0Sets(keys: TileTypeKey[], n: number): TileTypeKey[][] | null {
+  if (keys.length !== n || new Set(keys).size !== n) return null; // no repeated tile
   const ms = keys.map((k) => TILE_META[k]);
   if (ms.some((m) => !m || m.special)) return null;
   const isP0 = (a: ModelTile, b: ModelTile, c: ModelTile): boolean =>
@@ -230,6 +241,85 @@ function jpWin(concealed: TileTypeKey[], exposed: TileTypeKey[][], spec: Jackpot
     if (!m.special && left.includes(k)) continue; // a regular pair tile may not repeat one of the sets
     const sets = threeP0(left);
     if (sets) return [exposed[0], ...sets, [k, k]];
+  }
+  return null;
+}
+
+/**
+ * JP7 hands (COLOR EXPANDED, Leis 12-26 voice): 14 tiles, nothing exposed: the Specials set of the four original specials, the second specials set of the three new
+ * specials (spec.second), two all-different (P0) sets of regular tiles with no repeated tile, and ONE loose tile = a second copy of a special.
+ * pair 'special' = any of the seven specials; 'color' = a special in the player's color (needs an identity). Only a winning tile may be claimed: by default one that
+ * finishes either specials set (a special the hand held no other copy of, as for JP); spec.claimAny lets any winning tile be claimed.
+ */
+function jp7Win(concealed: TileTypeKey[], exposed: TileTypeKey[][], spec: JackpotSpec, look: PlayerLook | null, claimKey?: TileTypeKey | null): TileTypeKey[][] | null {
+  if (exposed.length > 0 || concealed.length !== 14) return null;
+  const second = new Set(spec.second ?? []);
+  const all = TYPES.filter((t) => t.special);
+  const four = all.filter((t) => !second.has(t.special!)).map((t) => t.key as TileTypeKey);
+  const three = all.filter((t) => second.has(t.special!)).map((t) => t.key as TileTypeKey);
+  if (four.length === 0 || three.length === 0) return null; // the deck lacks one of the two groups
+  const rest = [...concealed].sort();
+  if (claimKey && !spec.claimAny) {
+    if (!all.some((t) => t.key === claimKey) || concealed.filter((k) => k === claimKey).length !== 1) return null;
+  }
+  const take = (keys: TileTypeKey[]): TileTypeKey[] | null => {
+    const out: TileTypeKey[] = [];
+    for (const k of keys) {
+      const i = rest.indexOf(k);
+      if (i < 0) return null;
+      out.push(...rest.splice(i, 1));
+    }
+    return out;
+  };
+  const setA = take(four);
+  const setB = setA && take(three);
+  if (!setA || !setB) return null;
+  // rest = the loose special + six regular tiles
+  const loose = rest.filter((k) => TILE_META[k]?.special);
+  if (loose.length !== 1) return null;
+  const m = TILE_META[loose[0]];
+  if (spec.pair === 'color' && !(look && look.colors.includes(m.color))) return null;
+  const sets = p0Sets(rest.filter((k) => k !== loose[0]), 6);
+  return sets ? [setA, setB, ...sets, [loose[0]]] : null;
+}
+
+/**
+ * JJ7 hands (COLOR EXPANDED, Leis 12-26 voice; names are our picks): 15 tiles. The Specials set of the four original ("flat") specials is exposed (claimed or laid down; its
+ * replacement tile makes the 15th); the 11 tiles in hand are one of each of the three new ("3D") specials, two all-different (P0) sets of regular tiles with no repeated tile
+ * (the pair may repeat one of their tiles), and a PAIR: JJ7 any special (all seven), JJ7 Color a special in the player's color, JJ7 Any any two identical tiles.
+ * The 3D specials cannot be claimed (Leis: too easy), so a win on a claimed discard is never a JJ7 win: always the player's own draw (the replacement tile counts).
+ */
+function jj7Win(concealed: TileTypeKey[], exposed: TileTypeKey[][], spec: JackpotSpec, look: PlayerLook | null, claimKey?: TileTypeKey | null): TileTypeKey[][] | null {
+  if (claimKey) return null;
+  const second = new Set(spec.second ?? []);
+  const all = TYPES.filter((t) => t.special);
+  const four = all.filter((t) => !second.has(t.special!)).map((t) => t.key as TileTypeKey);
+  const three = all.filter((t) => second.has(t.special!)).map((t) => t.key as TileTypeKey);
+  if (four.length === 0 || three.length === 0) return null;
+  if (exposed.length !== 1 || concealed.length !== 3 + 6 + 2) return null;
+  if ([...exposed[0]].sort().join('+') !== [...four].sort().join('+')) return null;
+  const rest = [...concealed].sort();
+  const setB: TileTypeKey[] = [];
+  for (const k of three) {
+    const i = rest.indexOf(k);
+    if (i < 0) return null;
+    setB.push(...rest.splice(i, 1));
+  }
+  // rest = 6 regular tiles + the pair
+  const tried = new Set<string>();
+  for (const k of rest) {
+    if (tried.has(k)) continue;
+    tried.add(k);
+    if (rest.filter((x) => x === k).length < 2) continue;
+    const m = TILE_META[k];
+    if (!m) continue;
+    if (spec.pair === 'special' && !m.special) continue;
+    if (spec.pair === 'color' && !(m.special && look && look.colors.includes(m.color))) continue;
+    const left = [...rest];
+    left.splice(left.indexOf(k), 1);
+    left.splice(left.indexOf(k), 1);
+    const sets = p0Sets(left, 6);
+    if (sets) return [exposed[0], setB, ...sets, [k, k]];
   }
   return null;
 }

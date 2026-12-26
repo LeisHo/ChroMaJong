@@ -275,7 +275,7 @@ function deckEvaluateRaw(concealed: TileTypeKey[], opts: DeckWinOpts): DeckWin |
       if (!j || !hr.points) continue;
       const groups = jackpotWin(concealed, exposed, j, opts.look ?? null, opts.concealed, opts.claimKey ?? null);
       if (!groups) continue;
-      const jp = j.kind === 'jp' ? hr.points : (S.maxPoints ?? 0) > 0 ? (S.maxPoints as number) : hr.points;
+      const jp = j.kind ? hr.points : (S.maxPoints ?? 0) > 0 ? (S.maxPoints as number) : hr.points;
       if (!best || jp > best.total) best = { groups, lines: [{ label: hr.name || 'Jackpot', points: jp }], total: jp };
     }
   }

@@ -37,7 +37,7 @@ const OLD_TYPE_IDS = new Set([
   'c_qknqmjt7za1_rw', 'c_t42ndp1qreo_rw', 'c_c293cpqchvy_rw', 'c_3y80sy0iaif_rw',
   'c_d82iabpnyh7_rw', 'c_bq1thjdsq1u_rw', 'c_mkl9wzq5ada_rw', 'c_i43punyzokt_rw',
 ]);
-function colorAsItWillBe(deck: Any): Any {
+export function colorAsItWillBe(deck: Any): Any {
   const ws: Any = deck.workspace;
   if (!ws) return deck;
   const cons: Any[] = ws.constructors ?? [];
@@ -58,32 +58,37 @@ function colorAsItWillBe(deck: Any): Any {
   };
 }
 
-/** Copy a COLOR deck: new deck id and name, fresh ids for every set type, hand type and row, the one-property rule on. */
-export function makeOnePropertyDeck(source: Any): Any {
-  const ws: Any = structuredClone(source.workspace ?? {});
+/** A copy of a workspace in which every set type, hand type and row has its own id (the source id without "_rw" + suffix), also inside the "hcon:" / "con:" / "claim:" lines of the scoring. Saved examples are not copied. */
+export function withFreshIds(workspace: Any, suffix: string): Any {
+  const ws: Any = structuredClone(workspace);
   delete ws.savedExamples;
   const ids = [...(ws.constructors ?? []), ...(ws.rows ?? [])].map((x: Any) => String(x.id)).filter(Boolean);
   // Longest ids first; an id is replaced wherever it stands as a whole value or after a prefix like "hcon:" / "con:" / "claim:".
   let text = JSON.stringify(ws);
   for (const id of [...new Set(ids)].sort((a, b) => b.length - a.length)) {
-    const fresh = id.replace(/_rw$/, '') + SUF;
+    const fresh = id.replace(/_rw$/, '') + suffix;
     text = text.replace(new RegExp(`(["':])${esc(id)}(?=["'])`, 'g'), `$1${fresh}`);
   }
-  const out: Any = JSON.parse(text);
+  return JSON.parse(text) as Any;
+}
+
+/** Copy a COLOR deck: new deck id and name, fresh ids for every set type, hand type and row, the one-property rule on. */
+export function makeOnePropertyDeck(source: Any): Any {
+  const out: Any = withFreshIds(source.workspace ?? {}, SUF);
   // Jackpots (Leis, 12-26): switched off everywhere; they can never win under this rule anyway (three colors in one hand).
   for (const c of out.constructors ?? []) if (String(c.id).startsWith('c_jackpot_')) c.off = true;
   out.config = { ...(out.config ?? {}), oneProperty: true };
   return { id: ONE_PROPERTY_DECK_ID, name: ONE_PROPERTY_DECK_NAME, workspace: out };
 }
 
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 /** The jackpot seed has run for COLOR in this browser (its flag, whatever version, is set; it sets it only once its result is stored). */
-const jackpotSeeded = (): boolean => {
+export const jackpotSeeded = (): boolean => {
   const prefix = `chromajong.seeded.jackpot.${REWORKED_DECK_ID}.`;
   for (let i = 0; i < localStorage.length; i++) if ((localStorage.key(i) ?? '').startsWith(prefix)) return true;
   return false;
 };
-const readVariants = (): { variants?: Any[]; activeId?: string } | null => {
+export const readVariants = (): { variants?: Any[]; activeId?: string } | null => {
   const raw = localStorage.getItem(VARIANTS_KEY);
   if (!raw) return null;
   const st = JSON.parse(raw) as { variants?: Any[]; activeId?: string };

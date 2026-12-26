@@ -1684,3 +1684,9 @@ pushed yet when written.
 2026-12-26 6:33 AM EST - Two accidental COLOR copies removed (Leis: "delete")
 - "Cantonese - COLOR (other copy)" x2 (ids ending _other_okkvm and _other_1czey) are removed by exact id and cannot come back from an old tab. COLOR already held both of Leis's edits and the copies held nothing COLOR lacks. Backups: saves/color-other-copies-backup-2026-12-26-1126Z.json.
 - Files: oneTimeFixes.ts
+
+2026-12-26 6:58 AM EST - New deck "Cantonese - COLOR EXPANDED": three 3D special tiles
+- A copy of COLOR plus three new 3D specials (blue filled sphere, red hatched cube, yellow solid pyramid), 4 of each, in their own Specials group (136 tiles). The old four specials are shown as "Flat", the new ones as "3D". They count as specials; a triple of a new tile pays 1 extra point, one of each pays nothing.
+- New hand types in that deck: JP7 / JP7 Color (concealed) and JJ7 / JJ7 Color / JJ7 Any (the four flat specials exposed, the three 3D ones concealed). Points left blank for Leis.
+- Added once as a new deck, no other deck is touched. Tile look: 3D shades are per tile, the 3D shape outline is keyed by shape and color, and Leis's saved middle shade #3d7bff moves to the blue 3D tile only.
+- Files: expandedDeck.ts (new), jackpot.ts, mauveProbability.ts, deckGame.ts, exampleBuilder.ts, deckConfig.ts, main.tsx, onePropertyDeck.ts, SketchTile.tsx, SetSketcher.tsx, TileLookPanel.tsx, tileLook.ts, solid3d.ts, Solid3dView.tsx, tileArt.tsx

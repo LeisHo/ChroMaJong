@@ -73,8 +73,14 @@ export async function buildAtlas(host: HTMLElement, tiles: ModelTile[], aspect: 
       rounded(ctx, 0, 0, w, h, r);
       ctx.stroke();
     };
-    if (b.sub) frame(Math.max(1, base * 0.4) * (b.subMul ?? 1) * px, b.subColor === 'self' ? own : b.subColor ?? '#E9C98F');
     const ringW = base * (b.mul ?? 1) * px;
+    const subW = Math.max(1, base * 0.4) * (b.subMul ?? 1) * px;
+    const subC = b.subColor === 'self' ? own : b.subColor ?? '#E9C98F';
+    if (b.subLines?.length) {
+      // several sublines (the 3D specials): thickness subW each, inside the main border; the widest ring is drawn first so the thinner ones stay visible on top
+      const n = b.subLines.length;
+      for (let i = n - 1; i >= 0; i--) frame(ringW + subW * (i + 1), b.subLines[i] === 'self' ? own : b.subLines[i]);
+    } else if (b.sub) frame(subW, subC);
     if (svgs[1] && ringW > 0) {
       const ring = document.createElement('canvas');
       ring.width = w; ring.height = h;

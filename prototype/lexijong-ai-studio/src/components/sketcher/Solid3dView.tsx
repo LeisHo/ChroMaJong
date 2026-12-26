@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { shadeOf, solidGeometry, type Rot3 } from './solid3d.ts';
+import { shadesOfFaces, solidGeometry, type Rot3 } from './solid3d.ts';
 
 /**
  * A three.js view of a cube or pyramid, drawn flat with the same three shades as the tile. Drag it to turn it:
@@ -51,10 +51,9 @@ export function Solid3dView({ id, rot, colors, onChange }: { id: string; rot: Ro
       let cols = latest.current.colors;
       const draw = () => {
         const q = group.quaternion;
-        for (const { m, n } of meshes) {
-          const w = n.clone().applyQuaternion(q);
-          (m.material as import('three').MeshBasicMaterial).color.set(cols[shadeOf([w.x, w.y, w.z])]);
-        }
+        const ws = meshes.map(({ n }) => n.clone().applyQuaternion(q));
+        const shades = shadesOfFaces(ws.map((w) => [w.x, w.y, w.z] as [number, number, number]));
+        meshes.forEach(({ m }, i) => (m.material as import('three').MeshBasicMaterial).color.set(cols[shades[i]]));
         renderer.render(scene, cam);
       };
       const e = new THREE.Euler();

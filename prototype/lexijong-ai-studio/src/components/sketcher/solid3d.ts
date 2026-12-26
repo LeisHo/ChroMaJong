@@ -17,6 +17,21 @@ export function shadeOf(n: [number, number, number]): 0 | 1 | 2 {
 }
 
 type V = [number, number, number];
+/**
+ * Shades of a solid's faces from their outward normals (x right, y up, z toward the viewer). Each face gets shadeOf() by its light; when exactly three faces show and two of them
+ * would fall in the same band (the pyramid at its home angle: both lower faces under the cutoff), the three are ranked by light instead: lightest, middle, darkest,
+ * so three faces always show three shades. Every other case, the cube at its corner included, is exactly shadeOf().
+ */
+export function shadesOfFaces(ns: V[]): Array<0 | 1 | 2> {
+  const base = ns.map((n) => shadeOf(n));
+  const vis = ns.map((n, i) => (n[2] > 1e-4 ? i : -1)).filter((i) => i >= 0);
+  if (vis.length !== 3 || new Set(vis.map((i) => base[i])).size === 3) return base;
+  const d = (n: V) => n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2];
+  const order = [...vis].sort((a, b) => d(ns[b]) - d(ns[a]));
+  const out = [...base];
+  order.forEach((i, rank) => { out[i] = rank as 0 | 1 | 2; });
+  return out;
+}
 const rad = (d: number) => (d * Math.PI) / 180;
 export function rotateWith(rot: Rot3): (v: V) => V {
   const [a, b, c] = rot.map(rad);
@@ -63,6 +78,7 @@ export function solidParts(id: string, rot: Rot3): SolidPart[] {
   const r = rotateWith(rot);
   const vs = s.verts.map(r);
   const out: SolidPart[] = [];
+  const normals: V[] = [];
   for (const f of s.faces) {
     const p = f.map((i) => vs[i]);
     const u: V = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]];
@@ -74,7 +90,9 @@ export function solidParts(id: string, rot: Rot3): SolidPart[] {
     if (n[0] * c[0] + n[1] * c[1] + n[2] * c[2] < 0) n = [-n[0], -n[1], -n[2]]; // outward
     if (n[2] <= 1e-4) continue; // facing away
     out.push({ pts: p.map((q) => [q[0], -q[1]] as [number, number]), shade: shadeOf(n) });
+    normals.push(n);
   }
-  return out;
+  const shades = shadesOfFaces(normals);
+  return out.map((o, i) => ({ ...o, shade: shades[i] }));
 }
 export const polySymbol = (pts: Array<[number, number]>): string => 'poly:' + pts.map((p) => `${p[0].toFixed(4)},${p[1].toFixed(4)}`).join(' ');
