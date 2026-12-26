@@ -1598,3 +1598,7 @@ pushed yet when written.
 - The old-named hand types (SP.., WS.., W.., Nico, and SP1 / S) that were still switched off are removed from "Cantonese - COLOR" (33) and "Cantonese - COLOR (one property)" (SP1 / S). A listed type that is switched on stays. Kept: every set type (P0, P1, P2, P3/T, Q), the Clovers and Specials rows, all hand types with new names and the four jackpots. Other decks are untouched.
 - Done on every start, so a stale tab or an older GitHub copy cannot bring them back. Backups: saves/color-decks-backup-before-old-types-removal-2026-12-26-0934Z.json and the earlier deck_j965e8ahq7d_reworked backup.
 - Files: oneTimeFixes.ts
+
+2026-12-26 4:44 AM EST - Dev panel loads only when DEV or SAVE is clicked
+- In dev mode the panel files (css, html, three scripts) are no longer loaded at startup. A plain DEV button is shown; the first click on DEV loads and opens the panel, and SAVE loads it closed, waits for the saved settings and saves (same payload as before). The Panel sizing quick button needs one more line in chroma-dev-settings.js, not yet pushed.
+- Files: devSettings.ts, DevPageButtons.tsx, DevQuickButtons.tsx

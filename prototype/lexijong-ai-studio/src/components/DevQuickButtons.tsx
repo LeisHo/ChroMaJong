@@ -1,5 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import { useDevValues } from '../devpanel/devSettings.ts';
+import { loadDevPanel, useDevValues } from '../devpanel/devSettings.ts';
+
+/** The panel's own controls are what these buttons drive; the panel is not loaded until needed, so load it (closed) first. */
+async function panelEl(id: string): Promise<HTMLElement | null> {
+  let el = document.getElementById(id);
+  if (!el) {
+    try { await loadDevPanel(false); } catch { return null; }
+    for (let i = 0; i < 50 && !(el = document.getElementById(id)); i++) await new Promise((r) => setTimeout(r, 100));
+    // The panel's own restore of the saved settings must be done before a click lands, or it would undo it.
+    const st = () => (window as unknown as { chromaSettingsStatus?: { load: string } }).chromaSettingsStatus?.load;
+    for (let i = 0; i < 80 && st() !== 'ok' && st() !== 'failed'; i++) await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 300));
+    // This click is the user's own act, like the first click on the page that the panel's "edit modes start OFF" guard waits for.
+    (window as unknown as { chromaModesUnlocked?: boolean }).chromaModesUnlocked = true;
+  }
+  return el;
+}
 import { redo, undo, useHistory } from '../devpanel/undoHistory.ts';
 import { setGuide, useGuides } from '../devpanel/panelGuides.ts';
 import { AnnotationButton } from './DevAnnotations.tsx';
@@ -147,8 +163,8 @@ export function DevQuickButtons() {
   const snapRaw = Number(dev.sliderUiPanelSnap);
   const snap = Number.isFinite(snapRaw) ? snapRaw : 10;
   // Drives the dev panel's own "Panel grid snap" slider, so the value is live, in step with the panel and saved by its Save.
-  const setSlider = (id: string, raw: string, max: number) => {
-    const el = document.getElementById(id) as HTMLInputElement | null;
+  const setSlider = async (id: string, raw: string, max: number) => {
+    const el = (await panelEl(id)) as HTMLInputElement | null;
     const n = Math.max(0, Math.min(max, Math.round(Number(raw) || 0)));
     if (!el) return;
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
@@ -161,7 +177,7 @@ export function DevQuickButtons() {
   const gap = Number.isFinite(gapRaw) ? gapRaw : 20;
   const edgeRaw = Number(dev.sliderUiPanelEdge);
   const edge = Number.isFinite(edgeRaw) ? edgeRaw : 16;
-  const click = (id: string) => (document.getElementById(id) as HTMLElement | null)?.click();
+  const click = (id: string) => void panelEl(id).then((el) => el?.click());
   return (
     <div
       ref={boxRef}

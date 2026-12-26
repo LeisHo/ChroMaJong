@@ -553,6 +553,62 @@ export function applyUiOverrides(): void {
 
 // ---------------------------------------------------------------- the panel itself (dev only)
 
+/**
+ * The panel's files (css, html, three scripts) are NOT loaded at startup. In dev mode only a plain DEV button is shown;
+ * the first click on it (or on SAVE) loads the panel. DEV then opens it; SAVE loads it closed, waits for the saved settings, and saves.
+ */
+let panelLoad: Promise<void> | null = null;
+const STUB_ID = 'devToggleBtn';
+function loadScript(src: string): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error(`could not load ${src}`));
+    document.body.appendChild(s);
+  });
+}
+/** Loads the dev panel once. open=false keeps it hidden (the panel itself is visible by default in dev mode). */
+export function loadDevPanel(open: boolean): Promise<void> {
+  if (panelLoad) {
+    if (open) panelLoad = panelLoad.then(() => showDevPanel());
+    return panelLoad;
+  }
+  panelLoad = (async () => {
+    try {
+      const [css, html] = await Promise.all([fetch('/devpanel/dev-panel.css').then((r) => r.text()), fetch('/devpanel/dev-panel.html').then((r) => r.text())]);
+      document.getElementById(STUB_ID)?.remove(); // the panel brings its own DEV button
+      const style = document.createElement('style');
+      style.id = 'dev-panel-css';
+      style.textContent = css;
+      document.head.appendChild(style);
+      const host = document.createElement('div');
+      host.id = 'dev-panel-host';
+      host.innerHTML = html;
+      if (!open) host.querySelector('#devPanel')?.classList.add('hidden');
+      document.body.appendChild(host);
+      for (const src of ['/devpanel/chroma-identity-panel.js', '/devpanel/chroma-dev-settings.js', '/devpanel/dev-panel.js']) await loadScript(src);
+      if (!open) document.getElementById('devPanel')?.classList.add('hidden');
+      else {
+        // The panel's own restore may leave it hidden: opening is what the click asked for.
+        showDevPanel();
+        const st = () => (window as unknown as { chromaSettingsStatus?: { load: string } }).chromaSettingsStatus?.load;
+        for (let i = 0; i < 50 && st() !== 'ok' && st() !== 'failed'; i++) await new Promise((r) => setTimeout(r, 100));
+        showDevPanel();
+      }
+    } catch (e) {
+      console.warn('dev panel not loaded', e);
+      panelLoad = null;
+      throw e;
+    }
+  })();
+  return panelLoad;
+}
+function showDevPanel() {
+  document.getElementById('devPanel')?.classList.remove('hidden');
+}
+export const devPanelLoaded = () => panelLoad !== null;
+
 export function loadDevPanelIfAllowed(): void {
   if (typeof window === 'undefined') return;
   const allowed =
@@ -561,28 +617,15 @@ export function loadDevPanelIfAllowed(): void {
     new URLSearchParams(window.location.search).get('dev') === '1';
   if (!allowed) return;
   document.documentElement.classList.add('dev-mode');
-  void (async () => {
-    try {
-      const [css, html] = await Promise.all([fetch('/devpanel/dev-panel.css').then((r) => r.text()), fetch('/devpanel/dev-panel.html').then((r) => r.text())]);
-      const style = document.createElement('style');
-      style.id = 'dev-panel-css';
-      style.textContent = css;
-      document.head.appendChild(style);
-      const host = document.createElement('div');
-      host.id = 'dev-panel-host';
-      host.innerHTML = html;
-      document.body.appendChild(host);
-      for (const src of ['/devpanel/chroma-identity-panel.js', '/devpanel/chroma-dev-settings.js', '/devpanel/dev-panel.js']) {
-        await new Promise<void>((resolve, reject) => {
-          const s = document.createElement('script');
-          s.src = src;
-          s.onload = () => resolve();
-          s.onerror = () => reject(new Error(`could not load ${src}`));
-          document.body.appendChild(s);
-        });
-      }
-    } catch (e) {
-      console.warn('dev panel not loaded', e);
-    }
-  })();
+  const b = document.createElement('button');
+  b.id = STUB_ID;
+  b.textContent = 'DEV';
+  b.setAttribute('data-no-apptext', '');
+  b.style.cssText =
+    'position:fixed;bottom:10px;right:10px;z-index:100000;background:var(--dev-accent-color,#0ff);color:#000;border:none;border-radius:4px;padding:6px 10px;font-family:monospace;font-size:11px;font-weight:bold;cursor:pointer;opacity:0.85';
+  b.addEventListener('click', () => {
+    b.textContent = 'LOADING...';
+    void loadDevPanel(true).catch(() => { b.textContent = 'DEV'; });
+  });
+  document.body.appendChild(b);
 }

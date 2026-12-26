@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { devPanelLoaded, loadDevPanel } from '../devpanel/devSettings.ts';
 
 /**
  * Dev mode only: "Set sketcher", "Hand visualizer", "Sketchpad", "3D table" and "Save" buttons on every page, left of the DEV button (same look and size).
@@ -22,6 +23,8 @@ const LOCAL_SETTINGS = 'chromajong.devpanel.v1';
 /** The dev panel's own Save, without opening the panel. It says "saved" only once GitHub has confirmed it. */
 function SaveButton({ style }: { style: React.CSSProperties }) {
   const [st, setSt] = useState<SettingsStatus>(() => (window as DevWindow).chromaSettingsStatus ?? { load: 'loading' });
+  const [starting, setStarting] = useState(false);
+  const loaded = devPanelLoaded() || starting;
   useEffect(() => {
     let back: number | undefined;
     const on = (e: Event) => {
@@ -37,13 +40,24 @@ function SaveButton({ style }: { style: React.CSSProperties }) {
     return () => { window.removeEventListener('chroma-settings-status', on); window.clearTimeout(back); };
   }, []);
   // Until the saved settings are in, the panel holds its defaults: saving then would overwrite the real ones.
-  const unread = st.load === 'failed' && !localStorage.getItem(LOCAL_SETTINGS);
-  const wait = st.load === 'loading' || st.save === 'saving';
+  const unread = loaded && st.load === 'failed' && !localStorage.getItem(LOCAL_SETTINGS);
+  const wait = (loaded && st.load === 'loading') || st.save === 'saving';
   const off = wait || unread;
   const failed = st.save === 'failed';
-  const title = st.load === 'loading' ? 'Loading the saved settings first' : unread ? 'The saved settings could not be loaded from GitHub, so saving could overwrite them. Reload the page.' : failed ? 'Not saved to GitHub. Click to try again.' : 'Save the dev panel settings to GitHub';
+  // The panel is not loaded until needed: Save loads it closed, waits until the saved settings are in, then saves them.
+  const save = async () => {
+    if (!devPanelLoaded()) {
+      setStarting(true);
+      try { await loadDevPanel(false); } catch { setSt({ load: 'failed', save: 'failed', reason: 'the dev panel could not be loaded' }); setStarting(false); return; }
+      for (let i = 0; i < 300 && (window as DevWindow).chromaSettingsStatus?.load !== 'ok' && (window as DevWindow).chromaSettingsStatus?.load !== 'failed'; i++) await new Promise((r) => setTimeout(r, 100));
+      const ls = (window as DevWindow).chromaSettingsStatus;
+      if (ls?.load !== 'ok' && !(ls?.load === 'failed' && localStorage.getItem(LOCAL_SETTINGS))) { setSt({ load: 'failed', save: 'failed', reason: 'the saved settings could not be loaded first, so nothing was saved' }); return; }
+    }
+    (window as DevWindow).saveDevPanelSettings?.();
+  };
+  const title = !loaded ? 'Save the dev panel settings to GitHub (loads the panel, closed, first)' : st.load === 'loading' ? 'Loading the saved settings first' : unread ? 'The saved settings could not be loaded from GitHub, so saving could overwrite them. Reload the page.' : failed ? 'Not saved to GitHub. Click to try again.' : 'Save the dev panel settings to GitHub';
   return (
-    <button type="button" data-no-apptext disabled={off} title={title} aria-live="polite" onClick={() => (window as DevWindow).saveDevPanelSettings?.()}
+    <button type="button" data-no-apptext disabled={off} title={title} aria-live="polite" onClick={() => void save()}
       style={{ ...style, ...(failed ? { background: '#d63b3b', color: '#fff' } : st.save === 'saved' ? { background: '#3fbf6b', color: '#000' } : {}), ...(off ? { opacity: 0.5, cursor: 'default' } : {}) }}>
       {st.save === 'saving' ? 'SAVING...' : st.save === 'saved' ? (st.reason ? 'SAVED (BROWSER FULL)' : 'SAVED') : failed ? `NOT SAVED: ${st.reason || 'unknown error'}` : unread ? 'SAVE (SETTINGS NOT LOADED)' : 'SAVE'}
     </button>
