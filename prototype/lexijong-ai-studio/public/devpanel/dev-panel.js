@@ -30,6 +30,9 @@
         new URLSearchParams(location.search).get('dev') === '1';
 
     const devPanel = document.getElementById('devPanel');
+    // Leis (12-25): the panel is always closed after a page load, whatever it was before. It opens with the DEV button (or the D key); saved settings
+    // apply while it is closed.
+    if (devPanel) devPanel.classList.add('hidden');
 
     // Lightweight, zero-cost-when-off startup/restore profiler, gated
     // behind ?debugTiming=1 — timestamps named stages of panel init/

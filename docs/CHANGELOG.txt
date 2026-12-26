@@ -1499,3 +1499,7 @@ pushed yet when written.
 2026-12-25 9:19 PM EST - DECK EDIT opens on the Hands tab
 - DECK EDIT now always opens on the Hands tab, not the Sets tab.
 - Files: src/components/sketcher/SetSketcher.tsx
+
+2026-12-25 9:20 PM EST - Dev panel starts closed
+- The dev panel is closed after every page load. It opens with the DEV button (or the D key); saved settings still apply while it is closed.
+- Files: public/devpanel/dev-panel.js
