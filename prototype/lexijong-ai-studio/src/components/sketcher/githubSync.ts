@@ -1,4 +1,4 @@
-import { withOneTimeFixes, notRemovedDeck, STUDY_DECK_ID } from './oneTimeFixes.ts';
+import { withOneTimeFixes, notRemovedDeck, REMOVED_DECK_IDS, STUDY_DECK_ID } from './oneTimeFixes.ts';
 import { useSyncExternalStore } from 'react';
 import { mergeResultCaches, RESULTS_KEY } from './resultCache.ts';
 import { TILE_LIB_KEY } from './tileLibrary.ts';
@@ -395,7 +395,7 @@ async function pushOnce(): Promise<boolean> {
     {
       const VK = 'mauvejaune.sketcher.variants.v1';
       b.deckIds = (itemsOf(VK, localStorage.getItem(VK)) ?? []).map((i) => i.id);
-      b.deckGone = [...deadOf()].filter((x) => x.startsWith(`${VK}|`)).map((x) => x.slice(VK.length + 1));
+      b.deckGone = [...new Set([...[...deadOf()].filter((x) => x.startsWith(`${VK}|`)).map((x) => x.slice(VK.length + 1)), ...REMOVED_DECK_IDS])]; // decks removed on purpose by id (oneTimeFixes) count as deleted
     }
     const r = await call('PUT', b);
     if (r.status === 401) {

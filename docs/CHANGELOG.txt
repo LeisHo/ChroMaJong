@@ -1525,3 +1525,7 @@ pushed yet when written.
 - Two small additions to the rules (opt-in, existing decks score exactly as before): whole-hand mode "All 4+" (four or more values, used for 4Color), and "Contains every special, each in its own group (not the Specials set)" (used for Very Special).
 - Seeding the examples writes without trimming the results cache.
 - Files: src/components/sketcher/reworkedHandTypesDeck.ts (new), src/main.tsx, shared/mauveProbability.ts, ConstructorPanel.tsx, resultCache.ts, public/devpanel/reworked-examples.json (new)
+
+2026-12-25 10:31 PM EST - Fix: saving to GitHub was refused after the accidental copy deck was removed
+- Since 097b9c3 every save was refused (422 "would drop decks that were not deleted"): the removed copy deck was not reported as deleted. Decks removed on purpose by id (oneTimeFixes) are now sent as deleted with every save, so saves go through again and Cantonese - COLOR can be saved.
+- Files: src/components/sketcher/githubSync.ts
