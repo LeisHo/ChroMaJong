@@ -1,33 +1,47 @@
-# ChroMaJong
+# ChroMaJong — a Mahjong x Set tile game
 
-_Formerly called MauveJaune. The project folder keeps the old name._
+_Formerly MauveJaune; the folder keeps the old name._ A tile game that mixes
+Mahjong's draw, discard and claim with Set's "all the same or all different"
+matching. It's an analog game meant for real tiles; this app is a design
+prototype for working out the rules, not a production app.
 
-A tile game that blends **Mahjong** (draw, discard, claim, build a winning hand) with **Set** (tiles with four properties; three tiles form a set by how their properties match or differ).
+See `docs/PROJECT_SUMMARY.txt` for the current state and
+`docs/PROJECT_PROGRESS.md` for what's being worked on right now. This README
+is only a pointer.
 
-## Folder layout
+## How to run it
 
-| Path | What it is |
-|---|---|
-| `docs/GAME_DESIGN.md` | Game design doc: concept, tiles, rules as implemented in the prototype, open questions |
-| `docs/ROADMAP.md` | Status, next steps, ideas |
-| `prototype/lexijong-ai-studio/` | Source of the LexiJong prototype (Google AI Studio export), copied unchanged from `lexijong.zip` |
-| `archive/lexijong.zip` | The original upload, kept intact |
+Open https://chromajong.vercel.app/. Vercel builds it from GitHub
+LeisHo/ChroMaJong (`prototype/lexijong-ai-studio`) on every push to main.
+Add `?dev=1`, or use the DEV button, for the dev panel and the dev-only pages
+(DECK EDIT, Hand Visualizer, Sketchpad, 3D table). Testing happens on the
+deployed site only, not on a local server.
 
-## The prototype
-
-The zip is a React 19 + Vite + Express/WebSocket app named **LexiJong** with two editions:
-
-- **Mauve** (the default edition) — the Mahjong × Set game this project is about. Code: `shared/mauveEngine.ts`, `shared/mauveTypes.ts`, `server/mauveRoomHandler.ts`, `src/components/Mauve*.tsx`, `src/hooks/useLocalMauveGame.ts`.
-- **LexiJong** — an earlier Mahjong × Scrabble word edition with themed lexicons. Code: `shared/gameEngine.ts`, `shared/lexicons.ts`, `src/components/TableArena.tsx`, etc.
-
-Play modes: solo vs bots, pass-and-play, online rooms (2–6 players).
-
-### Running it
+## Project structure
 
 ```
-cd prototype/lexijong-ai-studio
-npm install
-npm run dev
+MAUVEJAUNE/
+├── CLAUDE.md                  map and gotchas for AI sessions
+├── README.md                  this file
+├── api/                       Vercel functions (GitHub saves, dev settings)
+├── prototype/
+│   └── lexijong-ai-studio/    the app (React/Vite + TypeScript); must not move
+├── docs/                      PROJECT_SUMMARY.txt, CODE_SUMMARY.txt,
+│                              PROJECT_PROGRESS.md, CHANGELOG.txt, HANDOFF.md,
+│                              GAMEPLAY_ANALYSIS_LOG.md, design and sim reports
+├── tools/                     small Node scripts (decode saves, list annotations)
+├── data/                      source sound recordings (local copy only, not in the repo)
+└── archive/                   original lexijong.zip and superseded docs
 ```
 
-The bundled `README.md` and `.env.example` mention a `GEMINI_API_KEY`, but no source file imports the Gemini SDK, so the key does not appear to be needed. (Unverified: the app has not been run yet.)
+The Claude project files also hold `sim/` (simulations), `saves/` (backups of
+Leis's saves) and `analysis/` (odds and design studies).
+
+## Known limitations
+
+See `docs/PROJECT_SUMMARY.txt`, Known Limitations.
+
+## Roadmap
+
+No separate roadmap. See `docs/PROJECT_PROGRESS.md` for what's next and
+`docs/CHANGELOG.txt` for the full history.

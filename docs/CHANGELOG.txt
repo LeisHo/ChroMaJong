@@ -1701,3 +1701,9 @@ pushed yet when written.
 - The five whole-face special tile patterns have no fill type: fill choices are hidden for them in Tile look and Add tiles.
 - The COLOR EXPANDED look seed never overwrites an existing border entry, sets solid3d only when it is undefined, and leaves a marker (expandedSeeded) in each tile style, so a merge or a second tab cannot run it again.
 - Files: SketchTile.tsx, TileLookPanel.tsx, tileLook.ts, AddTilesPanel.tsx, expandedDeck.ts, tileArt.tsx
+
+2026-12-26 7:25 AM EST - Docs brought up to the global standard (thread "Bring project folder up to global standards"; Leis: "just align with global standards")
+- Rewrote the living docs in place for the 12-26 state: PROJECT_PROGRESS.md, PROJECT_SUMMARY.txt, CODE_SUMMARY.txt, HANDOFF.md, project CLAUDE.md, and README.md (the README was still the 12-13 version and told the reader to run the app locally).
+- Copied to the local project copy on Leis's computer the files it was missing or had older copies of: docs/CHANGELOG.txt, GAMEPLAY_ANALYSIS_LOG.md, SIM_REPORT.md, SIM_REPORT_2026-12-20.md, SIM_RESULTS_2026-12-20.xlsx, tools/decode-saves.mjs, tools/list-annotations.mjs.
+- Checked: the changelog has entries for every day from 12-13 to 12-26, kept by the threads themselves since 12-20, so nothing needed backfilling. The APPEND-ONLY footer now sits mid-file because later entries were appended below it; it was left there (append-only rule).
+- Not done yet: folder moves and archiving (the list is in HANDOFF.md, "Pending folder moves"). They wait until the three threads editing the app are done, so their paths don't change under them.
