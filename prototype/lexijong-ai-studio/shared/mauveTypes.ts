@@ -31,7 +31,7 @@ export interface MauveRuleConfig {
   minWinPoints: number;
   /** Set only on a per-player copy (see ruleForPlayer in identity.ts): lets win checks count that player's identity bonus toward the minimum. */
   identityMin?: { state: IdentityState; playerIndex: number };
-  /** Most points any win can be worth; higher totals are clamped. A hand dealt complete wins at exactly this. */
+  /** Most points any win can be worth; higher totals are clamped. A hand dealt complete pays the deck's own number instead (DeckScoring.dealtWin), under this cap. */
   maxPoints: number;
   copiesPerTile: number;
   specialCopiesPerTile: number;

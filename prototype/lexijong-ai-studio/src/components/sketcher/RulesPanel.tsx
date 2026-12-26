@@ -4,6 +4,7 @@ import { GameRulesList } from '../GameRulesList.tsx';
 import { ChevronDown, Plus, Trash2 } from 'lucide-react';
 import { PROP_NAME, TYPES, type DeckConfig } from '../../../shared/deckConfig.ts';
 import { defaultScoring, kindLabel, type CustomSetRule, type DeckScoring } from '../../../shared/deckScoring.ts';
+import { MAUVE_SCORING } from '../../../shared/mauveScoring.ts';
 import { defaultSlot, PROPS } from '../../../shared/mauveProbability.ts';
 import { makeUid } from './sketcherStore.ts';
 import { SlotEditor } from './ConstructorPanel.tsx';
@@ -76,6 +77,7 @@ export function RulesPanel({
             <Num label="Win" value={scoring.baseWinPoints} onChange={(n) => patch({ baseWinPoints: n })} />
             <Num label="Minimum to win" value={scoring.minWinPoints} onChange={(n) => patch({ minWinPoints: n })} />
             <Num label="Max points allowable (0 = no limit)" value={scoring.maxPoints ?? 0} onChange={(n) => patch({ maxPoints: Math.max(0, n) })} />
+            <Num label="Dealt complete (flat)" value={scoring.dealtWin ?? MAUVE_SCORING.dealtWinDefault} onChange={(n) => patch({ dealtWin: Math.max(0, n) })} />
             <Num label="Fully concealed" value={scoring.concealed} onChange={(n) => patch({ concealed: n })} />
             <Num label="No specials in any set" value={scoring.noSpecials ?? 0} onChange={(n) => patch({ noSpecials: n })} />
             <Num label="Self-draw" value={scoring.selfDraw} onChange={(n) => patch({ selfDraw: n })} />
@@ -93,7 +95,7 @@ export function RulesPanel({
 
           <div className="space-y-1.5">
             <div className="text-[10px] uppercase tracking-wide text-[#8DB8A2]">Game rules (built in, read only)</div>
-            <GameRulesList />
+            <GameRulesList dealtWin={scoring.dealtWin} />
           </div>
 
 

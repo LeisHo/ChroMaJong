@@ -33,7 +33,7 @@ function engineSpec(spec: ConstructorSpec): ConstructorSpec {
 type KeyArgs = [ConstructorSpec, DeckSpec, boolean, number, DeckConfig, DeckScoring];
 /** The key used before the table-only scoring numbers and the editor-only spec fields were taken out. */
 function legacyCalcKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean, dealSize: number, config: DeckConfig, scoring: DeckScoring): string {
-  const { customHandRules: _h, claimRules: _c, customSetRules, noSpecials: _n, ...rest } = scoring;
+  const { customHandRules: _h, claimRules: _c, customSetRules, noSpecials: _n, dealtWin: _d, ...rest } = scoring;
   const setRules = (customSetRules ?? []).filter((r) => r.makesSet).map((r) => ({ slot: r.slot, makesSet: true }));
   return JSON.stringify({ spec: quadsOn(spec), deck, allDiff, dealSize, config, scoring: { ...rest, customSetRules: setRules } });
 }
@@ -44,7 +44,7 @@ function buildKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean, dealS
   // lock bonuses, the points-table numbers, see pointsSig) or only the editor. Counts, odds and examples depend on none of them.
   const {
     customHandRules: _h, claimRules: _c, customSetRules, noSpecials: _n,
-    baseWinPoints: _w, minWinPoints: _m, maxPoints: _x, concealed: _co, selfDraw: _sd, lockedWin: _l, earlyLock: _e, earlyLockDraws: _ed,
+    baseWinPoints: _w, minWinPoints: _m, maxPoints: _x, concealed: _co, selfDraw: _sd, lockedWin: _l, earlyLock: _e, earlyLockDraws: _ed, dealtWin: _dw,
     setBasePoints: _1, specialTripleBaseExtra: _2, allKind: _3, allDiffOverrides: _4, twoValues: _5, singleValue: _6, pureTripleTiers: _7, specialTripleTiers: _8, pureAndSpecialTiersStack: _9,
     ...rest
   } = scoring;

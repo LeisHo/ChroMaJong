@@ -700,7 +700,7 @@ export interface MauveWinContext {
   selfDraw?: boolean;
   /** The winner's hand was locked in (+lockedWin points); 'early' = locked within the first draws (also +earlyLock points). */
   locked?: boolean | 'early';
-  /** The hand was complete when dealt: it wins at once for the max points. */
+  /** The hand was complete when dealt: it wins at once for the deck's "Dealt complete" points. */
   dealt?: boolean;
   /** selfDraw is false only because a set was just claimed; the last tile in hand came from the wall (replacement draw), not from a discard. */
   fromWall?: boolean;
@@ -718,7 +718,7 @@ export function findWinningMauvePartition(
 ): MauvePartitionResult | null {
   const r = findWinningMauvePartitionRaw(concealedTiles, exposedMelds, ruleConfig, ctx);
   if (!r) return null;
-  const score = applyMauvePointCap(r.score, ruleConfig, ctx.dealt === true);
+  const score = applyMauvePointCap(r.score, ruleConfig, ctx.dealt === true, isDeckMode() ? deckActiveScoring().dealtWin ?? MAUVE_SCORING.dealtWinDefault : undefined);
   if (score === r.score) return r;
   return { ...r, score, totalSetPoints: score.total, meetsThreshold: ctx.dealt === true ? true : r.meetsThreshold };
 }

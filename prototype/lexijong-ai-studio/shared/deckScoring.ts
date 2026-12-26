@@ -54,6 +54,8 @@ export interface DeckScoring {
   /** Extra points for locking within the first `earlyLockDraws` draws (default 1 point, 3 draws). */
   earlyLock?: number;
   earlyLockDraws?: number;
+  /** What a hand that is complete when dealt pays, in place of its own points (not set = 50); Max points still caps it. */
+  dealtWin?: number;
   /** Flat bonus for a complete hand with no special tile in any set (default 1). */
   noSpecials?: number;
   /** Points per set kind: pure_triple, set_3same, set_2same, set_1same, set_0same. */

@@ -269,7 +269,7 @@ export function useLocalMauveGame(opts?: { hold: boolean }) {
         ),
       };
 
-      // A hand that is complete when dealt (the starter's 11 tiles plus the opening draw) wins at once for the max points.
+      // A hand that is complete when dealt (the starter's 11 tiles plus the opening draw) wins at once for the deck's "Dealt complete" points.
       if (deck.length > 0) {
         const peek = [...starter.concealedHand, deck[deck.length - 1]];
         const dealtWin = findWinningMauvePartition(peek, [], hkRuleFor(ruleForPlayer(nextState.ruleConfig, identity, startIdx), nextPlayers, startIdx), { selfDraw: true, dealt: true });

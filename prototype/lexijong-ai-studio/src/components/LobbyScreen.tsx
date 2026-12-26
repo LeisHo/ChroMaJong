@@ -1801,7 +1801,7 @@ export function LobbyScreen({
             <div data-panel-id="rules" className="lg:col-span-3 lg:col-start-10 lg:row-start-2 rounded-2xl bg-[#0C2A1D]/85 border border-white/10 p-5 sm:p-6">
               <BlockHost panel="rules" />
               <Blk id="rules.title" home="rules"><h2 className="text-sm font-bold text-[#F5F0E1]">Game rules</h2></Blk>
-              <Blk id="rules.list" home="rules"><GameRulesList className="text-xs" /></Blk>
+              <Blk id="rules.list" home="rules"><GameRulesList className="text-xs" dealtWin={mainDeck?.scoring.dealtWin} /></Blk>
             </div>
           )}
         </PanelGrid>

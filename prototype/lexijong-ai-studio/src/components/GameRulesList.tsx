@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { MAUVE_SCORING } from '../../shared/mauveScoring.ts';
 import { useDevValues } from '../devpanel/devSettings.ts';
 import { setRulesList, useRulesList, type RuleItem } from '../devpanel/rulesList.ts';
 /** Built-in game rules that do not depend on the tiles of a deck (read only). Shown in the lobby and the Set Sketcher. */
@@ -11,14 +12,15 @@ export const GAME_RULES: string[] = [
   `Winning on a claimed discard: the discarder pays. Self-draw: the other players split the payment.`,
   `Hand types stack unless their rules contradict. Set-kind tiers (1-match, 2-match, triples, quads) never stack with each other.`,
   `An "Any" hand type replaces "All" ones. "w/o Special Tiles" replaces "+ Special Tiles". A type switched off is ignored.`,
-  `A hand dealt complete wins at once for the max points.`,
+  `A hand dealt complete wins at once and pays {dealt} points, whatever it holds.`,
   `Locking in: no set claims, and the hand cannot change. A locked hand may still make or claim a quad (drawn 4th tile, 4th tile on an exposed Triple, or a discard) if its winning tiles stay the same. It keeps the quad points and draws a replacement tile.`,
   `Lock within your first few draws (3 by default, the lock turn's draw counts) and winning earns an extra bonus point.`,
   `A claimed or drawn 4th tile follows the 4-tile set type: draw a replacement if it says so.`,
   `Points are whole numbers. Totals are clamped to Max points allowable.`,
 ];
 
-export function GameRulesList({ className = 'text-[11px]' }: { className?: string }) {
+/** `dealtWin`: the deck's points for a hand dealt complete (not set = the default). */
+export function GameRulesList({ className = 'text-[11px]', dealtWin }: { className?: string; dealtWin?: number }) {
   const dev = useDevValues();
   const custom = useRulesList();
   const [dragId, setDragId] = useState<string | null>(null);
@@ -26,7 +28,7 @@ export function GameRulesList({ className = 'text-[11px]' }: { className?: strin
   const base: RuleItem[] = GAME_RULES.map((_, i) => ({ id: 'b' + i }));
   // A saved list is shown as saved (display only).
   const items: RuleItem[] = custom ? custom.filter((c) => !c.id.startsWith('b') || GAME_RULES[Number(c.id.slice(1))] !== undefined) : base;
-  const textOf = (it: RuleItem) => (it.id.startsWith('b') ? GAME_RULES[Number(it.id.slice(1))] : it.text ?? '');
+  const textOf = (it: RuleItem) => (it.id.startsWith('b') ? GAME_RULES[Number(it.id.slice(1))].replace('{dealt}', String(dealtWin ?? MAUVE_SCORING.dealtWinDefault)) : it.text ?? '');
   const commit = (l: RuleItem[]) => setRulesList(l);
   const move = (from: string, to: string) => {
     if (from === to) return;

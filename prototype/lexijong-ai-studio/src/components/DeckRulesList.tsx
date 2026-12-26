@@ -793,7 +793,7 @@ function HowToPlayInner({ onClose, deck }: { onClose: () => void; deck: DeckGame
           </div>
           <div className="space-y-1.5">
             <h3 className="font-semibold text-[#F5F0E1]">Rules</h3>
-            <GameRulesList className="text-xs" />
+            <GameRulesList className="text-xs" dealtWin={deck?.scoring.dealtWin} />
           </div>
           <div className="space-y-1.5">
             <h3 className="font-semibold text-[#F5F0E1]">Scoring{deck ? `: ${deck.name}` : ''}</h3>
