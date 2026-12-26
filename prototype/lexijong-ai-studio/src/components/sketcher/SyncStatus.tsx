@@ -37,6 +37,9 @@ export function SyncStatus() {
           )}
         </div>
       )}
+      {st.kind === 'ok' && st.note && !failed && (
+        <div role="status" className="mb-1 w-72 rounded-xl bg-[#3A2E14] border border-[#E5C073]/60 p-3 text-xs shadow-2xl">{st.note}</div>
+      )}
       {attention && (
         <div className="mb-1 w-72 rounded-xl bg-[#0C2A1D] border border-white/15 p-3 text-xs space-y-2 shadow-2xl">
           {st.kind === 'needs-passcode' && (

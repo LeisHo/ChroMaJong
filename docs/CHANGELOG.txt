@@ -1832,3 +1832,7 @@ pushed yet when written.
 2026-12-26 1:05 PM EST - Saving: packed sync base copy, "no room left" notice instead of a silently dropped save
 - The sync base copy of the decks is stored packed (browser storage 1.73M to 0.68M characters). When the browser is full, a save stays in memory and is retried, and the sync panel says closing the page would lose that change.
 - Files: tileLibrary.ts, githubSync.ts, SyncStatus.tsx
+
+2026-12-26 1:25 PM EST - Results cache: room for 6000 results, upload size checked before every save
+- Limits 6000 entries / 25M characters. Before each upload the real gzip size is measured; past 4,000,000 bytes only old results that can be recalculated are trimmed (their examples go to the archive); decks, points, pointers and archive are never touched. The sync panel shows a note when that happens.
+- Files: resultCache.ts, githubSync.ts, SyncStatus.tsx

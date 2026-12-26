@@ -85,8 +85,8 @@ export function calcKey(spec: ConstructorSpec, deck: DeckSpec, allDiff: boolean,
  */
 export const RESULTS_KEY = 'mauvejaune.sketcher.results.v4';
 const KEY = RESULTS_KEY;
-const MAX_ENTRIES = 1500; // was 300 (12-26: Leis wants results never erased; saves are packed, so the cache is ~4% of its stored size)
-const MAX_CHARS = 20_000_000; // was 4.5M, which was reached; packed in storage and gzipped for GitHub this is still far below the 4.5 MB request limit (live: 4.3M chars = 180K packed, 315 KB gzipped)
+const MAX_ENTRIES = 6000; // was 300 (12-26: Leis wants results never erased; saves are packed, so the cache is ~4% of its stored size)
+const MAX_CHARS = 25_000_000; // was 4.5M, which was reached; packed in storage and gzipped for GitHub this is still far below the 4.5 MB request limit (live: 4.3M chars = 180K packed, 315 KB gzipped)
 
 interface Entry {
   t: number;
@@ -197,7 +197,7 @@ const pointerTarget = (e: Entry | undefined): string | null => {
 const isPointer = (e: Entry | undefined): boolean => pointerTarget(e) !== null;
 
 /** Which entries to keep: every pointer and what it names, then the newest others up to the usual limits. */
-function trimEntries(all: Record<string, Entry>, force?: string): Record<string, Entry> {
+function trimEntries(all: Record<string, Entry>, force?: string, maxChars = MAX_CHARS): Record<string, Entry> {
   const must = new Set<string>();
   for (const [key, e] of Object.entries(all)) {
     const t = pointerTarget(e);
@@ -214,7 +214,7 @@ function trimEntries(all: Record<string, Entry>, force?: string): Record<string,
   let n = 0;
   for (const key of keys) {
     const protectedKey = must.has(key);
-    if (!protectedKey && (n >= MAX_ENTRIES || total + all[key].r.length > MAX_CHARS)) {
+    if (!protectedKey && (n >= MAX_ENTRIES || total + all[key].r.length > maxChars)) {
       // Made room for: the odds can be recalculated, but the example hands of a dropped result are never lost, they go to the example archive.
       try {
         const ex = (JSON.parse(all[key].r) as { examples?: string[][][] }).examples;
@@ -230,6 +230,27 @@ function trimEntries(all: Record<string, Entry>, force?: string): Record<string,
     if (!protectedKey) n++;
   }
   return keep;
+}
+
+/**
+ * Used when an upload would pass the request limit: drops the oldest results that can be recalculated (never a pointer or what it names, never
+ * generated examples, never the archive) until the cache is at most `targetChars` of plain text. The examples of a dropped result go to the
+ * archive first. Returns how many results were dropped.
+ */
+export function trimRebuildable(targetChars: number): number {
+  try {
+    const all = load();
+    const before = Object.keys(all).length;
+    const out = trimEntries(all, undefined, targetChars);
+    const dropped = Object.keys(all).filter((k) => !(k in out)).length;
+    if (dropped > 0) localStorage.setItem(KEY, JSON.stringify(out));
+    return dropped + (before - Object.keys(all).length);
+  } catch {
+    return 0;
+  }
+}
+export function resultCacheChars(): number {
+  return Object.values(load()).reduce((n, e) => n + (typeof e?.r === 'string' ? e.r.length : 0), 0);
 }
 
 /** The last result a hand type had (kept after its deck or rules changed), with the calculation input it was made for. */

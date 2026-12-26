@@ -1,6 +1,6 @@
 import { withOneTimeFixes, notRemovedDeck, REMOVED_DECK_IDS, NOT_DELETED_DECK_IDS, STUDY_DECK_ID } from './oneTimeFixes.ts';
 import { useSyncExternalStore } from 'react';
-import { mergeResultCaches, RESULTS_KEY } from './resultCache.ts';
+import { mergeResultCaches, RESULTS_KEY, trimRebuildable, resultCacheChars } from './resultCache.ts';
 import { TILE_LIB_KEY, onStorageFull } from './tileLibrary.ts';
 import { applySaves, bundlePlain, collectSaves, isSaveKey, SYNC_KEY, type SavesBundle } from './savesBundle.ts';
 
@@ -14,7 +14,7 @@ export type SyncState =
   | { kind: 'off' }
   | { kind: 'checking' }
   | { kind: 'needs-passcode' }
-  | { kind: 'ok'; savedAt: string | null; busy?: boolean; error?: string; /** The save did not reach GitHub: shown to the player until a save works. */ fail?: boolean }
+  | { kind: 'ok'; savedAt: string | null; busy?: boolean; error?: string; /** A notice that is not a failure (old results were trimmed to stay under the upload limit). */ note?: string; /** The save did not reach GitHub: shown to the player until a save works. */ fail?: boolean }
   | { kind: 'conflict'; remote: SavesBundle };
 
 interface Meta {
@@ -43,8 +43,10 @@ let state: SyncState = { kind: 'off' };
 const listeners = new Set<() => void>();
 /** Set while a save sits only in memory because the browser had no room; it stays in the panel until the save is written. */
 let storageFullNote = '';
+let trimNote = '';
 const set = (s: SyncState) => {
   state = storageFullNote && s.kind === 'ok' && !s.error ? { ...s, error: storageFullNote, fail: true } : s;
+  if (trimNote && state.kind === 'ok' && !state.note) state = { ...state, note: trimNote };
   listeners.forEach((l) => l());
 };
 export const useSyncState = (): SyncState =>
@@ -588,6 +590,20 @@ async function pushOnce(): Promise<boolean> {
       const VK = 'mauvejaune.sketcher.variants.v1';
       b.deckIds = (itemsOf(VK, localStorage.getItem(VK)) ?? []).map((i) => i.id);
       b.deckGone = [...new Set([...[...deadOf()].filter((x) => x.startsWith(`${VK}|`)).map((x) => x.slice(VK.length + 1)), ...REMOVED_DECK_IDS])]; // decks removed on purpose by id (oneTimeFixes) count as deleted
+    }
+    // The upload must stay under the 4.5 MB request limit: check the real compressed size, and only if it is past ~4 MB trim old results that can be recalculated.
+    {
+      const LIMIT = 4_000_000;
+      let z = await gzipText(JSON.stringify(b));
+      for (let i = 0; z && z.size > LIMIT && i < 3; i++) {
+        const plain = resultCacheChars();
+        const n = trimRebuildable(Math.floor(plain * Math.min(0.8, (LIMIT * 0.8) / z.size)));
+        if (!n) break;
+        trimNote = `The saves were close to the 4.5 MB upload limit, so ${n} old calculated results that can be recalculated were left out (their example hands are kept in the archive). No deck, points or examples were touched.`;
+        const nb = collectSaves();
+        b.keys = nb.keys;
+        z = await gzipText(JSON.stringify(b));
+      }
     }
     const r = await call('PUT', b);
     if (r.status === 401) {
