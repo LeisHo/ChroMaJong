@@ -881,6 +881,8 @@ function findDeckWinningPartition(
     ignoreMin: true,
     hk: ruleConfig.hkSeat,
     look: playerLook(ruleConfig.identityMin?.state, ruleConfig.identityMin?.playerIndex),
+    // A win on a claimed discard: the claimed tile is the last one of the hand in every claim path.
+    claimKey: ctx.selfDraw === false && concealedTiles.length > 0 ? concealedTiles[concealedTiles.length - 1].key : undefined,
   });
   if (!win) return null;
   const pool = new Map<string, MauveTile[]>();

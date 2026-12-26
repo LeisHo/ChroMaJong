@@ -128,6 +128,8 @@ export interface DeckWinOpts {
   hk?: HkSeat;
   /** The player's identity (color / special / values), for the Jackpot versions whose 14th tile must match the player. */
   look?: PlayerLook | null;
+  /** Win on a claimed discard: the tile that was claimed (Jackpot JP/JJ versions only accept a claimed tile that finishes the Specials set). */
+  claimKey?: TileTypeKey;
 }
 
 const MAX_ARR = 200;
@@ -191,7 +193,7 @@ export function deckEvaluate(concealed: TileTypeKey[], opts: DeckWinOpts): DeckW
     evalCacheFor = ACTIVE;
     evalCacheScoring = scoring;
   }
-  const key = `${[...concealed].sort().join(',')}#${opts.selfDraw ? 1 : 0}${opts.locked === 'early' ? 2 : opts.locked ? 1 : 0}${opts.concealed ? 1 : 0}${opts.ignoreMin ? 1 : 0}${opts.hk ? JSON.stringify(opts.hk) : ''}${opts.look ? JSON.stringify(opts.look) : ''}#${(opts.exposed ?? []).map((g) => g.join('+')).join('|')}`;
+  const key = `${[...concealed].sort().join(',')}#${opts.selfDraw ? 1 : 0}${opts.locked === 'early' ? 2 : opts.locked ? 1 : 0}${opts.concealed ? 1 : 0}${opts.ignoreMin ? 1 : 0}${opts.hk ? JSON.stringify(opts.hk) : ''}${opts.look ? JSON.stringify(opts.look) : ''}${opts.claimKey ?? ''}#${(opts.exposed ?? []).map((g) => g.join('+')).join('|')}`;
   if (evalCache.has(key)) {
     const hit = evalCache.get(key) ?? null;
     return hit ? { ...hit, groups: hit.groups.map((g) => [...g]), lines: hit.lines.map((l) => ({ ...l })) } : null;
@@ -271,7 +273,7 @@ function deckEvaluateRaw(concealed: TileTypeKey[], opts: DeckWinOpts): DeckWin |
     for (const hr of S.customHandRules ?? []) {
       const j = hr.hand?.jackpot;
       if (!j || !hr.points) continue;
-      const groups = jackpotWin(concealed, exposed, j, opts.look ?? null, opts.concealed);
+      const groups = jackpotWin(concealed, exposed, j, opts.look ?? null, opts.concealed, opts.claimKey ?? null);
       if (!groups) continue;
       const jp = j.kind === 'jp' ? hr.points : (S.maxPoints ?? 0) > 0 ? (S.maxPoints as number) : hr.points;
       if (!best || jp > best.total) best = { groups, lines: [{ label: hr.name || 'Jackpot', points: jp }], total: jp };

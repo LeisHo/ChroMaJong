@@ -116,8 +116,8 @@ const sig = (g: TileTypeKey[]): string => [...g].sort().join('+');
  * Exposed groups must be the Specials set or one of the coloured sets. Concealed versions (spec.concealed) accept nothing exposed.
  * Returns the groups: exposed ones first, in order, then the rest.
  */
-export function jackpotWin(concealed: TileTypeKey[], exposed: TileTypeKey[][], spec: JackpotSpec, look: PlayerLook | null, _handConcealed = false): TileTypeKey[][] | null {
-  if (spec.kind === 'jp') return jpWin(concealed, exposed, spec, look);
+export function jackpotWin(concealed: TileTypeKey[], exposed: TileTypeKey[][], spec: JackpotSpec, look: PlayerLook | null, _handConcealed = false, claimKey?: TileTypeKey | null): TileTypeKey[][] | null {
+  if (spec.kind === 'jp') return jpWin(concealed, exposed, spec, look, claimKey);
   if (spec.concealed && exposed.length > 0) return null;
   const expKeys = exposed.flat();
   const specialsExposed = exposed.some((g) => g.length >= 4);
@@ -187,9 +187,15 @@ function pairOk(m: ModelTile, spec: JackpotSpec, look: PlayerLook | null): boole
  *   (any special / the player's own special / any tile in the player's color; a regular pair tile may not repeat a tile of the sets).
  * Returns the groups (exposed first), or null.
  */
-function jpWin(concealed: TileTypeKey[], exposed: TileTypeKey[][], spec: JackpotSpec, look: PlayerLook | null): TileTypeKey[][] | null {
+function jpWin(concealed: TileTypeKey[], exposed: TileTypeKey[][], spec: JackpotSpec, look: PlayerLook | null, claimKey?: TileTypeKey | null): TileTypeKey[][] | null {
   const specials = TYPES.filter((t) => t.special).map((t) => t.key);
   const rest = [...concealed].sort();
+  // Winning on a claimed discard: only a tile that finishes the Specials set may be claimed. So the claimed tile must be a special that
+  // the hand held no other copy of. The JJ versions have the Specials set down already, so for them no claim can finish it: self-draw only.
+  if (claimKey) {
+    if (!spec.concealed) return null;
+    if (!specials.includes(claimKey) || concealed.filter((k) => k === claimKey).length !== 1) return null;
+  }
   if (spec.concealed) {
     if (exposed.length > 0 || rest.length !== 14) return null;
     const setTiles: TileTypeKey[] = [];

@@ -1662,3 +1662,7 @@ pushed yet when written.
 - JJ / JJ Special: 15 tiles: the Specials set laid down or claimed, three all-different sets with no repeated tile, and a pair of a special (any / your own).
 - Added once to the COLOR deck only, off, no hand rule yet (a rule is built when switched on). Own seed flag, same capped-reload safeguard as the other seeds. The older COLOR hand type "JP" (id c_gxzcpaipfsi) is untouched.
 - Files: jackpot.ts, deckGame.ts, mauveProbability.ts, jackpotHandTypes.ts.
+
+2026-12-26 6:03 AM EST - JP / JJ hand types: claim rules
+- JP and JP Special may win on a claimed discard only if that tile finishes the Specials set. JJ and JJ Special need a self-draw.
+- Files: jackpot.ts, deckGame.ts, mauveEngine.ts.
