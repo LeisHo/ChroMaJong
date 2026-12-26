@@ -1656,3 +1656,9 @@ pushed yet when written.
 2026-12-26 5:47 AM EST - COLOR: two of Leis's edits put back (they sat in the stale-tab copy "Cantonese - COLOR (other copy)")
 - All Different - S: 3 points again (type and its scoring rule), P2 set type: description "2 Shared Properties not counting color". Each only while COLOR still holds the old value (2 / "Same Color, Same Shape OR Fill"), marked restoredEdit so a later choice sticks (oneTimeFixes.ts restoreColorEdits, applied on start and in merges). The seed no longer writes the old P2 text. Both "(other copy)" decks are untouched.
 - Files: oneTimeFixes.ts, reworkedHandTypesDeck.ts.
+
+2026-12-26 5:59 AM EST - COLOR: JP, JP Special, JJ and JJ Special hand types added (switched off)
+- JP / JP Special: 14 tiles, nothing exposed: the Specials set stays in the hand, three all-different sets with no repeated tile, and one loose tile that is a second copy of a special (any / your own).
+- JJ / JJ Special: 15 tiles: the Specials set laid down or claimed, three all-different sets with no repeated tile, and a pair of a special (any / your own).
+- Added once to the COLOR deck only, off, no hand rule yet (a rule is built when switched on). Own seed flag, same capped-reload safeguard as the other seeds. The older COLOR hand type "JP" (id c_gxzcpaipfsi) is untouched.
+- Files: jackpot.ts, deckGame.ts, mauveProbability.ts, jackpotHandTypes.ts.

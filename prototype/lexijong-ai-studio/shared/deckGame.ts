@@ -271,9 +271,9 @@ function deckEvaluateRaw(concealed: TileTypeKey[], opts: DeckWinOpts): DeckWin |
     for (const hr of S.customHandRules ?? []) {
       const j = hr.hand?.jackpot;
       if (!j || !hr.points) continue;
-      const groups = jackpotWin(concealed, exposed, j, opts.look ?? null);
+      const groups = jackpotWin(concealed, exposed, j, opts.look ?? null, opts.concealed);
       if (!groups) continue;
-      const jp = (S.maxPoints ?? 0) > 0 ? (S.maxPoints as number) : hr.points;
+      const jp = j.kind === 'jp' ? hr.points : (S.maxPoints ?? 0) > 0 ? (S.maxPoints as number) : hr.points;
       if (!best || jp > best.total) best = { groups, lines: [{ label: hr.name || 'Jackpot', points: jp }], total: jp };
     }
   }

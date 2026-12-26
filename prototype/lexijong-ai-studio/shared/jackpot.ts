@@ -15,8 +15,12 @@ import { identityValues, type IdentityState } from './identity.ts';
 export type JackpotExtra = 'special' | 'color' | 'any';
 export interface JackpotSpec {
   extra: JackpotExtra;
-  /** true: nothing may be exposed, not even the Specials set; only the winning tile may be claimed. */
+  /** true: nothing may be exposed, not even the Specials set; only the winning tile may be claimed. (JP hands: 14 tiles, the Specials set stays in the hand and the 14th tile is a loose special.) */
   concealed?: boolean;
+  /** 'jp' = the JP hands (Leis 12-26, 10:50 AM EST): 15 tiles = Specials set + three all-different (P0) sets with no repeated tile + a pair. */
+  kind?: 'jp';
+  /** JP hands: the pair must be 'special' (any special), 'own' (the player's own special) or 'color' (any tile in the player's color, special or regular). */
+  pair?: 'special' | 'own' | 'color';
 }
 /** What a player's identity says about colors, shapes (special symbols or Dot/Line/Face values) and fills. Empty arrays = no identity. */
 export interface PlayerLook {
@@ -112,7 +116,8 @@ const sig = (g: TileTypeKey[]): string => [...g].sort().join('+');
  * Exposed groups must be the Specials set or one of the coloured sets. Concealed versions (spec.concealed) accept nothing exposed.
  * Returns the groups: exposed ones first, in order, then the rest.
  */
-export function jackpotWin(concealed: TileTypeKey[], exposed: TileTypeKey[][], spec: JackpotSpec, look: PlayerLook | null): TileTypeKey[][] | null {
+export function jackpotWin(concealed: TileTypeKey[], exposed: TileTypeKey[][], spec: JackpotSpec, look: PlayerLook | null, _handConcealed = false): TileTypeKey[][] | null {
+  if (spec.kind === 'jp') return jpWin(concealed, exposed, spec, look);
   if (spec.concealed && exposed.length > 0) return null;
   const expKeys = exposed.flat();
   const specialsExposed = exposed.some((g) => g.length >= 4);
@@ -140,6 +145,85 @@ export function jackpotWin(concealed: TileTypeKey[], exposed: TileTypeKey[][], s
     seen.add(concealed[i]);
     const r = tryAll([...expKeys, ...concealed.filter((_, j) => j !== i)]);
     if (r) return r;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- JP hands
+
+/** Can these 9 regular tiles be split into three all-different sets (one tile of each color, all shapes and all fills different)? */
+function threeP0(keys: TileTypeKey[]): TileTypeKey[][] | null {
+  if (keys.length !== 9 || new Set(keys).size !== 9) return null; // no repeated tile
+  const ms = keys.map((k) => TILE_META[k]);
+  if (ms.some((m) => !m || m.special)) return null;
+  const isP0 = (a: ModelTile, b: ModelTile, c: ModelTile): boolean =>
+    new Set([a.color, b.color, c.color]).size === 3 && new Set([a.props.shape, b.props.shape, c.props.shape]).size === 3 && new Set([a.props.fill, b.props.fill, c.props.fill]).size === 3;
+  const rec = (left: number[]): TileTypeKey[][] | null => {
+    if (left.length === 0) return [];
+    const [f, ...rest] = left;
+    for (let i = 0; i < rest.length; i++)
+      for (let j = i + 1; j < rest.length; j++) {
+        if (!isP0(ms[f], ms[rest[i]], ms[rest[j]])) continue;
+        const r = rec(rest.filter((_, q) => q !== i && q !== j));
+        if (r) return [[keys[f], keys[rest[i]], keys[rest[j]]], ...r];
+      }
+    return null;
+  };
+  return rec(keys.map((_, i) => i));
+}
+
+function pairOk(m: ModelTile, spec: JackpotSpec, look: PlayerLook | null): boolean {
+  if (spec.pair === 'special') return !!m.special;
+  if (!look) return false; // the identity versions need a player identity
+  if (spec.pair === 'own') return !!m.special && look.symbols.includes(m.special);
+  return look.colors.includes(m.color); // 'color': any tile in the player's color, special or regular
+}
+
+/**
+ * JP hands (Leis, voice, 12-26): the Specials set (one of each special), three all-different sets of regular tiles with no repeated tile, and
+ * - "Concealed" versions (spec.concealed): 14 tiles, nothing exposed, the Specials set stays in the hand, plus ONE loose tile = a second copy of a special
+ *   (pair 'special' = any special, 'own' = the player's own special). It is a copy of a special, so it is not a repeated tile.
+ * - the other versions: 15 tiles, the Specials set laid down or claimed (it drew its replacement tile) and 11 tiles in hand = the three sets + a PAIR
+ *   (any special / the player's own special / any tile in the player's color; a regular pair tile may not repeat a tile of the sets).
+ * Returns the groups (exposed first), or null.
+ */
+function jpWin(concealed: TileTypeKey[], exposed: TileTypeKey[][], spec: JackpotSpec, look: PlayerLook | null): TileTypeKey[][] | null {
+  const specials = TYPES.filter((t) => t.special).map((t) => t.key);
+  const rest = [...concealed].sort();
+  if (spec.concealed) {
+    if (exposed.length > 0 || rest.length !== 14) return null;
+    const setTiles: TileTypeKey[] = [];
+    for (const k of specials) {
+      const i = rest.indexOf(k);
+      if (i < 0) return null;
+      setTiles.push(...rest.splice(i, 1));
+    }
+    // rest = the loose tile + nine regular tiles
+    for (let i = 0; i < rest.length; i++) {
+      const m = TILE_META[rest[i]];
+      if (!m || !m.special || !pairOk(m, spec, look)) continue;
+      const sets = threeP0(rest.filter((_, j) => j !== i));
+      if (sets) return [setTiles, ...sets, [rest[i]]];
+    }
+    return null;
+  }
+  if (exposed.length !== 1 || rest.length !== 11) return null;
+  const g = [...exposed[0]].sort();
+  if (g.length !== specials.length || g.join('+') !== [...specials].sort().join('+')) return null;
+  // rest = 9 regular tiles + the pair (two identical tiles)
+  const tried = new Set<string>();
+  for (const k of rest) {
+    if (tried.has(k)) continue;
+    tried.add(k);
+    if (rest.filter((x) => x === k).length < 2) continue;
+    const m = TILE_META[k];
+    if (!m || !pairOk(m, spec, look)) continue;
+    const left = [...rest];
+    left.splice(left.indexOf(k), 1);
+    left.splice(left.indexOf(k), 1);
+    if (!m.special && left.includes(k)) continue; // a regular pair tile may not repeat one of the sets
+    const sets = threeP0(left);
+    if (sets) return [exposed[0], ...sets, [k, k]];
   }
   return null;
 }

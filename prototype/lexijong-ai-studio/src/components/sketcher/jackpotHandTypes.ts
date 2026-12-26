@@ -14,6 +14,7 @@ import { REWORKED_DECK_ID } from './reworkedHandTypesDeck.ts';
 export const JACKPOT_POINTS = 30;
 const VARIANTS_KEY = 'mauvejaune.sketcher.variants.v1';
 const flagFor = (deckId: string): string => `chromajong.seeded.jackpot.${deckId}.20261226`;
+const jpFlag = `chromajong.seeded.jp.${REWORKED_DECK_ID}.20261226`;
 const SUFFIX: Record<string, string> = { [SINGLE_COLOR_DECK_ID]: '_sc', [REWORKED_DECK_ID]: '_rw' };
 
 type Any = Record<string, any>;
@@ -78,17 +79,69 @@ export function addJackpotTo(deck: Any, suffix: string): boolean {
   return changed;
 }
 
+
+/**
+ * JP and JJ hands (Leis, voice, 12-26 10:50-10:55 AM EST), COLOR deck only (names: JP / JP Special = Specials set kept in hand, 14 tiles; JJ / JJ Special = Specials set claimed or laid down, 15 tiles, ends with a pair; the your-color pair is not offered): 15 tiles = the Specials set (one of each special) + three all-different (P0) sets of regular
+ * tiles with no repeated tile + a pair. The pair: JP = any special, JP Special = the player's own special, JP Color = any tile in the player's color
+ * (a regular pair tile may not repeat a tile of the sets). JP versions (Leis, 10:54 AM EST): 14 tiles, nothing exposed, the Specials set stays in the hand and the
+ * 14th tile is one loose special (any / your own) instead of a pair; the plain versions: the Specials set is laid down or claimed (replacement tile) and the hand ends with a pair. Points are left blank for Leis to set. Added switched off.
+ * Open: the winning tile may only be claimed if it finishes the Specials set (not enforced: with the set already laid down it never can).
+ */
+const JP_VERSIONS: Array<{ key: string; name: string; pair: 'special' | 'own' | 'color'; concealed: boolean; pairText: string }> = [
+  { key: 'jp', name: 'JP', pair: 'special', concealed: true, pairText: 'one loose tile that is a second copy of any special' },
+  { key: 'jps', name: 'JP Special', pair: 'own', concealed: true, pairText: 'one loose tile that is a second copy of your own special (the special of your player identity)' },
+  { key: 'jj', name: 'JJ', pair: 'special', concealed: false, pairText: 'a pair of any special tile' },
+  { key: 'jjs', name: 'JJ Special', pair: 'own', concealed: false, pairText: 'a pair of your own special tile (the special of your player identity)' },
+];
+
+export function jpHandTypes(suffix: string): Any[] {
+  const set4 = slot(4, ['pure_triple', 'set_2same', 'set_1same'], 'only', { ...anyProps(), color: { rel: 'diff', values: [] }, shape: { rel: 'diff', values: [] }, fill: { rel: 'diff', values: [] } });
+  const p0 = (): Any => slot(3, ['set_0same'], 'exclude', { ...anyProps(), color: { rel: 'diff', values: [] }, shape: { rel: 'diff', values: [] }, fill: { rel: 'diff', values: [] } });
+  const pair = slot(2, ['pure_triple', 'set_2same', 'set_1same'], 'allow');
+  pair.sharedCounts = [3];
+  return JP_VERSIONS.map((v) => ({
+    id: `c_${v.key}${suffix}`, name: v.name, kind: 'hand', migrated4: true,
+    description: `Specials set + three all-different sets (no repeated tile) + ${v.pairText}${v.concealed ? '; the Specials set is not claimed' : ''}`,
+    userDescription: `${v.concealed ? '14 tiles, nothing laid down or claimed: ' : '15 tiles: '}the Specials set (one of each special${v.concealed ? ', kept in your hand' : ', laid down or claimed under the normal claim rules'}), three all-different sets of regular tiles (every tile a different color, shape and fill inside its set) with no repeated tile among them, and ${v.pairText}.${v.concealed ? ' The loose tile is a copy of a special, so it does not count as a repeated tile.' : ' A regular pair tile may not repeat a tile of the three sets. The three all-different sets and the pair stay concealed.'} Only the winning tile may be claimed, and only if it finishes the Specials set. ${v.pair === 'special' ? '' : 'Needs a player identity special, else it never pays. '}Points are for Leis to set.`,
+    spec: {
+      numSets: 5, uniform: false, slots: [set4, p0(), p0(), p0(), v.concealed ? slot(1, ['pure_triple', 'set_2same', 'set_1same'], 'only') : pair],
+      hand: { props: { color: 'any', count: 'any', shape: 'any', fill: 'any' }, pureMin: 0, pureMax: 6, specialTriplesMin: 0, distinctSets: false, jackpot: { extra: 'special', kind: 'jp', pair: v.pair, ...(v.concealed ? { concealed: true } : {}) } },
+      bySize: true, sharedAll: false,
+    },
+  }));
+}
+
+/** Add the four JP/JJ hand types to a deck, switched off (returns false when all are there already). */
+export function addJpTo(deck: Any, suffix: string): boolean {
+  const ws: Any = deck.workspace;
+  if (!ws) return false;
+  const cons: Any[] = (ws.constructors ??= []);
+  let changed = false;
+  for (const c of jpHandTypes(suffix)) {
+    if (cons.some((x) => x.id === c.id)) continue;
+    cons.push({ ...c, off: true });
+    changed = true;
+  }
+  return changed;
+}
+
 export function seedJackpotHandTypes(): void {
   void (async () => {
     try {
       const ids = Object.keys(SUFFIX);
-      if (ids.every((id) => localStorage.getItem(flagFor(id)))) return;
+      if (ids.every((id) => localStorage.getItem(flagFor(id))) && localStorage.getItem(jpFlag)) return;
       if (!(await whenSyncSettled())) return;
       const raw = localStorage.getItem(VARIANTS_KEY);
       if (!raw) return;
       const st = JSON.parse(raw) as { variants?: Any[] };
       if (!Array.isArray(st.variants)) return;
       let changed = false;
+      const jpDeck = st.variants.find((v) => v.id === REWORKED_DECK_ID);
+      if (jpDeck && !localStorage.getItem(jpFlag)) {
+        // same rule as below: the flag is set only on a start where the types are already stored
+        if (addJpTo(jpDeck, '_rw')) changed = true;
+        else localStorage.setItem(jpFlag, '1');
+      }
       for (const id of ids) {
         if (localStorage.getItem(flagFor(id))) continue;
         const deck = st.variants.find((v) => v.id === id);
