@@ -200,7 +200,17 @@ function trimEntries(all: Record<string, Entry>, force?: string): Record<string,
   let n = 0;
   for (const key of keys) {
     const protectedKey = must.has(key);
-    if (!protectedKey && (n >= MAX_ENTRIES || total + all[key].r.length > MAX_CHARS)) continue;
+    if (!protectedKey && (n >= MAX_ENTRIES || total + all[key].r.length > MAX_CHARS)) {
+      // Made room for: the odds can be recalculated, but the example hands of a dropped result are never lost, they go to the example archive.
+      try {
+        const ex = (JSON.parse(all[key].r) as { examples?: string[][][] }).examples;
+        if (Array.isArray(ex)) for (const g of ex) {
+          const ak = hash(ARCH_PREFIX + exampleSig(g));
+          if (!all[ak] && !keep[ak]) keep[ak] = { t: all[key].t ?? Date.now(), r: JSON.stringify({ examplesOnly: true, arch: 1, g }) };
+        }
+      } catch { /* an unreadable entry is dropped as before */ }
+      continue;
+    }
     keep[key] = all[key];
     total += all[key].r.length;
     if (!protectedKey) n++;

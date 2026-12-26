@@ -1795,3 +1795,7 @@ pushed yet when written.
 - When two types pay the same points, the stricter type is shown (labels only; totals are identical: old vs new scoring on 4,000 hands per main deck).
 - The jackpot engine accepts a 3D group and the new pair kinds.
 - Files: mauveProbability.ts, outranked.ts, jackpot.ts, exampleBuilder.ts, deckConfig.ts, oneTimeFixes.ts
+
+2026-12-26 11:40 AM EST - Saved results: example hands of a result dropped for room go to the archive
+- When the results cache drops an old result to make room, its example hands go to the example archive instead of disappearing (the odds can be recalculated, the examples never are lost).
+- Files: resultCache.ts
