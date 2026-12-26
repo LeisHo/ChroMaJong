@@ -1533,3 +1533,7 @@ pushed yet when written.
 2026-12-25 10:33 PM EST - DECK EDIT: a new hand type starts at the deck's hand size
 - A new hand type now starts with sets of 3 plus a pair to fill the deck's hand size (14 here: four sets of 3 and a pair), instead of always 12 tiles. Existing hand types do not change.
 - Files: src/components/sketcher/ConstructorPanel.tsx
+
+2026-12-25 10:38 PM EST - "Load latest GitHub" button in the "Not saved to GitHub" panel
+- The panel has a "Load latest GitHub" button next to "Try again". It asks first, then replaces this browser's copy with GitHub's and keeps one backup (Restore previous browser copy). Nothing is loaded without the question.
+- Files: src/components/sketcher/githubSync.ts, src/components/sketcher/SyncStatus.tsx

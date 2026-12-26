@@ -488,6 +488,15 @@ export function pullRemote(b: SavesBundle): void {
   window.location.reload();
 }
 
+/** Reads GitHub's latest copy and puts it in this browser (the browser's own copy is kept as the one backup first). Returns an error text, or null when the page is reloading. */
+export async function loadLatestFromGitHub(): Promise<string | null> {
+  const r = await call('GET');
+  if (r.status !== 200 || !r.json?.configured) return r.json?.error ?? `GitHub did not answer (status ${r.status})`;
+  if (!r.json.bundle) return 'GitHub has no saves yet';
+  pullRemote(r.json.bundle);
+  return null;
+}
+
 /** Resolves true once the first check with GitHub has finished without an error (the saves in this browser are then GitHub's), false if it could not be done in time. */
 export function whenSyncSettled(timeoutMs = 20000): Promise<boolean> {
   const good = () => state.kind === 'ok' && !state.error;
