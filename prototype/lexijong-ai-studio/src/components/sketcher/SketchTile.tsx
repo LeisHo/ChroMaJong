@@ -1585,7 +1585,7 @@ export function SketchTile({ tile, size = 'md', selected = false, highlighted = 
   // The pattern's shape rings: a hatched border fill uses its own look; other fills show the tile's own hatched look.
   const hatchedFill = (tile.special ? tile.specialFill : tile.fill) === 'hatched';
   // Only the big 3D objects can reach into the border: they are drawn again on top of it (small flat shapes never touch it, so they are drawn once)
-  const useTop = Math.abs(glyphShift) > 0.01 && !isPatternTile && !hatchedBasic && !hatchedFill && ['sphere', 'cube', 'pyramid'].includes(String(tile.special));
+  const useTop = Math.abs(glyphShift) > 0.01 && !isPatternTile && !hatchedBasic && !hatchedFill && ['sphere'].includes(String(tile.special));
   const ringTile = tile.special ? { ...tile, specialFill: 'hatched' } : { ...tile, fill: 'hatched', props: { ...tile.props, fill: 'hatched' } };
   return (
     <Tag

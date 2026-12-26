@@ -149,11 +149,24 @@ export function TileTypesBlock({ deck, blocks = false }: { deck: DeckGameDef | n
               <div className="justify-self-end">
                 {info.specials[0] && <Labeled legend tile={TILE_META[info.specials[0].key] ?? info.specials[0]} label="" lines={['Shape', 'Color', 'Fill']} times={0} />}
               </div>
-              <div className="flex flex-wrap justify-center gap-x-[72px] gap-y-3">
-                {info.specials.map((t) => (
-                  <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label="" lines={[title(specialName(t.special as string)), title(String(t.color ?? '')), t.special === 'clover' ? '' : title(fillWord(t.specialFill, t.fillWild))].filter(Boolean)} times={copiesOf(TYPE_INDEX[t.key], deck.deck)} />
-                ))}
-              </div>
+              {(() => {
+                const solidSp = info.specials.filter((t) => ['cube', 'sphere', 'pyramid'].includes(String(t.special)));
+                const flatSp = info.specials.filter((t) => !solidSp.includes(t));
+                const mixed = solidSp.length > 0 && flatSp.length > 0;
+                const row = (list: typeof info.specials) => (
+                  <div className="flex flex-wrap justify-center gap-x-[72px] gap-y-3">
+                    {list.map((t) => (
+                      <Labeled key={t.key} tile={TILE_META[t.key] ?? t} label="" lines={[title(specialName(t.special as string)), title(String(t.color ?? '')), t.special === 'clover' ? '' : title(fillWord(t.specialFill, t.fillWild))].filter(Boolean)} times={copiesOf(TYPE_INDEX[t.key], deck.deck)} />
+                    ))}
+                  </div>
+                );
+                return mixed ? (
+                  <div className="space-y-3">
+                    <div><div className="text-[11px] font-semibold text-[#F5F0E1] text-center pb-1">Flat</div>{row(flatSp)}</div>
+                    <div><div className="text-[11px] font-semibold text-[#F5F0E1] text-center pb-1">3D</div>{row(solidSp)}</div>
+                  </div>
+                ) : row(info.specials);
+              })()}
               <div />
             </div>
           ))}
@@ -408,7 +421,7 @@ export function TileDeckSection({ deck, results, hand }: { deck: DeckGameDef | n
             const flatSp = specials.filter((t) => !solidSp.includes(t));
             const mixed = solidSp.length > 0 && flatSp.length > 0;
             const row = (list: typeof specials) => (
-              <div className="flex justify-center items-start gap-y-3">
+              <div className="flex flex-wrap justify-center items-start gap-y-3">
             {list.map((t) => {
               const clover = t.special === 'clover';
               return (

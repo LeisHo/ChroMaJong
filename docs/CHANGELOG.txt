@@ -1777,3 +1777,8 @@ pushed yet when written.
 2026-12-26 10:05 AM EST - Tile look: final fix for the huge 3D edge on thick borders
 - Replaces the 9:55 AM fix: the shape layer gets its own paint box (.shape-top), which stops the huge 3D edge on thick-border tiles and brings back the border on Swirl, Squiggle, Hatch and Cube tiles the way b121d56 drew it. Display only.
 - Files: SketchTile.tsx, index.css
+
+2026-12-26 10:20 AM EST - Startup page: Flat / 3D subtitles in Tile types; tile look: Pyramid stays inside its border
+- Startup page, Tile types block: special tiles listed under "Flat" and "3D" subtitles when a deck has both; How to play special rows wrap instead of running out of the box.
+- Tile look: the Pyramid stays inside its border; only the Sphere is drawn over it. Display only.
+- Files: TileDeck.tsx, SketchTile.tsx
