@@ -1486,3 +1486,7 @@ pushed yet when written.
 - Set Sketcher is shown as DECK EDIT (button, page title, hints).
 - Each deck gets "no mixing" checkboxes for colors, shapes and fills, all off by default. Hand types that need a mixed property are marked "not possible in this deck (no mixing)".
 - Files: src/components/DevPageButtons.tsx, DeckRulesList.tsx, pad/Sketchpad.tsx, sketcher/SetSketcher.tsx, RulesPanel.tsx, ConstructorPanel.tsx, handConflicts.ts
+
+2026-12-25 9:02 PM EST - New test deck "Cantonese - STUDY (single color)"
+- Added once, copied from STUDY with the no-mixing color rule on (DECK EDIT checkbox). Left out what single-color sets can never make: P0 (All Different), SP0 / S, SP0 - S and the Specials set. STUDY and every other deck are untouched; odds and examples are calculated fresh.
+- Files: src/components/sketcher/singleColorDeck.ts (new), src/main.tsx
