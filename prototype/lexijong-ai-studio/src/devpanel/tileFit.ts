@@ -8,7 +8,7 @@
  */
 import { getDevValues } from './devSettings.ts';
 
-export const FIT_MIN = 0.3;
+export const FIT_MIN = 0.18;
 /** Hand displays may grow past their slider size up to this, to fill the room of the tightest one. */
 export const HAND_MAX = 3;
 const VARS: Array<[string, string]> = [
@@ -39,6 +39,23 @@ function measureFit(scope: HTMLElement): Record<string, number> {
       if (r <= 0) f = FIT_MIN;
       else f = Math.min(f, w > r + 0.5 ? (r / w) * 0.985 : Math.max(1, (r / w) * 0.985));
     });
+    // A row is not exactly proportional to the scale (gaps, brackets and borders keep their size), so a strong shrink can leave it too wide: look again at the
+    // smaller size and shrink the rest of the way.
+    if (f < 0.999) {
+      for (let pass = 0; pass < 3; pass++) {
+        scope.style.setProperty(v, String(Math.max(FIT_MIN, f)));
+        let worst = 1;
+        scope.querySelectorAll<HTMLElement>(`[data-tfit="${kind}"], [data-tfit-row="${kind}"]`).forEach((el) => {
+          if (el.hasAttribute('data-tfit') && el.parentElement?.hasAttribute('data-tfit-row')) return;
+          const w = el.getBoundingClientRect().width;
+          const r = room(el);
+          if (w > 0 && r > 0 && w > r + 0.5) worst = Math.min(worst, r / w);
+        });
+        if (worst >= 1 || f <= FIT_MIN) break;
+        f = Math.max(FIT_MIN, f * worst * 0.99);
+      }
+      scope.style.setProperty(v, '1');
+    }
     out[v] = f;
   }
   // Displays that cannot wrap scale their tiles only (text keeps its size), so the width is not proportional: look for the scale by halving.

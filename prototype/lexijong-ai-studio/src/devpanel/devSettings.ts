@@ -491,7 +491,7 @@ export function applyUiOverrides(): void {
   // Gaps are plain rules on [data-g] elements (not inherited custom properties): changing one restyles only those elements, so a slider drag does not restyle every tile.
   const gapRules = (scope: string[] | null, tg: number, sg: number, st: number) => {
     const rules: Array<[string, string, string]> = [
-      ['ht', 'column-gap', `${tg}px`], ['ht2', 'column-gap', `${tg * 2}px`], ['hs', 'column-gap', `${sg}px`], ['hs2', 'column-gap', `${sg * 2}px`],
+      ['ht', 'column-gap', `${tg}px`], ['ht2', 'column-gap', `${tg * 2}px`], ['hs', 'column-gap', `calc(${sg}px * var(--fit-hand, 1))`], ['hs2', 'column-gap', `calc(${sg * 2}px * var(--fit-hand, 1))`],
       ['st', 'column-gap', `${st}px`], ['stp', 'column-gap', `max(2px, calc(${st}px * var(--pd-sp, 1)))`],
     ];
     for (const [k, prop, v] of rules) css.push(`${scope ? scope.map((x) => `${x} [data-g="${k}"]`).join(',') : `[data-g="${k}"]`}{${prop}:${v}}`);

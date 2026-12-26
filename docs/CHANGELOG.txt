@@ -1460,3 +1460,7 @@ pushed yet when written.
 - Original Mahjong deck panel: suit names and padding around the tile pictures.
 - The app name is a button back to the main page (in a game it asks first).
 - Files: src/components/DeckRulesList.tsx, LobbyScreen.tsx, MauveTableArena.tsx, OriginalMahjongDeck.tsx
+
+2026-12-25 8:17 PM EST - Hand example rows fit their panel on the startup page
+- The hand example rows (Nico, Quads and three others) were wider than their panel; they now scale down to fit, including the gaps between sets.
+- Files: src/devpanel/tileFit.ts, src/devpanel/devSettings.ts
