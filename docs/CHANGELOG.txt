@@ -1670,3 +1670,8 @@ pushed yet when written.
 2026-12-26 6:08 AM EST - JP / JJ: a tile drawn from the wall after claiming a set is not a claimed discard
 - After a set is claimed, the replacement tile comes from the wall, so the win check no longer treats it as a claimed discard for the JP claim rule (fromWall flag).
 - Files: mauveEngine.ts, useLocalMauveGame.ts, MauveTableArena.tsx.
+
+2026-12-26 6:22 AM EST - Saving: a deck changed in two places is merged part by part
+- When the same deck was changed on two devices or tabs, the two versions are now merged part by part (hand types, set types, settings, by id) against what both sides held at the last sync. Only a part that both sides changed differently still makes an "(other copy)", so accidental copies should stop.
+- Deck-removal and deck-protection rules are unchanged.
+- Files: githubSync.ts

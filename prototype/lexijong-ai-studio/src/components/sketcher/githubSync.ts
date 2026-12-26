@@ -249,7 +249,74 @@ function same(a: Item, b: Item, ignoreName = false): boolean {
   return fixedText(a, ignoreName) === fixedText(b, ignoreName);
 }
 
-export function mergeList(k: string, localText: string | null, remoteText: string, baseItems: Record<string, string> | undefined, dead: Set<string> = new Set()): { text: string; both: number } | null {
+/** Stable text of a value (key order does not matter). */
+const stable = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const isIdList = (v: unknown): v is Array<{ id: string }> => Array.isArray(v) && v.every((x) => isObj(x) && typeof x.id === 'string');
+type M3 = { ok: true; v: unknown } | { ok: false };
+/**
+ * Three-way merge of one item (a deck) against what both sides held at the last agreement: a part changed on one side only is taken from that side, parts changed on
+ * both sides are merged part by part (objects by key, lists of parts with an id by id: added parts stay, a part deleted on one side and untouched on the other is gone).
+ * Only a leaf that both sides changed differently is a conflict (ok: false); the caller then keeps this browser's version and GitHub's as a copy.
+ */
+export function merge3(b: unknown, l: unknown, r: unknown): M3 {
+  if (stable(l) === stable(r)) return { ok: true, v: l };
+  if (stable(l) === stable(b)) return { ok: true, v: r };
+  if (stable(r) === stable(b)) return { ok: true, v: l };
+  if (isObj(l) && isObj(r) && (isObj(b) || b === undefined)) {
+    const out: Record<string, unknown> = {};
+    for (const k of new Set([...Object.keys(l), ...Object.keys(r)])) {
+      const m = merge3(b?.[k], l[k], r[k]);
+      if (!m.ok) return m;
+      if (m.v !== undefined) out[k] = m.v;
+    }
+    return { ok: true, v: out };
+  }
+  if (isIdList(l) && isIdList(r) && (isIdList(b) || b === undefined)) {
+    const bm = new Map((b ?? []).map((x) => [x.id, x]));
+    const lm = new Map(l.map((x) => [x.id, x]));
+    const rm = new Map(r.map((x) => [x.id, x]));
+    const out: unknown[] = [];
+    for (const id of new Set([...l.map((x) => x.id), ...r.map((x) => x.id)])) {
+      const bi = bm.get(id), li = lm.get(id), ri = rm.get(id);
+      if (li && ri) {
+        const m = merge3(bi, li, ri);
+        if (!m.ok) return m;
+        out.push(m.v);
+      } else if (li) {
+        if (bi === undefined) out.push(li); // added here
+        else if (stable(li) === stable(bi)) continue; // deleted on GitHub's side, untouched here
+        else return { ok: false }; // deleted there, changed here
+      } else if (ri) {
+        if (bi === undefined) out.push(ri); // added there
+        else if (stable(ri) === stable(bi)) continue; // deleted here, untouched there
+        else return { ok: false };
+      }
+    }
+    return { ok: true, v: out };
+  }
+  return { ok: false };
+}
+
+/** The decks as both sides held them at the last agreement (outside the synced keys), so a deck changed in two places can be merged part by part. */
+const BASE_DECKS_KEY = 'chromajong.syncbase.variants';
+function rememberBaseDecks(b: SavesBundle): void {
+  try {
+    const items = itemsOf(DECKS_KEY, bundlePlain(b, DECKS_KEY) ?? null);
+    if (items) localStorage.setItem(BASE_DECKS_KEY, JSON.stringify(Object.fromEntries(items.map((i) => [i.id, i]))));
+  } catch {
+    /* no room: decks changed in two places are copied as before */
+  }
+}
+function baseDecks(): Map<string, Item> {
+  try {
+    return new Map(Object.entries(JSON.parse(localStorage.getItem(BASE_DECKS_KEY) ?? '{}') as Record<string, Item>));
+  } catch {
+    return new Map();
+  }
+}
+
+export function mergeList(k: string, localText: string | null, remoteText: string, baseItems: Record<string, string> | undefined, dead: Set<string> = new Set(), baseContent?: Map<string, Item>): { text: string; both: number } | null {
   const local = itemsOf(k, localText);
   const remote = itemsOf(k, remoteText);
   if (!local || !remote || !baseItems) return null;
@@ -260,18 +327,21 @@ export function mergeList(k: string, localText: string | null, remoteText: strin
   for (const l of local) {
     const r = rMap.get(l.id);
     const b = baseItems[l.id];
-    const lUn = b !== undefined && hashesOf(l).includes(b);
+    const bc = baseContent?.get(l.id);
+    const lUn = (b !== undefined && hashesOf(l).includes(b)) || (bc !== undefined && same(l, bc));
     if (!r) {
       // Missing there: only a real delete (recorded as one) removes it, and only while it is untouched here. Never because the other side simply lacks it.
       if (k === TOMB_KEY || !dead.has(`${k}|${l.id}`) || !lUn) out.push(l);
       continue;
     }
-    const rUn = b !== undefined && hashesOf(r).includes(b);
+    const rUn = (b !== undefined && hashesOf(r).includes(b)) || (bc !== undefined && same(r, bc));
     if (JSON.stringify(r) === JSON.stringify(l)) out.push(l);
     else if (same(l, r)) out.push(withOneTimeFixes([l as never])[0] as Item); // the two differ only by a one-time fix one side has not run yet: not a conflict
     else if (lUn) out.push(r); // only GitHub changed it
     else if (rUn) out.push(l); // only this browser changed it
-    else {
+    else if (bc && (() => { const m = merge3(bc, l, r); if (m.ok) out.push(withOneTimeFixes([m.v as never])[0] as Item); return m.ok; })()) {
+      // changed on both sides, but in different parts: merged part by part, no copy
+    } else {
       both++;
       out.push(l);
       // A copy of GitHub's version, once: not again when the same version (apart from its id and name) is already here as a copy or as the item itself.
@@ -329,7 +399,7 @@ function takeOverInner(remote: SavesBundle, base: Record<string, string> | undef
     if (k in LISTS) {
       // A list that did not exist at the last agreement (a brand-new save on both devices) has nothing deleted yet: merge it item by item
       // from an empty base. A list that did exist but has no item record (an older record) is not merged this way, so nothing deleted comes back.
-      const m = mergeList(k, lp, rp, baseItems?.[k] ?? (base[k] === undefined ? {} : undefined), dead);
+      const m = mergeList(k, lp, rp, baseItems?.[k] ?? (base[k] === undefined ? {} : undefined), dead, k === DECKS_KEY ? baseDecks() : undefined);
       if (m) {
         if (m.text !== lp) {
           localStorage.setItem(k, m.text);
@@ -412,6 +482,7 @@ async function pushOnce(): Promise<boolean> {
       const changedMeanwhile = changeSeq !== seq;
       delete b.baseSynced;
       writeMeta({ ...readMeta(), synced: b.exportedAt, ...baseOf(b), dirty: changedMeanwhile });
+      rememberBaseDecks(b);
       set({ kind: 'ok', savedAt: b.exportedAt, ...(both ? { error: `${both} saves were changed here and elsewhere: kept this browser's version (the older one is in GitHub's history)` } : {}) });
       if (changedMeanwhile) again = true;
       // Saves taken over from GitHub were not on screen yet: reload so nothing shown (or saved next) is the old copy.
@@ -489,6 +560,7 @@ export function pullRemote(b: SavesBundle): void {
   }
   applySaves(b);
   writeMeta({ ...readMeta(), synced: b.exportedAt, ...baseOf(b), dirty: false });
+  rememberBaseDecks(b);
   window.location.reload();
 }
 
