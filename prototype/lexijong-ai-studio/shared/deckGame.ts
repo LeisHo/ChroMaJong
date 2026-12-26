@@ -9,6 +9,7 @@ import { hkClassify, hkEvaluate, hkFourRule, hkPrepare, type HkSeat } from './hk
 import { setDeckBonusHook } from './mauveScoring.ts';
 import { TYPES, TYPE_INDEX, activateDeck, setNoMixing, activeScoring, claimScopeFor, classifyTriple, copiesOf, groupMatchesSlot, makeGroup, scoreTileGroups, slotSize, type DeckSpec } from './mauveProbability.ts';
 import type { DeckConfig } from './deckConfig.ts';
+import { jackpotWin, type PlayerLook } from './jackpot.ts';
 import type { DeckScoring } from './deckScoring.ts';
 import type { MauveSetKind, MauveTile, TileTypeKey } from './mauveTypes.ts';
 
@@ -125,6 +126,8 @@ export interface DeckWinOpts {
   ignoreMin?: boolean;
   /** Hong Kong Mahjong: the player's seat wind, the prevailing wind and the flowers held. */
   hk?: HkSeat;
+  /** The player's identity (color / special / values), for the Jackpot versions whose 14th tile must match the player. */
+  look?: PlayerLook | null;
 }
 
 const MAX_ARR = 200;
@@ -188,7 +191,7 @@ export function deckEvaluate(concealed: TileTypeKey[], opts: DeckWinOpts): DeckW
     evalCacheFor = ACTIVE;
     evalCacheScoring = scoring;
   }
-  const key = `${[...concealed].sort().join(',')}#${opts.selfDraw ? 1 : 0}${opts.locked === 'early' ? 2 : opts.locked ? 1 : 0}${opts.concealed ? 1 : 0}${opts.ignoreMin ? 1 : 0}${opts.hk ? JSON.stringify(opts.hk) : ''}#${(opts.exposed ?? []).map((g) => g.join('+')).join('|')}`;
+  const key = `${[...concealed].sort().join(',')}#${opts.selfDraw ? 1 : 0}${opts.locked === 'early' ? 2 : opts.locked ? 1 : 0}${opts.concealed ? 1 : 0}${opts.ignoreMin ? 1 : 0}${opts.hk ? JSON.stringify(opts.hk) : ''}${opts.look ? JSON.stringify(opts.look) : ''}#${(opts.exposed ?? []).map((g) => g.join('+')).join('|')}`;
   if (evalCache.has(key)) {
     const hit = evalCache.get(key) ?? null;
     return hit ? { ...hit, groups: hit.groups.map((g) => [...g]), lines: hit.lines.map((l) => ({ ...l })) } : null;
@@ -253,6 +256,17 @@ function deckEvaluateRaw(concealed: TileTypeKey[], opts: DeckWinOpts): DeckWin |
       if (hp.total > 0 && (!best || total > best.total)) {
         best = { groups: twos, lines: [...(hp.setPoints ? [{ label: 'Sets', points: hp.setPoints }] : []), ...hp.bonuses, ...extras], total };
       }
+    }
+  }
+  // Jackpot hand types (shared/jackpot.ts): nothing exposed, 14 tiles. They pay a fixed amount (max points), nothing else is added.
+  {
+    for (const hr of S.customHandRules ?? []) {
+      const j = hr.hand?.jackpot;
+      if (!j || !hr.points) continue;
+      const groups = jackpotWin(concealed, exposed, j, opts.look ?? null);
+      if (!groups) continue;
+      const jp = (S.maxPoints ?? 0) > 0 ? (S.maxPoints as number) : hr.points;
+      if (!best || jp > best.total) best = { groups, lines: [{ label: hr.name || 'Jackpot', points: jp }], total: jp };
     }
   }
   if (!best) return null;

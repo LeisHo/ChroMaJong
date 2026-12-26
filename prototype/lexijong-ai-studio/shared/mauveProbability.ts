@@ -412,6 +412,8 @@ export interface HandRule {
   quadsAsTriples?: boolean;
   /** Hidden, set by quadsOn: the Specials set (4 different specials) may stand in for a group of 3 or 4 (it is ignored when qualifying). */
   specialsSet?: boolean;
+  /** Jackpot hand type (shared/jackpot.ts): Specials set + a P1 set in every regular color + one 14th tile; nothing exposed; pays a fixed amount. extra = the rule for the 14th tile. */
+  jackpot?: { extra: 'special' | 'color' | 'any'; concealed?: boolean };
   /** Hidden, set by quadsOn: seven-pair hands (nothing but identical pairs) also qualify for this type, so the counts include them. */
   sevenPairs?: boolean;
 }

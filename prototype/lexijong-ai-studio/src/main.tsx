@@ -12,6 +12,7 @@ import {restorePairCopyDeck, restorePairCopyResults} from './components/sketcher
 import {restoreLostDecks} from './components/sketcher/restoreLostDecks.ts';
 import { seedSingleColorDeck } from './components/sketcher/singleColorDeck.ts';
 import { seedReworkedDeck } from './components/sketcher/reworkedHandTypesDeck.ts';
+import { seedJackpotHandTypes } from './components/sketcher/jackpotHandTypes.ts';
 import {applyResultsSeed} from './components/sketcher/resultsSeed.ts';
 import { initDevSettings, loadDevPanelIfAllowed } from './devpanel/devSettings.ts';
 import { initAppText } from './devpanel/appText.ts';
@@ -33,6 +34,7 @@ restorePairCopyDeck();
 restoreLostDecks();
 seedSingleColorDeck();
 seedReworkedDeck();
+seedJackpotHandTypes();
 void restorePairCopyResults();
 
 createRoot(document.getElementById('root')!).render(

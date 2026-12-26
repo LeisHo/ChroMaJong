@@ -1575,3 +1575,8 @@ pushed yet when written.
 2026-12-25 11:33 PM EST - 3D table: one AI player keeps its hand in groups
 - In every game on the 3D table one of the three AI players sorts its hand by color, with the specials on their own, and leaves a small gap between the groups. Tiles it draws go to their group.
 - Which player it is and the order of the groups are drawn once per game. The tile fronts stay blank.
+
+2026-12-25 11:45 PM EST - Four Jackpot hand types added, switched off
+- "Jackpot+ Concealed", "Jackpot any Concealed", "Jackpot+" and "Jackpot any" are added once to "Cantonese - COLOR" and "Cantonese - STUDY (single color)", all switched off. An off type has no hand rule, so it never pays and is not in hints, the startup page or How to play; switch each on by hand in the sketcher. When on they pay the deck max points.
+- The Jackpot rules and the 14th-tile rule are in shared/jackpot.ts (needs the player identity from shared/identity.ts). The seed sets its flag only once the four types are seen stored, so DECK EDIT being open cannot lose them.
+- Files: shared/jackpot.ts, deckGame.ts, mauveProbability.ts, mauveEngine.ts, src/main.tsx, jackpotHandTypes.ts

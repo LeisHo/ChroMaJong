@@ -18,6 +18,7 @@ import type {
   TileShape,
   TileTypeKey,
 } from './mauveTypes.ts';
+import { playerLook } from './jackpot.ts';
 import {
   MAUVE_SCORING,
   computeMauvePatternBonuses,
@@ -879,6 +880,7 @@ function findDeckWinningPartition(
     exposed: exposedGroups,
     ignoreMin: true,
     hk: ruleConfig.hkSeat,
+    look: playerLook(ruleConfig.identityMin?.state, ruleConfig.identityMin?.playerIndex),
   });
   if (!win) return null;
   const pool = new Map<string, MauveTile[]>();
