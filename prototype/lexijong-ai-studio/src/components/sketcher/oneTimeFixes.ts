@@ -130,8 +130,34 @@ export const noP0In33 = <V extends HasWorkspace>(v: V): V => {
   };
 };
 
+/**
+ * Leis, 12-26 (saved at 5:25 AM EST in the copy "Cantonese - COLOR (other copy)", lost from COLOR itself when a stale tab kept its older version): two edits are put back into COLOR, once each, by exact id and only while
+ * COLOR still holds the old value (a newer edit wins). Each is marked (restoredEdit) so a later choice sticks; a stale tab's old value is put back to the new one the next time it is merged or loaded.
+ *  - "All Different - S" (c_rw_alldiff_ns_rw): 3 points (the type and its rule in customHandRules), was 2;
+ *  - set type P2 (c_bcs2c2jv19t_rw): description "2 Shared Properties not counting color", was "Same Color, Same Shape OR Fill".
+ */
+const RESTORE_DECK = 'deck_j965e8ahq7d_reworked';
+const P2_OLD = 'Same Color, Same Shape OR Fill';
+const P2_NEW = '2 Shared Properties not counting color';
+const restoreNeed = (c: any): boolean => !c?.restoredEdit && ((c?.id === 'c_rw_alldiff_ns_rw' && c.points === 2) || (c?.id === 'c_bcs2c2jv19t_rw' && c.description === P2_OLD));
+export const restoreColorEdits = <V extends HasWorkspace>(v: V): V => {
+  const ws: any = v.workspace;
+  const cons: any[] | undefined = ws?.constructors;
+  if (v.id !== RESTORE_DECK || !cons?.some(restoreNeed)) return v;
+  const sc = ws.scoring;
+  const ptsToo = cons.some((c) => restoreNeed(c) && c.id === 'c_rw_alldiff_ns_rw');
+  return {
+    ...v,
+    workspace: {
+      ...ws,
+      constructors: cons.map((c) => (!restoreNeed(c) ? c : c.id === 'c_rw_alldiff_ns_rw' ? { ...c, points: 3, restoredEdit: true } : { ...c, description: P2_NEW, restoredEdit: true })),
+      ...(sc && ptsToo && Array.isArray(sc.customHandRules) ? { scoring: { ...sc, customHandRules: sc.customHandRules.map((r: any) => (r?.conId === 'c_rw_alldiff_ns_rw' && r.points === 2 ? { ...r, points: 3 } : r)) } } : {}),
+    },
+  };
+};
+
 /** Every deck fix that must reach the saved data on start (not only while the sketcher is open). */
-export const applyColorDeckFixes = <V extends HasWorkspace>(v: V): V => noP0In33(p0ClaimAny(dropOldStudyTypes(v)));
+export const applyColorDeckFixes = <V extends HasWorkspace>(v: V): V => noP0In33(p0ClaimAny(restoreColorEdits(dropOldStudyTypes(v))));
 
 /**
  * One-time changes written into a deck's own data (so they sync and a later choice is never overridden):

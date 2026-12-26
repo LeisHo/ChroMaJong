@@ -211,6 +211,8 @@ export function makeReworkedWorkspace(singleColor: Any): Any {
   delete ws.savedExamples;
   const keep = new Set(KEEP_BASE.map((x) => x + SUF));
   const cons: Any[] = ws.constructors ?? [];
+  // 12-26: Leis's P2 description (see restoreColorEdits in oneTimeFixes.ts); a rebuilt deck must not write the old one again
+  for (const c of cons) if (c.id === 'c_bcs2c2jv19t' + SUF && c.description === 'Same Color, Same Shape OR Fill') c.description = '2 Shared Properties not counting color';
   const sets = cons.filter((c) => c.kind === 'set');
   const RENAME: Record<string, [string, string]> = {
     ['c_5z52hkd5zpg' + SUF]: [NAME.triples, 'Every set (not the pair) is a Triple or a Quad. Same rule as SP3.'],

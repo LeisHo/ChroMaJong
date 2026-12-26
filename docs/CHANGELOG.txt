@@ -1652,3 +1652,7 @@ pushed yet when written.
 2026-12-26 5:44 AM EST - Saved results: the cache limit is raised (Leis: results are never erased)
 - The results cache keeps up to 1,500 entries and 20 million characters (was 300 and 4.5 million, which was reached). It is packed in storage and gzipped for GitHub, far below the 4.5 MB request limit.
 - Files: resultCache.ts
+
+2026-12-26 5:47 AM EST - COLOR: two of Leis's edits put back (they sat in the stale-tab copy "Cantonese - COLOR (other copy)")
+- All Different - S: 3 points again (type and its scoring rule), P2 set type: description "2 Shared Properties not counting color". Each only while COLOR still holds the old value (2 / "Same Color, Same Shape OR Fill"), marked restoredEdit so a later choice sticks (oneTimeFixes.ts restoreColorEdits, applied on start and in merges). The seed no longer writes the old P2 text. Both "(other copy)" decks are untouched.
+- Files: oneTimeFixes.ts, reworkedHandTypesDeck.ts.
